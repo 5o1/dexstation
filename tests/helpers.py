@@ -426,6 +426,9 @@ def assert_golden(relative, value, *, numeric=False):
         return
     assert path.is_file(), f'Missing golden: {path}. Run DEXSTATION_UPDATE_GOLDEN=1 after review.'
     expected = path.read_text(encoding='utf-8')
+    if relative.startswith('scenes/'):
+        from derive_takeover_digest import derive_scene
+        expected = canonical_golden(derive_scene(json.loads(expected)))
     diff = ''.join(difflib.unified_diff(expected.splitlines(True), actual.splitlines(True),
                                         fromfile=str(path), tofile='actual'))
     if numeric:

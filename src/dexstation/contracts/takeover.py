@@ -1,11 +1,12 @@
-"""Arm-only takeover types (§6.3); the fake has no state machine.
+"""Arm-only takeover types; pose decisions add measurements to the legacy fake.
 
-Reviewer ruling 1: master_target_rad=None means no fresh input. Production
-implementations return WAITING/release=False; freshness is owned by the caller.
+Pose takeover accepts mapper-space gaps and palm orientation. Missing gaps
+mean no fresh input/current state and return WAITING with release=False.
+The legacy FakeTakeover retains its replay/autopilot call signature.
 Stop belongs to the session, which discards this object; it is not an ArmState.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
@@ -13,6 +14,7 @@ from typing import Protocol, runtime_checkable
 class ArmState(str, Enum):
     WAITING = "waiting"
     MATCHING = "matching"
+    CAPTURE = "capture"
     FOLLOWING = "following"
     HOLD = "hold"
 
@@ -25,9 +27,16 @@ class ArmDecision:
     reason: str | None
 
 
+@dataclass
+class PoseArmDecision(ArmDecision):
+    gaps_m: dict[str, float] = field(default_factory=dict)
+    orientation_rad: float | None = None
+    dwell_progress: float = 0.0
+
+
 @runtime_checkable
 class ArmTakeover(Protocol):
-    def update(self, t: float, side: str, master_target_rad: list[float] | tuple[float, ...] | None, current_reference_rad, limit_ok: bool) -> ArmDecision: ...
+    def update(self, t: float, side: str, gaps_m: dict[str, float] | None, orientation_rad: float | None, limit_ok: bool = True, **certificates) -> ArmDecision: ...
     def snapshot(self) -> dict: ...
     def restore(self, state: dict) -> None: ...
 

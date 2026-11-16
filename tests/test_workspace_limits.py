@@ -386,14 +386,30 @@ def _replay_module():
     return runpy.run_path(str(ROOT/'scripts/limits_replay.py'))
 
 
+
+class LimitsReplayTakeover:
+    """Inert protocol double for the legacy offline limit-attribution harness.
+
+    Pose takeover is tested with mapper FK in test_live_pose_control.py. The
+    legacy script supplies joint arrays, so it must not exercise pose matching.
+    """
+    def __init__(self):
+        self.states=dict.fromkeys(('left','right'),'waiting')
+    def snapshot(self):
+        return {'arms':{s:{'state':v} for s,v in self.states.items()}}
+    def update(self,t,side,target,current,limit_ok):
+        from dexstation.contracts.takeover import ArmDecision, ArmState
+        self.states[side]='waiting' if target is None else 'following' if limit_ok else 'hold'
+        return ArmDecision(ArmState(self.states[side]),limit_ok and target is not None,[],None if limit_ok else 'limit')
+
+
 def test_replay_merges_first_hand_hold_in_final_decision(toy):
-    from dexstation.control.takeover import ArmTakeover
     m=_replay_module();arms={'left':[0.]*7};hands={'left':[0.]*21}
     requested={'left':[0.]*21};requested['left'][5]=np.pi/2
     parts,_=toy.robots['left'].world(arms['left'],requested['left'])
     point=parts['index_distal'][1][0]
     toy.obstacles=[wl.Obstacle.box('finger_block',[*point,1,0,0,0],[.003]*3)]
-    takeover=ArmTakeover(dict(match_tolerance_deg=2.,match_dwell_s=.2,deviation_budget_deg=10.))
+    takeover=LimitsReplayTakeover()
     replay=m['ReplayController'](toy,takeover,arms,hands)
     result=replay.step(0.,arms,requested)
     assert not result['hand_release']['left'] and result['hand_q']==hands
@@ -402,7 +418,6 @@ def test_replay_merges_first_hand_hold_in_final_decision(toy):
 
 
 def test_replay_logs_second_stage_following_to_hold():
-    from dexstation.control.takeover import ArmTakeover
     m=_replay_module()
     class Limits:
         robots={s:SimpleNamespace(arm_points={'arm'},hand_points={'hand'}) for s in ('left','right')}
@@ -410,7 +425,15 @@ def test_replay_logs_second_stage_following_to_hold():
             bad=abs(arms['left'][0])<.1 and hands['right'][0]>.05
             return LimitReport(not bad,[SpatialViolation('left','arm','right:hand',0.)] if bad else [],[],{}, {})
     arms={s:[0.]*7 for s in ('left','right')};hands={s:[0.]*21 for s in arms}
-    takeover=ArmTakeover(dict(match_tolerance_deg=2.,match_dwell_s=0.,deviation_budget_deg=10.))
+    takeover=LimitsReplayTakeover()
+    original=takeover.update
+    def misaligned(t,side,target,current,limit_ok):
+        decision=original(t,side,target,current,limit_ok)
+        if side=='left':
+            from dexstation.contracts.takeover import ArmState
+            decision.state=ArmState.MATCHING;decision.release=False;takeover.states[side]='matching'
+        return decision
+    takeover.update=misaligned
     replay=m['ReplayController'](Limits(),takeover,arms,hands)
     target=copy.deepcopy(arms);target['left'][0]=1.
     hand_target=copy.deepcopy(hands);hand_target['right'][0]=.1

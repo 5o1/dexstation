@@ -429,7 +429,7 @@ class CollectionReplay:
                 cycle,i=divmod(number,len(self.events))
                 for command in self.events[i]:
                     event=command_event(command,self.received_packets)
-                    event['scheduled_sim_time_s']=cycle*self.cycle_s+float(self.times[i])
+                    event['scheduled_sim_time_s']=getattr(self,'row_time_origin_s',0.)+cycle*self.cycle_s+float(self.times[i])
                     self._input_events.append(event);self.latest_events[event['channel']]=event
                     self.received_packets+=1;commands.append(command)
                     self.health.receive(event['channel'])

@@ -24,6 +24,11 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
     import dexstation.runtime.controller as module
     import dexstation.config.site as site
     import io
+    from dataclasses import replace
+    # Isolate the existing latest-input scheduler from master mapping. The live
+    # master controller is covered with real FK in test_live_pose_control.py.
+    entry=module.get_source(source_kind)
+    monkeypatch.setattr(module,'get_source',lambda name:replace(entry,capabilities=replace(entry.capabilities,teleop_calibration=False)))
     monkeypatch.setattr(site,'hardware_lock_path',lambda:tmp_path/'station-hardware.lock')
     clock=[10.]
     now = lambda:clock[0]

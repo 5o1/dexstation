@@ -151,7 +151,7 @@ def test_controller_final_status_does_not_publish_to_closed_view(tmp_path,monkey
     assert controller.state=='stopped' and closed[0]
 
 
-def test_profile_test_double_without_arm_geometry_keeps_zero_offsets(tmp_path, monkeypatch):
+def test_live_source_uses_unclipped_master_intents_without_loading_arm_geometry(tmp_path, monkeypatch):
     from dataclasses import replace
     from helpers import bench_scene, spec
     import dexstation.runtime.controller as module
@@ -166,8 +166,12 @@ def test_profile_test_double_without_arm_geometry_keeps_zero_offsets(tmp_path, m
         pass
 
     def source(*args, arm_mapper, **kwargs):
-        assert all(offset.tolist() == [0.] * 7 for offset in arm_mapper.joint_offset.values())
-        raise SourceReached('zero-offset mapper reached the inert source boundary')
+        from dexstation.inputs.arm_mapping import MasterIntentMapper
+        assert isinstance(arm_mapper, MasterIntentMapper)
+        command = arm_mapper.command('left', [1000.]*7, 0.)
+        assert command.raw_master_deg == (1000.,)*7
+        assert max(command.positions) > 10.  # no receiver-side clamp
+        raise SourceReached('master intent mapper reached the inert source boundary')
 
     monkeypatch.setattr(__import__('dexstation.inputs.factories', fromlist=['_']), 'CollectionUdpSource', source)
     controller = CollectionController(CollectionOptions('sapien', 'udp', tmp_path, .01,

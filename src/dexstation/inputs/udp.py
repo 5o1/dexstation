@@ -46,7 +46,8 @@ class UdpSource:
             try:
                 packet = decode(data)
                 if isinstance(packet, HandCommandPacket):
-                    command = hand_command_from_packet(teleop_hand_packet(packet))
+                    command = hand_command_from_packet(teleop_hand_packet(packet),
+                        reject_limits=getattr(self.arm_mapper, 'reject_hand_limits', False))
                 elif isinstance(packet, ArmCommandPacket):
                     command = arm_command_from_packet(packet, self.arm_mapper)
                 else:

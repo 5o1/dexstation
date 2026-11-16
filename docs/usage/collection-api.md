@@ -101,3 +101,8 @@ Read `/api/v1/config` for effective defaults, which merge site configuration and
 POST middleware requires `Content-Type: application/json`, a nonempty `X-Gamepad-VLA-Client`, and either the local browser session cookie or locally enabled remote control. If present, Origin must match the request scheme and host. Only the local browser session can call `/api/v1/remote-control`. Read the returned message and state for ownership conflicts (409), disabled remote writes (403), unhealthy inputs (409), and service/input startup failures (503). Invalid parameters can return 400. Sending a request does not establish success.
 
 Diagnostics default to off. Explicit capture is bounded per file by 900 seconds, 120000 records/unit, or 32 MiB; ordinary status/statistics update in memory. Stop ends only registered owned processes and does not stop manual input chains. Software Stop is neither an emergency stop nor power-off.
+
+Live simulation status adds per-arm pose gaps, capture steps, dwell progress,
+master input status/age, and provisional thresholds under `takeover.left/right`.
+The state enum includes `capture`. Existing keys remain supported; see
+[Simulation arm takeover](../design/takeover.md) for exact fields and units.

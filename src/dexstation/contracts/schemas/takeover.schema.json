@@ -4,7 +4,7 @@
   "type": "object",
   "properties": {
     "schema": {
-      "const": "dexhand-takeover-v1"
+      "const": "dexhand-takeover-v2"
     },
     "parts": {
       "const": [
@@ -12,80 +12,56 @@
         "right_arm"
       ]
     },
-    "match_tolerance_deg": {
-      "anyOf": [
-        {
-          "anyOf": [
-            {
-              "type": "number",
-              "minimum": 0
-            },
-            {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "minItems": 7,
-              "maxItems": 7
-            }
-          ]
-        },
-        {
-          "type": "null"
-        }
+    "match_position_m": {
+      "type": [
+        "number",
+        "null"
       ],
-      "description": "null = not configured; loader must refuse to enable"
+      "minimum": 0,
+      "description": "Provisional; null refuses enablement."
+    },
+    "match_orientation_rad": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Provisional; null refuses enablement."
     },
     "match_dwell_s": {
-      "anyOf": [
-        {
-          "type": "number",
-          "minimum": 0
-        },
-        {
-          "type": "null"
-        }
+      "type": [
+        "number",
+        "null"
       ],
-      "description": "null = not configured; loader must refuse to enable"
+      "minimum": 0,
+      "description": "Provisional; null refuses enablement."
     },
-    "deviation_budget_deg": {
-      "anyOf": [
-        {
-          "anyOf": [
-            {
-              "type": "number",
-              "minimum": 0
-            },
-            {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "minItems": 7,
-              "maxItems": 7
-            }
-          ]
-        },
-        {
-          "type": "null"
-        }
+    "deviation_budget_m": {
+      "type": [
+        "number",
+        "null"
       ],
-      "description": "null = not configured; loader must refuse to enable"
+      "minimum": 0,
+      "description": "Provisional; null refuses enablement."
     },
     "on_limit": {
       "const": "hold"
+    },
+    "provisional": {
+      "type": "boolean",
+      "description": "True for the shipped provisional thresholds."
     }
   },
   "required": [
     "schema",
     "parts",
-    "match_tolerance_deg",
+    "match_position_m",
+    "match_orientation_rad",
     "match_dwell_s",
-    "deviation_budget_deg",
-    "on_limit"
+    "deviation_budget_m",
+    "on_limit",
+    "provisional"
   ],
   "additionalProperties": false,
-  "description": "Design §6.3. Only arms align; hands immediately follow. Null thresholds refuse enablement. Scalar or per-joint thresholds are structurally accepted; interpretation is WP5."
+  "description": "Pose-space arm takeover. v1 degree thresholds require explicit reconfiguration; no conversion."
 }

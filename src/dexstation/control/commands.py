@@ -54,7 +54,7 @@ def teleop_hand_packet(packet):
     return dataclasses.replace(packet, position=g20_mapping.teleop_motor_positions(packet.hand, packet.position))
 
 
-def hand_command_from_packet(packet):
+def hand_command_from_packet(packet, *, reject_limits=False):
     """Convert a station hand packet to all 21 G20 joint positions."""
     if not isinstance(packet, HandCommandPacket):
         raise TypeError("packet must be a HandCommandPacket")
@@ -69,6 +69,12 @@ def hand_command_from_packet(packet):
         missing = [name for name in independent if name not in by_name]
         if missing:
             raise ValueError(f"joint-radians packet is missing independent joints: {missing}")
+        if reject_limits:
+            for name in independent:
+                value = _finite(by_name[name], 'hand position')
+                low, high = g20_mapping.G20_JOINT_LIMITS[packet.hand][name]
+                if not low <= value <= high:
+                    raise ValueError(f'hand joint limit: {name}; rejected, never clipped')
         independent_values = [by_name.get(name, 0.0) for name in g20_mapping.G20_JOINT_NAMES]
         values = g20_mapping.apply_mimic_joint_positions(
             packet.hand, independent_values, g20_mapping.G20_JOINT_NAMES)

@@ -1,6 +1,6 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 import json
 import copy
 from pathlib import Path
@@ -8,7 +8,14 @@ import queue
 import time
 
 from dexstation.config.site import configure_runtime, repository_root, site_value
-from dexstation.inputs.arm_mapping import ArmMapper
+from dexstation.inputs.arm_mapping import ArmMapper, MasterIntentMapper
+from dexstation.inputs.master_mapping import MasterPoseMapper, pose_gaps, capture_step
+from dexstation.control.workspace_limits import decide_release, ReleaseDecision
+from dexstation.contracts.limits import LimitReport
+from dexstation.contracts.takeover import ArmState
+from dexstation.control.commands import ArmCommand, HandCommand
+from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
+import numpy as np
 from dexstation.recording.session import Session, create_backend as _legacy_create_backend
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import StepObservation
@@ -16,7 +23,7 @@ from dexstation.contracts.takeover import FakeTakeover
 from dexstation.runtime.health import HardwareLease
 from dexstation.config.service_defaults import configured_services
 from dexstation.runtime.health import require_loopback
-from dexstation.runtime.loop import LatestInput, RealtimeFactor
+from dexstation.runtime.loop import LatestInput, RealtimeFactor, LIVE_INPUT_MAX_DELAY_S
 from dexstation.control.teleop_status import TeleopMonitor
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_availability, backend_names, get_backend
@@ -200,6 +207,306 @@ class TaskRuntime:
         return dict(object_poses=poses)
 
 
+class LiveControlGate:
+    """Input intents never reach a backend; only released, checked targets do.
+
+    filter() supplies targets to the existing motion model. filter_targets()
+    checks its native references and freezes a held part at its last reference.
+    Both boundaries use reject/hold, never clipping. Replay uses ControlGate.
+    """
+    def __init__(self, scene, backend, session, limits, takeover, *, source=None, mappers=None,
+                 clock=None):
+        self.scene, self.backend, self.session = scene, backend, session
+        self.limits, self.takeover, self.source, self.clock = limits, takeover, source, clock or time.monotonic_ns
+        self.mappers = mappers or dict.fromkeys(('left', 'right'))
+        self.last = {s: list(getattr(backend, 'applied_reference', {}).get(s+'_arm',
+                              getattr(scene.spec, s+'_arm').home_q)) for s in self.mappers}
+        self.hands = {s: list(getattr(scene.spec, s+'_hand').home_q) for s in self.mappers}
+        self.accepted = {s: None for s in self.mappers}
+        self.latest, self.received = {}, {}
+        self.decisions, self.previous_events = {}, {}
+        self.report = None
+        self.commands = {}
+        self.input_commands = {}
+        self.pending_events = []
+        self._next_map_s = 0.
+
+    def receive(self, events):
+        for event in events:
+            channel = event['channel']
+            if event.get('error') or event.get('converted_command') is None:
+                # A newly invalid sample invalidates the old side immediately.
+                self.latest.pop(channel, None)
+                continue
+            from dexstation.control.commands import command_from_event
+            self.latest[channel] = command_from_event(event)
+            self.received[channel] = event['received_monotonic_ns']
+
+    def _time(self):
+        value = self.backend.observe()
+        return float(value.robot.sim_time_s if isinstance(value, StepObservation) else value.sim_time_s)
+
+    def _current(self):
+        observation = self.backend.observe()
+        robot = observation.robot if isinstance(observation, StepObservation) else observation
+        q = getattr(robot, 'arm_q', None)
+        return {s: None if q is None or np.shape(q) != (2, 7) or not np.isfinite(q[i]).all()
+                   else np.asarray(q[i], float) for i, s in enumerate(('left', 'right'))}
+
+    def _input(self, side):
+        channel = side+'_arm'
+        age = None if channel not in self.received else max(0., (self.clock()-self.received[channel])/1e9)
+        command = self.latest.get(channel)
+        reason = None
+        if command is None:
+            reason = 'no_valid_master_input'
+        elif command.raw_master_deg is None:
+            reason = 'master_degrees_required'
+        elif age is None or age > LIVE_INPUT_MAX_DELAY_S:
+            reason = 'stale_input'
+        if self.source is not None and hasattr(self.source, 'arm_status'):
+            row = self.source.arm_status().get(side, {})
+            if not row.get('available', False):
+                reason = row.get('reason') or 'master_unavailable'
+        age = None if channel not in self.received else max(0., (self.clock()-self.received[channel])/1e9)
+        if reason is None and (age is None or age > LIVE_INPUT_MAX_DELAY_S):
+            reason = 'stale_input'
+        return command, dict(available=reason is None, reason=reason, age_s=age)
+
+    def _log(self, side, *, native=False):
+        value = self.decisions[side]
+        if native and self.previous_events.get((side, 'native')) == (value['state'], value['reason']):
+            return
+        self.previous_events[(side, 'native')] = (value['state'], value['reason'])
+        # Pose measurements/capture steps are recorded, not only transitions.
+        payload = dict(side=side, decision=copy.deepcopy(value), report=self.report,
+                       sim_time_s=self._time(), native_reference=native)
+        signature = json.dumps(payload, sort_keys=True, allow_nan=False)
+        if signature == self.previous_events.get(side):
+            return
+        self.previous_events[side] = signature
+        kind = 'limit' if (value['reason'] and 'limit' in value['reason']) or value.get('hand_release') is False else 'takeover'
+        self.pending_events.append((kind, payload))
+
+    def flush_events(self):
+        """Disk writes happen outside native input/apply, like the input journal."""
+        journal = getattr(self.session, 'control_log', None)
+        for kind, payload in self.pending_events:
+            if journal is not None:
+                journal.write(json.dumps(dict(action='control/decision', **payload))+'\n')
+            if self.session.writer:
+                self.session.writer.event('workbench', kind, payload)
+        self.pending_events.clear()
+
+    def _set(self, side, decision, **fields):
+        self.decisions[side] = dict(asdict(decision), state=decision.state.value,
+            thresholds=dict(self.takeover.parameters, sweep_limit_m=(.02 if self.mappers[side] is None else self.mappers[side].params.sweep_limit_m)),
+            capture_step=None, accepted_sweep_m=None, **fields)
+
+    def _hold(self, side, reason):
+        old = self.decisions[side]
+        decision = self.takeover.hold(self._time(), side, reason)
+        old.update(state=decision.state.value, release=False, reason=reason,
+                   capture_step=None, accepted_sweep_m=None)
+
+    def _inside_motion_bounds(self, side, kind, values):
+        motion = getattr(self.backend, 'motion', None)
+        if motion is not None:
+            lower, upper = motion.bounds(side+'_'+kind)
+        elif kind == 'hand':
+            from dexstation.examples.ar5_g20.mapping import G20_JOINT_LIMITS
+            lower, upper = getattr(self.backend, 'teleop_hand_bounds', {}).get(side,
+                tuple(np.array([G20_JOINT_LIMITS[side][n][i] for n in G20_JOINT_NAMES]) for i in (0, 1)))
+        else:
+            lower, upper = self.mappers[side].lower, self.mappers[side].upper
+        q = np.asarray(values)
+        return bool(np.isfinite(q).all() and np.all(q >= lower) and np.all(q <= upper))
+
+    def _limits(self, arms, hands):
+        if self.limits is None:
+            sides = tuple(self.mappers)
+            result = ReleaseDecision(copy.deepcopy(self.last), copy.deepcopy(self.hands),
+                dict.fromkeys(sides, False), dict.fromkeys(sides, False),
+                {s: ['limits_unavailable'] for s in sides}, LimitReport(False, [], [], {}, {}))
+        else:
+            result = decide_release(self.limits, self.last, self.hands, arms, hands)
+        self.report = asdict(result.report)
+        return result
+
+    def filter(self, commands=()):
+        """Map at the collection rate; freshness is checked again at native apply."""
+        t, current = self._time(), self._current()
+        arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
+        proposed, arm_commands, hand_commands = {}, {}, {}
+        for side, mapper in self.mappers.items():
+            command, status = self._input(side)
+            if not status['available'] or current[side] is None:
+                reason = status['reason'] or 'no_current_arm_state'
+                self._set(side, self.takeover.waiting(t, side, reason), master_input=status)
+                continue
+            raw = np.asarray(command.raw_master_deg, float)
+            if raw.shape != (7,) or not np.isfinite(raw).all():
+                self._set(side, self.takeover.waiting(t, side, 'invalid_input'), master_input=status)
+                continue
+            if mapper is None:
+                mapper = self.mappers[side] = MasterPoseMapper(self.scene, side)
+            q = current[side]
+            previous = self.accepted[side]
+            result = mapper.command(raw, previous, np.degrees(q))
+            gaps, orientation = pose_gaps(mapper, np.radians(raw+mapper.offset_deg), q)
+            candidate = np.radians(result.candidate_q_deg)
+            command_gaps, _ = pose_gaps(mapper, candidate, q)
+            # A far sweep rejection is a valid pose for matching/capture. It is
+            # never itself permission to publish the failed full candidate.
+            pose_ok = result.reachable or result.hold_reason == 'sweep'
+            decision = self.takeover.update(t, side, gaps, orientation, pose_ok,
+                command_gaps_m=command_gaps, sweep_ok=result.reachable and not result.hold,
+                sweep_limit_m=mapper.params.sweep_limit_m)
+            self._set(side, decision, master_input=status, command_gaps_m=command_gaps,
+                      mapper=dict(hold_reason=result.hold_reason, candidate_sweep_m=result.candidate_sweep_m,
+                                  certificate=result.certificate))
+            target, certificate = None, None
+            if decision.state is ArmState.CAPTURE:
+                target, certificate = capture_step(mapper, q, candidate)
+                if target is None:
+                    self._hold(side, 'capture_sweep/limit')
+            elif decision.state is ArmState.FOLLOWING:
+                target = None if result.q_deg is None else np.radians(result.q_deg)
+                certificate = dict(sweep_m=result.sweep_m)
+            if target is not None:
+                # Recheck after the solve/certificate; a long solve cannot renew input.
+                _, final_status = self._input(side)
+                self.decisions[side]['master_input'] = final_status
+                if not final_status['available']:
+                    self._set(side, self.takeover.waiting(t, side, final_status['reason']), master_input=final_status)
+                    continue
+                if certificate['sweep_m'] is None or certificate['sweep_m'] > mapper.params.sweep_limit_m:
+                    self._hold(side, 'sweep')
+                    continue
+                if not self._inside_motion_bounds(side, 'arm', target):
+                    self._hold(side, 'arm_model_limit')
+                    continue
+                arms[side] = target.tolist()
+                proposed[side] = (target, certificate)
+                arm_commands[side] = replace(command, positions=tuple(target))
+        hand_invalid = set()
+        for side in self.mappers:
+            channel = side+'_hand'
+            command = self.latest.get(channel)
+            if command is not None and (self.clock()-self.received[channel])/1e9 <= LIVE_INPUT_MAX_DELAY_S:
+                values = [command.joint_positions[n] for n in G20_JOINT_NAMES]
+                if self._inside_motion_bounds(side, 'hand', values):
+                    hands[side] = values
+                    hand_commands[side] = command
+                else:
+                    hand_invalid.add(side)
+        release = self._limits(arms, hands)
+        output = []
+        for side in self.mappers:
+            if side in arm_commands:
+                if release is not None and not release.arm_release[side]:
+                    self._hold(side, 'limit: '+','.join(release.reasons[side]))
+                else:
+                    target, certificate = proposed[side]
+                    self.accepted[side] = tuple(np.degrees(target))
+                    self.decisions[side]['accepted_sweep_m'] = float(certificate['sweep_m'])
+                    self.decisions[side]['accepted_target_rad'] = target.tolist()
+                    if self.decisions[side]['state'] == 'capture':
+                        self.decisions[side]['capture_step'] = dict(from_rad=current[side].tolist(),
+                            target_rad=target.tolist(), sweep_m=float(certificate['sweep_m']),
+                            keypoint_travel_m=max(pose_gaps(self.mappers[side], target, current[side])[0].values()))
+                    output.append(arm_commands[side])
+            self.decisions[side]['hand_release'] = side not in hand_invalid and (release is None or release.hand_release[side])
+            self.decisions[side]['hand_reasons'] = (['hand_model_limit'] if side in hand_invalid else
+                                                    [] if release is None else release.reasons[side])
+            if side in hand_commands and (release is None or release.hand_release[side]):
+                output.append(hand_commands[side])
+            self._log(side)
+        for command in output:
+            self.input_commands[command.side+('_arm' if isinstance(command, ArmCommand) else '_hand')] = command
+        return output
+
+    def _expire_targets(self, t, arms, hands):
+        changed = False
+        for side in self.mappers:
+            _, status = self._input(side)
+            if not status['available']:
+                self._set(side, self.takeover.waiting(t, side, status['reason']), master_input=status)
+                changed |= not np.array_equal(arms[side], self.last[side])
+                arms[side] = self.last[side].copy()
+            channel = side+'_hand'
+            if channel not in self.latest or (self.clock()-self.received[channel])/1e9 > LIVE_INPUT_MAX_DELAY_S:
+                changed |= not np.array_equal(hands[side], self.hands[side])
+                hands[side] = self.hands[side].copy()
+        return changed
+
+    def filter_targets(self, commands):
+        """Final native boundary: current freshness, state, sweep, then limits."""
+        t, current = self._time(), self._current()
+        arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
+        commands = list(commands)
+        for side in self.mappers:
+            _, status = self._input(side)
+            if not status['available'] or current[side] is None:
+                self._set(side, self.takeover.waiting(t, side, status['reason'] or 'no_current_arm_state'),
+                          master_input=status)
+            elif side in self.decisions:
+                self.decisions[side]['master_input'] = status
+        for command in commands:
+            side = command.side
+            if isinstance(command, ArmCommand) and self.decisions.get(side, {}).get('release', False):
+                sweep = self.mappers[side].sweeps(current[side], np.asarray(command.positions)[None])[0]
+                travel = max(pose_gaps(self.mappers[side], command.positions, current[side])[0].values())
+                capture_ok = self.decisions[side]['state'] != 'capture' or travel <= self.mappers[side].params.sweep_limit_m
+                if sweep['sweep_m'] <= self.mappers[side].params.sweep_limit_m and capture_ok:
+                    arms[side] = list(command.positions)
+                else:
+                    self._hold(side, 'native_sweep')
+            elif isinstance(command, HandCommand):
+                channel = side+'_hand'
+                if channel in self.latest and channel in self.received and (self.clock()-self.received[channel])/1e9 <= LIVE_INPUT_MAX_DELAY_S:
+                    hands[side] = [command.joint_positions[n] for n in G20_JOINT_NAMES]
+        # Limits/certification can consume the remaining freshness budget.
+        # A reverted side changes dual-arm geometry, so check that combination
+        # again. Bound retries; if both checks expire new inputs, hold references.
+        for _ in range(2):
+            release = self._limits(arms, hands)
+            arms, hands = release.arm_q, release.hand_q
+            for side in self.mappers:
+                if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
+                    self._hold(side, 'limit: '+','.join(release.reasons[side]))
+            if not self._expire_targets(t, arms, hands):
+                break
+        else:
+            arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
+        self.last, self.hands = arms, hands
+        output = []
+        for command in commands:
+            if isinstance(command, ArmCommand):
+                # Before first release there is no arm target at all.
+                if self.accepted[command.side] is None:
+                    continue
+                command = replace(command, positions=tuple(arms[command.side]))
+            else:
+                command = replace(command, joint_positions=dict(zip(G20_JOINT_NAMES, hands[command.side])))
+            output.append(command)
+            channel = command.side+('_arm' if isinstance(command, ArmCommand) else '_hand')
+            self.commands[channel] = command
+            held_arm = isinstance(command, ArmCommand) and not self.decisions[command.side]['release']
+            held_hand = isinstance(command, HandCommand) and (channel not in self.latest or
+                (self.clock()-self.received[channel])/1e9 > LIVE_INPUT_MAX_DELAY_S or
+                (release is not None and not release.hand_release[command.side]))
+            if held_arm or held_hand:
+                self.input_commands[channel] = command
+                motion = getattr(self.backend, 'motion', None)
+                if motion is not None:
+                    motion.hold(channel, arms[command.side] if held_arm else hands[command.side])
+        for side in self.mappers:
+            if self.decisions[side]['state'] in ('waiting', 'hold'):
+                self._log(side, native=True)
+        return output
+
+
 class ControlGate:
     """Arm-only protocol hold after candidate generation; hands always pass."""
     def __init__(self, scene, backend, session, limits, takeover):
@@ -323,6 +630,7 @@ class CollectionController:
         self.control_result = None
         self.input_clock_origin_ns = None
         self.live_input = None
+        self.live_pose = False
         self.rtf = None
         self.live_sequences = {}
         self.live_commands = {}
@@ -331,6 +639,7 @@ class CollectionController:
         self.scene = self.task_runtime = self.gate = None
         self.limits = limits
         self.takeover = takeover or FakeTakeover()
+        self.takeover_supplied = takeover is not None
         self.limits_status = dict(enabled=False, reason='limits not loaded')
         self.scene_check = dict(checked=False, reason='initial-state geometry check pending WP5')
         self.hardware = None
@@ -400,6 +709,8 @@ class CollectionController:
         return count
 
     def flush_input_journal(self):
+        if self.live_pose and self.gate is not None:
+            self.gate.flush_events()
         if self.pending_input_journal:
             self.session.record_inputs(self.pending_input_journal)
             self.pending_input_journal.clear()
@@ -410,7 +721,10 @@ class CollectionController:
             if sim_time_s is None:
                 sim_time_s=motion.ticks*.001 if motion is not None else self.observation_time()
             selected,journal=self.live_input.select(events,time.monotonic_ns(),sim_time_s)
-            if motion is not None:
+            if self.gate is not None and self.live_pose:
+                self.gate.receive([e for e in journal if not e.get('realtime_discarded', False)])
+                self.live_sequences.update({e['channel']:e['sequence'] for e in selected})
+            elif motion is not None:
                 motion.schedule_events(selected,self.input_clock_origin_ns)
             else:
                 from dexstation.control.commands import command_from_event
@@ -435,10 +749,19 @@ class CollectionController:
 
     def before_live_step(self,sim_time_s):
         self.consume_events(self.source.drain_events(),sim_time_s)
+        if self.gate is not None and self.live_pose:
+            # IK runs on the collection grid; native freshness/limits still run
+            # at every physics step, including when no new packet arrives.
+            if sim_time_s + 1e-10 >= self.gate._next_map_s:
+                commands = self.gate.filter()
+                self.gate._next_map_s = sim_time_s + 1/self.options.rate_hz
+                self.backend.apply(commands)
+            elif getattr(self.backend, 'motion', None) is None:
+                self.backend.apply([])
 
     def after_live_input(self):
         motion=getattr(self.backend,'motion',None)
-        sequences=motion.input_sequences if motion is not None else self.live_sequences
+        sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else self.live_sequences
         self.live_input.mark_applied(sequences,time.monotonic_ns())
 
     def snapshot_recording_state(self):
@@ -552,6 +875,7 @@ class CollectionController:
         a = self.options
         entry = get_source(a.source)
         capabilities = entry.capabilities
+        self.live_pose = capabilities.teleop_calibration
         success = False
         ticks = 0
         begin = time.monotonic()
@@ -602,13 +926,18 @@ class CollectionController:
                     self.limits_status=dict(enabled=True,reason=None)
                 spec=self.scene.spec
             from dexstation.model.station_math import StationMath
-            # Test doubles without arm geometry use ArmMapper's default zero offsets.
-            no_arm_geometry = all(not hasattr(getattr(spec, s+'_arm', None), 'base_pose')
-                                  for s in ('left', 'right'))
-            mapper = ArmMapper({s: getattr(spec, s+'_arm').home_q for s in ('left', 'right')},
-                startup=a.arm_startup, station_math=StationMath() if profile else None,
-                joint_offset_deg=(None if not capabilities.teleop_calibration or no_arm_geometry else self.scene.calibration['teleop']),
-                margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
+            if capabilities.teleop_calibration:
+                from dexstation.control.takeover import load_takeover
+                mapper = MasterIntentMapper(self.scene, startup=a.arm_startup,
+                    margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
+                if not self.takeover_supplied:
+                    self.takeover = load_takeover(self.scene.takeover_path)
+            else:
+                # Legacy mapper metadata/old raw recording diagnostics only;
+                # replay and task autopilots retain their existing target paths.
+                mapper = ArmMapper({s: getattr(spec, s+'_arm').home_q for s in ('left', 'right')},
+                    startup=a.arm_startup, station_math=StationMath() if profile else None,
+                    margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
             if capabilities.hardware_lease and not a.hardware_lease:
                 self.hardware=HardwareLease()
                 self.hardware.acquire(port=a.port,task=self.scene.task['id'] if self.scene else a.task)
@@ -628,6 +957,8 @@ class CollectionController:
                     physical=dict(workbench=physical, task=replay_episode.task.meta.get('initial_state', {}).get('physical', {}) if replay_episode.task else {})
                 self.backend.restore_motion_state(physical)
                 self.takeover.restore(initial.get('takeover', {}))
+            if getattr(self.source, 'pose_target_replay', False):
+                self.source.row_time_origin_s = self.observation_time()
             hand_bounds = getattr(self.backend, 'teleop_hand_bounds', {})
             if get_backend(a.backend).supports_workers and a.mujoco_workers > 1:
                 self.backend.mj.mju_threadpool(self.backend.data, a.mujoco_workers)
@@ -643,11 +974,19 @@ class CollectionController:
                 self.session.meta['solver_record']={'robots':getattr(self.backend,'solver_record',{}).get('robots',{})}
                 self.task_runtime.backend=self.backend
                 self.task_runtime.on_plugin_error=self.record_plugin_error
-                self.gate=ControlGate(self.scene,self.backend,self.session,self.limits,self.takeover)
+                if capabilities.teleop_calibration:
+                    self.gate = LiveControlGate(self.scene, self.backend, self.session, self.limits,
+                                                self.takeover, source=self.source)
+                else:
+                    self.gate=ControlGate(self.scene,self.backend,self.session,self.limits,self.takeover)
                 if initial and initial.get('released_targets'):self.gate.last=copy.deepcopy(initial['released_targets'])
                 target_method='_apply_targets' if hasattr(self.backend,'_apply_targets') else 'apply'
                 apply_targets=getattr(self.backend,target_method)
-                setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
+                if capabilities.teleop_calibration:
+                    setattr(self.backend, target_method,
+                            lambda commands: apply_targets(self.gate.filter_targets(commands)))
+                else:
+                    setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
             self.session.meta['native_cpu_workers'] = a.mujoco_workers
             motion = getattr(self.backend, 'motion', None)
             self.session.meta['motion_model'] = (dict(motion.metadata(), drives=self.backend.motion_drives)
@@ -708,6 +1047,8 @@ class CollectionController:
                     'wall': time.monotonic,
                 }[capabilities.clock]()
                 commands = self.source.poll(now)
+                if self.live_input is not None and capabilities.teleop_calibration and motion is None:
+                    self.before_live_step(self.observation_time())
                 if self.live_input is None:
                     if motion is not None:self.consume_events(self.source.drain_events())
                     else:self.backend.apply(commands)
@@ -716,7 +1057,8 @@ class CollectionController:
                 self.backend.step(1/a.rate_hz)
                 self.flush_input_journal()
                 motion_state = None if motion is None else motion.status()
-                if motion is not None:commands=list(motion.input_commands.values())
+                if capabilities.teleop_calibration:commands=list(self.gate.input_commands.values())
+                elif motion is not None:commands=list(motion.input_commands.values())
                 elif self.live_input is not None:commands=list(self.live_commands.values())
                 observation=self.backend.observe()
                 if hasattr(self.source,'sense_contacts') and hasattr(self.backend,'contact_force'):
@@ -734,7 +1076,7 @@ class CollectionController:
                 self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
                 self.session.record_runtime_metrics(self.realtime_metrics())
                 self.last_row = self.session.record(observation, commands,
-                    applied_monotonic_ns=applied_ns, input_sequences=motion.input_sequences if motion is not None else
+                    applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                         self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
                     motion_reference=None if motion_state is None else
                         dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference)))

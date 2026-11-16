@@ -141,3 +141,27 @@ await actual.update({task:{id:'empty'}}); // The fixture still returns cells; un
 actual.unmount();assert.equal(sessionControls.children.length,0);assert.equal(gridRoot.children.length,0,'Unmount clears plugin grid panes');
 assert.doesNotMatch(html,/gamepad|autopilot/i);
 console.log('Gamepad plugin cells: actual mounts, values, visibility, frame data, chosen start option and cleanup passed');
+
+// Every pose takeover state mounts with the same operator measurements.
+for (const state of ['waiting','matching','capture','following','hold']) {
+ const pose={state,reason:state==='hold'?'sweep':null,gaps_m:{elbow:.01,wrist:.03,palm:.06},orientation_rad:.2,
+  dwell_progress:.5,master_input:{available:state!=='waiting',reason:'stale_input',age_s:.12},
+  thresholds:{match_position_m:.05,match_orientation_rad:Math.PI/9,match_dwell_s:.5,deviation_budget_m:.1}};
+ render({takeover:{left:pose,right:{...pose,state:'waiting'}}});
+ assert.equal(takeover.children[0].dataset.state,state);
+ assert.match(takeover.textContent,/Elbow 1.0 \/ 5.0 cm/);
+ assert.match(takeover.textContent,/Wrist 3.0 \/ 5.0 cm/);
+ assert.match(takeover.textContent,/Palm 6.0 \/ 5.0 cm/);
+ assert.match(takeover.textContent,/Palm orientation 11.5 \/ 20.0 °/);
+ assert.match(takeover.textContent,/Dwell 50%/);
+ assert.match(takeover.textContent,/age 120 ms/);
+ assert.match(takeover.textContent,/Provisional/);
+ assert.equal(find(takeover.children[0],e=>e.dataset?.worst==='true')[0].dataset.item,'palm');
+ assert.equal(find(takeover.children[0],e=>e.tagName==='METER').length,4);
+ if(state==='hold')assert.match(takeover.textContent,/HOLD: path check failed/);
+ const over=find(takeover.children[0],e=>e.dataset?.over==='true').map(e=>e.dataset.item);
+ assert.deepEqual(over,['palm']);  // 6.0 cm > 5.0 cm tolerance; the others are within
+ const palmMeter=find(find(takeover.children[0],e=>e.dataset?.item==='palm')[0],e=>e.tagName==='METER')[0];
+ assert.equal(palmMeter.max,0.1); assert.equal(palmMeter.high,0.05); assert.equal(palmMeter.optimum,0);
+}
+console.log('Pose takeover DOM: waiting, matching, capture, following, hold; bars, worst item, dwell, freshness and legend passed');

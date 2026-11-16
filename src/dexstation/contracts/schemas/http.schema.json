@@ -714,7 +714,8 @@
                                 "waiting",
                                 "matching",
                                 "following",
-                                "hold"
+                                "hold",
+                                "capture"
                               ]
                             },
                             "release": {
@@ -737,6 +738,102 @@
                                 }
                               ],
                               "description": "Optional reason; null has no error."
+                            },
+                            "gaps_m": {
+                              "type": "object",
+                              "properties": {
+                                "elbow": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "wrist": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "palm": {
+                                  "type": "number",
+                                  "minimum": 0
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "orientation_rad": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "dwell_progress": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "master_input": {
+                              "type": "object",
+                              "properties": {
+                                "available": {
+                                  "type": "boolean"
+                                },
+                                "reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "age_s": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "available",
+                                "reason",
+                                "age_s"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "thresholds": {
+                              "type": "object"
+                            },
+                            "capture_step": {
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            },
+                            "accepted_sweep_m": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "accepted_target_rad": {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 7,
+                              "maxItems": 7
+                            },
+                            "command_gaps_m": {
+                              "type": "object"
+                            },
+                            "mapper": {
+                              "type": "object"
+                            },
+                            "hand_release": {
+                              "type": "boolean"
+                            },
+                            "hand_reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -755,7 +852,8 @@
                                 "waiting",
                                 "matching",
                                 "following",
-                                "hold"
+                                "hold",
+                                "capture"
                               ]
                             },
                             "release": {
@@ -778,6 +876,102 @@
                                 }
                               ],
                               "description": "Optional reason; null has no error."
+                            },
+                            "gaps_m": {
+                              "type": "object",
+                              "properties": {
+                                "elbow": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "wrist": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "palm": {
+                                  "type": "number",
+                                  "minimum": 0
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "orientation_rad": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "dwell_progress": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "master_input": {
+                              "type": "object",
+                              "properties": {
+                                "available": {
+                                  "type": "boolean"
+                                },
+                                "reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "age_s": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "available",
+                                "reason",
+                                "age_s"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "thresholds": {
+                              "type": "object"
+                            },
+                            "capture_step": {
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            },
+                            "accepted_sweep_m": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "accepted_target_rad": {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 7,
+                              "maxItems": 7
+                            },
+                            "command_gaps_m": {
+                              "type": "object"
+                            },
+                            "mapper": {
+                              "type": "object"
+                            },
+                            "hand_release": {
+                              "type": "boolean"
+                            },
+                            "hand_reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -1273,7 +1467,8 @@
                             "waiting",
                             "matching",
                             "following",
-                            "hold"
+                            "hold",
+                            "capture"
                           ]
                         },
                         "release": {
@@ -1296,6 +1491,102 @@
                             }
                           ],
                           "description": "Optional reason; null has no error."
+                        },
+                        "gaps_m": {
+                          "type": "object",
+                          "properties": {
+                            "elbow": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "wrist": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "palm": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "orientation_rad": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "dwell_progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "master_input": {
+                          "type": "object",
+                          "properties": {
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "age_s": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "available",
+                            "reason",
+                            "age_s"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "thresholds": {
+                          "type": "object"
+                        },
+                        "capture_step": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "accepted_sweep_m": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "accepted_target_rad": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 7,
+                          "maxItems": 7
+                        },
+                        "command_gaps_m": {
+                          "type": "object"
+                        },
+                        "mapper": {
+                          "type": "object"
+                        },
+                        "hand_release": {
+                          "type": "boolean"
+                        },
+                        "hand_reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -1314,7 +1605,8 @@
                             "waiting",
                             "matching",
                             "following",
-                            "hold"
+                            "hold",
+                            "capture"
                           ]
                         },
                         "release": {
@@ -1337,6 +1629,102 @@
                             }
                           ],
                           "description": "Optional reason; null has no error."
+                        },
+                        "gaps_m": {
+                          "type": "object",
+                          "properties": {
+                            "elbow": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "wrist": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "palm": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "orientation_rad": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "dwell_progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "master_input": {
+                          "type": "object",
+                          "properties": {
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "age_s": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "available",
+                            "reason",
+                            "age_s"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "thresholds": {
+                          "type": "object"
+                        },
+                        "capture_step": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "accepted_sweep_m": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "accepted_target_rad": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 7,
+                          "maxItems": 7
+                        },
+                        "command_gaps_m": {
+                          "type": "object"
+                        },
+                        "mapper": {
+                          "type": "object"
+                        },
+                        "hand_release": {
+                          "type": "boolean"
+                        },
+                        "hand_reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -1645,5 +2033,5 @@
       "additionalProperties": false
     }
   ],
-  "description": "Illustrative request/response envelopes for all §8.4 endpoints. Paths are concrete examples, not a router schema. Existing write authentication/Origin/client header/remote switch rules still apply. A static module body is a string, not a JSON HTTP response. Status uses task.cell_state only (ruling 1)."
+  "description": "Illustrative request/response envelopes for all \u00a78.4 endpoints. Paths are concrete examples, not a router schema. Existing write authentication/Origin/client header/remote switch rules still apply. A static module body is a string, not a JSON HTTP response. Status uses task.cell_state only (ruling 1)."
 }

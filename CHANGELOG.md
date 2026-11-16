@@ -1,5 +1,7 @@
 # Changelog
 
+- Add live shape-based arm mapping, pose-space matching and certified capture, part-aware rejection, takeover telemetry, and the simulation Arm takeover pane with provisional v2 thresholds.
+
 ## 0.1.0 — initial public release
 
 - Simulation collection runtime, local web console, layered recording, recovery, and stable plugin interfaces.

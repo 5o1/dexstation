@@ -831,3 +831,30 @@ class MasterPoseMapper:
                              None if output_sweep is None else output_sweep['sweep_m'], candidate_sweep['sweep_m'],
                              'none' if output_sweep is None else output_sweep['method'],
                              float(self._tau(candidate, q_now)), branch, hold_reason, tuple(q_now_deg))
+
+
+def pose_gaps(mapper, target_rad, current_rad):
+    pose, elbow, wrist = mapper.frames(np.asarray([target_rad, current_rad]), points=True)
+    points = np.stack((elbow, wrist, pose[:, :3, 3]), axis=1)
+    gaps = dict(zip(('elbow', 'wrist', 'palm'), map(float, np.linalg.norm(points[0]-points[1], axis=1))))
+    orientation = float(np.linalg.norm(rotation_log(pose[0, :3, :3] @ pose[1, :3, :3].T)))
+    return gaps, orientation
+
+
+def capture_step(mapper, current_rad, target_rad):
+    """20 ms at mapper speed, shrinking until both travel and WP12 sweep pass.
+
+    WP12 sweep measures path deviation from endpoint chords. The independent
+    keypoint travel bound also prevents a long straight capture jump.
+    """
+    current = np.asarray(current_rad, float)
+    step = mapper.executed_path(current, np.asarray(target_rad), np.array([.02]))[0]
+    for _ in range(12):
+        gaps, _ = pose_gaps(mapper, step, current)
+        certificate = mapper.sweeps(current, step[None])[0]
+        if (np.all(step >= mapper.lower) and np.all(step <= mapper.upper)
+                and max(gaps.values()) <= mapper.params.sweep_limit_m
+                and certificate['sweep_m'] <= mapper.params.sweep_limit_m):
+            return step, certificate
+        step = current + (step-current)*.5
+    return None, certificate

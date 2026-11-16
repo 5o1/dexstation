@@ -1,11 +1,13 @@
 {
-  "schema": "dexhand-takeover-v1",
+  "schema": "dexhand-takeover-v2",
   "parts": [
     "left_arm",
     "right_arm"
   ],
-  "match_tolerance_deg": null,
-  "match_dwell_s": null,
-  "deviation_budget_deg": null,
-  "on_limit": "hold"
+  "match_position_m": 0.05,
+  "match_orientation_rad": 0.3490658503988659,
+  "match_dwell_s": 0.5,
+  "deviation_budget_m": 0.1,
+  "on_limit": "hold",
+  "provisional": true
 }

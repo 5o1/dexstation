@@ -48,7 +48,7 @@ Each control cycle, per arm:
    - When the feasible set is empty, the arm **stays at its last reachable output**. The reason is `unreachable` (no candidate within `ε_p`, `ε_R`) or `sweep` (reachable only through a path that swings more than `σ_max`). The output reports the reason, the error and the joint at its limit, for example `LEFT WRIST LIMIT`, shown large on screen with audio.
    - **Recovery (user decision A):** following resumes only when a feasible candidate exists from the held state, so a resumed motion also obeys the sweep limit. In practice the operator brings the master back near the held pose. No large catch-up motion is ever made. The operator must see which arm is holding, why, and how far the master is from the held pose: on our workstation as a large on-screen prompt with audio, combined with takeover Matching (if the resumed target is farther than the deviation budget from the held state, the arm goes to Matching instead of jumping); on the original workstation in the bridge's status topic and console log.
    - Replays of logs recorded under the old mapping cannot show recovery: the recorded operator never reacted to a hold. There, a hold often lasts to the end of the log (Nov 5 left arm: all frames). Recovery is validated in closed loop with an operator.
-4. The result then passes through the existing safety layer (WP5 limits: collision and angle; takeover) unchanged.
+4. Live simulation uses pose-space matching and individually certified capture before following. Part-aware workspace limits reject commands and hold; see [Simulation arm takeover](takeover.md) for the state machine, provisional thresholds, and recording semantics.
 
 ## 3. Parameters
 

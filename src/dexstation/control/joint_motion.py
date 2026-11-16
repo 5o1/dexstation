@@ -4,7 +4,7 @@ import copy
 import heapq
 import json
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -149,6 +149,24 @@ class JointMotion:
                 target=np.clip(apply_mimic_joint_positions(command.side,target),*self.bounds(key))
             else:raise TypeError('expected arm or hand command')
             self.requested[key]=target;self.active.add(key)
+
+    def hold(self, channel, positions):
+        """Freeze an active live part at its last accepted native reference.
+
+        Leaving an unreleased request advancing internally would make recovery
+        jump from a reference that the backend never received. Other channels,
+        the shared ramp clock, and replay/autopilot behavior are unaffected.
+        """
+        if channel not in self.active:
+            return
+        arm = channel.endswith('_arm')
+        value = vector(positions, 7 if arm else 21, channel)
+        for name in ('requested', 'reference', 'filtered'):
+            getattr(self, name)[channel] = value.copy()
+        self.velocity[channel] = np.zeros_like(value)
+        command = self.input_commands[channel]
+        self.input_commands[channel] = (replace(command, positions=tuple(value)) if arm else
+            replace(command, joint_positions=dict(zip(G20_JOINT_NAMES, value)), motor_positions=None))
 
     def advance_to(self,time_s):
         if not math.isfinite(time_s) or time_s<self._last_advance-1e-10:raise ValueError('invalid or backwards motion clock')

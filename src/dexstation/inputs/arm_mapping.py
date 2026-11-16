@@ -73,3 +73,34 @@ class ArmMapper:
         return {'version': VERSION, 'startup': self.startup, 'startup_rad': homes,
                 'margin_deg': self.margin, 'max_delta_deg': self.max_delta,
                 'limit_around_initial': self.limit_around_initial}
+
+
+class MasterIntentMapper:
+    """Keep raw master data and calibrated intended joints, never robot targets.
+
+    This adapter does no IK or takeover in the input receiver thread. The live
+    controller must consume raw_master_deg through MasterPoseMapper before apply.
+    """
+    reject_hand_limits = True
+
+    def __init__(self, scene, *, startup='spec', margin_deg=3.):
+        self.startup, self.margin = startup, margin_deg
+        self.homes = {s: list(getattr(scene.spec, s+'_arm').home_q) for s in ('left', 'right')}
+        self.offsets = {s: OFFSETS[s] + np.asarray(scene.calibration['teleop'][s])
+                        for s in ('left', 'right')}
+
+    def command(self, side, raw_deg, stamp):
+        raw = np.asarray(raw_deg, float)
+        if raw.shape != (7,) or not np.isfinite(raw).all() or not np.isfinite(stamp):
+            raise ValueError('master input requires seven finite degrees and a finite stamp')
+        return ArmCommand(side, tuple(np.radians(raw+self.offsets[side])), float(stamp), tuple(raw))
+
+    def metadata(self):
+        from dataclasses import asdict
+        from dexstation.inputs.master_mapping import MappingParams
+        return dict(version=VERSION, startup=self.startup,
+                    startup_rad={s: None if self.startup == 'first_command' else q for s, q in self.homes.items()},
+                    margin_deg=self.margin, max_delta_deg=60., limit_around_initial=self.startup != 'none',
+                    pose_mapping=dict(algorithm='MasterPoseMapper', parameters=asdict(MappingParams()),
+                        q_now='current arm joints', positions='unclipped calibrated intent before the live gate',
+                        legacy_fields='version/startup/startup_rad/margin_deg/max_delta_deg/limit_around_initial are compatibility metadata only'))
