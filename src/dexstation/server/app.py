@@ -1,5 +1,6 @@
 """Loopback collection desk; owns simulation and registered read-only inputs."""
 import asyncio
+from copy import deepcopy
 import json
 import math
 import multiprocessing as mp
@@ -422,6 +423,8 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     services = services or (manager.services if manager is not None else configured_services())
     can_system = can_system or services.can_system
     startup_code = code_provenance(repository_root())
+    if services.code_provenance is not None:
+        startup_code['private'] = deepcopy(services.code_provenance())
     if manager is not None and manager.services is not services:
         if manager.input_chain_factory == manager.services.input_chain_factory:
             manager.input_chain_factory = services.input_chain_factory
