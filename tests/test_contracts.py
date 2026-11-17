@@ -75,7 +75,7 @@ BAD_CASES = [
     ('ar5_08_g20_bench_bimanual', ('robots', 'left_arm', 'joint_names'), 'type'),
     ('empty', ('id',), 'missing'), ('empty', ('objects',), 'type'),
     ('limits', ('angular',), 'missing'), ('limits', ('angular', 'elevation', 'max_up_deg'), 'type'),
-    ('takeover', ('parts',), 'missing'), ('takeover', ('match_dwell_s',), 'type'),
+    ('takeover', ('parts',), 'missing'), ('takeover', ('schema',), 'type'),
     ('calibration_teleop', ('arm_base_links',), 'missing'),
     ('calibration_teleop', ('reference_base_orientation_wxyz', 'left'), 'type'),
     ('calibration_real_robot', ('hand_motor_reverse',), 'missing'),

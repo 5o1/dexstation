@@ -1,107 +1,106 @@
 # Simulation arm takeover
 
-Live sources with `teleop_calibration` (`ros2` and `udp`) use
-`MasterPoseMapper` with the bench `MappingParams`. Every solve receives the
-backend's current arm joints as `q_now`; applied drive references are not
-feedback. The receiver preserves unclipped calibrated intent and raw master
-angles. It does no IK, startup limiting, or arm release.
+By owner decision, the live workstation has no sweep, straight-line deviation,
+executed-path, or per-step travel check. Its motion safety constraints are the
+configured collision and angle checks at the target pose: workspace limits and
+model limits. Mapping still requires a reachable target. WP11 input validity
+and freshness rules remain unchanged.
 
-Each arm independently follows this protocol:
+Live sources with `teleop_calibration` (`ros2` and `udp`) construct
+`MasterPoseMapper` with the explicit `LIVE_MAPPING_PARAMS` configuration in
+`inputs/master_mapping.py`: `MappingParams(sweep_enabled=False)`. Live mapping
+metadata records that same configuration. `MappingParams().sweep_enabled`
+remains `True` for other callers. Solver objectives, numerical parameters,
+joint margins, and the default sweep algorithm are unchanged.
 
-| State | Entry/recovery | New arm targets |
+Disabled sweep means no certificate or path calculation, including full,
+exact, warm, and unreachable/held-output cases. The mapper reports uncomputed
+sweep measurements as `None`, with method `disabled` when an output exists.
+It does not simulate a passing measurement or substitute an unlimited numeric
+threshold. The remaining joint-speed/time terms rank candidates analytically;
+they do not evaluate an executed path or constrain target travel.
+
+Each arm independently follows this table:
+
+| State | Source | What the backend receives |
 |---|---|---|
-| waiting | No valid fresh master input or no current arm joints | None |
-| matching | Compare intended pose with current FK; all gaps must remain within tolerance for the dwell | None |
-| capture | Matching dwell completes | Individually certified steps toward the mapped candidate |
-| following | Remaining candidate keypoint distances are within the sweep limit and the full candidate passes WP12 | Certified mapped targets |
-| hold | Limit/unreachable rejection, sweep rejection during following, capture rejection, or following deviation budget | None; the next healthy cycle starts matching again |
+| waiting | No fresh valid master input, or no commanded reference | Exact hold of the last accepted target; before the first acceptance, no new arm command |
+| following | Mapping accepts the frame and configured target limits pass | The full mapped output, without a partial step |
+| hold | Mapping reports `unreachable`, rejection has an active joint `limit`, or configured target `workspace_limit` / `arm_model_limit` checks reject | Exact hold of the last accepted target; before the first acceptance, no new arm command |
 
-Waiting, matching, and hold retain the last accepted native reference. Before
-first release they send no arm target. Simulation reset still uses the
-workbench initial state. Hands do not wait for arm alignment; limits may hold an
-affected hand. Live joint-radian UDP hand commands outside their limits are
-rejected before normalization. Motion-model and backend bounds are checked
-before live targets can reach their existing normalization code. Missing limits
-prevent live release.
+The first healthy frame follows immediately, even for a far startup target.
+Recovery follows on the next accepted frame. An unreachable result with active
+joint limits is displayed as `limit`; the original mapper reason remains in
+status. Hands follow immediately subject to their existing part-aware limits.
+Missing configured limits still prevent release. Collision/angle checks examine
+target configurations and existing hold combinations, not interpolated poses.
 
-The matching measurements are elbow, wrist-center, and palm distances in meters,
-and palm orientation distance in radians. Both poses use the mapper's arm-base
-FK. Joint-angle equality is irrelevant: equivalent joint configurations can
-match. The following deviation budget uses the intended keypoint gaps against
-current FK. Capture completion uses candidate keypoint gaps.
+## Commanded reference
 
-## Provisional bench parameters
+The mapper receives the last arm target accepted at native apply as `q_now`.
+Before the first acceptance, the reference is the target the backend holds
+(`applied_reference` when present, otherwise the workbench initial pose).
+Measured joints never supply `q_now` and never change state or commands, even
+if missing. They remain informational status and recording data.
 
-`takeover.json` uses `dexhand-takeover-v2` and explicitly marks these values
-`provisional: true`:
+The controller solves on the collection grid. Pending outputs are committed
+only after native input validity and configured target limits pass. Native
+apply sends the full mapped output and freezes the hidden arm motion state at
+that target; an intermediate arm target is never substituted. Hands retain
+their native motion model. Replay and `ik_autopilot` retain their existing
+`ControlGate`, `FakeTakeover`, and motion paths.
 
-| Key | Value |
-|---|---|
-| `match_position_m` | 0.05 |
-| `match_orientation_rad` | 0.3490658503988659 (20 degrees) |
-| `match_dwell_s` | 0.5 |
-| `deviation_budget_m` | 0.10 |
+The latest input must be valid and within the existing 100 ms receipt-age
+limit, including after a solve and after native limit checks. Source
+availability and publisher checks still apply. A solve cannot renew receipt
+time. Limits reject rather than clip.
 
-These thresholds need operator data before being finalized. A v1 file produces
-an error naming all four new keys; degree thresholds are never converted
-silently. Snapshot parameters must match when restoring the pure state machine.
-No other format or snapshot version changes.
+## Profile and identity
 
-WP12's `sweep_limit_m = 0.02` bounds deviation of the executed path from its
-endpoint chords. Capture also bounds each keypoint's endpoint travel to 2 cm.
-A nominal 20 ms step at the mapper's existing 40 degrees/second speed is shrunk
-until both bounds and joint ranges pass. Failure holds the arm. A far but
-pose-reachable first candidate whose full sweep fails remains matching, with
-visible gaps; it cannot silently become an arm command.
+`takeover.json` remains the threshold-free `dexhand-takeover-v3` file with only
+`schema` and `parts: ["left_arm", "right_arm"]`. V1/v2 profiles require explicit
+replacement and are never converted silently. The sweep option belongs to the
+live mapping configuration, so disabling it changes no bench data or digest
+relative to WP10b-1. The original takeover-only digest derivation and unchanged
+R0 fixtures remain valid. Snapshot structure/version and parameters are
+unchanged from WP10b-1. Legacy offline consumers retain `MATCHING` and the fake;
+live arms emit only waiting, following, and hold.
 
-The controller solves on the collection grid and retains the existing native
-motion model. At every native apply it rechecks input age/availability, current
-joint availability, the certificate, and part-aware `check`/`decide_release`
-limits. A rejected native reference holds at the preceding reference and freezes that
-part's internal motion-model request/filter state, so recovery cannot inherit
-a reference that was never applied. The
-100 ms latest-input timeout and ROS source validity/publisher checks still apply.
-A solve cannot renew its input receipt time.
+## Status, recordings, and pane
 
-## Status and recordings
+Per-arm status and recorded decisions retain `state`, `release`,
+`deviation_deg` (empty for live mapping), `reason`, `master_input`
+(`available`, `reason`, `age_s`), `mapper`, optional `accepted_target_rad`,
+`hand_release`, `hand_reasons`, `reference_rad`, `measured_rad`,
+`measured_gaps_m`, `measured_orientation_rad`, and `limit_details`.
 
-The existing `takeover.left/right` API objects retain `state`, `release`,
-`deviation_deg` (empty for pose takeover), and `reason`. Additions are `gaps_m`,
-`orientation_rad`, `dwell_progress`, `master_input` (`available`, `reason`,
-`age_s`), `thresholds`, `command_gaps_m`, `mapper`, `accepted_sweep_m`, optional
-`accepted_target_rad`, `capture_step`, `hand_release`, and `hand_reasons`.
-`capture_step` records `from_rad`, `target_rad`, `sweep_m`, and
-`keypoint_travel_m`. Null capture data means no accepted capture step this cycle.
+Relative to WP10b-1, removed per-arm keys are `gaps_m`, `orientation_rad`,
+`command_gaps_m`, `thresholds` (including its `sweep_limit_m` child), and
+`accepted_sweep_m`. Removed mapper children are `candidate_sweep_m` and
+`sweep_limit_m`. Added mapper child: `sweep_enabled`, false in live decisions.
+Live session metadata adds
+`arm_mapping.pose_mapping.parameters.sweep_enabled`, also false. There are no
+other added or removed recorded keys for this ruling. The standalone mapper's
+existing `sweep_m` and `candidate_sweep_m` result fields and sweep cost terms
+are `None` when disabled, not recorded as live sweep telemetry.
 
-Workbench `takeover`/`limit` events retain their channel and existing payload
-keys. Their decision gains the same fields; the payload adds `sim_time_s` and
-`native_reference`. Collection-grid decisions record changing gaps and capture
-steps. Native waiting/hold transitions are recorded immediately. The session
-control journal mirrors these events. Writes are queued until outside the native
-input/apply boundary. Hand rejection is identified separately.
-No episode files, row columns, or existing payload keys are removed.
+Retained mapper diagnostics include reachability, original hold reason,
+candidate/best-hand residuals, active joint limits and margin, solve reference,
+candidate/output joints, and solver certificate. `limit_details` retains
+active joint boundaries/margins and optional existing workspace/model rejection
+details. Solver residuals describe reachability error, not master-to-reference
+alignment. The takeover `update` API now accepts only a mapping result; the
+unused pose-decision type is removed. The legacy fake signature is unchanged.
 
-Live `arm_mapping` metadata retains its legacy fields for readers and adds
-`pose_mapping`, naming the active algorithm, parameters, feedback source, and
-intent semantics. Its legacy startup/limit/version fields are compatibility
-metadata and do not control live arms. Input journal commands remain pre-gate
-conversions; their existing `clamp_flags` field is null for live pose intents; live positions describe unclipped calibrated intent. Robot command
-rows contain released mapped targets (or the held reference), and existing
-`motion_reference` telemetry describes native references. State snapshots add a
-per-arm reason and contain v2 takeover parameters in the existing fields.
+Earlier WP10b removals remain: `dwell_progress`, `capture_step`, all alignment
+thresholds, and snapshot arm key `aligned_since`. No episode row column or
+format changes. Workbench event channels and payload structure remain `side`,
+`decision`, `report`, `sim_time_s`, and `native_reference`. Input journals remain
+pre-gate intents. Pose recordings replay through the existing slave-target row
+path and restored simulation clock.
 
-Replay and `ik_autopilot` keep `FakeTakeover` and their target paths. New pose
-recordings replay through the existing slave-target row path, so pre-gate master
-intents cannot be mistaken for executable arm commands. This is collection-grid
-target replay, not a claim of bitwise native-physics reproduction. The row time grid is offset by the restored simulation clock. Older replay
-journals retain their existing scheduling. `ArmMapper` remains for legacy
-recording metadata/offline raw-master diagnostics and the isolated synthetic
-ROS transport regression (`inputs/ros2_probe.py`); the simulation controller's
-live path never constructs it. The standalone `scripts/limits_replay.py` harness
-still supplies joint vectors and cannot run the v2 pose protocol without a
-pose-aware adapter; its old v1 configuration is explicitly refused.
-
-The `arm_takeover` pane displays the five states in gray/yellow/blue/green/red,
-large hold reasons, distance/tolerance bars in centimeters, orientation in
-degrees, the worst normalized gap, dwell progress, input status/age, and a small
-provisional legend. Existing audio cues announce state/reason changes.
+The pane shows large state/reason text, target limit/collision details, master
+input status and age, and residuals for unreachable/limit holds. Existing
+transition audio remains. Measured-versus-commanded information stays small and
+neutral. There is no sweep pass/fail bar, intended-pose gap/orientation guidance,
+alignment highlighting, travel marker, or advisory prose.

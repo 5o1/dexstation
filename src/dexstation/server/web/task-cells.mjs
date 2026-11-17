@@ -173,24 +173,16 @@ export function configureTaskSelection(select, config) {
 export function takeoverPrompt(side, decision) {
  if (!decision) return '';
  const label = side === 'left' ? 'Left' : 'Right';
- if (decision.state === 'capture') return `${label} arm capture`;
  if (decision.state === 'following') return `${label} arm following`;
- if (decision.state === 'waiting') return `${label} arm waiting for input`;
- if (decision.state === 'hold') return `${label} arm HOLD${decision.reason ? ': '+(HOLD_REASONS[decision.reason] || decision.reason) : ''}`;
+ if (decision.state === 'waiting') return `${label} arm waiting${decision.reason ? ': '+decision.reason : ' for input'}`;
+ if (decision.state === 'hold') return `${label} arm HOLD${decision.reason ? ': '+decision.reason : ''}`;
+ // Legacy replay/offline statuses keep their existing prompt and audio cue.
  if (decision.state === 'matching') {
-  if (decision.gaps_m) return `${label} arm matching`;
   const deviations = (decision.deviation_deg || []).map((value, index) => `J${index+1} ${value >= 0 ? '+' : ''}${Number(value).toFixed(1)}°`);
   return `Match ${label.toUpperCase()} ARM${deviations.length ? ': '+deviations.join(', ') : ''}`;
  }
  return `${label} arm ${decision.state}`;
 }
-
-const HOLD_REASONS = {
- deviation_budget: 'gap over budget',
- sweep: 'path check failed',
- 'limit/unreachable': 'limit or unreachable',
- input_not_fresh: 'no fresh master input',
-};
 
 export function takeoverView(root, {speak = () => {}} = {}) {
  let previous = {};
@@ -201,36 +193,28 @@ export function takeoverView(root, {speak = () => {}} = {}) {
    if (!text) continue;
    const doc = root.ownerDocument, node = doc.createElement('div');
    node.dataset.state = decision.state;node.dataset.side = side;node.className = 'takeover-arm';
+   const line = (text, className = '') => {
+    const row = doc.createElement('div');row.className = className;row.textContent = text;node.append(row);return row;
+   };
    const title = doc.createElement('strong');title.textContent = text;node.append(title);
-   const threshold = decision.thresholds || {};
-   const position = threshold.match_position_m ?? .05, orientation = threshold.match_orientation_rad ?? Math.PI/9;
-   const items = ['elbow','wrist','palm'].map(key => ({key,value:decision.gaps_m?.[key],limit:position,scale:100,unit:'cm'}));
-   items.push({key:'orientation',value:decision.orientation_rad,limit:orientation,scale:180/Math.PI,unit:'°'});
-   const measured = items.filter(item => Number.isFinite(item.value));
-   const worst = measured.reduce((a,b) => !a || b.value/b.limit > a.value/a.limit ? b : a, null);
-   for (const item of measured) {
-    const row = doc.createElement('label');row.dataset.item = item.key;row.dataset.worst = String(item === worst);
-    row.dataset.over = String(item.value > item.limit);
-    row.textContent = `${item.key === 'orientation' ? 'Palm orientation' : item.key[0].toUpperCase()+item.key.slice(1)} ${(item.value*item.scale).toFixed(1)} / ${(item.limit*item.scale).toFixed(1)} ${item.unit} `;
-    // Scale to twice the tolerance so an over-tolerance gap stays visible; the
-    // meter turns red above the tolerance (optimum 0, low = high = tolerance).
-    const bar = doc.createElement('meter');bar.min = 0;bar.max = 2*item.limit;bar.low = item.limit;bar.high = item.limit;bar.optimum = 0;bar.value = Math.min(item.value, 2*item.limit);
-    bar.setAttribute?.('aria-label',item.key+' gap');row.append(bar);node.append(row);
+   const mapper = decision.mapper || {};
+   const errors = mapper.candidate_errors;
+   if (errors && decision.state === 'hold' && ['unreachable','limit'].includes(decision.reason)) line(`Candidate residual: palm ${(errors.position_m*100).toFixed(2)} cm · orientation ${(errors.orientation_rad*180/Math.PI).toFixed(2)}° · elbow ${(errors.elbow_m*100).toFixed(2)} cm`, 'takeover-detail');
+   for (const joint of decision.limit_details?.joints || []) {
+    line(`${joint.joint} ${joint.bound} ${joint.boundary_deg.toFixed(1)}° · margin ${joint.margin_deg.toFixed(1)}°`, 'takeover-detail');
    }
-   if (decision.dwell_progress != null) {
-    const dwell = doc.createElement('label');dwell.textContent = `Dwell ${Math.round(decision.dwell_progress*100)}% `;
-    const progress = doc.createElement('progress');progress.max = 1;progress.value = decision.dwell_progress;
-    dwell.append(progress);node.append(dwell);
-   }
+   const workspace = decision.limit_details?.workspace;
+   for (const item of workspace?.angular || []) line(`${item.joint}: ${item.reason} · azimuth ${item.azimuth_deg.toFixed(1)}° · elevation ${item.elevation_deg.toFixed(1)}°`, 'takeover-detail');
+   for (const item of workspace?.spatial || []) line(`${item.link} · ${item.obstacle} · ${(item.distance_m*100).toFixed(1)} cm`, 'takeover-detail');
+   for (const reason of decision.limit_details?.reasons || []) line(reason, 'takeover-detail');
+   for (const item of decision.limit_details?.model || []) line(`${item.joint} ${item.value_deg.toFixed(1)}° · range ${item.lower_deg.toFixed(1)} to ${item.upper_deg.toFixed(1)}°`, 'takeover-detail');
    if (decision.master_input) {
-    const input = doc.createElement('div'), master = decision.master_input;
-    input.className = 'takeover-input';input.textContent = `Master ${master.available ? 'ready' : master.reason || 'waiting'} · age ${master.age_s == null ? '—' : (master.age_s*1000).toFixed(0)+' ms'}`;
-    node.append(input);
+    const master = decision.master_input;
+    line(`Master ${master.available ? 'ready' : master.reason || 'waiting'} · age ${master.age_s == null ? '—' : (master.age_s*1000).toFixed(0)+' ms'}`, 'takeover-input');
    }
-   if (decision.thresholds) {
-    const legend = doc.createElement('small');legend.textContent = `Provisional: ${(position*100).toFixed(0)} cm · ${(orientation*180/Math.PI).toFixed(0)}° · ${threshold.match_dwell_s} s · budget ${(threshold.deviation_budget_m*100).toFixed(0)} cm`;
-    node.append(legend);
-   }
+   const measured = decision.measured_gaps_m;
+   if (measured) line(`Measured → reference: elbow ${(measured.elbow*100).toFixed(1)} · wrist ${(measured.wrist*100).toFixed(1)} · palm ${(measured.palm*100).toFixed(1)} cm · orientation ${(decision.measured_orientation_rad*180/Math.PI).toFixed(1)}°`, 'takeover-measured');
+   else line('Measured → reference: unavailable', 'takeover-measured');
    nodes.push(node);
    const key = `${decision.state}:${decision.reason || ''}`;
    if (previous[side] !== key) cues.push(decision.state === 'matching' ? `Match ${side} arm` : text);

@@ -97,10 +97,10 @@ class MasterIntentMapper:
 
     def metadata(self):
         from dataclasses import asdict
-        from dexstation.inputs.master_mapping import MappingParams
+        from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS
         return dict(version=VERSION, startup=self.startup,
                     startup_rad={s: None if self.startup == 'first_command' else q for s, q in self.homes.items()},
                     margin_deg=self.margin, max_delta_deg=60., limit_around_initial=self.startup != 'none',
-                    pose_mapping=dict(algorithm='MasterPoseMapper', parameters=asdict(MappingParams()),
-                        q_now='current arm joints', positions='unclipped calibrated intent before the live gate',
+                    pose_mapping=dict(algorithm='MasterPoseMapper', parameters=asdict(LIVE_MAPPING_PARAMS),
+                        q_now='last accepted commanded arm target; initially the held backend target', positions='unclipped calibrated intent before the live gate',
                         legacy_fields='version/startup/startup_rad/margin_deg/max_delta_deg/limit_around_initial are compatibility metadata only'))

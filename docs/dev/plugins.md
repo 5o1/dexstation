@@ -38,7 +38,7 @@ registration order. The original built-in orders are preserved.
 
 - `clock`: `wall` (monotonic time) or `simulation` (last observed simulation time).
 - `hardware_lease`: acquire the session lease before calling the factory.
-- `teleop_calibration`: use the scene's teleop offsets with `MasterPoseMapper`, current arm feedback, and pose-space takeover in the simulation controller.
+- `teleop_calibration`: use the scene's teleop offsets with `MasterPoseMapper` with sweep disabled, commanded arm references, and target collision/angle acceptance display in the simulation controller.
 - `motion_profile`: the profile selected by `auto`, normally `legacy` or `station`.
 - `real_robot_mirror`: wrap the source in the existing calibrated mirror switch.
 - `task_declared`: require the source ID in the task's `sources` list.

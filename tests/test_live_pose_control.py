@@ -1,4 +1,4 @@
-"""Scripted master, current-joint feedback, real WP12 FK, and fake physics."""
+"""Scripted master, commanded references, real WP12 FK, and fake physics."""
 from dataclasses import asdict
 import io
 import json
@@ -12,12 +12,11 @@ from dexstation.contracts.limits import LimitReport, AngularViolation
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.control.takeover import ArmTakeover
 from dexstation.inputs.arm_mapping import MasterIntentMapper
-from dexstation.inputs.master_mapping import MasterPoseMapper, MappingParams, capture_step, pose_gaps
+from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS, MasterPoseMapper
 from dexstation.runtime.controller import LiveControlGate
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS
 
-PARAMS=dict(match_position_m=.05,match_orientation_rad=np.radians(20),match_dwell_s=.5,
-            deviation_budget_m=.1,provisional=True)
+PARAMS=dict(schema='dexhand-takeover-v3',parts=['left_arm','right_arm'])
 
 
 @pytest.fixture
@@ -52,7 +51,7 @@ def rig(scene):
     backend=FakeBackend();backend.applied_reference={}
     session=N(control_log=io.StringIO(),writer=None)
     clock=[0]
-    mappers={s:MasterPoseMapper(scene,s) for s in ('left','right')}
+    mappers={s:MasterPoseMapper(scene,s,LIVE_MAPPING_PARAMS) for s in ('left','right')}
     gate=LiveControlGate(scene,backend,session,Limits(),ArmTakeover(PARAMS),
                          mappers=mappers,clock=lambda:clock[0])
     return N(scene=scene,backend=backend,session=session,clock=clock,gate=gate,mappers=mappers,
@@ -69,51 +68,42 @@ def feed(rig, q, *, side='left', t=0.):
     return command
 
 
-def test_scripted_matching_capture_following_and_immediate_hands(rig):
+def test_scripted_first_frame_following_and_immediate_hands(rig):
     hand=HandCommand('left',dict.fromkeys(G20_JOINT_NAMES,.2),0.)
     rig.gate.receive([dict(channel='left_hand',error=None,converted_command=asdict(hand),received_monotonic_ns=0)])
     feed(rig,[0.]*7)
     commands=rig.gate.filter()
-    assert commands==[hand] and rig.gate.decisions['left']['state']=='matching'
-    assert rig.gate.decisions['right']['state']=='waiting'
-    feed(rig,[0.]*7,t=.51)
-    commands=rig.gate.filter()
-    assert rig.gate.decisions['left']['state']=='capture'
-    assert any(isinstance(c,ArmCommand) for c in commands)
-    feed(rig,[0.]*7,t=.52)
-    commands=rig.gate.filter()
+    assert hand in commands and any(isinstance(c,ArmCommand) for c in commands)
     assert rig.gate.decisions['left']['state']=='following'
+    assert rig.gate.decisions['right']['state']=='waiting'
     rig.backend.apply(rig.gate.filter_targets(commands))
     assert rig.backend.commands[0].positions==pytest.approx([0.]*7)
     rig.gate.flush_events()
-    assert 'capture_step' in rig.session.control_log.getvalue()
-    # API decision is strict JSON, with measured units and provisional thresholds.
+    assert 'capture_step' not in rig.session.control_log.getvalue()
     assert json.loads(json.dumps(rig.gate.decisions,allow_nan=False))['left']['master_input']['available']
 
 
-def test_current_feedback_not_applied_reference_is_q_now(rig,monkeypatch):
+def test_held_reference_initializes_q_now_and_measured_joints_are_information(rig,monkeypatch):
     q=np.array([.04,0,0,0,0,0,0]);rig.backend._observation.robot.arm_q[0]=q
-    rig.backend.applied_reference['left_arm']=[1.]*7
-    feed(rig,q)
+    feed(rig,[0.]*7)
     original=rig.mappers['left'].command;seen=[]
     def command(raw,previous,current):
         seen.append(current.copy());return original(raw,previous,current)
     monkeypatch.setattr(rig.mappers['left'],'command',command)
-    assert rig.gate.filter()==[]
-    assert seen[0]==pytest.approx(np.degrees(q))
-    assert max(rig.gate.decisions['left']['gaps_m'].values())<1e-12
-
-
-def test_far_start_exposes_matching_gaps_even_when_full_sweep_rejected(rig):
-    # Real synthetic FK/solver reproduction: about 20 cm swept deviation.
-    feed(rig,np.array([1.,.6,-.8,.5,.2,-.4,.3])*1.5)
-    assert rig.gate.filter()==[]
+    assert rig.gate.filter()
+    assert seen[0]==pytest.approx([0.]*7)
     decision=rig.gate.decisions['left']
-    assert decision['state']=='matching' and not decision['release']
-    assert .17 <= decision['mapper']['candidate_sweep_m'] <= .22
-    assert decision['mapper']['hold_reason']=='sweep'
-    assert max(decision['gaps_m'].values())>.05
-    assert rig.gate.filter_targets([ArmCommand('left',(1.,)*7,0.)])==[]
+    assert decision['measured_gaps_m']['palm']>.03
+    assert decision['measured_rad']==pytest.approx(q)
+
+
+def test_far_start_follows_on_the_first_healthy_frame(rig):
+    feed(rig,np.array([1.,.6,-.8,.5,.2,-.4,.3])*1.5)
+    commands=rig.gate.filter()
+    decision=rig.gate.decisions['left']
+    assert decision['state']=='following' and decision['release']
+    assert decision['reason'] is None and decision['mapper']['sweep_enabled'] is False
+    assert rig.gate.filter_targets(commands)[0].positions==commands[0].positions
 
 
 def test_limits_reject_arm_and_hold_without_clipping(rig):
@@ -127,7 +117,7 @@ def test_limits_reject_arm_and_hold_without_clipping(rig):
     assert rig.gate.last['left']==[0.]*7
     rig.gate.limits.reject_arm=False
     feed(rig,[0.]*7,t=.54);rig.gate.filter()
-    assert rig.gate.decisions['left']['state']=='matching'
+    assert rig.gate.decisions['left']['state']=='following'
 
 
 def test_hands_hold_on_finger_limit_without_blocking_other_hand(rig):
@@ -154,34 +144,18 @@ def test_stale_during_solver_or_native_step_returns_waiting(rig,monkeypatch):
     assert rig.gate.decisions['left']['state']=='waiting'
 
 
-def test_missing_current_state_and_invalid_master_wait(rig):
+def test_missing_measurement_does_not_block_but_missing_reference_and_input_wait(rig):
     feed(rig,[0.]*7)
     rig.backend._observation.robot.arm_q[0,0]=np.nan
+    assert rig.gate.filter()
+    assert rig.gate.decisions['left']['measured_rad'] is None
+    rig.gate.last['left']=None
     assert rig.gate.filter()==[]
-    assert rig.gate.decisions['left']['reason']=='no_current_arm_state'
-    rig.backend._observation.robot.arm_q[0,0]=0.
+    assert rig.gate.decisions['left']['reason']=='no_commanded_reference'
+    rig.gate.last['left']=[0.]*7
     rig.gate.receive([dict(channel='left_arm',error='invalid',converted_command=None)])
     assert rig.gate.filter()==[]
     assert rig.gate.decisions['left']['state']=='waiting'
-
-
-def test_capture_step_bound_and_failed_certificate(rig,monkeypatch):
-    mapper=rig.mappers['left'];current=np.zeros(7);target=np.ones(7)
-    step,certificate=capture_step(mapper,current,target)
-    assert step is not None
-    assert max(pose_gaps(mapper,step,current)[0].values())<=mapper.params.sweep_limit_m
-    assert certificate['sweep_m']<=mapper.params.sweep_limit_m
-    monkeypatch.setattr(mapper,'sweeps',lambda *args:[dict(sweep_m=.021)])
-    step,_=capture_step(mapper,current,target)
-    assert step is None, 'No capture command may bypass the WP12 2 cm certificate'
-
-
-def test_capture_limits_endpoint_travel_even_for_straight_path(rig,monkeypatch):
-    mapper=rig.mappers['left']
-    monkeypatch.setattr(mapper,'executed_path',lambda current,target,times:np.array([target]))
-    monkeypatch.setattr(mapper,'sweeps',lambda *args:[dict(sweep_m=0.)])
-    step,_=capture_step(mapper,np.zeros(7),np.array([1.,0,0,0,0,0,0]))
-    assert max(pose_gaps(mapper,step,np.zeros(7))[0].values())<=.02
 
 
 @pytest.mark.parametrize('source_kind',['ros2','udp'])
@@ -233,7 +207,7 @@ def test_controller_run_with_scripted_master_and_native_motion(scene,tmp_path,mo
         health=InputHealth(lambda:clock[0])
         def poll(self,now):return []
         def drain_events(self):
-            # Far start becomes aligned after 0.2 s; no arm may be sent early.
+            # Both the far start and the later nearby target are valid immediately.
             q=[.8,.6,-.8,.5,.2,-.4,.3] if clock[0]<.2 else [.02,0,0,0,0,0,0]
             raw=np.degrees(q)-np.array([90.,90.,-90.,0,0,0,0])
             c=intent.command('left',raw,clock[0]);self.received_packets+=1
@@ -251,26 +225,25 @@ def test_controller_run_with_scripted_master_and_native_motion(scene,tmp_path,mo
     result=controller.run()
     assert result['ticks']==30 and trace
     changed=[row for row in trace if max(abs(q) for q in row[2])>0]
-    assert changed and all(state in ('capture','following') for _,state,_ in changed)
-    assert min(t for t,_,_ in trace)>=.7
+    assert changed and all(state=='following' for _,state,_ in changed)
+    assert min(t for t,_,_ in trace)==0.
     assert controller.gate.decisions['left']['state']=='following'
     assert controller.gate.decisions['right']['state']=='waiting'
-    assert controller.status()['takeover']['left']['gaps_m']['palm']<=.05
+    assert controller.status()['takeover']['left']['mapper']['sweep_enabled'] is False
     logged=[json.loads(line) for line in (tmp_path/'out/events.jsonl').read_text().splitlines()]
-    assert any(row.get('decision',{}).get('state')=='matching' and max(row['decision']['gaps_m'].values())>.05 for row in logged)
+    assert any(row.get('decision',{}).get('state')=='following' for row in logged)
+    assert not any(row.get('decision',{}).get('reason')=='sweep' for row in logged)
 
 
-def test_pose_match_accepts_equivalent_pose_despite_full_turn_joint_difference(rig):
+def test_equivalent_pose_follows_despite_full_turn_joint_difference(rig):
     # A full turn is an FK identity; master joint equality must not gate matching.
     target=np.array([0.,0,0,0,0,0,2*np.pi])
     feed(rig,target)
     rig.gate.filter()
     decision=rig.gate.decisions['left']
-    assert max(decision['gaps_m'].values())<1e-12
-    assert decision['orientation_rad']<1e-12
     feed(rig,target,t=.51)
     rig.gate.filter()
-    assert rig.gate.decisions['left']['state']=='capture'
+    assert rig.gate.decisions['left']['state']=='following'
 
 
 def test_live_hand_limits_reject_before_legacy_normalizer_clips(rig):
@@ -289,14 +262,14 @@ def test_live_hand_limits_reject_before_legacy_normalizer_clips(rig):
     assert rig.gate.decisions['left']['hand_reasons']==['hand_model_limit']
 
 
-def test_arms_independent_with_one_far_master(rig):
+def test_both_arms_follow_with_one_far_master(rig):
     for t in (0.,.51,.52):
         feed(rig,[1.,.6,-.8,.5,.2,-.4,.3],t=t)
         feed(rig,[0.]*7,side='right',t=t)
         output=rig.gate.filter()
-    assert rig.gate.decisions['left']['state']=='matching'
+    assert rig.gate.decisions['left']['state']=='following'
     assert rig.gate.decisions['right']['state']=='following'
-    assert [c.side for c in output]==['right']
+    assert [c.side for c in output]==['left','right']
 
 
 def test_new_pose_recording_replays_slave_rows_without_master_intents(monkeypatch,tmp_path):
@@ -315,7 +288,7 @@ def test_live_missing_limits_never_releases_arms_or_hands(rig):
     for t in (0.,.51,.52):
         feed(rig,[0.]*7,t=t)
         assert rig.gate.filter()==[]
-    assert rig.gate.decisions['left']['state']=='matching'
+    assert rig.gate.decisions['left']['state']=='hold'
     assert rig.gate.decisions['left']['hand_release'] is False
     assert rig.gate.last['left']==[0.]*7
     rig.gate.filter_targets([])
@@ -339,6 +312,7 @@ def test_native_hold_freezes_reference_and_expired_input_waits(rig):
 def test_native_freshness_is_rechecked_after_slow_limits(rig,monkeypatch):
     for t in (0.,.51,.52):
         feed(rig,[0.]*7,t=t);rig.gate.filter()
+    rig.gate.filter_targets(rig.gate.filter())
     original=rig.gate.limits.check
     calls=[]
     def slow(arms,hands):
@@ -376,7 +350,7 @@ def test_pose_target_rows_use_restored_simulation_clock():
     assert [e['scheduled_sim_time_s'] for e in source.drain_events()]==[12.,12.02]
 
 
-def test_hold_freezes_motion_model_so_capture_cannot_resume_from_hidden_target(rig):
+def test_hold_freezes_motion_model_without_resuming_from_hidden_target(rig):
     from dexstation.control.joint_motion import JointMotion
     motion=JointMotion(rig.scene.spec,cache=rig.scene.spec.left_arm.urdf.parent/'native')
     rig.backend.motion=motion

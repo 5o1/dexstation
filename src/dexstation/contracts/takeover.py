@@ -1,12 +1,10 @@
-"""Arm-only takeover types; pose decisions add measurements to the legacy fake.
+"""WP12 state display types and the legacy replay/autopilot fake.
 
-Pose takeover accepts mapper-space gaps and palm orientation. Missing gaps
-mean no fresh input/current state and return WAITING with release=False.
-The legacy FakeTakeover retains its replay/autopilot call signature.
-Stop belongs to the session, which discards this object; it is not an ArmState.
+MATCHING remains an enum member for legacy offline consumers only. Live arms
+use WAITING, FOLLOWING, and HOLD with no alignment measurements.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
@@ -14,7 +12,6 @@ from typing import Protocol, runtime_checkable
 class ArmState(str, Enum):
     WAITING = "waiting"
     MATCHING = "matching"
-    CAPTURE = "capture"
     FOLLOWING = "following"
     HOLD = "hold"
 
@@ -27,16 +24,9 @@ class ArmDecision:
     reason: str | None
 
 
-@dataclass
-class PoseArmDecision(ArmDecision):
-    gaps_m: dict[str, float] = field(default_factory=dict)
-    orientation_rad: float | None = None
-    dwell_progress: float = 0.0
-
-
 @runtime_checkable
 class ArmTakeover(Protocol):
-    def update(self, t: float, side: str, gaps_m: dict[str, float] | None, orientation_rad: float | None, limit_ok: bool = True, **certificates) -> ArmDecision: ...
+    def update(self, t: float, side: str, result) -> ArmDecision: ...
     def snapshot(self) -> dict: ...
     def restore(self, state: dict) -> None: ...
 
