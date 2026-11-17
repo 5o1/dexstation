@@ -5,19 +5,49 @@
 <!-- service-presentation -->
 <main>
 <header id="controls">
-<div class="control-row task-identity"><strong id="taskTitle">Task: Empty table</strong><span id="workbenchRevision">Workbench: —</span></div>
-<div class="control-row"><div id="modeSwitch" role="radiogroup" aria-label="Mode"><button type="button" id="modeSim" role="radio" aria-checked="true" class="mode-on">Simulation</button><!-- service-modes --></div><span id="safety" role="alert" hidden></span>
-<button id="launch" type="submit" form="sessionForm">Start simulation</button><button id="endSession" type="button">Stop simulation</button><label>Retarget<select id="retarget" aria-label="Retarget"></select></label><label>Source<select id="signalSource" aria-label="Signal source"></select></label><small id="sessionStatus">Loading…</small><small id="motionStatus" role="status">Motion: —</small>
-<small id="rtf" role="status" aria-label="Real time factor">—</small><span id="gloveControls"></span>
-<div id="inputChain" role="status" aria-live="polite"></div>
+<div class="control-row session-row" aria-label="Session controls">
+<div class="task-identity"><strong id="taskTitle">Task: Empty table</strong><span id="workbenchRevision">Workbench: —</span></div>
+<div id="modeSwitch" role="radiogroup" aria-label="Mode"><button type="button" id="modeSim" role="radio" aria-checked="true" class="mode-on">Simulation</button><!-- service-modes --></div><span id="safety" role="alert" hidden></span>
+<form id="sessionForm" class="session-settings">
+<label>Task<select id="task"><option value="empty">Empty table</option></select></label>
+<label>Input<select id="source"></select></label>
+<label id="replayLabel" hidden>Replay file<select id="replay"></select></label>
+<label>Retarget<select id="retarget" aria-label="Retarget"></select></label>
+<label>Motion<select id="motionProfile"></select></label>
+<label>Backend<select id="backend"></select></label>
+<fieldset id="taskStartSettings"><span id="taskSessionControls"></span></fieldset>
+<label>Duration (s)<input id="duration" type="number" min="0.1" step="any"></label>
+<button class="icon-button" aria-label="Start simulation" title="Start simulation" data-tooltip="Start simulation" id="launch" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
+</form>
+<button class="icon-button" aria-label="Stop simulation" title="Stop simulation" data-tooltip="Stop simulation" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<label>Signal<select id="signalSource" aria-label="Signal"></select></label>
+<small id="sessionStatus">Loading…</small><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" role="status" aria-label="Real time factor">—</span></small>
+</div>
+<div class="control-row tools-row" aria-label="Recording and tools">
 <div id="recording" role="status">Idle</div>
-<button id="startRecord" data-action="start">Record (R)</button><button id="stopRecord" data-action="stop">Stop (S)</button>
-<input id="note" placeholder="Note (N)" aria-label="Note"><button id="addNote" data-action="note">Add note</button>
-<label><input type="checkbox" id="remoteToggle">Remote: <strong id="remoteState">Waiting</strong></label>
-<details class="drawer"><summary>Session / camera</summary><div class="drawer-body">
-<details id="cameraPanel"><summary>Camera</summary>
+<button class="icon-button" aria-label="Record (R)" title="Record (R)" data-tooltip="Record (R)" id="startRecord" data-action="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg></button><button class="icon-button" aria-label="Stop recording (S)" title="Stop recording (S)" data-tooltip="Stop recording (S)" id="stopRecord" data-action="stop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<input id="note" placeholder="Note (N)" aria-label="Note"><button class="icon-button" aria-label="Add note (N focuses note)" title="Add note (N focuses note)" data-tooltip="Add note (N focuses note)" id="addNote" data-action="note" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
+<div id="inputChain" role="status" aria-live="polite"></div>
+<span id="gloveControls" role="group" aria-label="Glove overlay layers"><button class="icon-button" aria-label="Glove overlay" title="Glove overlay" data-tooltip="Glove overlay" type="button" data-layer="enabled" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></button><button class="icon-button" aria-label="Glove skeleton · tubes" title="Glove skeleton · tubes" data-tooltip="Glove skeleton · tubes" type="button" data-layer="A" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 20 4-8 3 3 4-9M9 12 6 5M12 15l7 2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="6" r="2"/></svg></button><button class="icon-button" aria-label="Dexhand · joint rings" title="Dexhand · joint rings" data-tooltip="Dexhand · joint rings" type="button" data-layer="C" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="17" r="3"/><circle cx="12" cy="10" r="3"/><circle cx="19" cy="5" r="3"/><path d="m8 15 2-3m4-4 3-2"/></svg></button></span>
+<label class="remote-control"><input type="checkbox" role="switch" id="remoteToggle">Remote: <strong id="remoteState">Waiting</strong></label>
+<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Snapshot" title="Snapshot" data-tooltip="Snapshot" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9v12h18V9M8 5h8M12 2v6"/><circle cx="12" cy="14" r="4"/></svg></summary><div class="drawer-body"><h2>Snapshot</h2>
+<div class="control-row" id="snapshotPanel">
+<label>Delay (s)<input id="snapshotDelay" type="number" min="0" max="3600" step="1" value="30" style="width:60px"></label>
+<label>Label<input id="snapshotLabel" maxlength="120" placeholder="Snapshot label"></label>
+<button id="snapshotStart" type="button">Snapshot in 30 s</button><button id="snapshotCancel" type="button" hidden>Cancel snapshot</button>
+<div id="snapshotStatus" role="status" aria-live="polite">Snapshot idle</div>
+</div></div></details>
+<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Saved snapshots" title="Saved snapshots" data-tooltip="Saved snapshots" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h16v16M3 7h14v14H3Z"/><path d="m5 18 4-5 3 3 3-4"/></svg></summary><div class="drawer-body"><h2>Saved snapshots</h2><div id="snapshotList"></div></div></details>
+<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Glove recording" title="Glove recording" data-tooltip="Glove recording" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v7l1-3a2 2 0 0 1 3 2l-3 8H9l-6-7a2 2 0 0 1 3-2Z"/></svg></summary><div class="drawer-body"><h2>Glove recording</h2>
+<span id="gloveRecordingControls">
+<select id="gloveHand" aria-label="Hand to record"><option value="right">Right hand</option><option value="left">Left hand</option></select>
+<label>Label<input id="gloveLabel" value="subject01" maxlength="94"></label>
+<label><input id="gloveSound" type="checkbox" checked>Sound</label>
+<button id="gloveStart" type="button">Record right hand 108 s</button><button id="gloveCancel" type="button" hidden>Cancel recording</button></span>
+</div></details>
+<details id="cameraPanel" class="drawer tool-popover camera-popover" name="collection-tools"><summary class="icon-button" aria-label="Camera" title="Camera" data-tooltip="Camera" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7h5l2-3h4l2 3h5v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></summary><div class="drawer-body" id="cameraPanelBody"><h2>Camera</h2>
 <style>
-#cameraPanel{border:1px solid #50606a;padding:12px;margin:16px 0}#cameraMode{font-size:22px}#cameraMessage{color:#ffd591;white-space:pre-wrap}.cameraPreview{position:relative;background:#090d10;max-width:100%;aspect-ratio:16/9}.cameraPreview img{display:block;width:100%;height:100%;object-fit:contain}.cameraGuide{position:absolute;inset:0;pointer-events:none}.cameraGuide.grid{background-image:linear-gradient(to right,transparent calc(100% - 1px),#ffffff80 0),linear-gradient(to bottom,transparent calc(100% - 1px),#ffffff80 0);background-size:33.333% 33.333%}.cameraGuide.cross:before,.cameraGuide.cross:after{content:"";position:absolute;background:#ffde59}.cameraGuide.cross:before{left:50%;top:0;width:1px;height:100%}.cameraGuide.cross:after{top:50%;left:0;height:1px;width:100%}#cameraPhotos{display:flex;gap:12px;flex-wrap:wrap}#cameraPhotos figure{margin:0;width:220px;overflow-wrap:anywhere}#cameraPhotos img{width:220px}#cameraLastPhoto{max-width:240px}#cameraInfo,#cameraReport{white-space:pre-wrap;overflow-wrap:anywhere}#cameraReport{max-height:300px;overflow:auto}#cameraPanel summary{cursor:pointer;font-size:24px}
+#cameraMode{font-size:22px}#cameraMessage{color:#ffd591;white-space:pre-wrap}.cameraPreview{position:relative;background:#090d10;max-width:100%;aspect-ratio:16/9}.cameraPreview img{display:block;width:100%;height:100%;object-fit:contain}.cameraGuide{position:absolute;inset:0;pointer-events:none}.cameraGuide.grid{background-image:linear-gradient(to right,transparent calc(100% - 1px),#ffffff80 0),linear-gradient(to bottom,transparent calc(100% - 1px),#ffffff80 0);background-size:33.333% 33.333%}.cameraGuide.cross:before,.cameraGuide.cross:after{content:"";position:absolute;background:#ffde59}.cameraGuide.cross:before{left:50%;top:0;width:1px;height:100%}.cameraGuide.cross:after{top:50%;left:0;height:1px;width:100%}#cameraPhotos{display:flex;gap:12px;flex-wrap:wrap}#cameraPhotos figure{margin:0;width:220px;overflow-wrap:anywhere}#cameraPhotos img{width:220px}#cameraLastPhoto{max-width:240px}#cameraInfo,#cameraReport{white-space:pre-wrap;overflow-wrap:anywhere}#cameraReport{max-height:300px;overflow:auto}
 </style>
 <div id="cameraMode" role="status">Idle</div><div id="cameraMessage" role="alert"></div>
 <fieldset><legend>Preview and guides</legend>
@@ -30,29 +60,15 @@
 </fieldset>
 <fieldset><legend>RGB-D recording</legend>
 <button type="button" id="cameraRecordStart">Start RGB-D recording</button><button type="button" id="cameraRecordStop">Stop and save recording</button><pre id="cameraReport"></pre>
-</fieldset></details>
+</fieldset></div></details>
 <script type="module" src="/camera-panel.mjs"></script>
-<form id="sessionForm"><fieldset><legend>Simulation session</legend>
-<label>Task<select id="task"><option value="empty">Empty table</option></select></label><label>Input<select id="source"></select></label>
-<label>Motion<select id="motionProfile"></select></label>
-<label>Backend<select id="backend"></select></label>
-<label id="replayLabel">Replay file<select id="replay"></select></label>
-<span id="taskSessionControls"></span>
-<label>Duration (s)<input id="duration" type="number" min="0.1" step="any" style="width:130px"></label>
-</fieldset></form></div></details></div>
+<details class="drawer tool-popover events-popover" name="collection-tools"><summary class="icon-button" aria-label="Events / episodes" title="Events / episodes" data-tooltip="Events / episodes" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg></summary><div class="drawer-body"><h2>Events / episodes</h2>
+<p id="notesState"></p><details open><summary>Recent control events</summary><ol id="recentEvents"></ol></details><section id="library"><h2>Episodes</h2><table><thead><tr><th>Time / ID</th><th>Duration / Rows</th><th>Notes</th><th>Integrity / Void</th><th>Actions</th></tr></thead><tbody id="episodes"></tbody></table></section>
+<p id="stopHint"></p>
+</div></details>
+<span class="status-text" id="videoStatus"></span><div class="status-text" id="metrics">Stream idle</div><div class="status-text" id="disk"></div><div class="status-text" id="integrity"></div>
+</div>
 <div id="recordDetails"></div>
-<div class="control-row" id="snapshotPanel">
-<label>Delay (s)<input id="snapshotDelay" type="number" min="0" max="3600" step="1" value="30" style="width:60px"></label>
-<label>Label<input id="snapshotLabel" maxlength="120" placeholder="Snapshot label"></label>
-<button id="snapshotStart" type="button">Snapshot in 30 s</button><button id="snapshotCancel" type="button" hidden>Cancel snapshot</button>
-<div id="snapshotStatus" role="status" aria-live="polite">Snapshot idle</div>
-<details class="drawer"><summary>Saved snapshots</summary><div class="drawer-body" id="snapshotList"></div></details>
-<span id="gloveRecordingControls"><strong>Glove recording</strong>
-<select id="gloveHand" aria-label="Hand to record"><option value="right">Right hand</option><option value="left">Left hand</option></select>
-<label>Label<input id="gloveLabel" value="subject01" maxlength="94"></label>
-<label><input id="gloveSound" type="checkbox" checked>Sound</label>
-<button id="gloveStart" type="button">Record right hand 108 s</button><button id="gloveCancel" type="button" hidden>Cancel recording</button></span></div>
-<div class="control-row status-row"><span id="videoStatus"></span><div id="metrics">Stream idle</div><div id="disk"></div><div id="integrity"></div></div>
 <div id="message" role="alert"></div>
 <!-- service-dialogs -->
 <div id="viewToolbar" aria-label="Positioning view controls"><span id="auxiliaryStatus">Waiting for simulation</span></div>
@@ -63,10 +79,7 @@
 <section id="gloveGuide" hidden role="status" aria-live="polite"><div id="glovePrompt"></div><div id="gloveSeconds"></div><div id="gloveProgress"></div><div id="gloveNext"></div></section>
 </div>
 <footer><div id="health"></div><div id="clamps"></div>
-<details class="drawer"><summary>Events / episodes</summary><div class="drawer-body">
-<p id="notesState"></p><details open><summary>Recent control events</summary><ol id="recentEvents"></ol></details><section id="library"><h2>Episodes</h2><table><thead><tr><th>Time / ID</th><th>Duration / Rows</th><th>Notes</th><th>Integrity / Void</th><th>Actions</th></tr></thead><tbody id="episodes"></tbody></table></section>
-<p id="stopHint"></p>
-</div></details></footer>
+</footer>
 <script type="module">
 import {operatorVideo} from '/web/video.mjs';
 import {auxiliaryPanel,installPaneZoom} from '/auxiliary-panel.mjs';
@@ -87,10 +100,10 @@ $('sessionForm').hidden=$('library').hidden=!managed;$('stopHint').textContent=`
 let gloveLayers={enabled:true,A:true,C:true};
 try{const saved=JSON.parse(localStorage.getItem('collection.gloveLayers'));for(const key of Object.keys(gloveLayers))if(typeof saved?.[key]==='boolean')gloveLayers[key]=saved[key];}catch{}
 async function sendGloveLayers(){await api('/api/v1/glove-overlay',{layers:gloveLayers});}
-for(const [key,label] of [['enabled','Glove overlay'],['A','Glove skeleton · tubes'],['C','Dexhand · joint rings']]){
- const wrap=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=gloveLayers[key];
- check.onchange=()=>{gloveLayers[key]=check.checked;localStorage.setItem('collection.gloveLayers',JSON.stringify(gloveLayers));if(videoSession)action(sendGloveLayers);};
- wrap.append(check,document.createTextNode(label));$('gloveControls').append(wrap);
+for(const key of ['enabled','A','C']){
+ const button=$('gloveControls').querySelector(`[data-layer="${key}"]`);
+ button.setAttribute('aria-pressed',String(gloveLayers[key]));
+ button.onclick=()=>{gloveLayers[key]=!gloveLayers[key];button.setAttribute('aria-pressed',String(gloveLayers[key]));localStorage.setItem('collection.gloveLayers',JSON.stringify(gloveLayers));if(videoSession)action(sendGloveLayers);};
 }
 const d=config.defaults||{};
 function showRTF(state={}){
@@ -222,7 +235,7 @@ function showInputLamps(state){
   $('signalSource').disabled=busy||state.session_state!=='running'||state.source!=='ros2';
   if(document.activeElement!==$('signalSource'))$('signalSource').value=state.signal_source||'teleop';
  }
- const record=$('startRecord');if(record){record.disabled=real;record.title=real?'Recording is off while the signal source is Real robot':'';}
+ const record=$('startRecord');if(record){record.disabled=real;record.title=real?'Record (R): Recording is off while the signal source is Real robot':'Record (R)';record.dataset.tooltip=record.title;}
  const mode=state.source!=='ros2'?'none':real?'real':'teleop';
  if(lampMode!==mode){
   for(const entry of inputLamps.values())entry.animation?.cancel();
@@ -267,11 +280,16 @@ function showArmInput(state){
  if(cue&&cue!==lastArmInputText)gloveAudio.speak(cue);
  lastArmInputText=cue;
 }
+function showSessionSettings(state){
+ const busy=['starting','running','stopping'].includes(state.session_state);
+ for(const id of ['task','source','replay','motionProfile','backend','duration','taskStartSettings'])$(id).disabled=busy;
+ $('replayLabel').hidden=$('source').value!=='replay';
+}
 function show(state){lastState=state;showArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);showTakeover(state);showTakeoverLabels(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 if(state.task?.id&&['starting','running','stopping'].includes(state.session_state))$('task').value=state.task.id;
 $('taskTitle').textContent=`Task: ${state.task?.title||config.tasks?.find(task=>task.id===$('task').value)?.title||'Empty table'}`;
 const bench=state.workbench||config.workbench;$('workbenchRevision').textContent=`Workbench: ${bench?.name||'—'} · ${bench?.revision||'—'}`;
-$('task').disabled=['starting','running','stopping'].includes(state.session_state);
+showSessionSettings(state);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 const duration=Number(recording.duration_s||0),tenths=Math.floor(duration*10);$('recording').textContent=`${recording.state==='recording'?'REC '+String(Math.floor(tenths/600)).padStart(2,'0')+':'+((tenths%600)/10).toFixed(1).padStart(4,'0'):labels[recording.state]||'Unknown'}`;$('recording').classList.toggle('active',recording.state==='recording');$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
 $('gridRecording').textContent=recording.state==='recording'?'':labels[recording.state]||'—';
