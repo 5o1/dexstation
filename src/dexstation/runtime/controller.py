@@ -9,7 +9,7 @@ import time
 
 from dexstation.config.site import configure_runtime, repository_root, site_value
 from dexstation.inputs.arm_mapping import ArmMapper, MasterIntentMapper
-from dexstation.inputs.master_mapping import MasterPoseMapper, pose_gaps, capture_step
+from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS, MasterPoseMapper, pose_gaps
 from dexstation.control.workspace_limits import decide_release, ReleaseDecision
 from dexstation.contracts.limits import LimitReport
 from dexstation.contracts.takeover import ArmState
@@ -210,8 +210,8 @@ class TaskRuntime:
 class LiveControlGate:
     """Input intents never reach a backend; only released, checked targets do.
 
-    filter() supplies targets to the existing motion model. filter_targets()
-    checks its native references and freezes a held part at its last reference.
+    filter() supplies WP12 outputs. filter_targets() keeps live arm outputs
+    exact, checks freshness/bench limits, and freezes the arm motion state.
     Both boundaries use reject/hold, never clipping. Replay uses ControlGate.
     """
     def __init__(self, scene, backend, session, limits, takeover, *, source=None, mappers=None,
@@ -219,10 +219,11 @@ class LiveControlGate:
         self.scene, self.backend, self.session = scene, backend, session
         self.limits, self.takeover, self.source, self.clock = limits, takeover, source, clock or time.monotonic_ns
         self.mappers = mappers or dict.fromkeys(('left', 'right'))
-        self.last = {s: list(getattr(backend, 'applied_reference', {}).get(s+'_arm',
+        self.last = {s: copy.deepcopy(getattr(backend, 'applied_reference', {}).get(s+'_arm',
                               getattr(scene.spec, s+'_arm').home_q)) for s in self.mappers}
         self.hands = {s: list(getattr(scene.spec, s+'_hand').home_q) for s in self.mappers}
         self.accepted = {s: None for s in self.mappers}
+        self.pending = {}
         self.latest, self.received = {}, {}
         self.decisions, self.previous_events = {}, {}
         self.report = None
@@ -278,7 +279,7 @@ class LiveControlGate:
         if native and self.previous_events.get((side, 'native')) == (value['state'], value['reason']):
             return
         self.previous_events[(side, 'native')] = (value['state'], value['reason'])
-        # Pose measurements/capture steps are recorded, not only transitions.
+        # Mapper and measurement diagnostics are recorded, not only transitions.
         payload = dict(side=side, decision=copy.deepcopy(value), report=self.report,
                        sim_time_s=self._time(), native_reference=native)
         signature = json.dumps(payload, sort_keys=True, allow_nan=False)
@@ -300,16 +301,38 @@ class LiveControlGate:
 
     def _set(self, side, decision, **fields):
         self.decisions[side] = dict(asdict(decision), state=decision.state.value,
-            thresholds=dict(self.takeover.parameters, sweep_limit_m=(.02 if self.mappers[side] is None else self.mappers[side].params.sweep_limit_m)),
-            capture_step=None, accepted_sweep_m=None, **fields)
+            reference_rad=copy.deepcopy(self.last[side]), **fields)
+        self._measured_reference(side)
+
+    def _measured_reference(self, side):
+        """Display-only FK: measured joints never feed acceptance."""
+        row, mapper, reference = self.decisions[side], self.mappers[side], self.last[side]
+        row['reference_rad'] = copy.deepcopy(reference)
+        if mapper is None or np.shape(reference) != (7,) or not np.isfinite(reference).all():
+            return
+        measured = self._current()[side]
+        row['measured_rad'] = None if measured is None else measured.tolist()
+        if measured is None:
+            row['measured_gaps_m'], row['measured_orientation_rad'] = None, None
+        else:
+            row['measured_gaps_m'], row['measured_orientation_rad'] = pose_gaps(mapper, measured, reference)
 
     def _hold(self, side, reason):
-        old = self.decisions[side]
         decision = self.takeover.hold(self._time(), side, reason)
-        old.update(state=decision.state.value, release=False, reason=reason,
-                   capture_step=None, accepted_sweep_m=None)
+        self.decisions[side].update(state=decision.state.value, release=False, reason=reason)
+        self.pending.pop(side, None)
 
-    def _inside_motion_bounds(self, side, kind, values):
+    def _limit_details(self, side, result):
+        mapper = self.mappers[side]
+        joints = []
+        for active in result.active_limits:
+            joint, bound = active.split(':')
+            index = int(joint[1:]) - 1
+            joints.append(dict(joint=joint, bound=bound, margin_deg=mapper.params.margin_deg,
+                               boundary_deg=float(np.degrees(getattr(mapper, bound)[index]))))
+        return dict(joints=joints)
+
+    def _motion_bounds(self, side, kind):
         motion = getattr(self.backend, 'motion', None)
         if motion is not None:
             lower, upper = motion.bounds(side+'_'+kind)
@@ -319,11 +342,16 @@ class LiveControlGate:
                 tuple(np.array([G20_JOINT_LIMITS[side][n][i] for n in G20_JOINT_NAMES]) for i in (0, 1)))
         else:
             lower, upper = self.mappers[side].lower, self.mappers[side].upper
+        return np.asarray(lower), np.asarray(upper)
+
+    def _inside_motion_bounds(self, side, kind, values):
+        lower, upper = self._motion_bounds(side, kind)
         q = np.asarray(values)
         return bool(np.isfinite(q).all() and np.all(q >= lower) and np.all(q <= upper))
 
     def _limits(self, arms, hands):
-        if self.limits is None:
+        if self.limits is None or any(np.shape(q) != (7,) or not np.isfinite(q).all()
+                                      for q in arms.values()):
             sides = tuple(self.mappers)
             result = ReleaseDecision(copy.deepcopy(self.last), copy.deepcopy(self.hands),
                 dict.fromkeys(sides, False), dict.fromkeys(sides, False),
@@ -335,13 +363,16 @@ class LiveControlGate:
 
     def filter(self, commands=()):
         """Map at the collection rate; freshness is checked again at native apply."""
-        t, current = self._time(), self._current()
+        t = self._time()
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         proposed, arm_commands, hand_commands = {}, {}, {}
+        self.pending.clear()
         for side, mapper in self.mappers.items():
             command, status = self._input(side)
-            if not status['available'] or current[side] is None:
-                reason = status['reason'] or 'no_current_arm_state'
+            reference = self.last[side]
+            reference_ok = np.shape(reference) == (7,) and np.isfinite(reference).all()
+            if not status['available'] or not reference_ok:
+                reason = status['reason'] or 'no_commanded_reference'
                 self._set(side, self.takeover.waiting(t, side, reason), master_input=status)
                 continue
             raw = np.asarray(command.raw_master_deg, float)
@@ -349,46 +380,46 @@ class LiveControlGate:
                 self._set(side, self.takeover.waiting(t, side, 'invalid_input'), master_input=status)
                 continue
             if mapper is None:
-                mapper = self.mappers[side] = MasterPoseMapper(self.scene, side)
-            q = current[side]
-            previous = self.accepted[side]
-            result = mapper.command(raw, previous, np.degrees(q))
-            gaps, orientation = pose_gaps(mapper, np.radians(raw+mapper.offset_deg), q)
-            candidate = np.radians(result.candidate_q_deg)
-            command_gaps, _ = pose_gaps(mapper, candidate, q)
-            # A far sweep rejection is a valid pose for matching/capture. It is
-            # never itself permission to publish the failed full candidate.
-            pose_ok = result.reachable or result.hold_reason == 'sweep'
-            decision = self.takeover.update(t, side, gaps, orientation, pose_ok,
-                command_gaps_m=command_gaps, sweep_ok=result.reachable and not result.hold,
-                sweep_limit_m=mapper.params.sweep_limit_m)
-            self._set(side, decision, master_input=status, command_gaps_m=command_gaps,
-                      mapper=dict(hold_reason=result.hold_reason, candidate_sweep_m=result.candidate_sweep_m,
+                mapper = self.mappers[side] = MasterPoseMapper(self.scene, side, LIVE_MAPPING_PARAMS)
+            q = np.asarray(reference, float)
+            result = mapper.command(raw, self.accepted[side], np.degrees(q))
+            decision = self.takeover.update(t, side, result)
+            self._set(side, decision, master_input=status,
+                      limit_details=self._limit_details(side, result),
+                      mapper=dict(hold_reason=result.hold_reason, reachable=result.reachable,
+                                  sweep_enabled=mapper.params.sweep_enabled,
+                                  candidate_errors=result.candidate_errors,
+                                  best_hand_errors=result.best_hand_errors,
+                                  active_limits=list(result.active_limits),
+                                  margin_deg=mapper.params.margin_deg,
+                                  q_now_deg=list(result.q_now_deg),
+                                  candidate_q_deg=list(result.candidate_q_deg),
+                                  output_q_deg=None if result.q_deg is None else list(result.q_deg),
                                   certificate=result.certificate))
-            target, certificate = None, None
-            if decision.state is ArmState.CAPTURE:
-                target, certificate = capture_step(mapper, q, candidate)
-                if target is None:
-                    self._hold(side, 'capture_sweep/limit')
-            elif decision.state is ArmState.FOLLOWING:
-                target = None if result.q_deg is None else np.radians(result.q_deg)
-                certificate = dict(sweep_m=result.sweep_m)
-            if target is not None:
-                # Recheck after the solve/certificate; a long solve cannot renew input.
-                _, final_status = self._input(side)
-                self.decisions[side]['master_input'] = final_status
-                if not final_status['available']:
-                    self._set(side, self.takeover.waiting(t, side, final_status['reason']), master_input=final_status)
-                    continue
-                if certificate['sweep_m'] is None or certificate['sweep_m'] > mapper.params.sweep_limit_m:
-                    self._hold(side, 'sweep')
-                    continue
-                if not self._inside_motion_bounds(side, 'arm', target):
-                    self._hold(side, 'arm_model_limit')
-                    continue
-                arms[side] = target.tolist()
-                proposed[side] = (target, certificate)
-                arm_commands[side] = replace(command, positions=tuple(target))
+            if not result.reachable:
+                if result.hold_reason == 'unreachable' and result.active_limits:
+                    self._hold(side, 'limit')
+                continue
+            target = np.radians(result.q_deg)
+            # A solve cannot renew the master input's receipt time.
+            _, final_status = self._input(side)
+            self.decisions[side]['master_input'] = final_status
+            if not final_status['available']:
+                old = self.decisions[side]
+                decision = self.takeover.waiting(t, side, final_status['reason'])
+                old.update(state=decision.state.value, release=False, reason=decision.reason)
+                continue
+            if not self._inside_motion_bounds(side, 'arm', target):
+                self._hold(side, 'arm_model_limit')
+                lower, upper = self._motion_bounds(side, 'arm')
+                self.decisions[side]['limit_details']['model'] = [
+                    dict(joint=f'J{i+1}', value_deg=float(np.degrees(target[i])),
+                         lower_deg=float(np.degrees(lower[i])), upper_deg=float(np.degrees(upper[i])))
+                    for i in np.flatnonzero((target < lower) | (target > upper))]
+                continue
+            arms[side] = target.tolist()
+            proposed[side] = target
+            arm_commands[side] = replace(command, positions=tuple(target))
         hand_invalid = set()
         for side in self.mappers:
             channel = side+'_hand'
@@ -405,16 +436,13 @@ class LiveControlGate:
         for side in self.mappers:
             if side in arm_commands:
                 if release is not None and not release.arm_release[side]:
-                    self._hold(side, 'limit: '+','.join(release.reasons[side]))
+                    self._hold(side, 'workspace_limit')
+                    self.decisions[side]['limit_details']['workspace'] = self.report
+                    self.decisions[side]['limit_details']['reasons'] = release.reasons[side]
                 else:
-                    target, certificate = proposed[side]
-                    self.accepted[side] = tuple(np.degrees(target))
-                    self.decisions[side]['accepted_sweep_m'] = float(certificate['sweep_m'])
+                    target = proposed[side]
+                    self.pending[side] = target.tolist()
                     self.decisions[side]['accepted_target_rad'] = target.tolist()
-                    if self.decisions[side]['state'] == 'capture':
-                        self.decisions[side]['capture_step'] = dict(from_rad=current[side].tolist(),
-                            target_rad=target.tolist(), sweep_m=float(certificate['sweep_m']),
-                            keypoint_travel_m=max(pose_gaps(self.mappers[side], target, current[side])[0].values()))
                     output.append(arm_commands[side])
             self.decisions[side]['hand_release'] = side not in hand_invalid and (release is None or release.hand_release[side])
             self.decisions[side]['hand_reasons'] = (['hand_model_limit'] if side in hand_invalid else
@@ -431,9 +459,11 @@ class LiveControlGate:
         for side in self.mappers:
             _, status = self._input(side)
             if not status['available']:
-                self._set(side, self.takeover.waiting(t, side, status['reason']), master_input=status)
+                decision = self.takeover.waiting(t, side, status['reason'])
+                self.decisions[side].update(state=decision.state.value, release=False,
+                    reason=decision.reason, master_input=status)
                 changed |= not np.array_equal(arms[side], self.last[side])
-                arms[side] = self.last[side].copy()
+                arms[side] = copy.deepcopy(self.last[side])
             channel = side+'_hand'
             if channel not in self.latest or (self.clock()-self.received[channel])/1e9 > LIVE_INPUT_MAX_DELAY_S:
                 changed |= not np.array_equal(hands[side], self.hands[side])
@@ -441,32 +471,36 @@ class LiveControlGate:
         return changed
 
     def filter_targets(self, commands):
-        """Final native boundary: current freshness, state, sweep, then limits."""
-        t, current = self._time(), self._current()
+        """Native apply sends a WP12 output or holds the last accepted target.
+
+        Motion-model intermediate arm positions have no WP12 acceptance and
+        cannot be substituted for its output. Hands keep their native model.
+        """
+        t = self._time()
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         commands = list(commands)
         for side in self.mappers:
             _, status = self._input(side)
-            if not status['available'] or current[side] is None:
-                self._set(side, self.takeover.waiting(t, side, status['reason'] or 'no_current_arm_state'),
-                          master_input=status)
+            if not status['available']:
+                old = self.decisions.get(side)
+                decision = self.takeover.waiting(t, side, status['reason'])
+                if old is None:
+                    self._set(side, decision, master_input=status)
+                else:
+                    old.update(state=decision.state.value, release=False, reason=decision.reason,
+                               master_input=status)
             elif side in self.decisions:
                 self.decisions[side]['master_input'] = status
         for command in commands:
             side = command.side
             if isinstance(command, ArmCommand) and self.decisions.get(side, {}).get('release', False):
-                sweep = self.mappers[side].sweeps(current[side], np.asarray(command.positions)[None])[0]
-                travel = max(pose_gaps(self.mappers[side], command.positions, current[side])[0].values())
-                capture_ok = self.decisions[side]['state'] != 'capture' or travel <= self.mappers[side].params.sweep_limit_m
-                if sweep['sweep_m'] <= self.mappers[side].params.sweep_limit_m and capture_ok:
-                    arms[side] = list(command.positions)
-                else:
-                    self._hold(side, 'native_sweep')
+                if side in self.pending:
+                    arms[side] = self.pending[side].copy()
             elif isinstance(command, HandCommand):
                 channel = side+'_hand'
                 if channel in self.latest and channel in self.received and (self.clock()-self.received[channel])/1e9 <= LIVE_INPUT_MAX_DELAY_S:
                     hands[side] = [command.joint_positions[n] for n in G20_JOINT_NAMES]
-        # Limits/certification can consume the remaining freshness budget.
+        # Limits can consume the remaining freshness budget.
         # A reverted side changes dual-arm geometry, so check that combination
         # again. Bound retries; if both checks expire new inputs, hold references.
         for _ in range(2):
@@ -474,17 +508,27 @@ class LiveControlGate:
             arms, hands = release.arm_q, release.hand_q
             for side in self.mappers:
                 if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
-                    self._hold(side, 'limit: '+','.join(release.reasons[side]))
+                    self._hold(side, 'workspace_limit')
+                    self.decisions[side].setdefault('limit_details', {})['workspace'] = self.report
+                    self.decisions[side]['limit_details']['reasons'] = release.reasons[side]
             if not self._expire_targets(t, arms, hands):
                 break
         else:
             arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
+        for side in self.mappers:
+            if side in self.pending and self.decisions[side]['release'] and np.array_equal(arms[side], self.pending[side]):
+                self.accepted[side] = tuple(np.degrees(arms[side]))
         self.last, self.hands = arms, hands
+        for side in self.mappers:
+            self._measured_reference(side)
         output = []
         for command in commands:
             if isinstance(command, ArmCommand):
                 # Before first release there is no arm target at all.
                 if self.accepted[command.side] is None:
+                    motion = getattr(self.backend, 'motion', None)
+                    if motion is not None and self.last[command.side] is not None:
+                        motion.hold(command.side+'_arm', self.last[command.side])
                     continue
                 command = replace(command, positions=tuple(arms[command.side]))
             else:
@@ -492,15 +536,14 @@ class LiveControlGate:
             output.append(command)
             channel = command.side+('_arm' if isinstance(command, ArmCommand) else '_hand')
             self.commands[channel] = command
-            held_arm = isinstance(command, ArmCommand) and not self.decisions[command.side]['release']
             held_hand = isinstance(command, HandCommand) and (channel not in self.latest or
                 (self.clock()-self.received[channel])/1e9 > LIVE_INPUT_MAX_DELAY_S or
                 (release is not None and not release.hand_release[command.side]))
-            if held_arm or held_hand:
+            if isinstance(command, ArmCommand) or held_hand:
                 self.input_commands[channel] = command
                 motion = getattr(self.backend, 'motion', None)
                 if motion is not None:
-                    motion.hold(channel, arms[command.side] if held_arm else hands[command.side])
+                    motion.hold(channel, arms[command.side] if isinstance(command, ArmCommand) else hands[command.side])
         for side in self.mappers:
             if self.decisions[side]['state'] in ('waiting', 'hold'):
                 self._log(side, native=True)

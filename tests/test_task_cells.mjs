@@ -79,7 +79,7 @@ const old=race.update({task:{id:'old'}});await race.update({task:{id:'empty',cel
 assert.equal(raceRoot.children.length,0);assert.equal(raceRoot.hidden,true);
 
 const takeover=root(),cues=[];const render=takeoverView(takeover,{speak:text=>cues.push(text)});
-render(status);assert.match(takeover.textContent,/Left arm waiting for input/);assert.equal(cues.length,1);
+render(status);assert.match(takeover.textContent,/Left arm waiting: No fresh master input/);assert.equal(cues.length,1);
 render(status);assert.equal(cues.length,1);
 render({takeover:{left:{state:'matching',deviation_deg:[12,-8]},right:{state:'following'}}});
 assert.match(takeover.textContent,/J1 \+12.0°, J2 -8.0°/);assert.match(takeover.textContent,/Right arm following/);
@@ -142,26 +142,35 @@ actual.unmount();assert.equal(sessionControls.children.length,0);assert.equal(gr
 assert.doesNotMatch(html,/gamepad|autopilot/i);
 console.log('Gamepad plugin cells: actual mounts, values, visibility, frame data, chosen start option and cleanup passed');
 
-// Every pose takeover state mounts with the same operator measurements.
-for (const state of ['waiting','matching','capture','following','hold']) {
- const pose={state,reason:state==='hold'?'sweep':null,gaps_m:{elbow:.01,wrist:.03,palm:.06},orientation_rad:.2,
-  dwell_progress:.5,master_input:{available:state!=='waiting',reason:'stale_input',age_s:.12},
-  thresholds:{match_position_m:.05,match_orientation_rad:Math.PI/9,match_dwell_s:.5,deviation_budget_m:.1}};
+// All live states expose target-limit details and input status without alignment UI.
+for (const [state,reason] of [['waiting','stale_input'],['following',null],['hold','limit'],['hold','unreachable'],['hold','workspace_limit'],['hold','arm_model_limit']]) {
+ const pose={state,reason,
+  // Old fields must not resurrect alignment UI when viewing earlier status data.
+  gaps_m:{elbow:.01,wrist:.03,palm:.6},orientation_rad:.2,
+  master_input:{available:state!=='waiting',reason:'stale_input',age_s:.12},
+  mapper:{candidate_sweep_m:.03,sweep_limit_m:.02,sweep_enabled:false,
+   candidate_errors:{position_m:.003,orientation_rad:.01,elbow_m:.002}},
+  limit_details:state==='hold'?{joints:[{joint:'J4',bound:'lower',boundary_deg:-150,margin_deg:3}],
+   workspace:{spatial:[{link:'arm',obstacle:'fixture_wall',distance_m:-.001}],
+    angular:[{joint:'J1',reason:'azimuth',azimuth_deg:35,elevation_deg:0}]},
+   model:[{joint:'J2',value_deg:35,lower_deg:-30,upper_deg:30}],reasons:['arm_limit']}: {},
+  measured_gaps_m:{elbow:.001,wrist:.002,palm:.003},measured_orientation_rad:.01};
  render({takeover:{left:pose,right:{...pose,state:'waiting'}}});
  assert.equal(takeover.children[0].dataset.state,state);
- assert.match(takeover.textContent,/Elbow 1.0 \/ 5.0 cm/);
- assert.match(takeover.textContent,/Wrist 3.0 \/ 5.0 cm/);
- assert.match(takeover.textContent,/Palm 6.0 \/ 5.0 cm/);
- assert.match(takeover.textContent,/Palm orientation 11.5 \/ 20.0 °/);
- assert.match(takeover.textContent,/Dwell 50%/);
  assert.match(takeover.textContent,/age 120 ms/);
- assert.match(takeover.textContent,/Provisional/);
- assert.equal(find(takeover.children[0],e=>e.dataset?.worst==='true')[0].dataset.item,'palm');
- assert.equal(find(takeover.children[0],e=>e.tagName==='METER').length,4);
- if(state==='hold')assert.match(takeover.textContent,/HOLD: path check failed/);
- const over=find(takeover.children[0],e=>e.dataset?.over==='true').map(e=>e.dataset.item);
- assert.deepEqual(over,['palm']);  // 6.0 cm > 5.0 cm tolerance; the others are within
- const palmMeter=find(find(takeover.children[0],e=>e.dataset?.item==='palm')[0],e=>e.tagName==='METER')[0];
- assert.equal(palmMeter.max,0.1); assert.equal(palmMeter.high,0.05); assert.equal(palmMeter.optimum,0);
+ assert.match(takeover.textContent,/Measured → reference: elbow 0.1 · wrist 0.2 · palm 0.3 cm/);
+ assert.doesNotMatch(takeover.textContent,/Intended|Palm orientation|WP12 sweep|Dwell|Provisional|budget|travel bound|tolerance/);
+ assert.equal(find(takeover.children[0],e=>e.dataset?.over!=null||e.dataset?.worst!=null).length,0);
+ assert.equal(find(takeover.children[0],e=>e.tagName==='METER'||e.tagName==='PROGRESS').length,0);
+ assert.equal(find(takeover.children[0],e=>e.className==='takeover-guidance').length,0);
+ if(state==='hold'){
+  assert.match(takeover.textContent,new RegExp('HOLD: '+reason));
+  assert.match(takeover.textContent,/J4 lower -150.0° · margin 3.0°/);
+  assert.match(takeover.textContent,/arm · fixture_wall/);
+  assert.match(takeover.textContent,/J1: azimuth/);
+  assert.match(takeover.textContent,/J2 35.0° · range -30.0 to 30.0°/);
+ }
+ const residuals=find(takeover.children[0],e=>e.className==='takeover-detail'&&e.textContent.startsWith('Candidate residual:'));
+ assert.equal(residuals.length,['unreachable','limit'].includes(reason)?1:0);
 }
-console.log('Pose takeover DOM: waiting, matching, capture, following, hold; bars, worst item, dwell, freshness and legend passed');
+console.log('Target-only takeover DOM: waiting, following, all hold reasons; limit/collision details, freshness, small measured information, no alignment or sweep UI, and audio passed');

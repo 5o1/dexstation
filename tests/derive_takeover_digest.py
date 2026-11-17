@@ -1,4 +1,4 @@
-"""Derive the sole WP10 exception to frozen scene identity; never rewrite R0."""
+"""Derive takeover-only bench identity changes; never rewrite R0 fixtures."""
 import copy
 import hashlib
 import json
@@ -21,6 +21,24 @@ OLD_TAKEOVER = '''{
 '''.encode()
 
 
+# Exact WP10 v2 bytes at the base revision, independent of the current v3 file.
+WP10_TAKEOVER = '''{
+  "schema": "dexhand-takeover-v2",
+  "parts": [
+    "left_arm",
+    "right_arm"
+  ],
+  "match_position_m": 0.05,
+  "match_orientation_rad": 0.3490658503988659,
+  "match_dwell_s": 0.5,
+  "deviation_budget_m": 0.1,
+  "on_limit": "hold",
+  "provisional": true
+}
+'''.encode()
+WP10_DIGEST = '7b77edbda03a0664795b5b32f901fdfeb96698c73495570290a50fb27a7b0e41'
+
+
 def derive_scene(expected):
     """Prove both digests from referenced bytes before replacing only digests."""
     value=copy.deepcopy(expected)
@@ -39,6 +57,8 @@ def derive_scene(expected):
     content['external_assets']={r['id']:{'revision':r.get('revision',r.get('version')),
         'files':{f['path']:f['sha256'] for f in r.get('files',[]) if 'sha256' in f}} for r in resources}
     assert _digest(content)==old_digest, 'Frozen digest must derive from the old takeover bytes'
+    content['referenced_files'][old_profile['takeover']]=hashlib.sha256(WP10_TAKEOVER).hexdigest()
+    assert _digest(content)==WP10_DIGEST, 'WP10 digest must derive from its exact v2 bytes'
     assert profile_digest(new_profile,directory)==current_digest
     assert value['identity']['workbench']['sha256']==old_digest
     assert value['workbench']['manifest']['sha256']==old_digest

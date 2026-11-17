@@ -102,7 +102,10 @@ POST middleware requires `Content-Type: application/json`, a nonempty `X-Gamepad
 
 Diagnostics default to off. Explicit capture is bounded per file by 900 seconds, 120000 records/unit, or 32 MiB; ordinary status/statistics update in memory. Stop ends only registered owned processes and does not stop manual input chains. Software Stop is neither an emergency stop nor power-off.
 
-Live simulation status adds per-arm pose gaps, capture steps, dwell progress,
-master input status/age, and provisional thresholds under `takeover.left/right`.
-The state enum includes `capture`. Existing keys remain supported; see
-[Simulation arm takeover](../design/takeover.md) for exact fields and units.
+Live simulation status displays per-arm `waiting`, `following`, or `hold`
+from mapping and input validity, with configured target collision/angle
+rejection details, master input age, and small neutral measured-versus-commanded
+information under `takeover.left/right`. The live mapping configuration disables
+sweep certification; no path/travel check or alignment guidance is displayed.
+Removed alignment fields and exact units are listed in
+[Simulation arm takeover](../design/takeover.md).

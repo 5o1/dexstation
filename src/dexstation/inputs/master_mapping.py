@@ -44,6 +44,12 @@ class MappingParams:
     elbow_tie_m: float = 1e-10
     line_search_steps: int = 6
     sweep_cache_capacity: int = 128
+    sweep_enabled: bool = True
+
+
+# The live workstation uses target-pose collision/angle checks only. Other
+# callers retain the mapper's default sweep certificate unless they opt out.
+LIVE_MAPPING_PARAMS = MappingParams(sweep_enabled=False)
 
 
 @dataclass
@@ -63,12 +69,12 @@ class MappingResult:
     candidate_q_deg: tuple[float, ...]
     candidate_pose: np.ndarray
     candidate_errors: dict[str, float]
-    candidate_cost_terms: dict[str, float]
+    candidate_cost_terms: dict[str, float | None]
     certificate: str
     seeds_count: int
     best_hand_errors: dict[str, float]
     sweep_m: float | None
-    candidate_sweep_m: float
+    candidate_sweep_m: float | None
     sweep_method: str
     duration_s: float
     branch_switch: bool
@@ -138,7 +144,7 @@ class MasterPoseMapper:
                 or p.max_iterations < 0 or p.max_elbow_iterations < 0 or p.line_search_steps < 1
                 or p.sweep_coarse_intervals < 1 or p.sweep_refinement_factor < 2
                 or not isinstance(p.sweep_refined_sample_cap, int) or p.sweep_refined_sample_cap < 0
-                or p.sweep_cache_capacity < 0):
+                or p.sweep_cache_capacity < 0 or not isinstance(p.sweep_enabled, bool)):
             raise ValueError('invalid mapping parameters')
         self.side = side
         arm = getattr(scene.spec, side + '_arm')
@@ -658,6 +664,8 @@ class MasterPoseMapper:
         indices = np.flatnonzero(pose_ok)
 
         def first_feasible(order):
+            if not self.params.sweep_enabled:
+                return int(order[0]) if len(order) else None
             for i in order:
                 key = candidates[i].tobytes()
                 if key not in sweep_cache:
@@ -680,6 +688,12 @@ class MasterPoseMapper:
         order = np.lexsort((self._tau(candidates[indices], q_now), self._request_distance(candidates[indices], request)))
         selected = first_feasible(indices[order])
         return selected, True, None, best_r
+
+    def _command_sweep(self, q_now, target):
+        """No path calculation or fabricated measurement when disabled."""
+        if not self.params.sweep_enabled:
+            return dict(sweep_m=None, method='disabled')
+        return self.sweeps(q_now, target[None])[0]
 
     @staticmethod
     def _candidate_pool(parts):
@@ -743,9 +757,9 @@ class MasterPoseMapper:
                          and np.max(abs(np.deg2rad(previous_deg - self._last_copy_deg))) <= 1e-9)
         if (not full_search and np.all((request >= self.lower) & (request <= self.upper))
                 and previous_copy):
-            sweep = self.sweeps(q_now, request[None])[0]
+            sweep = self._command_sweep(q_now, request)
             sweep_cache[request.tobytes()] = sweep
-            if sweep['sweep_m'] <= self.params.sweep_limit_m:
+            if not self.params.sweep_enabled or sweep['sweep_m'] <= self.params.sweep_limit_m:
                 # Pose, elbow, and request-distance objectives attain zero.
                 candidate, certificate, seed_used = request.copy(), 'exact', 'exact_certificate'
                 best_r, feasible = np.zeros(6), True
@@ -761,9 +775,9 @@ class MasterPoseMapper:
             seeds_count += 1
             warm = warm[0]
             if not full_search and self._warm_ok(warm, wr[0], we[0], previous):
-                sweep = self.sweeps(q_now, warm[None])[0]
+                sweep = self._command_sweep(q_now, warm)
                 sweep_cache[warm.tobytes()] = sweep
-                if sweep['sweep_m'] <= self.params.sweep_limit_m:
+                if not self.params.sweep_enabled or sweep['sweep_m'] <= self.params.sweep_limit_m:
                     candidate, certificate, seed_used = warm, 'warm', 'warm_certificate'
                     feasible = True
             if candidate is not None:
@@ -775,7 +789,7 @@ class MasterPoseMapper:
             elbow_iterations += ei
             seeds_count += count
         if candidate.tobytes() not in sweep_cache:
-            sweep_cache[candidate.tobytes()] = self.sweeps(q_now, candidate[None])[0]
+            sweep_cache[candidate.tobytes()] = self._command_sweep(q_now, candidate)
         candidate_sweep = sweep_cache[candidate.tobytes()]
         candidate_frames = (target_batch, elbow_batch) if certificate == 'exact' else self.frames(candidate[None])
         candidate_pose = candidate_frames[0][0]
@@ -804,14 +818,16 @@ class MasterPoseMapper:
             held_frames = self.frames(output[None])
             achieved = held_frames[0][0]
             errors, costs = measure_frames(output, held_frames)
+        sweep_description = (f'sweep={candidate_sweep["sweep_m"]:.6g} m; '
+                             if self.params.sweep_enabled else 'sweep=disabled; ')
         reason = '' if reachable else (f'{self.side.upper()} {hold_reason.upper()}: position={candidate_errors["position_m"]:.6g} m, '
                                        f'orientation={candidate_errors["orientation_rad"]:.6g} rad; '
-                                       f'sweep={candidate_sweep["sweep_m"]:.6g} m; '
+                                       f'{sweep_description}'
                                        f'active={",".join(active) or "none (bounded local solve)"}; '
                                        + ('no previous reachable output' if previous is None else 'holding previous reachable output'))
         output_deg = (None if output is None else tuple(request_deg if certificate == 'exact' else np.rad2deg(output))
                       if reachable else tuple(previous_deg))
-        output_sweep = (None if output is None else candidate_sweep if reachable else self.sweeps(q_now, output[None])[0])
+        output_sweep = (None if output is None else candidate_sweep if reachable else self._command_sweep(q_now, output))
         if costs['position'] is not None:
             costs['sweep_m'] = output_sweep['sweep_m']
         candidate_costs['sweep_m'] = candidate_sweep['sweep_m']
@@ -839,22 +855,3 @@ def pose_gaps(mapper, target_rad, current_rad):
     gaps = dict(zip(('elbow', 'wrist', 'palm'), map(float, np.linalg.norm(points[0]-points[1], axis=1))))
     orientation = float(np.linalg.norm(rotation_log(pose[0, :3, :3] @ pose[1, :3, :3].T)))
     return gaps, orientation
-
-
-def capture_step(mapper, current_rad, target_rad):
-    """20 ms at mapper speed, shrinking until both travel and WP12 sweep pass.
-
-    WP12 sweep measures path deviation from endpoint chords. The independent
-    keypoint travel bound also prevents a long straight capture jump.
-    """
-    current = np.asarray(current_rad, float)
-    step = mapper.executed_path(current, np.asarray(target_rad), np.array([.02]))[0]
-    for _ in range(12):
-        gaps, _ = pose_gaps(mapper, step, current)
-        certificate = mapper.sweeps(current, step[None])[0]
-        if (np.all(step >= mapper.lower) and np.all(step <= mapper.upper)
-                and max(gaps.values()) <= mapper.params.sweep_limit_m
-                and certificate['sweep_m'] <= mapper.params.sweep_limit_m):
-            return step, certificate
-        step = current + (step-current)*.5
-    return None, certificate
