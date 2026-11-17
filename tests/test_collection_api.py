@@ -266,3 +266,44 @@ def test_autopilot_source_is_offered_and_only_listed_task_sets_start(tmp_path):
                 assert len(captured)==1
         finally:await server.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('provide_callback', [False, True])
+def test_optional_service_provenance_is_a_fixed_startup_snapshot(tmp_path, monkeypatch, provide_callback):
+    from copy import deepcopy
+    from dexstation.config.service_defaults import public_services
+    from dexstation.runtime import provenance
+
+    current_public = dict(git_commit='a'*40, dirty=False, source_sha256='public-source')
+    current_extension = dict(git_commit='b'*40, dirty=False, source_sha256='extension-source',
+                             details={'version': 'original'})
+    calls = []
+    monkeypatch.setattr(provenance, 'code_provenance', lambda root: dict(current_public))
+    services = public_services(can_system=SimpleNamespace(check=lambda role: {'ready': True}))
+    services.safety_check = lambda: {}
+    def extension():
+        calls.append('captured')
+        return current_extension
+    if provide_callback:
+        services.code_provenance = extension
+    expected = dict(current_public)
+    if provide_callback:
+        expected['private'] = deepcopy(current_extension)
+
+    async def scenario():
+        manager = SessionManager(tmp_path / 'snapshot', services=services)
+        server = TestServer(make_app(manager, services=services, frame_provider=lambda: {}))
+        current_public.update(git_commit='c'*40, dirty=True)
+        current_extension.update(git_commit='d'*40, dirty=True)
+        current_extension['details']['version'] = 'changed'
+        await server.start_server()
+        try:
+            async with ClientSession() as client:
+                for _ in range(2):
+                    async with client.get(server.make_url('/api/v1/status')) as response:
+                        assert response.status == 200
+                        assert (await response.json())['service_code'] == expected
+            assert calls == (['captured'] if provide_callback else [])
+        finally:
+            await server.close()
+    asyncio.run(scenario())

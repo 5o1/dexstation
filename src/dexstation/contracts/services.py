@@ -89,6 +89,7 @@ class Services:
     web_fragments: dict = field(default_factory=dict)
     camera_presentation: str = ''
     safety_check: Callable | None = None
+    code_provenance: Callable | None = None
 
 
 class DisabledCamera:
