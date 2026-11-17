@@ -48,7 +48,7 @@ test('every icon action has a name, immediate tooltip, SVG and keyboard semantic
  assert.equal(icons.length,13);
  for(const icon of icons){
   const name=icon.attrs['aria-label'];assert(name?.trim());
-  assert.equal(icon.attrs.title,name);assert.equal(icon.attrs['data-tooltip'],name);
+  assert.equal(icon.attrs.title,undefined,'no native title: it would show a second, delayed tooltip');assert.equal(icon.attrs['data-tooltip'],name);
   assert(['button','summary'].includes(icon.tag));assert.notEqual(icon.attrs.tabindex,'-1');
   assert(nodes.some(n=>n.tag==='svg'&&n.parent===icon&&n.attrs['aria-hidden']==='true'));
  }

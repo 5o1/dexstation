@@ -43,7 +43,7 @@ export function savedViews(value,panes,legacy=false){
 export function paneToggle(definition,selected,onChange,doc=document){
  const button=doc.createElement('button'),title=definition.title+' view';
  button.type='button';button.className='icon-button';button.dataset.pane=definition.id;
- button.setAttribute('aria-label',title);button.title=button.dataset.tooltip=title;
+ button.setAttribute('aria-label',title);button.dataset.tooltip=title;
  button.setAttribute('aria-pressed',String(selected));
  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');

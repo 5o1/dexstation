@@ -61,7 +61,7 @@ test('auxiliary icon toggle has a name, tooltip and pressed state, and reports e
  const {paneToggle}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
  const changes=[],table=paneToggle({id:'table',title:'Table top'},true,value=>changes.push(value),doc);
  assert.equal(table.type,'button');assert.equal(table.className,'icon-button');assert.equal(table.getAttribute('aria-label'),'Table top view');
- assert.equal(table.title,'Table top view');assert.equal(table.dataset.tooltip,table.title);assert.equal(table.dataset.pane,'table');assert.equal(table.getAttribute('aria-pressed'),'true');
+ assert.equal(table.dataset.tooltip,'Table top view');assert.equal(table.getAttribute('aria-label'),'Table top view');assert.ok(!table.title);assert.equal(table.dataset.pane,'table');assert.equal(table.getAttribute('aria-pressed'),'true');
  assert.equal(table.children[0].getAttribute('aria-hidden'),'true');
  table.onclick();assert.equal(table.getAttribute('aria-pressed'),'false');table.onclick();assert.equal(table.getAttribute('aria-pressed'),'true');assert.deepEqual(changes,[false,true]);
  const face=paneToggle({id:'face',title:'Face'},false,()=>{},doc);assert.notEqual(table.children[0].innerHTML,face.children[0].innerHTML);
