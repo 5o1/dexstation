@@ -3,8 +3,8 @@
  --ok:#3ddc84;--wait:#ffb000;--err:#ff3b30;--focus:#2ec5ff;
  --finger-thumb:#ffb000;--finger-index:#56b4e9;--finger-middle:#3ddc84;--finger-ring:#e86bd0;--finger-pinky:#ff6f3c;
  --btn-released:var(--line);--btn-pressed:var(--focus);--btn-analog-area:var(--bg);
- --font-ui:'IBM Plex Sans Condensed','Roboto Condensed',sans-serif;
- --font-number:'JetBrains Mono','IBM Plex Mono',monospace;
+ --font-ui:'IBM Plex Sans Condensed',sans-serif;
+ --font-number:'JetBrains Mono',monospace;
 }
 @font-face{font-family:'IBM Plex Sans Condensed';src:url('fonts/IBMPlexSansCondensed-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:'JetBrains Mono';src:url('fonts/JetBrainsMono-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
@@ -17,7 +17,7 @@ button{cursor:pointer;white-space:nowrap}button:hover{border-color:var(--muted)}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:1px solid var(--focus);outline-offset:1px}
 label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 input[type=checkbox]{margin:0;border-radius:0;accent-color:var(--focus)}
-input[type=number],#recording,#recordDetails,#metrics,#health,#disk,#integrity,td{font-family:var(--font-number);font-variant-numeric:tabular-nums}
+input[type=number],.number{font-family:var(--font-number);font-variant-numeric:tabular-nums;vertical-align:baseline}
 small{font-size:12px}[hidden]{display:none!important}
 #controls{flex:none;padding:4px 6px;background:var(--panel);border-bottom:1px solid var(--line)}
 .control-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:27px}
@@ -27,16 +27,23 @@ small{font-size:12px}[hidden]{display:none!important}
 #modeSwitch button.mode-on{background:var(--focus);color:var(--bg)}#modeSwitch button:disabled{opacity:.45}
 #safety{font-weight:700;color:var(--err)}
 .warn{color:var(--wait)!important}#message{color:var(--err)!important}.selected{color:var(--focus)}
-#launch,#startRecord{border-color:var(--ok);color:var(--ok)}#endSession,#stopRecord{border-color:var(--err);color:var(--err)}
-#recording{display:block;font-size:14px;padding:3px 8px;white-space:nowrap}#recording.active{display:block;background:var(--err);color:#fff}
+#launch{border-color:var(--ok);color:var(--ok)}#endSession{border-color:var(--err);color:var(--err)}
+#startRecord{color:var(--err)}
+#recordingGroup{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:1px 4px;border:1px solid transparent;border-radius:2px;white-space:nowrap}
+#recording{font-size:14px;line-height:28px;padding:0 3px;color:var(--muted)}
+#recordingGroup.recording{background:#741b1b;border-color:var(--err);color:#fff}
+#recording.active{font-size:22px;font-weight:700;color:#fff}
+#recordingGroup.recording .icon-button{background:#450e0e;border-color:#ff8a80;color:#fff}
+#recordingGroup.recording #startRecord{color:#ff6b60}
 #videoWorkspace.recording>.view:after{content:'';position:absolute;inset:0;border:2px solid var(--err);pointer-events:none}
-#note{width:110px}#recordDetails{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#note{width:100px}#recordDetails{max-width:230px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recordingGroup.recording #recordDetails{color:#ffe0dc}
 #snapshotLabel{width:110px}#snapshotStatus{font-size:12px;color:var(--muted)}#snapshotStatus.countdown{color:var(--wait)}
 #snapshotList a{color:var(--focus);margin-right:6px}
 .status-row{font-size:12px;color:var(--muted)}#message{white-space:pre-wrap;max-height:36px;overflow:auto;font-size:12px}#message:empty{display:none}
-#viewToolbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;min-height:26px;font-size:12px}#auxiliaryStatus{font-size:12px;color:var(--muted)}
+#viewToolbar{display:inline-flex;align-items:center;flex-wrap:wrap;gap:3px;font-size:12px}#auxiliaryStatus{font-size:12px;color:var(--muted)}
 #gloveControls,#inputChain{display:inline-flex;align-items:center;gap:8px;font-size:12px}
-.signal-lamp{display:inline-flex;align-items:center;gap:4px;font:12px var(--font-number);color:var(--muted);white-space:nowrap}
+.signal-lamp{display:inline-flex;align-items:center;gap:4px;font:12px var(--font-ui);color:var(--muted);white-space:nowrap}
 .signal-dot{display:block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--muted)}
 .signal-lamp[data-state=ready] .signal-dot{background:var(--ok)}.signal-lamp[data-state=starting] .signal-dot{background:var(--wait)}.signal-lamp[data-state=waiting] .signal-dot{background:var(--wait)}.signal-lamp[data-state=failed] .signal-dot{background:var(--err)}.signal-lamp[data-state=busy] .signal-dot{background:var(--wait)}
 #videoWorkspace,#auxiliaryViews,.video-pane,.video-pane canvas,.info-pane{margin:0;gap:0;padding:0;border:0;border-radius:0;box-shadow:none}
@@ -44,7 +51,7 @@ small{font-size:12px}[hidden]{display:none!important}
 #auxiliaryViews{display:contents}.video-pane,.info-pane,.web-pane{position:absolute;outline:1px solid var(--line);outline-offset:-1px}
 .video-pane{cursor:zoom-in;background:#000;line-height:0;min-width:0;min-height:0}
 .video-pane canvas{display:block;width:100%;height:100%;object-fit:contain;max-width:none}
-.pane-label{position:absolute;left:0;top:0;padding:3px 5px;font:12px/1.2 var(--font-number);letter-spacing:.06em;text-transform:uppercase;color:var(--text);background:#000000b3;pointer-events:none}
+.pane-label{position:absolute;left:0;top:0;padding:3px 5px;font:12px/1.2 var(--font-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--text);background:#000000b3;pointer-events:none}
 #videoWorkspace .video-pane.enlarged{position:absolute;inset:0!important;z-index:10;width:100%!important;height:100%!important;cursor:zoom-out}
 .video-pane:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 footer{display:flex;align-items:center;flex-wrap:wrap;flex:none;padding:3px 6px;gap:4px 14px;font-size:12px;background:var(--panel);border-top:1px solid var(--line)}
@@ -57,10 +64,10 @@ footer{display:flex;align-items:center;flex-wrap:wrap;flex:none;padding:3px 6px;
 .info-pane{background:var(--panel);overflow:hidden}
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left}
 .teleop-content{position:absolute;inset:46px 5px 4px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;container-type:inline-size}
-#teleopSummary{position:absolute;top:24px;left:5px;right:5px;height:18px;font:14px/18px var(--font-number);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ok)}
+#teleopSummary{position:absolute;top:24px;left:5px;right:5px;height:18px;font:14px/18px var(--font-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ok)}
 #teleopSummary[data-state=bad]{color:var(--err)}
 #teleopSummary span+span:before{content:' · '}
-#gridRecording{position:absolute;top:3px;right:6px;font:14px/18px var(--font-number);color:var(--muted)}
+#gridRecording{position:absolute;top:3px;right:6px;font:14px/18px var(--font-ui);color:var(--muted)}
 #teleopTables{display:grid;gap:8px}
 .teleop-table{table-layout:fixed;font-size:14px;line-height:18px}
 .teleop-table td,.teleop-table th{padding:0 1px;white-space:nowrap;text-align:right;font-weight:400}
@@ -80,7 +87,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 
 /* Guided raw-glove recording replaces the two information cells only. */
 #gloveRecordingControls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
-#gloveLabel{width:100px}#gloveStart,#gloveSeconds,#gloveProgress{font-family:var(--font-number);font-variant-numeric:tabular-nums}
+#gloveLabel{width:100px}#gloveSeconds{font-family:var(--font-number);font-variant-numeric:tabular-nums}
 .glove-guiding #signalTile{outline:0}.glove-guiding #signalTile>*{visibility:hidden}.glove-guiding #statusTile{visibility:hidden}
 #gloveGuide{position:absolute;background:var(--panel);outline:1px solid var(--line);outline-offset:-1px;padding:clamp(8px,1vw,20px);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr auto;column-gap:1.2vw;row-gap:.3vw;align-items:center;overflow:hidden;color:var(--text)}
 #glovePrompt{font-size:2.917vw;line-height:1.12;overflow-wrap:anywhere}
@@ -90,19 +97,26 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 #gloveGuide[data-phase=countdown]{color:var(--wait)}
 #gloveGuide[data-phase=completed] #glovePrompt{color:var(--ok)}
 #gloveGuide[data-phase=failed]{color:var(--err)}
-#gloveGuide[data-phase=countdown] #glovePrompt,#gloveGuide[data-phase=completed] #gloveNext,#gloveGuide[data-phase=cancelled] #gloveNext,#gloveGuide[data-phase=failed] #gloveNext{font-family:var(--font-number);font-variant-numeric:tabular-nums}
 
-.task-identity{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-size:14px}.task-identity span{font-size:12px;color:var(--muted)}
-.session-row,.tools-row{gap:4px 8px;padding:2px 0}
+.task-identity{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;font-size:14px;line-height:16px}.task-identity span{font-size:11px;color:var(--muted)}
+.session-row,.tools-row{gap:4px 6px;padding:2px 0}
 .session-settings{display:contents}
-.session-settings select{max-width:150px}
-#task{max-width:180px}#replay{max-width:180px}#retarget{max-width:150px}#duration{width:65px}
+.session-actions{display:inline-flex;align-items:center;gap:4px;flex:none}
+.session-row label{color:var(--muted);font-size:13px}
+.session-row select{width:100px;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-size:14px}
+#task{width:150px}#duration{width:60px}
+#sessionStatus{display:inline-flex;align-items:center;min-height:28px;padding:2px 8px;border:1px solid #60656b;border-radius:3px;background:#34383d;color:#e1e3e6;font-size:18px;line-height:24px;white-space:nowrap}
+#sessionStatus[data-state=running]{background:#173d29;border-color:var(--ok);color:#7cf2b0}
+#sessionStatus[data-state=starting],#sessionStatus[data-state=stopping]{background:#4a3610;border-color:var(--wait);color:#ffcd62}
+#sessionStatus[data-state=failed],#sessionStatus[data-state=error]{background:#681b1b;border-color:var(--err);color:#ffb5af}
+.session-row>small{color:var(--muted);white-space:nowrap}
 #taskStartSettings{display:contents;border:0;padding:0;margin:0;min-width:0}
 #taskSessionControls{display:inline-flex;flex-wrap:wrap;gap:4px 8px}#taskSessionControls:empty{display:none}
-select:disabled,input:disabled{opacity:.65;cursor:default}
+select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cursor:default}
 .tools-row{border-top:1px solid var(--line)}
 .status-text{font-size:12px;color:var(--muted)}
-#recording{padding:2px 5px}
+.status-strip{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;min-width:0;font-size:12px;color:var(--muted)}
+.status-strip:empty{display:none}
 #gloveControls{gap:3px}
 .remote-control{padding:3px 6px;border:1px solid var(--line);border-radius:2px}
 .remote-control:has(:checked){border-color:var(--ok)}
@@ -121,7 +135,7 @@ select:disabled,input:disabled{opacity:.65;cursor:default}
 .tool-popover h2{font-size:16px;margin:0 0 10px}
 .camera-popover>.drawer-body,.events-popover>.drawer-body{width:min(1100px,calc(100vw - 24px))}
 .drawer-body #snapshotPanel{gap:8px}
-@media(max-width:1400px){.session-settings select{max-width:135px}#task{max-width:150px}#retarget{max-width:140px}.task-identity{gap:2px 6px}.control-row{column-gap:6px}}
+@media(max-width:1400px){.session-row select{width:90px}#task{width:140px}.control-row{column-gap:5px}}
 #mainPrompts{position:absolute;top:26px;left:8px;right:8px;z-index:11;pointer-events:none;line-height:1.25}
 #takeoverBanner,#taskBanner{font-size:clamp(18px,1.65vw,32px);padding:5px 8px;background:#000c;overflow-wrap:anywhere}
 #takeoverLabels{position:absolute;inset:28px 8px 4px;font:clamp(14px,1.15vw,22px)/1.4 var(--font-ui);overflow:auto;overflow-wrap:anywhere}

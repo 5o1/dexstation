@@ -37,4 +37,4 @@ for(const source of ['udp','ik_autopilot','replay']){
  assert.deepEqual([p.columns,p.rows],[4,3]);assert.deepEqual(p.main,[0,0,720,405]);
  assert.equal(p.panes.at(-1).id,'status');
 }
-console.log(`${checked} layouts: all checkboxes/sources, ordering, legacy selection, 16:9 cells, no holes/overlaps, last row absorbed`);
+console.log(`${checked} layouts: all toggles/sources, ordering, legacy selection, 16:9 cells, no holes/overlaps, last row absorbed`);

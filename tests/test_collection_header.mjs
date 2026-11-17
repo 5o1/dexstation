@@ -25,13 +25,22 @@ test('session settings stay inline and all action IDs and service hooks remain',
   const node=byId(id);assert(inRow(node,'session-row'),id);
   assert(!ancestors(node).some(p=>p.tag==='details'&&!('open' in p.attrs)),`${id} must not be collapsed`);
  }
- assert(ancestors(byId('launch')).includes(byId('sessionForm')));
- for(const id of ['startRecord','stopRecord','addNote','remoteToggle','recording','inputChain','gloveControls','snapshotPanel','snapshotList','gloveRecordingControls','cameraPanel','recentEvents','episodes','videoStatus','metrics','disk','integrity'])assert(inRow(byId(id),'tools-row'),id);
+ assert.equal(byId('launch').attrs.form,'sessionForm');
+ assert(!ancestors(byId('sessionStatus')).includes(byId('sessionForm')));
+ assert(html.includes("$('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed"));
+ for(const id of ['startRecord','stopRecord','addNote','remoteToggle','recording','inputChain','gloveControls','snapshotPanel','snapshotList','gloveRecordingControls','cameraPanel','recentEvents','episodes','videoStatus','metrics','disk','integrity','recordDetails','viewToolbar','auxiliaryStatus'])assert(inRow(byId(id),'tools-row'),id);
  for(const marker of ['<!-- service-presentation -->','<!-- service-modes -->','<!-- service-dialogs -->','function offerCan(error){throw error;}'])assert(html.includes(marker),marker);
  assert(html.indexOf('<!-- service-modes -->')>html.indexOf('id="modeSwitch"'));
  assert(html.indexOf('<!-- service-modes -->')<html.indexOf('</div>',html.indexOf('id="modeSwitch"')));
  assert.equal(byId('signalSource').attrs['aria-label'],'Signal');
  assert.equal(byId('remoteToggle').attrs.role,'switch');
+ assert.equal(byId('recording').parent,byId('recordingGroup'));
+ assert.equal(byId('recordDetails').parent,byId('recordingGroup'));
+ assert.equal(byId('sessionStatus').attrs.role,'status');
+ assert.equal(byId('launch').parent,byId('endSession').parent);
+ assert.equal(byId('launch').parent,byId('sessionStatus').parent);
+ assert.equal(byId('videoStatus').parent,byId('auxiliaryStatus').parent);
+ assert(!ancestors(byId('auxiliaryStatus')).includes(byId('viewToolbar')));
 });
 
 test('every icon action has a name, immediate tooltip, SVG and keyboard semantics',()=>{
