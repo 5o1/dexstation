@@ -467,7 +467,7 @@ async def gateway(run, port):
 
     if cfg.get('collection'):
         from types import SimpleNamespace
-        from dexstation.server.app import make_app, SessionManager
+        from dexstation.server.app import make_app, SessionManager, configured_services
         from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY
         physical = Latest(run/'snapshot.mmap', SNAPSHOT_CAPACITY)
         class Controls:
@@ -476,6 +476,10 @@ async def gateway(run, port):
                     f.write(json.dumps(event)+'\n')
         class AttachedManager(SessionManager):
             def __init__(self):
+                # Same station services as the owning SessionManager (make_app reads them).
+                self.services=configured_services()
+                self.input_chain_factory=self.services.input_chain_factory
+                self.default_values=dict(self.services.defaults)
                 self.root=run; self.output=run.parent; self.controls=Controls()
                 self.worker=SimpleNamespace(is_alive=lambda:not (run/'stop').exists())
                 self.port=None; self.active_options={}; self.latest={}; self.pending_start=False; self.export_process=None
