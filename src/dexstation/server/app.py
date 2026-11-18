@@ -417,7 +417,7 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture
+    from dexstation.server.handlers import session, recording, inputs, capture, video
     from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSMsgType
     from dexstation.runtime.provenance import code_provenance
     from dexstation.inputs.linkerta_reader import CanPreflightError
@@ -659,28 +659,6 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         except (ConnectionError,asyncio.TimeoutError,asyncio.CancelledError):pass
         return result
 
-    async def video(request):
-        if not app_state.manager.worker or not app_state.manager.worker.is_alive():raise web.HTTPServiceUnavailable(text='no active simulation')
-        try:
-            upstream=await app_state.client.ws_connect(f'http://127.0.0.1:{app_state.manager.port}{request.path}')
-        except (ClientError,OSError,asyncio.TimeoutError):return web.Response(status=503,text='stream unavailable')
-        result=web.WebSocketResponse()
-        await result.prepare(request)
-        async def forward():
-            async for message in upstream:
-                if message.type==WSMsgType.BINARY:await result.send_bytes(message.data)
-        async def closed():
-            async for message in result:
-                if request.path=='/aux-video' and message.type==WSMsgType.TEXT:
-                    await upstream.send_str(message.data)
-        tasks=[asyncio.create_task(forward()),asyncio.create_task(closed())]
-        try:await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            for task in tasks:task.cancel()
-            await asyncio.gather(*tasks,return_exceptions=True)
-            await upstream.close();await result.close()
-        return result
-
 
     async def stop_idle():
         # Serialize with recording/start so an accepted start cannot race the stop.
@@ -744,8 +722,8 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     app['stop_idle']=stop_idle
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get('/',index)
-    app.router.add_get('/video',video_handler or video)
-    app.router.add_get('/aux-video',auxiliary_video_handler or video)
+    app.router.add_get('/video',video_handler or video.video)
+    app.router.add_get('/aux-video',auxiliary_video_handler or video.video)
     app.router.add_get('/auxiliary-panel.mjs',lambda request:web.FileResponse(app_state.root/'auxiliary-panel.mjs'))
     app.router.add_get('/teleop-table.mjs',lambda request:web.FileResponse(app_state.root/'teleop-table.mjs'))
     app.router.add_post(API_PREFIX + '/can/bring-up',session.can_bring_up)
