@@ -226,7 +226,7 @@ class SessionManager:
                     rows=current.get('rows') if live else meta.get('rows') if meta.get('status')!='recording' else None,
                     duration_s=current.get('duration_s') if live else duration,
                     notes=current.get('notes',[]) if live else meta.get('operator_notes',[]), status=meta.get('status'),
-                    integrity=read_integrity(path.parent), discarded=path.with_name('discarded.json').exists()))
+                    stopped_by=meta.get('stopped_by'), integrity=read_integrity(path.parent), discarded=path.with_name('discarded.json').exists()))
             except (OSError,ValueError) as exc:
                 items.append(dict(id=str(path.parent.relative_to(self.root)).replace('/','~'),status='failed',error=str(exc)))
         return items

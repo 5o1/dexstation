@@ -130,3 +130,32 @@ def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monke
     assert episode['status'] == 'interrupted'
     assert episode['rows'] == 1
 
+
+@pytest.mark.parametrize('stop_recording_first', [False, True])
+def test_duration_limit_names_the_recording_stop(tmp_path, monkeypatch, stop_recording_first):
+    import json
+    from dexstation.recording import session as recording_session
+    from dexstation.recording.episode import FINGERS, SIDES
+    # Fingertip offsets come from hand meshes that are not part of this checkout; they do not affect stop reasons.
+    monkeypatch.setattr(recording_session, 'fingertip_offsets', lambda spec: {s: {f: [0., 0., 0.] for f in FINGERS} for s in SIDES})
+    from dexstation.runtime import controller as module
+    from test_session_compose import SceneBackend, replay_npz
+
+    monkeypatch.setattr(module, 'create_backend', lambda name, scene, **kwargs: SceneBackend(scene))
+    output = tmp_path / 'collection'
+    controller = CollectionController(CollectionOptions(
+        'sapien', 'replay', output, .06, replay=replay_npz(tmp_path / 'replay.npz'),
+        motion_profile='legacy', record=True, rate_hz=50))
+    if stop_recording_first:
+        original = controller._run_steps
+
+        def stop_then_run(*args):
+            controller.control(dict(action='stop', client='operator'))
+            return original(*args)
+        monkeypatch.setattr(controller, '_run_steps', stop_then_run)
+    controller.run()
+    episode = json.loads((output / 'episode-000000/episode.json').read_text())
+    # status still describes the files (complete and checkable); stopped_by says why the recording ended.
+    assert episode['status'] == 'complete'
+    assert episode['session']['stopped_by'] == ('operator' if stop_recording_first else 'duration_limit')
+
