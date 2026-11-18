@@ -42,6 +42,10 @@ class RosInputHealth(InputHealth):
         for side, state in self.source.arm_status().items():
             result[side+'_arm'].update(input_available=state['available'], input_reason=state['reason'],
                                       linkerta=state['linkerta'], warning=not state['available'])
+        for side in ('left', 'right'):
+            reason = self.source.hand_glove_reason(side)
+            if reason:
+                result[side+'_hand'].update(input_available=False, input_reason=reason, warning=True)
         return result
 
 
@@ -72,6 +76,8 @@ class Ros2Source:
         self.glove_geometry = None
         self.geometry_provider = geometry_provider
         self.retarget = retarget
+        self.hand_requires_glove = False  # set below once the MANUS glove topics are subscribed
+        self._hand_blocked = {}
         self._lock, self._events = threading.Lock(), queue.Queue()
         self._rclpy = self._executor = self._thread = None
         self._owns_context, self._closing = False, False
@@ -124,6 +130,9 @@ class Ros2Source:
             for topic in ('/manus_glove_0', '/manus_glove_1'):
                 self.subscriptions.append(node.create_subscription(
                     glove_type, topic_prefix.rstrip('/')+topic, self._receive_glove, 1))
+            # A MANUS retarget node may keep republishing its last hand command after the glove
+            # stops; such a command is not evidence of operator input.
+            self.hand_requires_glove = str(retarget or '').startswith('manus')
         if status_type is not None:
             self.subscriptions.append(node.create_subscription(
                 status_type, topic_prefix.rstrip('/')+'/linkerta/status', self._receive_linkerta_status, 1))
@@ -225,6 +234,17 @@ class Ros2Source:
             with self._lock:
                 self.latest_gloves[side] = nodes
                 self.glove_received[side] = self.clock()
+
+    def hand_glove_reason(self, side, now=None):
+        """None when the side's hand command is backed by fresh glove data (or no glove is required)."""
+        if not self.hand_requires_glove:
+            return None
+        now = self.clock() if now is None else now
+        with self._lock:
+            received = self.glove_received.get(side)
+        if received is None:
+            return 'no MANUS glove data'
+        return None if now-received <= self.stale_after_s else 'MANUS glove data stale'
 
     def glove_status(self):
         now = self.clock()
@@ -330,12 +350,14 @@ class Ros2Source:
     def poll(self, now):
         self._refresh_publishers()
         self.freeze_gloves()
+        self._hand_blocked = {side: self.hand_glove_reason(side, now) for side in SIDES}
         if self._thread_error:
             raise RuntimeError("ROS receiver failed") from self._thread_error
         if self._rclpy is None:
             self.spin_once()
         with self._lock:
-            fresh = [(k, v) for k, v in self.latest.items() if now - v[0] <= self.stale_after_s]
+            fresh = [(k, v) for k, v in self.latest.items() if now - v[0] <= self.stale_after_s
+                     and not (k[0] == 'hand' and self._hand_blocked.get(k[1]))]
             self.polled_sequences = {side + "_" + kind: v[2] for (kind, side), v in fresh}
             return [v[1] for k, v in fresh]
 
