@@ -1163,6 +1163,10 @@ class CollectionController:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1
             self.emit()
+        writer = getattr(self.session, 'writer', None)
+        if n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
+            # The session length, not a person or the session stop, ended this recording.
+            writer.meta['stopped_by'] = 'duration_limit'
 
     def _finalize_run(self, success):
         """Close owned resources with the same nested cleanup guarantees."""

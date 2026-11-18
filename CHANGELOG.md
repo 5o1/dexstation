@@ -1,5 +1,7 @@
 # Changelog
 
+- Remove the session Duration field from the collection page (the HTTP/CLI `duration_s` parameter remains), and record `stopped_by: duration_limit` on an episode whose recording was ended by that session length, shown in the episode list.
+
 ## Unreleased — R6 public release surface
 
 - Add static `dexstation task validate` checks and JSON diagnostics, the installed `dexstation-ctl` client with its compatible script wrapper, and an independently packaged minimal task example.
