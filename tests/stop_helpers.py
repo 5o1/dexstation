@@ -13,7 +13,7 @@ from helpers import ROOT
 def stop_checkout(tmp_path):
     checkout = tmp_path/'code'
     for name in ('src/dexstation/__init__.py', 'src/dexstation/config/defaults.py', 'src/dexstation/config/__init__.py',
-                 'scripts/collection_ctl.py'):
+                 'src/dexstation/cli/__init__.py', 'src/dexstation/cli/ctl.py', 'scripts/collection_ctl.py'):
         target = checkout/name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT/name, target)

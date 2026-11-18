@@ -61,7 +61,7 @@ project_modules = sorted(name for name in sys.modules if name == 'dexstation' or
 assert result == 0, result
 assert discovery_calls == [], discovery_calls
 assert not any(name.startswith('r2_') and name.endswith('_plugin') for name in sys.modules)
-assert project_modules == ['dexstation', 'dexstation.config', 'dexstation.config.defaults'], project_modules
+assert project_modules == ['dexstation', 'dexstation.cli', 'dexstation.cli.ctl', 'dexstation.config', 'dexstation.config.defaults'], project_modules
 print('PROBE_RESULT=' + json.dumps(dict(result=result, discovery_calls=discovery_calls, project_modules=project_modules)))
 ''')
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
@@ -82,23 +82,24 @@ print('PROBE_RESULT=' + json.dumps(dict(result=result, discovery_calls=discovery
 def test_stop_checkout_has_exact_minimal_dependency_files(stop_checkout):
     package = stop_checkout / 'src/dexstation'
     assert {str(p.relative_to(package)) for p in package.rglob('*') if p.is_file()} == {
-        '__init__.py', 'config/__init__.py', 'config/defaults.py',
+        '__init__.py', 'cli/__init__.py', 'cli/ctl.py', 'config/__init__.py', 'config/defaults.py',
     }
 
 
-def test_client_import_closure_is_standard_library_plus_registry_metadata():
+def assert_client_import_closure(replacement=None):
     """Include lazy imports; factories/task implementations cannot enter this set."""
     package = ROOT / 'src/dexstation'
-    allowed = {'dexstation', 'dexstation.config.defaults',
+    allowed = {'dexstation', 'dexstation.cli', 'dexstation.cli.ctl', 'dexstation.config.defaults',
         'dexstation.inputs.registry', 'dexstation.backends.registry',
         'dexstation.runtime.plugins'}
     files = [(ROOT / 'scripts/collection_ctl.py', '')]
     files.extend((package / (name.removeprefix('dexstation.').replace('.', '/') + '.py'), 'dexstation')
-                 for name in sorted(allowed - {'dexstation'}))
+                 for name in sorted(allowed - {'dexstation', 'dexstation.cli'}))
+    files.append((package / 'cli/__init__.py', 'dexstation.cli'))
     files.append((package / '__init__.py', 'dexstation'))
     edges = set()
     for path, context in files:
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(replacement if replacement is not None and path == package / 'cli/ctl.py' else path.read_text())):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
@@ -110,4 +111,14 @@ def test_client_import_closure_is_standard_library_plus_registry_metadata():
                 assert name.split('.')[0] in sys.stdlib_module_names or name in allowed, (path, name)
                 if name in allowed:
                     edges.add(name)
-    assert edges == allowed - {'dexstation'}
+    assert edges == allowed - {'dexstation', 'dexstation.cli'}
+
+
+def test_client_import_closure_is_standard_library_plus_registry_metadata():
+    assert_client_import_closure()
+
+
+def test_client_import_closure_rejects_heavy_module():
+    source = (ROOT / 'src/dexstation/cli/ctl.py').read_text()
+    with pytest.raises(AssertionError, match='dexstation.recording.session'):
+        assert_client_import_closure(source + '\nimport dexstation.recording.session\n')

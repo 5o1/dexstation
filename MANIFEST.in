@@ -1,6 +1,7 @@
 include README.md LICENSE THIRD_PARTY_NOTICES.md CONTRIBUTING.md CHANGELOG.md PUBLIC_MANIFEST.json
 recursive-include src *
 recursive-include docs *
+recursive-include examples/plugins *
 recursive-include tests *
 recursive-include scripts *
 recursive-include configs *

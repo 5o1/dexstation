@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — R6 public release surface
+
+- Add static `dexstation task validate` checks and JSON diagnostics, the installed `dexstation-ctl` client with its compatible script wrapper, and an independently packaged minimal task example.
+- Organize user, developer, and API documentation with legacy links, document the existing Python exports and format inventory, and check relative Markdown links.
+
 - Keep collection session settings visible inline in a compact, accessible header with a colored session chip, prominent red recording state, icon view toggles, and one stream status strip.
 
 - Display live arm mapping acceptance directly with commanded references and target collision/angle diagnostics; remove alignment rules and guidance, and explicitly disable sweep/path/travel checks for live mapping while preserving the default mapper behavior and threshold-free v3 profile.
