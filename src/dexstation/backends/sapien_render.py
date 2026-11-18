@@ -145,8 +145,12 @@ class SapienBackend:
         if self.runtime_scene is not None:
             for actor in [self.table, *self.fixtures]:
                 configure_category_shapes(actor, 'environment')
+            # compose() projects static task objects into spec.fixtures, built above with the
+            # appearance rules. Loading them again drew an uncolored copy over the colored one
+            # (the physics backend skips them the same way, in the other direction).
+            projected = {fixture.name for fixture in spec.fixtures}
             for obj in self.runtime_scene.objects:
-                if object_type(obj.type).static:
+                if object_type(obj.type).static and obj.name not in projected:
                     self.objects[obj.name] = load_task_object(self.scene, obj, render=render)
         self._work_dir = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="workcell_"))
         self._work_dir.mkdir(parents=True, exist_ok=True)
