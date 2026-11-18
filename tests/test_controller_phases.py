@@ -132,7 +132,7 @@ def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monke
 
 
 @pytest.mark.parametrize('stop_recording_first', [False, True])
-def test_duration_limit_names_the_recording_stop(tmp_path, monkeypatch, stop_recording_first):
+def test_duration_limit_names_the_recording_stop(tmp_path, monkeypatch, stop_recording_first, permissive_workspace_limits):
     import json
     from dexstation.recording import session as recording_session
     from dexstation.recording.episode import FINGERS, SIDES

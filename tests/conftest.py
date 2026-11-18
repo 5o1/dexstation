@@ -4,6 +4,19 @@ import os
 import pytest
 
 
+@pytest.fixture
+def permissive_workspace_limits(monkeypatch):
+    """Opt in only for controller/session tests that do not exercise geometry.
+
+    Replace the heavy constructor, preserving production load_limits validation.
+    Limits-specific tests must use their own real logic or violation reports.
+    Fresh-process tests use the same builder explicitly in their child process.
+    """
+    from dexstation.control import workspace_limits
+    from helpers import permissive_limits_builder
+    monkeypatch.setattr(workspace_limits, 'WorkspaceLimits', permissive_limits_builder)
+
+
 @pytest.fixture(autouse=True)
 def isolated_workstation_environment(monkeypatch):
     """Each test supplies its own workstation settings when it needs them."""

@@ -70,17 +70,20 @@ def compose_options(options):
 
 
 def load_control_limits(scene):
-    """Never enable incomplete configuration or silently use a fake as safety."""
-    path = scene.limits_path
-    if not path.is_file():
-        return None, dict(enabled=False, reason='limits configuration missing; pending WP5')
-    config = json.loads(path.read_text())
-    # load_limits validates the file against limits.schema.json; documented nulls (for
-    # example joint.ik_branch: no IK-branch constraint) are valid values, not missing ones.
-    if not any(config.get(k, {}).get('enabled', False) for k in ('spatial', 'angular')):
-        return None, dict(enabled=False, reason='spatial and angular limits are both disabled in the configuration')
+    """Load configured safety; invalid or missing configuration fails session start."""
+    from dexstation.profiles.compose import _schema
     from dexstation.control.workspace_limits import load_limits
-    return load_limits(path, scene.spec).with_task_keep_out(scene.task['keep_out']), dict(enabled=True, reason=None)
+    path = scene.limits_path
+    try:
+        config = json.loads(path.read_text())
+        # Validate before honoring explicit disable flags. Documented nulls such as
+        # joint.ik_branch mean no constraint, not a missing enable parameter.
+        _schema(config, 'limits')
+        if not any(config[k]['enabled'] for k in ('spatial', 'angular')):
+            return None, dict(enabled=False, reason='spatial and angular limits are both disabled in the configuration')
+        return load_limits(path, scene).with_task_keep_out(scene.task['keep_out']), dict(enabled=True, reason=None)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'Cannot load workspace limits from {path}: {exc}') from exc
 
 
 def _json_value(value):
