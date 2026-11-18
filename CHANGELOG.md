@@ -1,5 +1,8 @@
 # Changelog
 
+- Remove the Remote switch from the collection page; remote writes are enabled by default (`--disable-remote-control` restores page-only writes).
+- Receive LinkerTA arm commands on ROS 2 Humble (no MessageInfo) with a per-message publisher check, and select the first replay file when the server has no default.
+
 - Remove the session Duration field from the collection page (the HTTP/CLI `duration_s` parameter remains), and record `stopped_by: duration_limit` on an episode whose recording was ended by that session length, shown in the episode list.
 
 ## Unreleased — R6 public release surface

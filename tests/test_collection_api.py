@@ -51,7 +51,7 @@ class Desk(SessionManager):
 
 def test_all_api_contracts_and_audit_force(tmp_path):
     async def scenario():
-        m=Desk(tmp_path);server=TestServer(make_app(m));await server.start_server()
+        m=Desk(tmp_path);server=TestServer(make_app(m,enable_remote_control=False));await server.start_server()
         url=str(server.make_url('')).rstrip('/')
         headers={'X-Gamepad-VLA-Client':'cli','Content-Type':'application/json'}
         async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as browser,ClientSession() as remote:
@@ -110,7 +110,7 @@ def test_all_api_contracts_and_audit_force(tmp_path):
         assert any(e['client']=='cli' and e['result']['http_status']==409 for e in logs)
         assert any(e['endpoint']=='/api/v1/remote-control' and e['client']=='web' for e in logs)
         assert all(k in logs[0] for k in ('wall_time_ns','endpoint','parameters','result','client'))
-        server=TestServer(make_app(Desk(tmp_path)));await server.start_server()
+        server=TestServer(make_app(Desk(tmp_path),enable_remote_control=False));await server.start_server()
         async with ClientSession() as c:
             async with c.get(server.make_url('/api/v1/status')) as r:assert not (await r.json())['remote_control_enabled']
         await server.close()
@@ -196,7 +196,7 @@ def test_web_default_motion_reaches_worker_and_explicit_legacy_is_preserved(tmp_
             def join(self,timeout):self.alive=False;self.statuses.put({'session_state':'stopped','recording_status':{'state':'idle'}})
         manager.ctx=SimpleNamespace(Queue=lambda **kw:queue.Queue(),Event=threading.Event,
             Process=lambda *,target,args:Worker(args[0],args[3]))
-        server=TestServer(make_app(manager));await server.start_server()
+        server=TestServer(make_app(manager,enable_remote_control=False));await server.start_server()
         try:
             async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as browser:
                 async with browser.get(server.make_url('/')) as response:assert response.status==200
@@ -219,7 +219,7 @@ def test_web_default_motion_reaches_worker_and_explicit_legacy_is_preserved(tmp_
 
 def test_page_and_modules_revalidate_after_deploy(tmp_path):
     async def scenario():
-        server=TestServer(make_app(Desk(tmp_path)));await server.start_server()
+        server=TestServer(make_app(Desk(tmp_path),enable_remote_control=False));await server.start_server()
         try:
             async with ClientSession() as client:
                 for path in ('/','/auxiliary-panel.mjs'):

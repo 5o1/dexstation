@@ -2,7 +2,7 @@
 
 Run requests on the collection station's loopback address. The installed CLI is `dexstation-ctl`; source checkouts can also use `PYTHONPATH=src python scripts/collection_ctl.py`. Read status first, act only on explicit instructions, and verify the actual result afterward.
 
-Remote writes default to disabled on every service start. Only an on-site person may enable them in the web UI. Assistants must not copy cookies, impersonate the web page, call the toggle endpoint, or add enable-remote-control during restart to bypass this switch. GET status/config/list/SSE requests are readable. Writes use JSON and `X-Dexstation-Client`; the existing `X-Gamepad-VLA-Client` fallback is also accepted. Retain the existing web-cookie and Origin protocol.
+Remote writes are enabled by default; the web page has no switch for them. Start the service with `--disable-remote-control` to accept writes only from the local web page (`--enable-remote-control` is still accepted and has no effect). GET status/config/list/SSE requests are readable. Writes use JSON and `X-Dexstation-Client`; the existing `X-Gamepad-VLA-Client` fallback is also accepted. Retain the existing web-cookie and Origin protocol.
 
 ```bash
 dexstation-ctl status --json
@@ -60,7 +60,7 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/notes` | Append a note | `text` (string) |
 | POST | `/api/v1/episodes/{id}/void` | Mark an episode void while preserving original data; reject active recordings | Path: `id`; body: `reason` (default empty) |
 | POST | `/api/v1/episodes/{id}/export` | Export an explicitly identified episode to LeRobot | Path: `id` |
-| POST | `/api/v1/remote-control` | Toggle remote writes from the on-site browser session only; assistants must not call it | `enabled` (boolean) |
+| POST | `/api/v1/remote-control` | Toggle remote writes; accepted only from the local web page session (the page itself no longer shows a switch) | `enabled` (boolean) |
 | POST | `/api/v1/view` | Select the fixed main camera; auxiliary views remain independent | `view` (must be `camera_3`) |
 | POST | `/api/v1/glove-overlay` | Set display layers | `layers`: object with boolean `enabled`, `A` (glove skeleton), `C` (tracked G20 links); legacy `B` is ignored |
 
@@ -98,7 +98,7 @@ Read `/api/v1/config` for effective defaults, which merge site configuration and
 
 `glove_health.left/right` contains message state and age_s, with null for unknown values. input_health reports frequency, age, counts, and decode_errors for four command inputs. Waiting UI state does not block rendering; recording still rejects unhealthy inputs through the existing gate.
 
-POST middleware requires `Content-Type: application/json`, a nonempty `X-Gamepad-VLA-Client`, and either the local browser session cookie or locally enabled remote control. If present, Origin must match the request scheme and host. Only the local browser session can call `/api/v1/remote-control`. Read the returned message and state for ownership conflicts (409), disabled remote writes (403), unhealthy inputs (409), and service/input startup failures (503). Invalid parameters can return 400. Sending a request does not establish success.
+POST middleware requires `Content-Type: application/json`, a nonempty `X-Gamepad-VLA-Client`, and either the local browser session cookie or enabled remote control (the default). If present, Origin must match the request scheme and host. Only the local browser session can call `/api/v1/remote-control`. Read the returned message and state for ownership conflicts (409), disabled remote writes (403), unhealthy inputs (409), and service/input startup failures (503). Invalid parameters can return 400. Sending a request does not establish success.
 
 Diagnostics default to off. Explicit capture is bounded per file by 900 seconds, 120000 records/unit, or 32 MiB; ordinary status/statistics update in memory. Stop ends only registered owned processes and does not stop manual input chains. Software Stop is neither an emergency stop nor power-off.
 
