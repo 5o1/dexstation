@@ -97,6 +97,7 @@
     "dexstation.server": "server",
     "dexstation.server.app": "server",
     "dexstation.server.handlers": "server",
+    "dexstation.server.handlers.recording": "server",
     "dexstation.server.handlers.session": "server",
     "dexstation.server.handlers.state": "server",
     "dexstation.task_plugins": "tasks",

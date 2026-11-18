@@ -417,7 +417,7 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session
+    from dexstation.server.handlers import session, recording
     from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSMsgType
     from dexstation.runtime.provenance import code_provenance
     from dexstation.inputs.linkerta_reader import CanPreflightError
@@ -640,29 +640,6 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         return web.json_response(app_state.snapshot())
 
 
-    async def recording_start(request):
-        async with app_state.recording_lock:
-            s=app_state.running()
-            if app_state.manager.pending_start or s.get('recording_status',{}).get('state') in ('recording','saving','checking'):
-                raise ApiError(409,'recording_active','Recording or saving already in progress. Check status first.')
-            if app_state.manager.input_state.get('components',{}).get('retarget',{}).get('state') == 'starting':
-                raise ApiError(409,'retarget_switching','Wait for retarget data before recording.')
-            v=request['values']
-            if type(v.get('force',False)) is not bool:
-                raise ApiError(400,'invalid_request','force must be a boolean.')
-            result=await app_state.manager.command(dict(action='start',client=request['client'],force=v.get('force',False)))
-            if not result['accepted']:
-                code=result['error_code']
-                if code=='debug_variant':
-                    raise ApiError(409,code,result['error'])
-                if code=='real_robot_source':
-                    raise ApiError(409,code,'Recording is off while the signal source is Real robot. Switch to Teleop first.')
-                raise ApiError(409,code,'Unhealthy inputs: '+', '.join(result.get('unhealthy',[]))+'; restore inputs before retrying, or explicitly use force if authorized.')
-            if v.get('note'):
-                await app_state.manager.command(dict(action='note',client=request['client'],text=str(v['note'])))
-            app_state.event('recording/start',request['client'],v)
-            return app_state.response(dict(episode_id=app_state.snapshot()['episode_id']))
-
     async def retarget_switch(request):
         async with app_state.recording_lock:
             state=app_state.running()
@@ -703,46 +680,6 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
             app_state.event('signal-source/switch',request['client'],dict(source=source))
             return app_state.response()
 
-    async def recording_stop(request):
-        async with app_state.recording_lock:
-            s=app_state.manager.refresh()
-            episode_id=app_state.snapshot()['episode_id']
-            if app_state.manager.worker and app_state.manager.worker.is_alive() and s.get('recording_status',{}).get('state')=='recording':
-                # Returns immediately; saving/checking runs in the controller process.
-                app_state.manager.control(dict(action='stop',client=request['client']))
-            app_state.event('recording/stop',request['client'],{})
-            return app_state.response(dict(episode_id=episode_id))
-
-    async def notes(request):
-        app_state.running()
-        text=request['values'].get('text')
-        if not isinstance(text,str):raise ApiError(400,'invalid_request','Note text must be a string.')
-        await app_state.manager.command(dict(action='note',client=request['client'],text=text))
-        app_state.event('notes',request['client'],dict(text=text))
-        return app_state.response()
-
-    async def episodes(request):
-        return web.json_response(await asyncio.to_thread(app_state.manager.episodes, **({'task':request.query['task']} if 'task' in request.query else {})))
-
-    async def episode(request):
-        path=app_state.manager.episode(request.match_info['id'])
-        meta=episode_metadata(path)
-        check=path/'integrity.json'
-        return app_state.response(dict(id=request.match_info['id'],meta=meta,
-            integrity=read_integrity(path),voided=(path/'discarded.json').exists()))
-
-    async def void(request):
-        path=app_state.manager.episode(request.match_info['id'])
-        if json.loads((path/'episode.json').read_text())['status']=='recording':
-            raise ApiError(409,'episode_recording','Episode is still recording. Stop and save it before marking it as void.')
-        value=discard_episode(path,request['values'].get('reason',''))
-        app_state.event('episodes/void',request['client'],dict(id=request.match_info['id']))
-        return app_state.response(value)
-
-    async def export(request):
-        identifier=request.match_info['id']
-        app_state.event('episodes/export',request['client'],dict(id=identifier))
-        return app_state.response(await app_state.manager.export(identifier))
 
     async def glove_recording_start(request):
         async with app_state.recording_lock:
@@ -988,10 +925,10 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     app.router.add_post(API_PREFIX + '/camera/{action:start|stop|snapshot|record/start|record/stop}',camera_write)
     app.router.add_static('/overlay',app_state.root/'overlay')
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
-    for path,handler in [('config',config),('status',status),('events',events),('episodes',episodes),('episodes/{id}',episode)]:
+    for path,handler in [('config',config),('status',status),('events',events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
-    for path,handler in [('retarget/switch',retarget_switch),('signal-source/switch',signal_source_switch),('session/start',session.start),('session/stop',session.stop),('recording/start',recording_start),('recording/stop',recording_stop),
-                         ('notes',notes),('episodes/{id}/void',void),('episodes/{id}/export',export),('remote-control',remote),('view',view),('glove-overlay',glove_overlay)]:
+    for path,handler in [('retarget/switch',retarget_switch),('signal-source/switch',signal_source_switch),('session/start',session.start),('session/stop',session.stop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),
+                         ('notes',recording.notes),('episodes/{id}/void',recording.void),('episodes/{id}/export',recording.export),('remote-control',remote),('view',view),('glove-overlay',glove_overlay)]:
         app.router.add_post(API_PREFIX + '/'+path,handler)
     return app
 
