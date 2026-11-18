@@ -15,7 +15,6 @@
 <label>Motion<select id="motionProfile"></select></label>
 <label>Backend<select id="backend"></select></label>
 <fieldset id="taskStartSettings"><span id="taskSessionControls"></span></fieldset>
-<label>Duration (s)<input id="duration" type="number" min="0.1" step="any"></label>
 </form>
 <div class="session-actions"><button class="icon-button" aria-label="Start simulation" data-tooltip="Start simulation" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
 <button class="icon-button" aria-label="Stop simulation" data-tooltip="Stop simulation" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
@@ -216,13 +215,13 @@ if(!retargetMethods.includes(savedRetarget))savedRetarget=undefined;
 if(managed){options('backend',(config.backends||[]).filter(item=>item.available).map(item=>item.name),d.backend);options('source',config.sources,d.source);options('replay',config.replay_files,d.replay);options('motionProfile',config.motion_profiles,d.motion_profile);options('retarget',retargetMethods,savedRetarget||d.retarget||'manus_anatomical');
 for(const item of config.signal_sources||[]){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;$('signalSource').append(o);}
 $('signalSource').onchange=()=>{if(lastState.session_state==='running')action(()=>api('/api/v1/signal-source/switch',{source:$('signalSource').value}));};
-$('retarget').onchange=()=>{localStorage.setItem(retargetStorageKey,$('retarget').value);if(lastState.session_state==='running')action(()=>api('/api/v1/retarget/switch',{method:$('retarget').value}));};$('duration').value=d.duration??'';
+$('retarget').onchange=()=>{localStorage.setItem(retargetStorageKey,$('retarget').value);if(lastState.session_state==='running')action(()=>api('/api/v1/retarget/switch',{method:$('retarget').value}));};
 $('source').onchange=()=>{$('replayLabel').hidden=$('source').value!=='replay';show(lastState)};$('replayLabel').hidden=$('source').value!=='replay';
 $('motionProfile').onchange=()=>showMotion(lastState);
 $('remoteToggle').onchange=()=>action(()=>api('/api/v1/remote-control',{enabled:$('remoteToggle').checked}));
 /* service-controls */
 function offerCan(error){throw error;}
-$('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{gloveAudio.unlock();const values={...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value,duration_s:$('duration').value===''?null:Number($('duration').value)};try{await api('/api/v1/session/start',values);videoSession=null;}catch(error){offerCan(error,values);}})};
+$('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{gloveAudio.unlock();const values={...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};try{await api('/api/v1/session/start',values);videoSession=null;}catch(error){offerCan(error,values);}})};
 $('endSession').onclick=()=>action(async()=>{video.stop();auxiliary.stop();await api('/api/v1/session/stop',{});videoSession=null;await episodes()})}
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=()=>action(async()=>{await api(button.dataset.action==='note'?'/api/v1/notes':'/api/v1/recording/'+button.dataset.action,button.dataset.action==='note'?{text:$('note').value}:{});if(button.dataset.action==='note')$('note').value=''});
 document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const key=e.key.toLowerCase();if(key==='r')$('startRecord').click();if(key==='s')$('stopRecord').click();if(key==='n'){e.preventDefault();$('note').focus()}});
@@ -285,7 +284,7 @@ function showArmInput(state){
 }
 function showSessionSettings(state){
  const busy=['starting','running','stopping'].includes(state.session_state);
- for(const id of ['task','source','replay','motionProfile','backend','duration','taskStartSettings'])$(id).disabled=busy;
+ for(const id of ['task','source','replay','motionProfile','backend','taskStartSettings'])$(id).disabled=busy;
  $('replayLabel').hidden=$('source').value!=='replay';
 }
 function show(state){lastState=state;showArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);showTakeover(state);showTakeoverLabels(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;

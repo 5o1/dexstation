@@ -90,11 +90,11 @@ render({});assert.equal(takeover.hidden,true);
 // Execute the actual session submit handler, including authenticated request path.
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 const handler=html.slice(html.indexOf("$('sessionForm').onsubmit="),html.indexOf("$('endSession').onclick="));
-const elements=Object.fromEntries(['sessionForm','task','backend','source','motionProfile','retarget','replay','autopilotTasks','duration'].map(id=>[id,{value:{task:'tabletop_cube_grasp',backend:'sapien',source:'udp',motionProfile:'station'}[id]||''}]));
+const elements=Object.fromEntries(['sessionForm','task','backend','source','motionProfile','retarget','replay','autopilotTasks'].map(id=>[id,{value:{task:'tabletop_cube_grasp',backend:'sapien',source:'udp',motionProfile:'station'}[id]||''}]));
 let start;
 vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),gloveAudio:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:{sessionOptions:async()=>({})}});
 elements.sessionForm.onsubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
-assert.equal(start.path,'/api/v1/session/start');assert.equal(start.body.task,'tabletop_cube_grasp');assert.equal(start.body.scene_variant,'full');
+assert.equal(start.path,'/api/v1/session/start');assert.equal(start.body.task,'tabletop_cube_grasp');assert.equal(start.body.scene_variant,'full');assert.equal('duration_s' in start.body,false,'the page leaves session duration to the server default');
 console.log('Task cells: fixture rendering, isolation, actions, teardown, race, selection, takeover and start request passed');
 
 // Mount both real task modules through the production mounter and its fake API.

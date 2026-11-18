@@ -21,7 +21,7 @@ const ancestors=node=>{const result=[];for(let p=node.parent;p;p=p.parent)result
 const inRow=(node,row)=>ancestors(node).some(p=>p.attrs.class?.split(' ').includes(row));
 
 test('session settings stay inline and all action IDs and service hooks remain',()=>{
- for(const id of ['task','source','replay','retarget','motionProfile','backend','duration','taskSessionControls','launch','endSession','signalSource']){
+ for(const id of ['task','source','replay','retarget','motionProfile','backend','taskSessionControls','launch','endSession','signalSource']){
   const node=byId(id);assert(inRow(node,'session-row'),id);
   assert(!ancestors(node).some(p=>p.tag==='details'&&!('open' in p.attrs)),`${id} must not be collapsed`);
  }
@@ -58,7 +58,7 @@ test('every icon action has a name, immediate tooltip, SVG and keyboard semantic
 });
 
 test('replay visibility follows Input and start-only controls lock without losing values',()=>{
- const ids=['task','source','replay','motionProfile','backend','duration','taskStartSettings','replayLabel','retarget','signalSource'];
+ const ids=['task','source','replay','motionProfile','backend','taskStartSettings','replayLabel','retarget','signalSource'];
  const elements=Object.fromEntries(ids.map(id=>[id,{value:id==='source'?'udp':`chosen-${id}`,disabled:false}]));
  const source=html.slice(html.indexOf('function showSessionSettings('),html.indexOf('function show(state)'));
  const show=vm.runInNewContext(source+';showSessionSettings',{$:id=>elements[id]});
@@ -66,7 +66,7 @@ test('replay visibility follows Input and start-only controls lock without losin
   for(const input of ['udp','replay','ros2']){
    elements.source.value=input;const before=ids.map(id=>elements[id].value);show({session_state});
    assert.equal(elements.replayLabel.hidden,input!=='replay');
-   for(const id of ids.slice(0,7))assert.equal(elements[id].disabled,['starting','running','stopping'].includes(session_state),id);
+   for(const id of ids.slice(0,6))assert.equal(elements[id].disabled,['starting','running','stopping'].includes(session_state),id);
    assert.equal(elements.retarget.disabled,false);assert.equal(elements.signalSource.disabled,false);
    assert.deepEqual(ids.map(id=>elements[id].value),before);
   }
