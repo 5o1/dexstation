@@ -775,6 +775,18 @@
           "x-read-by": [
             "collection_server"
           ]
+        },
+        "glove_prompt_language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "zh"
+          ],
+          "default": "en",
+          "description": "Language of the glove-recording protocol prompts (text and speech).",
+          "x-read-by": [
+            "glove_recording"
+          ]
         }
       },
       "additionalProperties": true

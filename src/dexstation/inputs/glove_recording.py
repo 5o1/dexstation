@@ -19,6 +19,25 @@ PROMPTS.update({f'curl_{f}': f'{f.capitalize()} curl: bend only the {n} fully, t
 PROMPTS.update({f'pinch_{f}': f'Pinch {f}: touch the thumb tip to the {n} tip, hold 1 s, release; repeat'
                 for f, n in FINGER_NAMES.items() if f != 'thumb'})
 
+FINGER_NAMES_ZH = dict(thumb='拇指', index='食指', middle='中指', ring='无名指', pinky='小指')
+PROMPTS_ZH = dict(open='张开：五指伸直并尽量张开，保持',
+                  fist='握拳：慢慢握拳，再张开；重复',
+                  spread='侧摆：四指伸直，慢慢张开再并拢；重复',
+                  free='自由活动：随意活动手指')
+PROMPTS_ZH.update({f'curl_{f}': f'{n}弯曲：只把{n}弯到底，再伸直；重复' for f, n in FINGER_NAMES_ZH.items()})
+PROMPTS_ZH.update({f'pinch_{f}': f'对捏{n}：拇指指尖碰{n}指尖，保持 1 秒后松开；重复'
+                   for f, n in FINGER_NAMES_ZH.items() if f != 'thumb'})
+PROMPT_LANGUAGES = dict(en=PROMPTS, zh=PROMPTS_ZH)
+
+
+def prompt_language():
+    """Language of the spoken/shown protocol prompts: site key collection.glove_prompt_language (default en)."""
+    from dexstation.config.site import site_value
+    language = site_value('collection.glove_prompt_language', 'en')
+    if language not in PROMPT_LANGUAGES:
+        raise ValueError(f'collection.glove_prompt_language must be one of {sorted(PROMPT_LANGUAGES)}')
+    return language
+
 
 def accepts_side(side, hand):
     """Keep only the guided hand's glove when recording one hand at a time."""
@@ -98,22 +117,24 @@ def nodes_from_message(message):
             for n in message['raw_nodes']]
 
 
-def guide_status(phase='idle', elapsed=0, *, hand=None, remaining=None):
+def guide_status(phase='idle', elapsed=0, *, hand=None, remaining=None, language=None):
     """One protocol clock for terminal and web, including all action text."""
-    step, prompt, following, seconds = 0, '', PROMPTS[PROTOCOL[0][0]], 0
+    language = language or prompt_language()
+    prompts = PROMPT_LANGUAGES[language]
+    step, prompt, following, seconds = 0, '', prompts[PROTOCOL[0][0]], 0
     if phase == 'recording':
         start = 0
         for i, (name, duration) in enumerate(PROTOCOL):
             if elapsed < start+duration:
-                step, prompt, seconds = i+1, PROMPTS[name], max(0, start+duration-elapsed)
-                following = PROMPTS[PROTOCOL[i+1][0]] if i+1 < len(PROTOCOL) else None
+                step, prompt, seconds = i+1, prompts[name], max(0, start+duration-elapsed)
+                following = prompts[PROTOCOL[i+1][0]] if i+1 < len(PROTOCOL) else None
                 break
             start += duration
     elif phase == 'completed':
         step, following = len(PROTOCOL), None
     return dict(phase=phase, hand=hand, step=step, total_steps=len(PROTOCOL), prompt=prompt,
                 remaining_s=seconds if remaining is None else remaining, next_prompt=following,
-                count=0, output_dir=None, error=None)
+                count=0, output_dir=None, error=None, language=language)
 
 
 class GloveRecordingConflict(RuntimeError):

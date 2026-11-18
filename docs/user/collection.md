@@ -33,7 +33,7 @@ The hand hold indication comes from the existing runtime gate's `hand_release` a
 
 HAND L, HAND R, ARM L, and ARM R each show their own command channel: green for fresh data, yellow for missing/stale data, red when its producer has failed/exited. Retarget produces hand commands; LinkerTA produces arm commands. A failed supervisor without component attribution makes all four red. A failed component does not turn the other component's lights red. These lights have no tooltips. In the private Real robot feedback-source mirror, the existing per-part ready/failure/busy states remain; ready still requires a fresh channel. Selecting that signal source does not enable concept-panel sync buttons. Replay and task-owned inputs retain their existing lack of input lights.
 
-Glove recording Start stays disabled until the selected hand's raw glove is ready in a running ROS2 session. Changing the selected hand rechecks that hand immediately.
+Glove recording Start stays disabled until the selected hand's raw glove is ready in a running ROS2 session. Changing the selected hand rechecks that hand immediately. Glove-recording protocol prompts (text and speech) are English by default; set `collection.glove_prompt_language` to `zh` in the site configuration for Chinese.
 
 Intermediate component states, raw-glove freshness, channel freshness, and full arm decisions are available to engineers in the session's bounded `input_states.jsonl`, including errors and both clocks. See [journal format and bounds](../dev/input-state-journal.md).
 

@@ -24,4 +24,12 @@ audio.update({id:'b',phase:'recording',step:2,prompt:'Fist: repeat'});assert.equ
 const fallbackBeepCount=calls.filter(c=>c[0]==='beep').length;audio.update({id:'c',phase:'recording',step:1,prompt:'Open: hold'});
 assert.equal(calls.filter(c=>c[0]==='beep').length,fallbackBeepCount+1);assert.equal(calls.filter(c=>c[0]==='pitch').at(-1)[1],1046);
 const unsupported=create({localStorage:host.localStorage});assert.doesNotThrow(()=>unsupported.update({id:'c',phase:'recording',step:1,prompt:'Open'}));
+// Chinese prompts: speak the title before the full-width colon with a zh voice; English keeps the en voice.
+{const said=[];const zhHost={...host,SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
+  speechSynthesis:{getVoices:()=>[{lang:'en-US'},{lang:'zh-CN'}],cancel(){},speak:u=>said.push([u.text,u.lang])}};
+ const zh=create(zhHost);zh.setEnabled(true);zh.unlock();
+ zh.update({id:'z',phase:'recording',step:2,prompt:'握拳：慢慢握拳，再张开；重复',language:'zh'});
+ zh.update({id:'z',phase:'completed',language:'zh'});
+ zh.update({id:'e',phase:'recording',step:2,prompt:'Fist: repeat',language:'en'});
+ assert.deepEqual(said,[['握拳','zh-CN'],['完成','zh-CN'],['Fist','en-US']]);}
 console.log('glove audio transitions: passed');
