@@ -206,7 +206,7 @@ function showGloveRecording(state={}){
 let snapshotSignature='';
 async function savedSnapshots(){const rows=await api('/api/v1/snapshots');$('snapshotList').replaceChildren();for(const row of rows){const line=document.createElement('p');const title=document.createElement('strong');title.textContent=row.name;line.append(title);for(const file of row.files){const a=document.createElement('a');a.href='/api/v1/snapshots/'+row.name.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(file);a.textContent=file;a.style.marginLeft='12px';a.download=file;line.append(a);}$('snapshotList').append(line);}}
 await savedSnapshots().catch(message);
-function options(id,values=[],selected){for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=id==='retarget'?(JSON.parse(document.getElementById('service-presentation')?.textContent||'{}').retarget_labels?.[value]||value):id==='replay'?value.split('/').pop():value;$(id).append(o)}if(selected!==undefined)$(id).value=selected}
+function options(id,values=[],selected){for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=id==='retarget'?(JSON.parse(document.getElementById('service-presentation')?.textContent||'{}').retarget_labels?.[value]||value):id==='replay'?value.split('/').pop():value;$(id).append(o)}if(selected!=null&&values.includes(selected))$(id).value=selected}
 const retargetMethods=config.retarget_methods||['manus_anatomical'];
 const retargetStorageKey='dexstation.input.retarget';
 let savedRetarget=localStorage.getItem(retargetStorageKey);
