@@ -41,7 +41,7 @@
 <select id="gloveHand" aria-label="Hand to record"><option value="right">Right hand</option><option value="left">Left hand</option></select>
 <label>Label<input id="gloveLabel" value="subject01" maxlength="94"></label>
 <label><input id="gloveSound" type="checkbox" checked>Sound</label>
-<button id="gloveStart" type="button">Record right hand 108 s</button><button id="gloveCancel" type="button" hidden>Cancel recording</button></span>
+<button id="gloveStart" type="button" disabled>Record right hand 108 s</button><button id="gloveCancel" type="button" hidden>Cancel recording</button></span>
 </div></details>
 <details id="cameraPanel" class="drawer tool-popover camera-popover" name="collection-tools"><summary class="icon-button" aria-label="Camera" data-tooltip="Camera" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="m15 10 7-4v12l-7-4Z"/></svg></summary><div class="drawer-body" id="cameraPanelBody"><h2>Camera</h2>
 <style>
@@ -70,8 +70,8 @@
 <div id="message" role="alert"></div>
 <!-- service-dialogs -->
 </header>
-<div id="videoWorkspace"><section class="view video-pane" aria-label="camera_3"><canvas id="video" width="1280" height="720" aria-label="Simulation video"></canvas><span class="pane-label">CAM 3</span><div id="mainPrompts"><div id="armInputBanner" role="status" aria-live="assertive" hidden style="font-size:clamp(22px,3vw,40px);font-weight:700;color:#fff;background:#8b1717;padding:8px"></div><div id="takeoverBanner" role="status" aria-live="polite" hidden></div><div id="taskBanner" role="status" aria-live="polite" hidden></div></div></section><div id="auxiliaryViews"></div>
-<section id="signalTile" data-core-pane="arm_takeover" class="info-pane" aria-label="Arm takeover"><div id="takeoverLabels"></div><span class="pane-label">Arm takeover</span></section>
+<div id="videoWorkspace"><section class="view video-pane" aria-label="camera_3"><canvas id="video" width="1280" height="720" aria-label="Simulation video"></canvas><span class="pane-label">CAM 3</span><div id="mainPrompts"><div id="taskBanner" role="status" aria-live="polite" hidden></div></div></section><div id="auxiliaryViews"></div>
+<section id="signalTile" data-core-pane="arm_takeover" class="info-pane" aria-label="Arms and hands"><div id="takeoverLabels"></div></section>
 <section id="statusTile" data-core-pane="status" class="info-pane" aria-label="Teleoperation status"><div id="teleopSummary" role="status" aria-live="polite"></div><div class="teleop-content"><div id="teleopTables"></div></div><span class="pane-label">Status</span><span id="gridRecording">Idle</span></section>
 <section id="gloveGuide" hidden role="status" aria-live="polite"><div id="glovePrompt"></div><div id="gloveSeconds"></div><div id="gloveProgress"></div><div id="gloveNext"></div></section>
 </div>
@@ -82,7 +82,9 @@ import {operatorVideo} from '/web/video.mjs';
 import {numericText,showRecording,showSessionChip,selectTitles,streamStatus} from '/overlay/header-presentation.mjs';
 import {auxiliaryPanel,installPaneZoom} from '/auxiliary-panel.mjs';
 import {teleopTable} from '/teleop-table.mjs';
-import {taskCells,configureTaskSelection,takeoverView,CLIENT_HEADER} from '/task-cells.mjs';
+import {taskCells,configureTaskSelection,CLIENT_HEADER} from '/task-cells.mjs';
+import {inputLight} from '/concept/input-states.mjs';
+import {conceptPanel,loadConcept} from '/concept/panel.mjs';
 const $=id=>document.getElementById(id), query=new URLSearchParams(location.search);
 const showTeleop=teleopTable($('teleopTables'),$('teleopSummary'));showTeleop({});
 query.set('theme','research');query.set('source','canonical');history.replaceState(null,'',`/?${query}`);
@@ -164,8 +166,8 @@ const gloveAudio=createGloveAudio(window);$('gloveSound').checked=gloveAudio.ena
 const taskBanners=new Map();
 function taskBanner(text,id){if(text)taskBanners.set(id,String(text));else taskBanners.delete(id);$('taskBanner').textContent=[...taskBanners.values()].join(' · ');$('taskBanner').hidden=!taskBanners.size;}
 const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),request:api,banner:taskBanner,speak:text=>gloveAudio.speak(text)});
-const showTakeover=takeoverView($('takeoverBanner'),{speak:text=>gloveAudio.speak(text)});
-const showTakeoverLabels=takeoverView($('takeoverLabels'));
+const concept=conceptPanel($('takeoverLabels'));
+loadConcept(concept).catch(message);
 $('gloveSound').onchange=()=>gloveAudio.setEnabled($('gloveSound').checked);
 document.addEventListener('pointerdown',()=>gloveAudio.unlock(),{once:true});
 let gloveTerminalKey=null,gloveTerminalUntil=0,gloveRestore=null;
@@ -236,56 +238,35 @@ function showInputLamps(state){
   if(document.activeElement!==$('signalSource'))$('signalSource').value=state.signal_source||'teleop';
  }
  const record=$('startRecord');if(record){record.disabled=real;const tip=real?'Record (R): Recording is off while the signal source is Real robot':'Record (R)';record.dataset.tooltip=tip;record.setAttribute('aria-label',tip);}
- const mode=state.source!=='ros2'?'none':real?'real':'teleop';
+ const mode=!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
  if(lampMode!==mode){
   for(const entry of inputLamps.values())entry.animation?.cancel();
   inputLamps.clear();root.replaceChildren();lampMode=mode;
  }
  if(mode==='none')return;
- const lamps=real?[['left_arm','ARM L',['left_arm']],['right_arm','ARM R',['right_arm']],['left_hand','HAND L',['left_hand']],['right_hand','HAND R',['right_hand']]]
-  :[['left','GLOVE L',[]],['right','GLOVE R',[]],['retarget','RETARGET',['left_hand','right_hand']],['linkerta','LTA',['left_arm','right_arm']]];
- for(const [key,label,channels] of lamps){
-  const component=(real?state.real_robot?.[key]:key==='left'||key==='right'?state.glove_health?.[key]:chain.components?.[key])||{};
-  let status=real?component.state||'starting':chain.state==='failed'?'failed':chain.state==='stopped'?'stopped':component.state||'starting';
-  const reasons=[];
-  if(status==='ready')for(const channel of channels){
-   const health=state.input_health?.[channel];
-   if(!health||health.age_s==null){status='starting';reasons.push(`Waiting ${channel}`);}
-   else if(health.warning){status='starting';reasons.push(`Stale ${channel} ${health.age_s.toFixed(3)} s`);}
-  }
+ const lamps=[['left_hand','HAND L'],['right_hand','HAND R'],['left_arm','ARM L'],['right_arm','ARM R']];
+ for(const [key,label] of lamps){
+  const status=inputLight(state,key);
   let entry=inputLamps.get(key);
   if(!entry){
    const lamp=document.createElement('span'),dot=document.createElement('span');
-   lamp.className='signal-lamp';lamp.textContent=label;
+   lamp.className='signal-lamp';lamp.textContent=label;lamp.setAttribute('aria-label',label);
    dot.className='signal-dot';dot.setAttribute('aria-hidden','true');lamp.prepend(dot);
    entry={lamp,dot,animation:null};inputLamps.set(key,entry);root.append(lamp);
   }
-  if(!real&&key==='retarget'&&entry.lamp.lastChild){entry.lamp.lastChild.textContent='RETARGET '+(active||'—');}
   const previous=entry.lamp.dataset.state;
   if(previous!==status){
    entry.lamp.dataset.state=status;
    if(previous!==undefined){entry.animation?.cancel();entry.animation=entry.dot.animate([{opacity:.25},{opacity:1}],{duration:140});}
   }
-  entry.lamp.title=(real?component.error:chain.error||component.error)||`${label}: ${status}${reasons.length?' · '+reasons.join(' · '):component.age_s==null?'':' · '+component.age_s.toFixed(3)+' s'}${chain.ownership==='manual'?' · Manual':''}`;
  }
-}
-function armInputText(state){
- if(state.source!=='ros2'||state.signal_source==='real_robot'||!['starting','running'].includes(state.session_state))return '';
- return ['left','right'].filter(side=>state.arm_input?.[side]?.available===false).map(side=>`${side.toUpperCase()} ARM INPUT: no CAN data (${state.arm_input[side].reason||'no reply'})`).join(' · ');
-}
-let lastArmInputText='';
-function showArmInput(state){
- const text=armInputText(state),banner=$('armInputBanner');banner.textContent=text;banner.hidden=!text;
- const cue=text.replace(/ for [0-9.]+ s/g,'');
- if(cue&&cue!==lastArmInputText)gloveAudio.speak(cue);
- lastArmInputText=cue;
 }
 function showSessionSettings(state){
  const busy=['starting','running','stopping'].includes(state.session_state);
  for(const id of ['task','source','replay','motionProfile','backend','taskStartSettings'])$(id).disabled=busy;
  $('replayLabel').hidden=$('source').value!=='replay';
 }
-function show(state){lastState=state;showArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);showTakeover(state);showTakeoverLabels(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+function show(state){lastState=state;showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 if(state.task?.id&&['starting','running','stopping'].includes(state.session_state))$('task').value=state.task.id;
 showSessionSettings(state);selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
@@ -322,6 +303,6 @@ async function receive(state){show(state);const key=JSON.stringify([state.revisi
 const events=new EventSource('/api/v1/events');
 events.onopen=()=>action(async()=>receive(await api('/api/v1/status')));
 events.onmessage=e=>{try{receive(JSON.parse(e.data)).catch(message)}catch(error){message(error)}};
-events.onerror=()=>{showInputLamps({source:lastState.source,input_chain:{state:'starting',error:'Status disconnected'}});message('Status disconnected. Reconnecting…');$('safety').textContent='Server disconnected · Simulation mode unconfirmed';$('safety').classList.add('warn');for(const id of ['startRecord','stopRecord','launch','gloveStart','gloveCancel'])$(id).disabled=true};
+events.onerror=()=>{concept.update({});showInputLamps({source:lastState.source,input_chain:{state:'starting',error:'Status disconnected'}});message('Status disconnected. Reconnecting…');$('safety').textContent='Server disconnected · Simulation mode unconfirmed';$('safety').classList.add('warn');for(const id of ['startRecord','stopRecord','launch','gloveStart','gloveCancel'])$(id).disabled=true};
 </script></main>
 <div id="taskCells" aria-label="Task cells" hidden></div></html>

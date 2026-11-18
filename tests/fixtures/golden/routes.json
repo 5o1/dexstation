@@ -69,6 +69,10 @@
   ],
   [
     "GET",
+    "/concept"
+  ],
+  [
+    "GET",
     "/overlay"
   ],
   [
@@ -158,6 +162,10 @@
   [
     "HEAD",
     "/camera-panel.mjs"
+  ],
+  [
+    "HEAD",
+    "/concept"
   ],
   [
     "HEAD",

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <!-- PLACEHOLDER: schematic geometry, NOT simulation-derived concept art.
+       Replace using scripts/render_concept_art.py on the station. -->
+  <g id="background" fill="none" stroke="var(--line, #2c3034)" stroke-width="4"><path d="M50 335H590M95 335V385M545 335V385"/></g>
+  <g id="left_arm" fill="var(--muted, #9a978f)"><path d="M120 330V285L160 220L195 125L225 130L190 240L155 295V330Z"/></g>
+  <g id="right_arm" fill="var(--muted, #9a978f)"><path d="M520 330V285L480 220L445 125L415 130L450 240L485 295V330Z"/></g>
+  <g id="left_hand" fill="var(--muted, #9a978f)"><path d="M195 120L188 90L195 86L204 102L200 61L208 60L213 92L214 52L223 52L224 91L229 58L237 60L233 96L241 77L248 82L236 123Z"/></g>
+  <g id="right_hand" fill="var(--muted, #9a978f)"><path d="M445 120L452 90L445 86L436 102L440 61L432 60L427 92L426 52L417 52L416 91L411 58L403 60L407 96L399 77L392 82L404 123Z"/></g>
+</svg>

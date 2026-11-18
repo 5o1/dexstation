@@ -180,6 +180,7 @@ async def inspect(app_state):
 async def measure_stream(app_state):
 
     while True:
+        app_state.manager.refresh()
         if app_state.manager.worker and app_state.manager.worker.is_alive() and app_state.manager.port:
             try:
                 async with app_state.client.get(f'http://127.0.0.1:{app_state.manager.port}/state',timeout=ClientTimeout(total=2)) as r:
