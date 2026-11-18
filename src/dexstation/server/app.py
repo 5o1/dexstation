@@ -415,7 +415,7 @@ class ApiError(Exception):
         self.status,self.code,self.message=status,code,message
 
 
-def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
+def make_app(manager=None, *, enable_remote_control=True, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
     from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status
     from aiohttp import web
@@ -530,7 +530,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host',default=site_value('operator.bind_host','127.0.0.1'))
     parser.add_argument('--port',type=int,default=site_value('operator.port',8780))
-    parser.add_argument('--enable-remote-control',action='store_true')
+    # Remote control is on by default; the page has no switch. --enable-remote-control is kept
+    # (no effect) for existing launch scripts.
+    parser.add_argument('--enable-remote-control',action='store_true',help=argparse.SUPPRESS)
+    parser.add_argument('--disable-remote-control',action='store_true',
+                        help='reject write requests from clients other than the local web page')
     parser.add_argument('--idle-timeout-s',type=float,default=site_value('collection.idle_timeout_s',7200))
     parser.add_argument('--source',choices=source_names())
     parser.add_argument('--workbench',default=DEFAULT_WORKBENCH)
@@ -545,4 +549,4 @@ def main():
     values={k:str(v) if isinstance(v,Path) else v for k,v in vars(args).items() if k in ('source','workbench','task','seed','scene_variant','arm_startup','motion_profile','ros_topic_prefix') and v is not None}
     manager=SessionManager(args.output_root,default_values=values)
     manager.service_port=args.port
-    web.run_app(make_app(manager,enable_remote_control=args.enable_remote_control,idle_timeout_s=args.idle_timeout_s),host=args.host,port=args.port,shutdown_timeout=2,access_log=None)
+    web.run_app(make_app(manager,enable_remote_control=not args.disable_remote_control,idle_timeout_s=args.idle_timeout_s),host=args.host,port=args.port,shutdown_timeout=2,access_log=None)

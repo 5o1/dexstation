@@ -323,7 +323,7 @@ def test_task_web_traversal_permissions_and_action_events(simulated,monkeypatch,
     monkeypatch.setattr(server,'task_web_directory',lambda task:web)
     async def scenario():
         m=ComposedDesk(tmp_path/'sessions')
-        service=TestServer(server.make_app(m,frame_provider=lambda:{}))
+        service=TestServer(server.make_app(m,enable_remote_control=False,frame_provider=lambda:{}))
         await service.start_server()
         async with ClientSession() as remote:
             async with remote.post(service.make_url('/api/v1/task/action'),json={'action':'reset'},headers={'X-Gamepad-VLA-Client':'test'}) as r:assert r.status==403

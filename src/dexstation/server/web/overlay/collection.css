@@ -117,9 +117,6 @@ select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cu
 .status-strip{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;min-width:0;font-size:12px;color:var(--muted)}
 .status-strip:empty{display:none}
 #gloveControls{gap:3px}
-.remote-control{padding:3px 6px;border:1px solid var(--line);border-radius:2px}
-.remote-control:has(:checked){border-color:var(--ok)}
-#remoteState{color:var(--muted)}#remoteState.selected{color:var(--ok)}
 .icon-button{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;min-width:28px;padding:4px;vertical-align:middle;line-height:1;cursor:pointer;border:1px solid var(--line);border-radius:2px;background:var(--bg);color:var(--text)}
 .icon-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .icon-button:hover{border-color:var(--muted)}

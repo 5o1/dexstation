@@ -27,7 +27,7 @@ def test_snapshot_permissions_shared_countdown_download_and_read_audit(tmp_path)
                 (folder/(name+'.png')).write_bytes(b'fake PNG')
             return dict(camera_count=6)
         service=SceneSnapshots(tmp_path/'snapshots',reader=reader,capture=capture)
-        app=make_app(manager,managed=False,snapshots=service,camera=SimpleNamespace(stop=lambda:None))
+        app=make_app(manager,managed=False,enable_remote_control=False,snapshots=service,camera=SimpleNamespace(stop=lambda:None))
         server=TestServer(app);await server.start_server();url=str(server.make_url('')).rstrip('/')
         headers={'X-Gamepad-VLA-Client':'test','Content-Type':'application/json'}
         async with ClientSession() as remote,ClientSession(cookie_jar=CookieJar(unsafe=True)) as a,ClientSession(cookie_jar=CookieJar(unsafe=True)) as b:
@@ -82,7 +82,7 @@ def test_auxiliary_websocket_proxy_forwards_view_demand(tmp_path):
         upstream=TestServer(upstream_app);await upstream.start_server()
         manager=SessionManager(tmp_path);manager.worker=SimpleNamespace(is_alive=lambda:True)
         manager.refresh=lambda:dict(session_state='running');manager.port=upstream.port
-        app=make_app(manager,managed=False,camera=SimpleNamespace(stop=lambda:None),snapshots=SceneSnapshots(tmp_path/'snapshots'))
+        app=make_app(manager,managed=False,enable_remote_control=False,camera=SimpleNamespace(stop=lambda:None),snapshots=SceneSnapshots(tmp_path/'snapshots'))
         outer=TestServer(app);await outer.start_server()
         try:
             async with ClientSession() as client:
@@ -106,7 +106,7 @@ def test_glove_layer_api_validates_and_uses_existing_permission(tmp_path):
         commands=[]
         async def command(value):commands.append(value)
         manager.command=command
-        app=make_app(manager,managed=False,camera=SimpleNamespace(stop=lambda:None),snapshots=SceneSnapshots(tmp_path/'snapshots'))
+        app=make_app(manager,managed=False,enable_remote_control=False,camera=SimpleNamespace(stop=lambda:None),snapshots=SceneSnapshots(tmp_path/'snapshots'))
         server=TestServer(app);await server.start_server()
         try:
             async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as client:
