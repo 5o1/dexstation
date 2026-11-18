@@ -107,6 +107,7 @@
     "dexstation.server.handlers.status": "server",
     "dexstation.server.handlers.tasks": "server",
     "dexstation.server.handlers.video": "server",
+    "dexstation.server.input_journal": "server",
     "dexstation.task_plugins": "tasks",
     "dexstation.task_plugins.empty": "tasks",
     "dexstation.task_plugins.tabletop_cube_grasp": "tasks",

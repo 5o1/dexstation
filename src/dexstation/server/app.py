@@ -16,6 +16,7 @@ import sys
 import time
 from uuid import uuid4
 
+from dexstation.server.input_journal import InputStateJournal
 from dexstation.config.site import site_value, workspace_root, repository_root, data_root
 from dexstation.runtime.controller import CollectionOptions, run_managed, compose_options, scene_from_episode, TaskRuntime, backend_availability
 from dexstation.runtime.health import HardwareLease, HardwareConflict, HardwareLockUnavailable, detect_safety, require_loopback, DISK_MIN_BYTES, SAFETY_INTERVAL_S
@@ -116,6 +117,7 @@ class SessionManager:
         self.hardware = None
         self.service_port = None
         self.scene = None
+        self.input_journal = None
 
     def timing(self, name, monotonic_s):
         if name in self.timings or self.started_monotonic_s is None:
@@ -165,6 +167,7 @@ class SessionManager:
                     self.input_state.update(state='failed', error=failure)
             except Exception as exc:
                 self.input_state.update(state='failed', error=str(exc), receiver_released=False)
+            self.journal_inputs()
 
     async def finish_inputs(self):
         if self.input_task:
@@ -176,6 +179,7 @@ class SessionManager:
             while True:
                 try:
                     self.latest = self.statuses.get_nowait()
+                    self.journal_inputs()
                 except queue.Empty:
                     break
         if self.worker and not self.worker.is_alive() and self.latest.get('session_state') not in ('stopped','failed'):
@@ -193,6 +197,7 @@ class SessionManager:
                     pass  # writer may have created the marker before filling it
                 else:
                     self.timing('first_frame_s', stamp)
+        self.journal_inputs()
         self.latest.update(input_chain=dict(self.input_state, timings=dict(self.timings),
             started_monotonic_s=self.started_monotonic_s))
         if self.worker and self.worker.is_alive() and self.latest.get('session_state') == 'stopped':
@@ -201,6 +206,10 @@ class SessionManager:
             self.hardware.close()
         self.latest['hardware_lease']=self.hardware.status() if self.hardware else dict(held=False,owner=None)
         return self.latest
+
+    def journal_inputs(self):
+        if self.input_journal is not None:
+            self.input_journal.observe(dict(self.latest, **self.active_options, input_chain=self.input_state))
 
     def episode(self, identifier):
         path = (self.root/identifier.replace('~','/')).resolve()
@@ -312,6 +321,7 @@ class SessionManager:
             self.stop_event = self.ctx.Event()
             self.latest = dict(session_state='starting', recording_status=dict(state='idle'))
             self.port, self.output = port, output
+            self.input_journal = InputStateJournal(output)
             # Session() owns creation of output. A sibling journal would split
             # provenance, so timing records are deferred until it creates it.
             self.started_monotonic_s = clicked
@@ -340,6 +350,7 @@ class SessionManager:
             if chain:
                 self.input_end = asyncio.Event()
                 self.input_task = asyncio.create_task(self.manage_inputs(chain))
+            self.journal_inputs()
             return dict(started=True)
 
     async def stop(self, client="service"):
@@ -513,6 +524,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get(API_PREFIX + '/camera/photos/{name}',capture.camera_photo)
     app.router.add_get(API_PREFIX + '/camera/record/state',capture.camera_record_state)
     app.router.add_post(API_PREFIX + '/camera/{action:start|stop|snapshot|record/start|record/stop}',capture.camera_write)
+    app.router.add_static('/concept',app_state.root/'concept')
     app.router.add_static('/overlay',app_state.root/'overlay')
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:

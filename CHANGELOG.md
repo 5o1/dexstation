@@ -9,6 +9,8 @@
 
 ## Unreleased — R6 public release surface
 
+- Replace arm takeover text with an SVG arm/hand state panel and independent HAND L/R and ARM L/R input lights; remove core CAM 3 arm banners/speech and record intermediate input states in a bounded session journal. Include a station-only silhouette generator and a clearly marked placeholder; simulation part clicks remain inactive.
+
 - Add static `dexstation task validate` checks and JSON diagnostics, the installed `dexstation-ctl` client with its compatible script wrapper, and an independently packaged minimal task example.
 - Organize user, developer, and API documentation with legacy links, document the existing Python exports and format inventory, and check relative Markdown links.
 
