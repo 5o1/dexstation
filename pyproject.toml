@@ -21,6 +21,8 @@ mujoco = ["mujoco>=3.3", "xbox-gamepad-physics[build,mujoco]==0.4.3"]
 data = ["pyarrow>=18"]
 
 [project.scripts]
+dexstation = "dexstation.cli.task:main"
+dexstation-ctl = "dexstation.cli.ctl:main"
 dexstation-server = "dexstation.cli.server:main"
 dexstation-recover = "dexstation.cli.recover:main"
 

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dexstation-minimal-task"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["dexstation"]
+license = "MIT"
+
+[project.entry-points."dexstation.tasks"]
+minimal_task = "minimal_task:entry"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+minimal_task = ["task.json", "web/*.mjs"]

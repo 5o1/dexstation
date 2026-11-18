@@ -1,0 +1,33 @@
+{
+  "schema": "dexhand-task-v1",
+  "id": "minimal_task",
+  "version": "1.0",
+  "title": "Minimal task",
+  "workbenches": [
+    "*"
+  ],
+  "backends": {
+    "sapien": {},
+    "mjcf_export": {}
+  },
+  "objects": [],
+  "fixtures": [],
+  "observations": [],
+  "sources": [],
+  "cells": [
+    {
+      "id": "hello",
+      "title": "Hello",
+      "module": "web/hello.mjs"
+    }
+  ],
+  "actions": {},
+  "evaluation": null,
+  "keep_out": [],
+  "real_robot": {
+    "twin_objects": "none"
+  },
+  "recording": {
+    "format": "minimal-task-rec-v1"
+  }
+}

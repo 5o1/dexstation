@@ -66,8 +66,7 @@ lab_input = "lab_extension:source_entry"
 ```
 
 ```python
-from dexstation.runtime.health import InputHealth
-from dexstation.inputs.registry import SourceEntry, SourceCapabilities
+from dexstation.api import InputHealth, SourceEntry, SourceCapabilities
 
 class LabInput:
     def __init__(self):
@@ -151,11 +150,11 @@ Use the task ID as the entry-point name so a failed load can be associated with
 that task's session start. `dexstation.runtime.plugins` provides
 `register_task(entry)`, `task_plugins() -> dict[id, TaskPlugin]`, and
 `task_plugin(id, required=False) -> TaskPlugin | None`. Declarative tasks can
-continue to live under `configs/tasks` without a Python plugin.
+be loaded from task directories without a Python plugin.
 
 ```python
 from pathlib import Path
-from dexstation.runtime.plugins import TaskPlugin
+from dexstation.api import TaskPlugin
 
 # hooks is a Python module or object with the optional hooks described below.
 entry = TaskPlugin(
@@ -352,3 +351,13 @@ routes. Public UI renders generic camera state; USB details and privileged CAN
 dialogs belong to the station composition. This preserves the station's API
 config fields and the route inventory. The bimanual AR5/G20 v1 data contract,
 format IDs, units, reference mapping and control policy remain unchanged.
+
+## Authoring and public Python imports
+
+Start with [Add a task](add-a-task.md) and the independent
+[minimal package](../../examples/plugins/minimal_task/pyproject.toml).
+Use the names exported by [`dexstation.api`](../api/python.md); the registry
+module paths above identify implementations, not additional public imports.
+Validate declarations with `dexstation task validate` before runtime loading.
+`dexstation-ctl` is the installed REST client; control commands retain the
+standard-library-only dependency boundary described above.
