@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import Callable, TextIO, TYPE_CHECKING
 from collections import deque
 import asyncio
 
@@ -11,6 +11,10 @@ from aiohttp import web, ClientSession
 from dexstation.control.teleop_status import arm_input_status
 from dexstation.contracts.services import Services, CanService, CameraService
 from dexstation.server import app as server
+
+if TYPE_CHECKING:
+    from dexstation.contracts.profiles import RuntimeScene
+    from dexstation.render.snapshots import SceneSnapshots
 
 
 @dataclass
@@ -22,14 +26,14 @@ class AppState:
     startup_code: dict
     root: Path
     pane_weights: dict
-    scene: Any
+    scene: RuntimeScene
     camera: CameraService
-    snapshots: Any
-    glove_recorder: Any
+    snapshots: SceneSnapshots
+    glove_recorder: server.WebGloveRecording
     cookie: str
     remote_enabled: bool
     safety: dict
-    stream: Any
+    stream: dict | None
     frame_row: dict
     client: ClientSession | None
     recent: deque

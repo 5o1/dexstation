@@ -417,11 +417,9 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks
-    from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSMsgType
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status
+    from aiohttp import web
     from dexstation.runtime.provenance import code_provenance
-    from dexstation.inputs.linkerta_reader import CanPreflightError
-    from dexstation.control.teleop_status import arm_input_status
     services = services or (manager.services if manager is not None else configured_services())
     can_system = can_system or services.can_system
     startup_code = code_provenance(repository_root())
@@ -434,14 +432,13 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         manager.default_values = dict(services.defaults, **manager.default_values)
     manager=manager or SessionManager(services=services)
     root=Path(__file__).with_name('web')
-    from dexstation.runtime.plugins import task_panes
     pane_weights=site_value('web.pane_weights', {})
     scene=compose_options(CollectionOptions('sapien','udp',manager.root,None,
         workbench=getattr(manager,'default_values',{}).get('workbench',defaults()['workbench']),
         task=getattr(manager,'default_values',{}).get('task',defaults()['task'])))
     auxiliary_root = services.auxiliary_root(manager.root) if services.auxiliary_root else manager.root.parent
     camera=camera or services.camera_factory((services.data_root or data_root)(), cameras=scene.cameras)
-    from dexstation.render.snapshots import SceneSnapshots, SnapshotConflict
+    from dexstation.render.snapshots import SceneSnapshots
     snapshots = snapshots or SceneSnapshots(
         auxiliary_root/'snapshots',
         delay_s=site_value('snapshots.delay_s',30), max_bytes=site_value('snapshots.max_bytes',64*1024*1024),
@@ -486,212 +483,14 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         frame_provider=frame_provider)
 
 
-    @web.middleware
-    async def revalidate_page_code(request, handler):
-        # Pages and modules change on every deploy; revalidate them so a
-        # browser never runs a script from the previous release.
-        result = await handler(request)
-        path = request.path
-        if (path == '/' or path.endswith(('.html', '.mjs', '.js', '.css'))) and 'Cache-Control' not in result.headers:
-            result.headers['Cache-Control'] = 'no-cache'
-        return result
-
-    @web.middleware
-    async def presence(request, handler):
-        browser = secrets.compare_digest(request.cookies.get('collection_web_session',''),app_state.cookie)
-        connected = request.path in (API_PREFIX + '/events','/video','/aux-video') or (request.method in ('GET','HEAD') and (browser or request.path=='/'))
-        if connected:
-            app_state.idle.connections += 1
-            app_state.idle.touch()
-        try:
-            return await handler(request)
-        finally:
-            if connected:
-                app_state.idle.connections -= 1
-                app_state.idle.touch()
-
-    @web.middleware
-    async def contract(request,handler):
-        is_api=request.path.startswith(API_PREFIX + '/')
-        values=dict(request.query)
-        who=request.headers.get('X-Dexstation-Client',request.headers.get('X-Gamepad-VLA-Client','')).strip()
-        result=None
-        try:
-            if request.method=='POST':
-                raw=await request.read()
-                try:values=json.loads(raw) if raw else {}
-                except ValueError:values={'raw_body':raw.decode(errors='replace')}
-            origin=request.headers.get('Origin')
-            if origin and origin!=f'{request.scheme}://{request.host}':
-                raise ApiError(403,'cross_origin','Request origin does not match this page. Call the API locally on the station.')
-            if request.method=='POST':
-                if request.content_type!='application/json' or not who:
-                    raise ApiError(403,'client_header_required','Write requests require JSON and a client header. Use collection_ctl.py or the local web page.')
-                try:values=await request.json()
-                except (ValueError,TypeError):raise ApiError(400,'invalid_json','Invalid JSON. Correct the request and retry.')
-                if not isinstance(values,dict):raise ApiError(400,'invalid_json','Request body must be a JSON object.')
-                request['values']=values
-                request['client']=who
-                is_web=secrets.compare_digest(request.cookies.get('collection_web_session',''),app_state.cookie)
-                request['is_web']=is_web
-                if request.path==API_PREFIX + '/remote-control' and not is_web:
-                    raise ApiError(403,'web_session_required','Only the local web page can toggle remote control. Ask the station operator.')
-                if not is_web and not app_state.remote_enabled:
-                    raise ApiError(403,'remote_control_disabled','Ask the station operator to enable remote control on the web page.')
-            if request.method not in ('GET','HEAD','OPTIONS'):
-                app_state.idle.touch()
-            result=await handler(request)
-        except CanPreflightError as exc:
-            result=web.json_response(dict(error='linkerta_can_unavailable', can=exc.can),status=409)
-        except ApiError as exc:
-            result=web.json_response(dict(error_code=exc.code,message=exc.message,state=app_state.snapshot(),safety=app_state.safety),status=exc.status)
-        except (ValueError,KeyError,TypeError,queue.Full) as exc:
-            result=web.json_response(dict(error_code='invalid_request',message=f'Invalid parameters or data. Check and retry: {exc}',state=app_state.snapshot(),safety=app_state.safety),status=400)
-        except GloveRecordingConflict as exc:
-            result=web.json_response(dict(error_code='glove_recording_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
-        except SnapshotConflict as exc:
-            result=web.json_response(dict(error_code='snapshot_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
-        except CameraConflict as exc:
-            result=web.json_response(dict(error_code='camera_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
-        except HardwareLockUnavailable as exc:
-            result=web.json_response(dict(error=str(exc)),status=503)
-        except HardwareConflict as exc:
-            result=web.json_response(dict(error_code='hardware_busy',message=str(exc),owner=exc.owner,state=app_state.snapshot(),safety=app_state.safety),status=409)
-        except ForeignPublisherError as exc:
-            result=web.json_response(dict(error='foreign_linkerta_publisher', input=exc.input),status=409)
-        except InputConflict as exc:
-            result=web.json_response(dict(error_code='input_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
-        except RuntimeError as exc:
-            result=web.json_response(dict(error_code='operation_failed',message=f'Operation failed. Check the service log before retrying: {exc}',state=app_state.snapshot(),safety=app_state.safety),status=503)
-        except web.HTTPException as exc:
-            result=web.json_response(dict(error_code='not_found' if exc.status==404 else 'http_error',message='Endpoint or method not found. Check the API v1 documentation.',state=app_state.snapshot(),safety=app_state.safety),status=exc.status)
-        if is_api and (request.method not in ('GET','HEAD','OPTIONS') or result.status>=400):
-            body=json.loads(result.text) if isinstance(result,web.Response) and result.content_type=='application/json' else {}
-            app_state.audit.write(json.dumps(dict(wall_time_ns=time.time_ns(),endpoint=request.path,method=request.method,
-                parameters=({'role':'linkerta'} if request.path==API_PREFIX + '/can/bring-up' else values),client=who or 'unspecified',result=dict(http_status=result.status,
-                    error_code=body.get('error_code') if isinstance(body,dict) else None,
-                    session_state=app_state.manager.refresh().get('session_state'),episode_id=app_state.snapshot()['episode_id'])),ensure_ascii=False)+'\n')
-        return result
-
-    async def index(request):
-        page = (app_state.root/'index.html').read_text()
-        presentation = json.dumps(app_state.services.web_presentation).replace('<', '\\u003c')
-        page = page.replace('<!-- service-presentation -->', '<script type="application/json" id="service-presentation">'+presentation+'</script>')
-        for marker, fragment in app_state.services.web_fragments.items():
-            if marker == 'controls':
-                page = page.replace('/* service-controls */\nfunction offerCan(error){throw error;}', fragment)
-            else:
-                page = page.replace('<!-- service-'+marker+' -->', fragment)
-        result=web.Response(text=page, content_type='text/html')
-        result.set_cookie('collection_web_session',app_state.cookie,httponly=True,samesite='Strict')
-        return result
-
-    async def config(request):
-        discovery = plugin_status()
-        files=site_value('collection.replay_files',[])
-        default=dict(defaults(),**getattr(app_state.manager,"default_values",{}))
-        if default['replay'] and default['replay'] not in files:files=[default['replay'],*files]
-        profiles=['auto','station','legacy']
-        if default['motion_profile'] not in profiles:profiles.append(default['motion_profile'])
-        return app_state.response(dict(managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
-            retarget_methods=list(app_state.services.retarget_methods),
-            signal_sources=list(app_state.services.signal_sources),
-            workbench=dict(app_state.scene.identity['workbench'],cameras=[asdict(c) for c in app_state.scene.cameras]),
-            panes=task_panes({},app_state.pane_weights),
-            pane_source_capabilities={name:dict(teleop_calibration=source_capabilities(name).teleop_calibration) for name in source_names(api=True)},
-            tasks=task_catalog(),backends=[backend_availability(e.name) for e in backend_entries(online=True)],scene_variants=['full','free-space'],sources=list(source_names(api=True)),
-            autopilot_tasks=task_set_files(),
-            glove_recording_defaults=dict(duration_s=sum(d for _, d in PROTOCOL),countdown_s=5),
-            snapshot_defaults=dict(delay_s=app_state.snapshots.default_delay,width=app_state.snapshots.width,height=app_state.snapshots.height,max_bytes=app_state.snapshots.max_bytes),
-            estop_hint=app_state.services.estop_hint, **discovery))
-
-
-    async def status(request):
-        return web.json_response(app_state.snapshot())
-
-
-    async def remote(request):
-
-        value=request['values'].get('enabled')
-        if type(value) is not bool:raise ApiError(400,'invalid_request','enabled must be a boolean.')
-        app_state.remote_enabled=value
-        app_state.event('remote-control',request['client'],dict(enabled=value))
-        return app_state.response()
-
-    async def events(request):
-        result=web.StreamResponse(headers={'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'})
-        await result.prepare(request)
-        try:
-            while True:
-                data=json.dumps(app_state.snapshot(),ensure_ascii=False,separators=(',',':'))
-                await asyncio.wait_for(result.write(('data: '+data+'\n\n').encode()),2)
-                await asyncio.sleep(.05)
-        except (ConnectionError,asyncio.TimeoutError,asyncio.CancelledError):pass
-        return result
-
-
-    async def stop_idle():
-        # Serialize with recording/start so an accepted start cannot race the stop.
-        async with app_state.recording_lock:
-            if app_state.managed and app_state.manager.worker and app_state.manager.worker.is_alive() and app_state.idle.expired(app_state.manager.refresh(), app_state.manager.pending_start):
-                await app_state.glove_recorder.cancel()
-                await app_state.manager.stop('idle-timeout')
-                values=dict(idle_timeout_s=app_state.idle.timeout_s)
-                app_state.event('session/idle-stop','service',values)
-                # A control event is production audit, not a per-frame diagnostic.
-                if app_state.manager.output:
-                    with (app_state.manager.output/'events.jsonl').open('a') as journal:
-                        journal.write(json.dumps(dict(action='session/idle-stop',client='service',
-                            wall_time_ns=time.time_ns(),**values))+'\n')
-
-    async def inspect():
-
-        while True:
-            app_state.safety=await asyncio.to_thread(app_state.services.safety_check or detect_safety)
-            app_state.manager.refresh()
-            await stop_idle()
-            await asyncio.sleep(SAFETY_INTERVAL_S)
-
-    async def measure_stream():
-
-        while True:
-            if app_state.manager.worker and app_state.manager.worker.is_alive() and app_state.manager.port:
-                try:
-                    async with app_state.client.get(f'http://127.0.0.1:{app_state.manager.port}/state',timeout=ClientTimeout(total=2)) as r:
-                        row=await r.json()
-                        app_state.stream=row.get('stream');app_state.frame_row=row
-                except (ClientError,OSError,asyncio.TimeoutError):app_state.stream=None
-            else:app_state.stream=None;app_state.frame_row={}
-            await asyncio.sleep(.05)
-
-    async def lifecycle(app):
-
-        app_state.client=ClientSession()
-        tasks=[asyncio.create_task(inspect())]
-        if not app_state.frame_provider:tasks.append(asyncio.create_task(measure_stream()))
-        yield
-        for task in tasks:task.cancel()
-        await asyncio.gather(*tasks,return_exceptions=True)
-        try:
-            await app_state.glove_recorder.cancel()
-            await app_state.snapshots.close()
-            await asyncio.to_thread(app_state.camera.stop)
-        finally:
-            try:
-                if app_state.managed:await app_state.manager.stop()
-                if app_state.manager.export_process and app_state.manager.export_process.returncode is None:
-                    await app_state.manager.export_process.wait()
-            finally:
-                await app_state.client.close();app_state.audit.close()
-
-    app=web.Application(middlewares=[revalidate_page_code,presence,contract])
+    app=web.Application(middlewares=[status.revalidate_page_code,status.presence,status.contract])
     app[APP_STATE] = app_state
     app['glove_recorder']=app_state.glove_recorder
     app['scene_snapshots']=app_state.snapshots
     app['idle_session']=app_state.idle
-    app['stop_idle']=stop_idle
-    app.cleanup_ctx.append(lifecycle)
-    app.router.add_get('/',index)
+    app['stop_idle']=lambda: status.stop_idle(app_state)
+    app.cleanup_ctx.append(status.lifecycle)
+    app.router.add_get('/',status.index)
     app.router.add_get('/video',video_handler or video.video)
     app.router.add_get('/aux-video',auxiliary_video_handler or video.video)
     app.router.add_get('/auxiliary-panel.mjs',lambda request:web.FileResponse(app_state.root/'auxiliary-panel.mjs'))
@@ -716,10 +515,10 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     app.router.add_post(API_PREFIX + '/camera/{action:start|stop|snapshot|record/start|record/stop}',capture.camera_write)
     app.router.add_static('/overlay',app_state.root/'overlay')
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
-    for path,handler in [('config',config),('status',status),('events',events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
+    for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
     for path,handler in [('retarget/switch',inputs.retarget_switch),('signal-source/switch',inputs.signal_source_switch),('session/start',session.start),('session/stop',session.stop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),
-                         ('notes',recording.notes),('episodes/{id}/void',recording.void),('episodes/{id}/export',recording.export),('remote-control',remote),('view',inputs.view),('glove-overlay',inputs.glove_overlay)]:
+                         ('notes',recording.notes),('episodes/{id}/void',recording.void),('episodes/{id}/export',recording.export),('remote-control',status.remote),('view',inputs.view),('glove-overlay',inputs.glove_overlay)]:
         app.router.add_post(API_PREFIX + '/'+path,handler)
     return app
 
