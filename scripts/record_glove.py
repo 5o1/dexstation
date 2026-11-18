@@ -70,7 +70,8 @@ def main(argv=None):
                 print(text, flush=True)
                 last_text = key
     def callback(topic):
-        def receive(cdr, info):
+        def receive(cdr, info=None):
+            # rclpy passes MessageInfo only from Iron on; on Humble the DDS timestamps are unavailable.
             mono_ns, wall_ns = time.monotonic_ns(), time.time_ns()
             segment = protocol_segment(mono_ns/1e9-begin) if args.protocol else args.label
             if segment is None or cancelled:
@@ -78,7 +79,7 @@ def main(argv=None):
             msg = deserialize_message(cdr, ManusGlove)
             if accepts_side(msg.side, args.hand):
                 recording.append(topic, cdr, message_to_ordereddict(msg), segment,
-                    wall_ns=wall_ns, monotonic_ns=mono_ns, source_ns=info.source_timestamp, received_ns=info.received_timestamp)
+                    wall_ns=wall_ns, monotonic_ns=mono_ns, source_ns=getattr(info, 'source_timestamp', None), received_ns=getattr(info, 'received_timestamp', None))
         return receive
     completed, error = False, None
     try:
