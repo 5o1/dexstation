@@ -656,6 +656,12 @@ class CollectionOptions:
         require_loopback(self.host)
 
 
+@dataclass
+class _RunProgress:
+    begin: float
+    ticks: int = 0
+
+
 class CollectionController:
     def __init__(self, options, *, controls=None, stop=None, publish=None, limits=None, takeover=None, services=None):
         self.services = services or configured_services()
@@ -920,220 +926,10 @@ class CollectionController:
         capabilities = entry.capabilities
         self.live_pose = capabilities.teleop_calibration
         success = False
-        ticks = 0
-        begin = time.monotonic()
+        progress = _RunProgress(begin=time.monotonic())
         try:
-            configure_runtime()
-            from dexstation.control.joint_motion import resolve_profile
-            replay_episode = None
-            replay_meta = {}
-            if capabilities.replay and a.replay.is_dir():
-                if (a.replay/'episode.json').is_file():
-                    from dexstation.recording.episode import read_episode
-                    replay_episode=read_episode(a.replay)
-                    replay_meta=replay_episode[0]
-            motion_option=a.motion_profile
-            if replay_episode is not None and motion_option == 'auto':
-                motion_option=(replay_meta.get('motion_model') or {}).get('profile') or 'legacy'
-            profile=resolve_profile(motion_option,a.source,None if replay_episode is not None else a.replay)
-            initial=(replay_episode.workbench.meta.get('initial_state') if replay_episode is not None else
-                     replay_meta.get('motion_initial_state') if profile else None)
-            environment_collisions=a.scene_variant=='full'
-            gamepad_collisions=a.scene_variant!='free-space'
-            if replay_episode is not None:
-                if replay_episode.meta['identity']['backend']['name'] != a.backend:
-                    raise ValueError('Stateful replay requires the recorded physics backend')
-                self.scene=scene_from_episode(replay_episode)
-                if replay_episode.task:
-                    self.replay_task_events=[e for e in replay_episode.task.events if e['kind']=='action']
-                    self.replay_task_origin=0. if initial else replay_meta.get('recording_start_sim_time_s',0.)
-                spec=self.scene.spec
-            else:
-                self.scene=a.runtime_scene or compose_options(a)
-            if self.scene:
-                self.task_runtime=TaskRuntime(self.scene)
-                if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
-                    raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")
-                if capabilities.task_declared:
-                    declaration = next(item for item in self.scene.task['sources'] if item['id'] == a.source)
-                    if self.task_runtime.plugin is None:
-                        raise ValueError('task source needs a registered plugin')
-                    self.task_runtime.plugin.resolve(declaration['module'])
-                self.scene_check=validate_initial_state(self.scene)
-                if self.scene_check.get('checked') and self.scene_check.get('ok') is False:
-                    raise ValueError('Initial-state geometry check failed: '+self.scene_check.get('reason', 'invalid scene'))
-                if self.limits is None:
-                    self.limits,self.limits_status=load_control_limits(self.scene)
-                else:
-                    self.limits=self.limits.with_task_keep_out(self.scene.task['keep_out'])
-                    self.limits_status=dict(enabled=True,reason=None)
-                spec=self.scene.spec
-            from dexstation.model.station_math import StationMath
-            if capabilities.teleop_calibration:
-                from dexstation.control.takeover import load_takeover
-                mapper = MasterIntentMapper(self.scene, startup=a.arm_startup,
-                    margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
-                if not self.takeover_supplied:
-                    self.takeover = load_takeover(self.scene.takeover_path)
-            else:
-                # Legacy mapper metadata/old raw recording diagnostics only;
-                # replay and task autopilots retain their existing target paths.
-                mapper = ArmMapper({s: getattr(spec, s+'_arm').home_q for s in ('left', 'right')},
-                    startup=a.arm_startup, station_math=StationMath() if profile else None,
-                    margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
-            if capabilities.hardware_lease and not a.hardware_lease:
-                self.hardware=HardwareLease()
-                self.hardware.acquire(port=a.port,task=self.scene.task['id'] if self.scene else a.task)
-            context = SourceContext(a, spec, mapper, self.scene, profile,
-                replay_episode, replay_meta, initial, self.services.geometry_provider)
-            self.source = entry.factory(context)
-            if capabilities.real_robot_mirror:
-                self.source = self.services.wrap_source(self.source, context)
-            self.backend = create_backend(a.backend, self.scene or spec, work_dir=a.output.with_name(a.output.name+'-physics'),
-                render=False, resource_root=a.resource_root, environment_collisions=environment_collisions,
-                gamepad_collisions=gamepad_collisions, motion_profile=profile)
-            view_spec=self.scene
-            self.backend.reset()
-            if initial:
-                physical=initial['physical']
-                if replay_episode is not None:
-                    physical=dict(workbench=physical, task=replay_episode.task.meta.get('initial_state', {}).get('physical', {}) if replay_episode.task else {})
-                self.backend.restore_motion_state(physical)
-                self.takeover.restore(initial.get('takeover', {}))
-            if getattr(self.source, 'pose_target_replay', False):
-                self.source.row_time_origin_s = self.observation_time()
-            hand_bounds = getattr(self.backend, 'teleop_hand_bounds', {})
-            if get_backend(a.backend).supports_workers and a.mujoco_workers > 1:
-                self.backend.mj.mju_threadpool(self.backend.data, a.mujoco_workers)
-            self.session = Session(a.output, self.scene or spec, self.backend,
-                input_source_meta(a.source, a.replay, a.loop_replay),
-                mapper=mapper, fps=a.rate_hz, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
-                    workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
-                    task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
-            if self.scene:
-                if replay_episode is not None and replay_episode.task and 'initial_state' in replay_episode.task.meta:
-                    rng_state=replay_episode.task.meta['initial_state'].get('rng')
-                    if rng_state:self.task_runtime.generator.bit_generator.state=rng_state
-                self.session.meta['solver_record']={'robots':getattr(self.backend,'solver_record',{}).get('robots',{})}
-                self.task_runtime.backend=self.backend
-                self.task_runtime.on_plugin_error=self.record_plugin_error
-                if capabilities.teleop_calibration:
-                    self.gate = LiveControlGate(self.scene, self.backend, self.session, self.limits,
-                                                self.takeover, source=self.source)
-                else:
-                    self.gate=ControlGate(self.scene,self.backend,self.session,self.limits,self.takeover)
-                if initial and initial.get('released_targets'):self.gate.last=copy.deepcopy(initial['released_targets'])
-                target_method='_apply_targets' if hasattr(self.backend,'_apply_targets') else 'apply'
-                apply_targets=getattr(self.backend,target_method)
-                if capabilities.teleop_calibration:
-                    setattr(self.backend, target_method,
-                            lambda commands: apply_targets(self.gate.filter_targets(commands)))
-                else:
-                    setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
-            self.session.meta['native_cpu_workers'] = a.mujoco_workers
-            motion = getattr(self.backend, 'motion', None)
-            self.session.meta['motion_model'] = (dict(motion.metadata(), drives=self.backend.motion_drives)
-                                                  if motion is not None else None)
-            if motion is not None or self.scene is not None:
-                self.session.initial_state_provider=self.snapshot_recording_state
-                self.session.last_sim_time_s=self.observation_time()
-                self.session.meta['controller_placeholders']={}
-                self.session.meta['input_sequence_semantics']='last event delivered to the controller, not latest received'
-                if initial:self.session.commands=copy.deepcopy(initial['commands'])
-            self.session.meta['retarget'] = a.retarget
-            self.session.on_status = lambda: self.emit(True)
-            if a.note:
-                self.control(dict(action='note', text=a.note))
-            if a.view:
-                from dexstation.render.operator_view import OperatorView
-                self.view = OperatorView(self.backend, Path(__file__).parents[1]/'render/data/operator_view.yaml',
-                    a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
-                    geometry_provider=self.services.geometry_provider, retarget=a.retarget)
-                self.emit(True)
-                self.view.wait_ready(self.stop)
-            self.state = 'running'
-            begin = time.monotonic()
-            physics_start=self.observation_time()
-            self.input_clock_origin_ns=time.monotonic_ns()-round(physics_start*1e9)
-            self.session.meta['input_clock_origin_ns']=self.input_clock_origin_ns
-            self.rtf=RealtimeFactor(begin,physics_start)
-            if capabilities.latest_input:
-                self.live_input=LatestInput()
-                self.backend.before_step=self.before_live_step
-                self.backend.after_input=self.after_live_input
-                self.session.meta['realtime_input_policy']=dict(mode='latest_per_native_step',
-                    max_delay_s=self.live_input.max_delay_s,
-                    stale='discard new stale targets; hold previous target; report stale_channels')
-            if self.replay_task_events:self.backend.before_step=self.replay_actions
-            if a.record:self.control(dict(action='start'))
-            n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
-            while (n is None or ticks < n) and not (self.stop and self.stop.is_set()):
-                if a.realtime:
-                    delay = max(0., begin+(ticks+(1 if motion is not None else 0))/a.rate_hz-time.monotonic())
-                    if self.stop:
-                        if self.stop.wait(delay):
-                            break
-                    else:
-                        time.sleep(delay)
-                if motion is None and self.live_input is None:self.consume_events(self.source.drain_events())
-                while True:
-                    try:
-                        self.control(self.controls.get_nowait())
-                    except queue.Empty:
-                        break
-                if self.view:
-                    for event in self.view.events():
-                        self.control(event)
-                now = {
-                    'simulation': lambda: ((ticks+(1 if motion is not None else 0))/a.rate_hz
-                        if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
-                    'wall': time.monotonic,
-                }[capabilities.clock]()
-                commands = self.source.poll(now)
-                if self.live_input is not None and capabilities.teleop_calibration and motion is None:
-                    self.before_live_step(self.observation_time())
-                if self.live_input is None:
-                    if motion is not None:self.consume_events(self.source.drain_events())
-                    else:self.backend.apply(commands)
-                if self.replay_task_events:self.replay_actions(self.observation_time())
-                applied_ns = time.monotonic_ns()
-                self.backend.step(1/a.rate_hz)
-                self.flush_input_journal()
-                motion_state = None if motion is None else motion.status()
-                if capabilities.teleop_calibration:commands=list(self.gate.input_commands.values())
-                elif motion is not None:commands=list(motion.input_commands.values())
-                elif self.live_input is not None:commands=list(self.live_commands.values())
-                observation=self.backend.observe()
-                if hasattr(self.source,'sense_contacts') and hasattr(self.backend,'contact_force'):
-                    contact=self.backend.contact_force
-                    if hasattr(self.source, 'contact_reader'):
-                        contact=self.source.contact_reader(self.backend)
-                    self.source.sense_contacts(contact)
-                if hasattr(self.source,'observe'):
-                    if isinstance(observation,StepObservation) and capabilities.flattened_observation:
-                        from types import SimpleNamespace
-                        self.source.observe(SimpleNamespace(**asdict(observation.robot),**observation.task))
-                    else:self.source.observe(observation)
-                if self.task_runtime and isinstance(observation,StepObservation):
-                    self.task_runtime.latest=observation.task
-                self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
-                self.session.record_runtime_metrics(self.realtime_metrics())
-                self.last_row = self.session.record(observation, commands,
-                    applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
-                        self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
-                    motion_reference=None if motion_state is None else
-                        dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference)))
-                if isinstance(observation,StepObservation):
-                    self.last_row.update(_json_value(asdict(observation.robot)))
-                    self.last_row.update(_json_value(observation.task))
-                if motion is not None:
-                    self.last_row['motion_state'] = motion_state
-                self.teleop_monitor.update(observation.robot if isinstance(observation,StepObservation) else observation, self.last_row.get('commands', {}),
-                    getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
-                if self.view:
-                    self.view.publish(self.status(include_inputs=True))
-                ticks += 1
-                self.emit()
+            loop_inputs = self._setup_run(entry, capabilities, progress)
+            self._run_steps(capabilities, progress, *loop_inputs)
             success = True
         except KeyboardInterrupt:
             success = False  # CLI retains interrupted status on Ctrl+C
@@ -1141,33 +937,257 @@ class CollectionController:
             self.error = str(exc)
             raise
         finally:
-            try:
-                if self.source:
-                    self.source.close()
-                if self.session:
-                    count = self.boundary()
-                    if self.session.writer:
-                        self.session.record_runtime_metrics(self.realtime_metrics())
-                        self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
-                    self.session.close('complete' if success else 'interrupted')
-            finally:
-                try:
-                    if self.view:
-                        closing_view, self.view = self.view, None
-                        closing_view.close(cancelled=bool(self.stop and self.stop.is_set()))
-                finally:
-                    try:
-                        if self.backend:
-                            self.backend.close()
-                    finally:
-                        if self.hardware:self.hardware.close()
-                    self.state = 'stopped' if success or not self.error else 'failed'
-                    self.emit(True)
-        result = dict(ticks=ticks, sim_time_s=self.last_row.get('sim_time_s', 0),
-                      wall_elapsed_s=time.monotonic()-begin, decode_errors=self.source.decode_errors,
+            self._finalize_run(success)
+        result = dict(ticks=progress.ticks, sim_time_s=self.last_row.get('sim_time_s', 0),
+                      wall_elapsed_s=time.monotonic()-progress.begin, decode_errors=self.source.decode_errors,
                       source_cycles=getattr(self.source, 'cycles', 0))
         (a.output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
         return result
+
+    def _setup_run(self, entry, capabilities, progress):
+        """Prepare inputs, physics, recording, and the view in their original order."""
+        a = self.options
+        configure_runtime()
+        from dexstation.control.joint_motion import resolve_profile
+        replay_episode = None
+        replay_meta = {}
+        if capabilities.replay and a.replay.is_dir():
+            if (a.replay/'episode.json').is_file():
+                from dexstation.recording.episode import read_episode
+                replay_episode=read_episode(a.replay)
+                replay_meta=replay_episode[0]
+        motion_option=a.motion_profile
+        if replay_episode is not None and motion_option == 'auto':
+            motion_option=(replay_meta.get('motion_model') or {}).get('profile') or 'legacy'
+        profile=resolve_profile(motion_option,a.source,None if replay_episode is not None else a.replay)
+        initial=(replay_episode.workbench.meta.get('initial_state') if replay_episode is not None else
+                 replay_meta.get('motion_initial_state') if profile else None)
+        environment_collisions=a.scene_variant=='full'
+        gamepad_collisions=a.scene_variant!='free-space'
+        if replay_episode is not None:
+            if replay_episode.meta['identity']['backend']['name'] != a.backend:
+                raise ValueError('Stateful replay requires the recorded physics backend')
+            self.scene=scene_from_episode(replay_episode)
+            if replay_episode.task:
+                self.replay_task_events=[e for e in replay_episode.task.events if e['kind']=='action']
+                self.replay_task_origin=0. if initial else replay_meta.get('recording_start_sim_time_s',0.)
+            spec=self.scene.spec
+        else:
+            self.scene=a.runtime_scene or compose_options(a)
+        if self.scene:
+            self.task_runtime=TaskRuntime(self.scene)
+            if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
+                raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")
+            if capabilities.task_declared:
+                declaration = next(item for item in self.scene.task['sources'] if item['id'] == a.source)
+                if self.task_runtime.plugin is None:
+                    raise ValueError('task source needs a registered plugin')
+                self.task_runtime.plugin.resolve(declaration['module'])
+            self.scene_check=validate_initial_state(self.scene)
+            if self.scene_check.get('checked') and self.scene_check.get('ok') is False:
+                raise ValueError('Initial-state geometry check failed: '+self.scene_check.get('reason', 'invalid scene'))
+            if self.limits is None:
+                self.limits,self.limits_status=load_control_limits(self.scene)
+            else:
+                self.limits=self.limits.with_task_keep_out(self.scene.task['keep_out'])
+                self.limits_status=dict(enabled=True,reason=None)
+            spec=self.scene.spec
+        from dexstation.model.station_math import StationMath
+        if capabilities.teleop_calibration:
+            from dexstation.control.takeover import load_takeover
+            mapper = MasterIntentMapper(self.scene, startup=a.arm_startup,
+                margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
+            if not self.takeover_supplied:
+                self.takeover = load_takeover(self.scene.takeover_path)
+        else:
+            # Legacy mapper metadata/old raw recording diagnostics only;
+            # replay and task autopilots retain their existing target paths.
+            mapper = ArmMapper({s: getattr(spec, s+'_arm').home_q for s in ('left', 'right')},
+                startup=a.arm_startup, station_math=StationMath() if profile else None,
+                margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
+        if capabilities.hardware_lease and not a.hardware_lease:
+            self.hardware=HardwareLease()
+            self.hardware.acquire(port=a.port,task=self.scene.task['id'] if self.scene else a.task)
+        context = SourceContext(a, spec, mapper, self.scene, profile,
+            replay_episode, replay_meta, initial, self.services.geometry_provider)
+        self.source = entry.factory(context)
+        if capabilities.real_robot_mirror:
+            self.source = self.services.wrap_source(self.source, context)
+        self.backend = create_backend(a.backend, self.scene or spec, work_dir=a.output.with_name(a.output.name+'-physics'),
+            render=False, resource_root=a.resource_root, environment_collisions=environment_collisions,
+            gamepad_collisions=gamepad_collisions, motion_profile=profile)
+        view_spec=self.scene
+        self.backend.reset()
+        if initial:
+            physical=initial['physical']
+            if replay_episode is not None:
+                physical=dict(workbench=physical, task=replay_episode.task.meta.get('initial_state', {}).get('physical', {}) if replay_episode.task else {})
+            self.backend.restore_motion_state(physical)
+            self.takeover.restore(initial.get('takeover', {}))
+        if getattr(self.source, 'pose_target_replay', False):
+            self.source.row_time_origin_s = self.observation_time()
+        hand_bounds = getattr(self.backend, 'teleop_hand_bounds', {})
+        if get_backend(a.backend).supports_workers and a.mujoco_workers > 1:
+            self.backend.mj.mju_threadpool(self.backend.data, a.mujoco_workers)
+        self.session = Session(a.output, self.scene or spec, self.backend,
+            input_source_meta(a.source, a.replay, a.loop_replay),
+            mapper=mapper, fps=a.rate_hz, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
+                workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
+                task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
+        if self.scene:
+            if replay_episode is not None and replay_episode.task and 'initial_state' in replay_episode.task.meta:
+                rng_state=replay_episode.task.meta['initial_state'].get('rng')
+                if rng_state:self.task_runtime.generator.bit_generator.state=rng_state
+            self.session.meta['solver_record']={'robots':getattr(self.backend,'solver_record',{}).get('robots',{})}
+            self.task_runtime.backend=self.backend
+            self.task_runtime.on_plugin_error=self.record_plugin_error
+            if capabilities.teleop_calibration:
+                self.gate = LiveControlGate(self.scene, self.backend, self.session, self.limits,
+                                            self.takeover, source=self.source)
+            else:
+                self.gate=ControlGate(self.scene,self.backend,self.session,self.limits,self.takeover)
+            if initial and initial.get('released_targets'):self.gate.last=copy.deepcopy(initial['released_targets'])
+            target_method='_apply_targets' if hasattr(self.backend,'_apply_targets') else 'apply'
+            apply_targets=getattr(self.backend,target_method)
+            if capabilities.teleop_calibration:
+                setattr(self.backend, target_method,
+                        lambda commands: apply_targets(self.gate.filter_targets(commands)))
+            else:
+                setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
+        self.session.meta['native_cpu_workers'] = a.mujoco_workers
+        motion = getattr(self.backend, 'motion', None)
+        self.session.meta['motion_model'] = (dict(motion.metadata(), drives=self.backend.motion_drives)
+                                              if motion is not None else None)
+        if motion is not None or self.scene is not None:
+            self.session.initial_state_provider=self.snapshot_recording_state
+            self.session.last_sim_time_s=self.observation_time()
+            self.session.meta['controller_placeholders']={}
+            self.session.meta['input_sequence_semantics']='last event delivered to the controller, not latest received'
+            if initial:self.session.commands=copy.deepcopy(initial['commands'])
+        self.session.meta['retarget'] = a.retarget
+        self.session.on_status = lambda: self.emit(True)
+        if a.note:
+            self.control(dict(action='note', text=a.note))
+        if a.view:
+            from dexstation.render.operator_view import OperatorView
+            self.view = OperatorView(self.backend, Path(__file__).parents[1]/'render/data/operator_view.yaml',
+                a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
+                geometry_provider=self.services.geometry_provider, retarget=a.retarget)
+            self.emit(True)
+            self.view.wait_ready(self.stop)
+        self.state = 'running'
+        progress.begin = time.monotonic()
+        physics_start=self.observation_time()
+        self.input_clock_origin_ns=time.monotonic_ns()-round(physics_start*1e9)
+        self.session.meta['input_clock_origin_ns']=self.input_clock_origin_ns
+        self.rtf=RealtimeFactor(progress.begin,physics_start)
+        if capabilities.latest_input:
+            self.live_input=LatestInput()
+            self.backend.before_step=self.before_live_step
+            self.backend.after_input=self.after_live_input
+            self.session.meta['realtime_input_policy']=dict(mode='latest_per_native_step',
+                max_delay_s=self.live_input.max_delay_s,
+                stale='discard new stale targets; hold previous target; report stale_channels')
+        if self.replay_task_events:self.backend.before_step=self.replay_actions
+        if a.record:self.control(dict(action='start'))
+        n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
+        return motion, hand_bounds, physics_start, n
+
+    def _run_steps(self, capabilities, progress, motion, hand_bounds, physics_start, n):
+        """Advance collection while retaining partial progress if a step is interrupted."""
+        a = self.options
+        while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
+            if a.realtime:
+                delay = max(0., progress.begin+(progress.ticks+(1 if motion is not None else 0))/a.rate_hz-time.monotonic())
+                if self.stop:
+                    if self.stop.wait(delay):
+                        break
+                else:
+                    time.sleep(delay)
+            if motion is None and self.live_input is None:self.consume_events(self.source.drain_events())
+            while True:
+                try:
+                    self.control(self.controls.get_nowait())
+                except queue.Empty:
+                    break
+            if self.view:
+                for event in self.view.events():
+                    self.control(event)
+            now = {
+                'simulation': lambda: ((progress.ticks+(1 if motion is not None else 0))/a.rate_hz
+                    if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
+                'wall': time.monotonic,
+            }[capabilities.clock]()
+            commands = self.source.poll(now)
+            if self.live_input is not None and capabilities.teleop_calibration and motion is None:
+                self.before_live_step(self.observation_time())
+            if self.live_input is None:
+                if motion is not None:self.consume_events(self.source.drain_events())
+                else:self.backend.apply(commands)
+            if self.replay_task_events:self.replay_actions(self.observation_time())
+            applied_ns = time.monotonic_ns()
+            self.backend.step(1/a.rate_hz)
+            self.flush_input_journal()
+            motion_state = None if motion is None else motion.status()
+            if capabilities.teleop_calibration:commands=list(self.gate.input_commands.values())
+            elif motion is not None:commands=list(motion.input_commands.values())
+            elif self.live_input is not None:commands=list(self.live_commands.values())
+            observation=self.backend.observe()
+            if hasattr(self.source,'sense_contacts') and hasattr(self.backend,'contact_force'):
+                contact=self.backend.contact_force
+                if hasattr(self.source, 'contact_reader'):
+                    contact=self.source.contact_reader(self.backend)
+                self.source.sense_contacts(contact)
+            if hasattr(self.source,'observe'):
+                if isinstance(observation,StepObservation) and capabilities.flattened_observation:
+                    from types import SimpleNamespace
+                    self.source.observe(SimpleNamespace(**asdict(observation.robot),**observation.task))
+                else:self.source.observe(observation)
+            if self.task_runtime and isinstance(observation,StepObservation):
+                self.task_runtime.latest=observation.task
+            self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
+            self.session.record_runtime_metrics(self.realtime_metrics())
+            self.last_row = self.session.record(observation, commands,
+                applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
+                    self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
+                motion_reference=None if motion_state is None else
+                    dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference)))
+            if isinstance(observation,StepObservation):
+                self.last_row.update(_json_value(asdict(observation.robot)))
+                self.last_row.update(_json_value(observation.task))
+            if motion is not None:
+                self.last_row['motion_state'] = motion_state
+            self.teleop_monitor.update(observation.robot if isinstance(observation,StepObservation) else observation, self.last_row.get('commands', {}),
+                getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
+            if self.view:
+                self.view.publish(self.status(include_inputs=True))
+            progress.ticks += 1
+            self.emit()
+
+    def _finalize_run(self, success):
+        """Close owned resources with the same nested cleanup guarantees."""
+        try:
+            if self.source:
+                self.source.close()
+            if self.session:
+                count = self.boundary()
+                if self.session.writer:
+                    self.session.record_runtime_metrics(self.realtime_metrics())
+                    self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
+                self.session.close('complete' if success else 'interrupted')
+        finally:
+            try:
+                if self.view:
+                    closing_view, self.view = self.view, None
+                    closing_view.close(cancelled=bool(self.stop and self.stop.is_set()))
+            finally:
+                try:
+                    if self.backend:
+                        self.backend.close()
+                finally:
+                    if self.hardware:self.hardware.close()
+                self.state = 'stopped' if success or not self.error else 'failed'
+                self.emit(True)
 
 
 def run_managed(options, controls, stop, statuses, services=None):

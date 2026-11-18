@@ -1,0 +1,132 @@
+"""Collection phase extraction preserves interruption and nested cleanup order."""
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from dexstation.runtime.controller import CollectionController, CollectionOptions
+from test_session_compose import simulated
+
+
+@pytest.mark.parametrize('failure', [None, KeyboardInterrupt, RuntimeError, asyncio.CancelledError])
+def test_run_phases_preserve_interruptions_and_partial_progress(tmp_path, failure):
+    controller = CollectionController(CollectionOptions('sapien', 'udp', tmp_path, None))
+    events = []
+    controller.source = SimpleNamespace(close=lambda: events.append('source'), decode_errors=0)
+    controller.session = SimpleNamespace(writer=None, close=lambda status: events.append(('session', status)))
+    controller.view = SimpleNamespace(close=lambda **kwargs: events.append(('view', kwargs)))
+    controller.backend = SimpleNamespace(close=lambda: events.append('backend'))
+    controller.hardware = SimpleNamespace(close=lambda: events.append('hardware'))
+    controller.boundary = lambda: events.append('boundary') or 0
+    controller.emit = lambda force=False: events.append(('emit', controller.state))
+
+    def setup(entry, capabilities, progress):
+        events.append('setup')
+        return ()
+
+    def steps(capabilities, progress):
+        events.append('steps')
+        progress.ticks = 2
+        if failure:
+            raise failure('interrupted')
+
+    controller._setup_run = setup
+    controller._run_steps = steps
+    if failure in (RuntimeError, asyncio.CancelledError):
+        with pytest.raises(failure, match='interrupted'):
+            controller.run()
+        assert not (tmp_path / 'result.json').exists()
+    else:
+        assert controller.run()['ticks'] == 2
+    assert events == [
+        'setup', 'steps', 'source', 'boundary',
+        ('session', 'complete' if failure is None else 'interrupted'),
+        ('view', {'cancelled': False}), 'backend', 'hardware',
+        ('emit', 'failed' if failure is RuntimeError else 'stopped'),
+    ]
+    assert controller.error == ('interrupted' if failure is RuntimeError else None)
+    assert controller.view is None
+
+
+@pytest.mark.parametrize('failed_resource', ['source', 'session', 'view', 'backend', 'hardware'])
+def test_finalization_keeps_nested_cleanup_on_close_failure(tmp_path, failed_resource):
+    controller = CollectionController(CollectionOptions('sapien', 'udp', tmp_path, None))
+    events = []
+
+    def close(name):
+        events.append(name)
+        if name == failed_resource:
+            raise RuntimeError(name)
+
+    controller.source = SimpleNamespace(close=lambda: close('source'))
+    controller.session = SimpleNamespace(writer=None, close=lambda status: close('session'))
+    controller.view = SimpleNamespace(close=lambda **kwargs: close('view'))
+    controller.backend = SimpleNamespace(close=lambda: close('backend'))
+    controller.hardware = SimpleNamespace(close=lambda: close('hardware'))
+    controller.boundary = lambda: events.append('boundary') or 0
+    controller.emit = lambda force=False: events.append('emit')
+    with pytest.raises(RuntimeError, match=failed_resource):
+        controller._finalize_run(False)
+    expected = ['source']
+    if failed_resource != 'source':
+        expected += ['boundary', 'session']
+    expected += ['view', 'backend', 'hardware']
+    if failed_resource not in ('backend', 'hardware'):
+        expected += ['emit']
+    assert events == expected
+    assert controller.view is None
+
+
+def test_setup_failure_still_finalizes_owned_resources(tmp_path):
+    controller = CollectionController(CollectionOptions('sapien', 'udp', tmp_path, None))
+    events = []
+    controller.source = SimpleNamespace(close=lambda: events.append('source'))
+    controller.backend = SimpleNamespace(close=lambda: events.append('backend'))
+    controller.hardware = SimpleNamespace(close=lambda: events.append('hardware'))
+    controller.emit = lambda force=False: events.append(('emit', controller.state))
+
+    def setup(*args):
+        raise RuntimeError('setup failed')
+
+    controller._setup_run = setup
+    with pytest.raises(RuntimeError, match='setup failed'):
+        controller.run()
+    assert events == ['source', 'backend', 'hardware', ('emit', 'failed')]
+    assert not (tmp_path / 'result.json').exists()
+
+
+@pytest.mark.parametrize('failure', [KeyboardInterrupt, RuntimeError, asyncio.CancelledError])
+def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monkeypatch, failure):
+    import json
+    from dexstation.runtime import controller as module
+    from test_session_compose import SceneBackend, replay_npz
+
+    class InterruptedBackend(SceneBackend):
+        steps = 0
+
+        def step(self, dt):
+            self.steps += 1
+            if self.steps == 2:
+                raise failure('second step')
+            super().step(dt)
+
+    monkeypatch.setattr(module, 'create_backend', lambda name, scene, **kwargs: InterruptedBackend(scene))
+    output = tmp_path / 'collection'
+    controller = CollectionController(CollectionOptions(
+        'sapien', 'replay', output, .06, replay=replay_npz(tmp_path / 'replay.npz'),
+        motion_profile='legacy', record=True, rate_hz=50))
+    if failure is KeyboardInterrupt:
+        assert controller.run()['ticks'] == 1
+    else:
+        with pytest.raises(failure, match='second step'):
+            controller.run()
+        assert not (output / 'result.json').exists()
+    assert controller.backend.steps == 2
+    assert controller.backend.closed
+    assert controller.session.control_log.closed
+    assert controller.session.writer is None
+    assert controller.state == ('failed' if failure is RuntimeError else 'stopped')
+    episode = json.loads((output / 'episode-000000/episode.json').read_text())
+    assert episode['status'] == 'interrupted'
+    assert episode['rows'] == 1
+
