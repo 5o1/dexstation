@@ -66,7 +66,7 @@ class SceneBackend(FakeBackend):
 
 
 @pytest.fixture
-def simulated(monkeypatch):
+def simulated(monkeypatch, permissive_workspace_limits):
     import dexstation.recording.session as collection
     monkeypatch.setattr(collection,'fingertip_offsets',lambda spec:{})
     monkeypatch.setattr(collection,'ProcessPoolExecutor',SavePool)
@@ -100,6 +100,7 @@ def test_cli_records_composed_task_layers(simulated, monkeypatch, tmp_path, task
     episode=read_episode(output/'episode-000000')
     assert check_integrity(output/'episode-000000')['passed']
     assert episode.meta['identity']['task']['id']==task
+    assert episode.workbench.meta['limits']==dict(enabled=True,reason=None)
     assert episode.workbench.meta['scene_check']==dict(checked=False,reason='initial-state geometry check pending WP5')
     if task=='empty':
         assert episode.task is None and len(episode.meta['layers'])==1
@@ -202,11 +203,88 @@ def test_module_cells_have_no_default_payload_and_empty_has_no_plugin_import(mon
     assert value['channels']==value['actions']==value['cell_state']=={}
 
 
-def test_null_limits_are_disabled_without_altering_targets(tmp_path):
+@pytest.mark.parametrize('invalid', ['missing', 'json', 'schema', 'disabled_schema', 'missing_enabled', 'spatial_null', 'angular_null'])
+def test_invalid_limits_fail_loudly_instead_of_disabling_safety(tmp_path, monkeypatch, invalid):
     scene=scene_for()
-    path=tmp_path/'limits.json';path.write_text(json.dumps({'spatial':{'enabled':True,'margin_m':None}}))
+    path=tmp_path/'limits.json'
+    config=json.loads(scene.limits_path.read_text())
+    if invalid=='schema':config={}
+    if invalid=='disabled_schema':config={'spatial':{'enabled':False},'angular':{'enabled':False}}
+    if invalid=='missing_enabled':del config['spatial']['enabled']
+    if invalid=='spatial_null':config['spatial']['margin_m']=None
+    if invalid=='angular_null':config['angular']['points']=None
+    if invalid!='missing':path.write_text('{' if invalid=='json' else json.dumps(config))
+    monkeypatch.setattr(controller,'configure_runtime',lambda:None)
+    monkeypatch.setattr(controller,'create_backend',lambda *a,**kw:pytest.fail('backend started'))
+    scene=replace(scene,limits_path=path)
+    assert controller.declares_limits(scene)
+    options=controller.CollectionOptions('sapien','udp',tmp_path/'out',.04,runtime_scene=scene)
+    c=controller.CollectionController(options)
+    with pytest.raises(ValueError,match='Cannot load workspace limits from') as error:
+        c.run()
+    assert str(path) in str(error.value) and c.state=='failed'
+
+
+def test_shipped_limits_enable_safety_with_runtime_scene_despite_documented_nulls(monkeypatch):
+    # joint.ik_branch is null by design (no IK-branch constraint); it must not disable the limits.
+    import dexstation.control.workspace_limits as workspace_limits
+    loaded=[];keep_outs=[]
+    class Stub(FakeLimits):
+        def with_task_keep_out(self,keep_out):keep_outs.append(keep_out);return self
+    def fake_build(parameters,runtime_scene,**kw):
+        assert isinstance(runtime_scene,RuntimeScene)
+        loaded.append(runtime_scene);return Stub()
+    # Keep the real load_limits/file validation; record the builder's scene type.
+    monkeypatch.setattr(workspace_limits,'WorkspaceLimits',fake_build)
+    scene=scene_for()
+    assert controller.declares_limits(scene)
+    assert json.loads(scene.limits_path.read_text())['joint']['ik_branch'] is None
+    limits,status=controller.load_control_limits(scene)
+    assert loaded==[scene] and loaded[0] is scene
+    assert keep_outs==[scene.task['keep_out']]
+    assert isinstance(limits,Stub) and status==dict(enabled=True,reason=None)
+
+
+@pytest.mark.parametrize('undeclared', ['no_profile_entry', 'no_profile_value', 'none', 'placeholder', 'directory'])
+def test_undeclared_limits_are_visible_in_session_status_and_episode(simulated, monkeypatch, tmp_path, undeclared):
+    scene=scene_for()
+    if undeclared=='no_profile_entry':
+        workbench=dict(scene.workbench);workbench.pop('limits')
+        scene=replace(scene,workbench=workbench)
+    elif undeclared=='no_profile_value':
+        scene=replace(scene,workbench=dict(scene.workbench,limits=None))
+    else:
+        scene=replace(scene,limits_path={'none':None,'placeholder':Path('.'),'directory':tmp_path}[undeclared])
+    assert not controller.declares_limits(scene)
+    import dexstation.control.workspace_limits as workspace_limits
+    monkeypatch.setattr(workspace_limits,'WorkspaceLimits',lambda *a,**kw:pytest.fail('undeclared geometry built'))
+    expected=dict(enabled=False,reason='workbench declares no workspace limits')
+    assert controller.load_control_limits(scene)==(None,expected)
+    output=tmp_path/'session'
+    c=controller.CollectionController(controller.CollectionOptions('sapien','replay',output,.06,
+        record=True,replay=replay_npz(tmp_path/'states.npz'),rate_hz=50,runtime_scene=scene))
+    c.run()
+    assert c.limits is None and c.limits_status==expected
+    assert {key:c.status()['limits'][key] for key in expected}==expected
+    assert read_episode(output/'episode-000000').workbench.meta['limits']==expected
+
+
+def test_scene_without_limits_path_does_not_declare_limits():
+    scene=N(workbench={'limits':'limits.json'})
+    assert not controller.declares_limits(scene)
+    assert controller.load_control_limits(scene)==(None,
+        dict(enabled=False,reason='workbench declares no workspace limits'))
+
+
+def test_valid_explicitly_disabled_limits_are_reported(tmp_path, monkeypatch):
+    scene=scene_for();config=json.loads(scene.limits_path.read_text())
+    for layer in ('spatial','angular'):config[layer]['enabled']=False
+    path=tmp_path/'limits.json';path.write_text(json.dumps(config))
+    import dexstation.control.workspace_limits as workspace_limits
+    monkeypatch.setattr(workspace_limits,'WorkspaceLimits',lambda *a,**kw:pytest.fail('geometry built'))
     limits,status=controller.load_control_limits(replace(scene,limits_path=path))
-    assert limits is None and status['enabled'] is False and 'null' in status['reason']
+    assert limits is None and status==dict(enabled=False,
+        reason='spatial and angular limits are both disabled in the configuration')
 
 
 def test_debug_variants_and_seed_validation(tmp_path):
@@ -458,9 +536,13 @@ def test_layered_episode_replay_records_same_task_without_current_profiles(simul
     monkeypatch.setattr(profiles,'load_workbench',lambda *a:pytest.fail('read current workbench'))
     monkeypatch.setattr(profiles,'load_task',lambda *a:pytest.fail('read current task'))
     second=tmp_path/'second'
-    controller.CollectionController(controller.CollectionOptions('sapien','replay',second,.06,
-        record=True,replay=first/'episode-000000',rate_hz=50)).run()
+    c=controller.CollectionController(controller.CollectionOptions('sapien','replay',second,.06,
+        record=True,replay=first/'episode-000000',rate_hz=50))
+    c.run()
+    assert not controller.declares_limits(c.scene) and c.limits is None
+    assert c.limits_status==dict(enabled=False,reason='workbench declares no workspace limits')
     episode=read_episode(second/'episode-000000')
+    assert episode.workbench.meta['limits']==c.limits_status
     assert episode.task is not None and episode.meta['identity']['task']['id']=='xbox_gamepad_v3_3'
     assert check_integrity(second/'episode-000000')['passed']
 

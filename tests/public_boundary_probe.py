@@ -21,7 +21,7 @@ sys.meta_path.insert(0, NoStation())
 import asyncio
 from dataclasses import replace
 from aiohttp.test_utils import TestClient, TestServer
-from helpers import ROOT, bench_directory
+from helpers import ROOT, bench_directory, permissive_limits_builder
 from test_session_compose import SceneBackend, SavePool, replay_npz
 from dexstation.profiles import compose as profiles
 from dexstation.recording import session as collection
@@ -31,6 +31,7 @@ from dexstation.runtime.controller import CollectionController, CollectionOption
 from dexstation.server.app import SessionManager, make_app, task_catalog
 from dexstation.inputs.registry import source_names
 from dexstation.recording.episode import read_episode
+from dexstation.control import workspace_limits
 
 
 def prepare_bench():
@@ -46,6 +47,8 @@ def prepare_bench():
 
 async def main(root):
     prepare_bench()
+    # This child tests public session boundaries with an inert backend, not geometry.
+    workspace_limits.WorkspaceLimits = permissive_limits_builder
     collection.fingertip_offsets = lambda spec: {}
     collection.ProcessPoolExecutor = SavePool
     entry = backend_registry.get_backend('sapien')

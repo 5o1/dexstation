@@ -155,12 +155,14 @@ class Source:
     def boundary(self): return [],0
     def close(self): pass
 register_source(SourceEntry('inert',lambda context:Source()))
-with patch('dexstation.runtime.controller.configure_runtime'), patch('dexstation.runtime.controller.create_backend',lambda *a,**k:FakeBackend()), patch('dexstation.recording.session.fingertip_offsets',lambda spec:{}):
+from helpers import permissive_limits_builder
+with patch('dexstation.control.workspace_limits.WorkspaceLimits',permissive_limits_builder), patch('dexstation.runtime.controller.configure_runtime'), patch('dexstation.runtime.controller.create_backend',lambda *a,**k:FakeBackend()), patch('dexstation.recording.session.fingertip_offsets',lambda spec:{}):
     c=CollectionController(CollectionOptions('sapien','inert',root/'run',.1,rate_hz=30,task=sys.argv[2],motion_profile='legacy'))
     assert c.run()['ticks']==3
 assert not any(n.startswith(('dexstation.task_plugins.xbox_gamepad_v3_3','xbox_gamepad_physics')) for n in sys.modules)
 '''
-    result = subprocess.run([sys.executable,'-c',code,str(tmp_path),task_id],env=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[1]/'src')+os.pathsep+os.environ.get('PYTHONPATH','')),text=True,capture_output=True)
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable,'-c',code,str(tmp_path),task_id],env=dict(os.environ,PYTHONPATH=os.pathsep.join((str(root/'src'),str(root/'tests'),os.environ.get('PYTHONPATH','')))),text=True,capture_output=True)
     assert result.returncode == 0, result.stdout+result.stderr
 
 

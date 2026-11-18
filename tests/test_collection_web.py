@@ -110,7 +110,7 @@ def test_manager_export_environment_for_layered_episode(tmp_path, monkeypatch):
         asyncio.run(m.export(str(path.relative_to(tmp_path))))
 
 
-def test_controller_final_status_does_not_publish_to_closed_view(tmp_path,monkeypatch):
+def test_controller_final_status_does_not_publish_to_closed_view(tmp_path,monkeypatch,permissive_workspace_limits):
     import dexstation.runtime.controller as module
     closed=[False]
     class Source:

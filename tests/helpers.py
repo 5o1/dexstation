@@ -30,6 +30,23 @@ ROOT = Path(os.environ.get('DEXSTATION_TEST_PUBLIC_ROOT', Path(__file__).resolve
 EXAMPLES = ROOT / 'src/dexstation/contracts/examples'
 SCHEMAS = ROOT / 'src/dexstation/contracts/schemas'
 
+
+def permissive_limits_builder(parameters, scene, **kwargs):
+    """Geometry-free builder for tests of session plumbing, never limits behavior.
+
+    Used by the opt-in permissive_workspace_limits fixture and fresh-process
+    probes. Keep load_limits real so file/schema validation and scene wiring run.
+    FakeLimits implements check(arm_q, hand_q) -> an ok LimitReport and
+    with_task_keep_out; it deliberately computes no collision or angle ranges.
+    """
+    from dexstation.contracts.limits import FakeLimits
+    limits = FakeLimits()
+    # LiveControlGate's existing attribution also reads link-name membership.
+    # There are no violations to attribute in this permissive stand-in.
+    limits.robots = {side: SimpleNamespace(arm_points={}, hand_points={})
+                     for side in ('left', 'right')}
+    return limits
+
 if importlib.util.find_spec('jsonschema') is not None:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import ValidationError

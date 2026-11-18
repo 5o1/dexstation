@@ -69,22 +69,35 @@ def compose_options(options):
     return scene
 
 
+def declares_limits(scene):
+    """Only a profile file path declares limits; replay placeholders do not.
+
+    Missing files still count as declared so loading them fails loudly.
+    Frozen episode reconstruction supplies Path('.') or no path and must not
+    acquire limits from the current workbench configuration.
+    """
+    path = getattr(scene, 'limits_path', None)
+    return (bool(scene.workbench.get('limits')) and path is not None
+            and Path(path) != Path('.') and not Path(path).is_dir())
+
+
 def load_control_limits(scene):
-    """Never enable incomplete configuration or silently use a fake as safety."""
-    path = scene.limits_path
-    if not path.is_file():
-        return None, dict(enabled=False, reason='limits configuration missing; pending WP5')
-    config = json.loads(path.read_text())
-    def incomplete(value):
-        if isinstance(value, dict):
-            return any(incomplete(v) for v in value.values())
-        if isinstance(value, list):
-            return any(incomplete(v) for v in value)
-        return value is None
-    if incomplete(config) or not any(config.get(k, {}).get('enabled', False) for k in ('spatial', 'angular')):
-        return None, dict(enabled=False, reason='limits parameters are null or disabled; pending WP5')
+    """Load declared safety, or visibly disable it for an undeclared workbench."""
+    if not declares_limits(scene):
+        return None, dict(enabled=False, reason='workbench declares no workspace limits')
+    from dexstation.profiles.compose import _schema
     from dexstation.control.workspace_limits import load_limits
-    return load_limits(path, scene.spec).with_task_keep_out(scene.task['keep_out']), dict(enabled=True, reason=None)
+    path = Path(scene.limits_path)
+    try:
+        config = json.loads(path.read_text())
+        # Validate before honoring explicit disable flags. Documented nulls such as
+        # joint.ik_branch mean no constraint, not a missing enable parameter.
+        _schema(config, 'limits')
+        if not any(config[k]['enabled'] for k in ('spatial', 'angular')):
+            return None, dict(enabled=False, reason='spatial and angular limits are both disabled in the configuration')
+        return load_limits(path, scene).with_task_keep_out(scene.task['keep_out']), dict(enabled=True, reason=None)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'Cannot load workspace limits from {path}: {exc}') from exc
 
 
 def _json_value(value):

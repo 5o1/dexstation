@@ -20,7 +20,7 @@ from helpers import spec
 
 
 @pytest.mark.parametrize('source_kind', ['ros2', 'udp'])
-def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, tmp_path, source_kind):
+def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, tmp_path, source_kind, permissive_workspace_limits):
     import dexstation.runtime.controller as module
     import dexstation.config.site as site
     import io
