@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const source=fs.readFileSync(new URL('../src/dexstation/server/web/auxiliary-panel.mjs',import.meta.url),'utf8').replace(/^import .*;\n/,'');
 const {paneLayout,savedViews,orderedPanes,paneVisible}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
-const task=JSON.parse(fs.readFileSync(new URL('../src/dexstation/task_plugins/xbox_gamepad_v3_3/data/task.json',import.meta.url)));
+const task=JSON.parse(fs.readFileSync(new URL('../src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json',import.meta.url)));
 const core=[{id:'table',title:'Table top',weight:60,camera:'table'},
  {id:'arm_takeover',title:'Arm takeover',weight:90,visible_when:{'source_capabilities.teleop_calibration':true}},
  {id:'status',title:'Status',weight:100}];

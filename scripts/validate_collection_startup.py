@@ -83,7 +83,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--workbench',default=DEFAULT_WORKBENCH)
-    p.add_argument('--task',default='xbox_gamepad_v3_3')
+    p.add_argument('--task',default='xbox_gamepad_v3_4')
     p.add_argument('--cycles',type=int,default=2)
     args=p.parse_args()
     if args.cycles<1:p.error('cycles must be positive')

@@ -6,14 +6,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dexstation.task_plugins.xbox_gamepad_v3_3 import autopilot_eval as ev
-from dexstation.task_plugins.xbox_gamepad_v3_3 import autopilot_plan as plan
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik import Chain, GamepadGeometry, load_asset, pose_error, solve_point
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_tasks import Step, load_tasks, task_steps, validate
-from dexstation.task_plugins.xbox_gamepad_v3_3.signals import SDL3_NAMES
+from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_eval as ev
+from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_plan as plan
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import Chain, GamepadGeometry, load_asset, pose_error, solve_point
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_tasks import Step, load_tasks, task_steps, validate
+from dexstation.task_plugins.xbox_gamepad_v3_4.signals import SDL3_NAMES
 
 ROOT = Path(__file__).resolve().parents[1]
-TASKS = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_3/data/autopilot/game_combos_v1.json'
+TASKS = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/game_combos_v1.json'
 CONTROLS = load_asset('xbox_one_s_controls.json')['controls']
 AXES = load_asset('xbox_one_s_controls.json')['signal_axes']
 

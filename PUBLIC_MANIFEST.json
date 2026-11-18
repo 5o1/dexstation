@@ -289,52 +289,52 @@
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/assemble_autopilot_poses.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/assemble_autopilot_poses.py",
       "sha256": "746ffa58163ed21c68fa52d4b37bbd419e5ba8ee0b55b231df03f6a1a5e28a5b",
       "size": 2967,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/assemble_autopilot_poses.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/assemble_autopilot_poses.py"
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/autopilot_clearance.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/autopilot_clearance.py",
       "sha256": "61eb57a8ab95a9a6f428f80af10230714f7be460b4b30ed6c738cc36df6f0b80",
       "size": 8794,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/autopilot_clearance.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/autopilot_clearance.py"
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/derive_autopilot_controls.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/derive_autopilot_controls.py",
       "sha256": "241753fc6bd3ea00232090e8d29d96f24f7f03e3f286566eb2095e5fd0b60145",
       "size": 9109,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/derive_autopilot_controls.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/derive_autopilot_controls.py"
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/derive_autopilot_pads.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/derive_autopilot_pads.py",
       "sha256": "6e9ce8f90765e323125f30a068f2dc1b920bc0789b26b35b59644351d0cee577",
       "size": 4768,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/derive_autopilot_pads.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/derive_autopilot_pads.py"
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/evaluate_autopilot.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/evaluate_autopilot.py",
       "sha256": "70ef5b88fdf0ebeabb7d6709432cef7ac16c67b0f45929b93fcda44bdd4f2d62",
       "size": 1079,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/evaluate_autopilot.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/evaluate_autopilot.py"
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_micro.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_micro.py",
       "sha256": "1e75282d71b589ed7073fe27c37f276912e2aad1e2c85ded30c085c4b4e04325",
       "size": 5080,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_micro.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_micro.py"
     },
     {
       "executable": false,
-      "path": "scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_poses.py",
+      "path": "scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py",
       "sha256": "33db6aabf367128905d068f12df2031dbd1663a3d31216de0da9e22b5716ade3",
       "size": 32487,
-      "source": "scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_poses.py"
+      "source": "scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py"
     },
     {
       "executable": false,
@@ -653,10 +653,10 @@
     },
     {
       "executable": false,
-      "path": "src/dexstation/contracts/examples/xbox_gamepad_v3_3.json",
+      "path": "src/dexstation/contracts/examples/xbox_gamepad_v3_4.json",
       "sha256": "7facc038344289909597b521d3bd6ad0f1429d8e2624c37c16d90791b0a0e3d6",
       "size": 2600,
-      "source": "src/dexstation/contracts/examples/xbox_gamepad_v3_3.json"
+      "source": "src/dexstation/contracts/examples/xbox_gamepad_v3_4.json"
     },
     {
       "executable": false,
@@ -842,10 +842,10 @@
     },
     {
       "executable": false,
-      "path": "src/dexstation/examples/ar5_g20/appearance/station_v3_3_fixture.json",
+      "path": "src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json",
       "sha256": "b0d8b1800c4bbb1054fc746a11afaa39c68446dc67397270ce5489d21a35f06b",
       "size": 39136,
-      "source": "src/dexstation/examples/ar5_g20/appearance/station_v3_3_fixture.json"
+      "source": "src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json"
     },
     {
       "executable": false,
@@ -1570,262 +1570,262 @@
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/__init__.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/__init__.py",
       "sha256": "3a77f506c1dd2e3040990ae852893a0d31f3349c62898ea9533b3a6629b1be80",
       "size": 574,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/__init__.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/__init__.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/assets/g20_finger_pads.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/g20_finger_pads.json",
       "sha256": "c89acbcc885973da0ad309d38e84997d6b1a137eb78ccf3ad9f8f39945145142",
       "size": 71280,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/assets/g20_finger_pads.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/g20_finger_pads.json"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/assets/play_poses.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/play_poses.json",
       "sha256": "c62d0b94fe58848d779feb006c8ffa093fa6fd7271b4318404a4ccfdb98304fb",
       "size": 20272,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/assets/play_poses.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/play_poses.json"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/assets/xbox_one_s_controls.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/xbox_one_s_controls.json",
       "sha256": "7c8f72ccebe24eb9af07e0cae7c85f96256b5942f9ac7235b04b24f5c5ce3355",
       "size": 8911,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/assets/xbox_one_s_controls.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/xbox_one_s_controls.json"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot.py",
       "sha256": "be075500675d6a0c845f396f343c51f22b94c217228c050b87cf5e30f1da2ccb",
       "size": 403,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_eval.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_eval.py",
       "sha256": "e4cf208018c5de8513d54881a878b0ad47864a8891ce9f7d0941694bda0adebf",
       "size": 11764,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_eval.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_eval.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_ik.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_ik.py",
       "sha256": "ac3fbd4cccf481f25acdf6500033ad1c76a12f82f142a885b6e26105eb288f7b",
       "size": 10505,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_ik.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_ik.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_plan.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_plan.py",
       "sha256": "5ac997a2362fbd58164e74dbcf9addfe3ab428ce162465d15f1eae4bc3d1cfc9",
       "size": 11279,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_plan.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_plan.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_source.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_source.py",
       "sha256": "436e759b19135167654d942f8d4f29dba60561332eac7962a129b9ae83becec1",
       "size": 34726,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_source.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_source.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_tasks.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_tasks.py",
       "sha256": "ed1edbf9f9ecffa21b24dc0e9a61a63fed33e369d6ea20adf1a9d35f66324a36",
       "size": 6215,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/autopilot_tasks.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_tasks.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/data/autopilot/game_combos_v1.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/game_combos_v1.json",
       "sha256": "d5039b11067f7a3fea261e791bc451683275f3406f812368e150bda63174dfac",
       "size": 12608,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/data/autopilot/game_combos_v1.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/game_combos_v1.json"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/data/fixtures.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/data/fixtures.json",
       "sha256": "61e7b036e7534a075d3b31823d4f14a330528f0da545fed614af31e44cb56761",
       "size": 49341,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/data/fixtures.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/data/fixtures.json"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/data/task.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json",
       "sha256": "14d6f91ed5ed21164d2b41631c41f2a1237b1cbf078c82dd5bc5cee04e812648",
       "size": 4519,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/data/task.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/evaluate.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/evaluate.py",
       "sha256": "39118e606e0b316d955423871ed4af80b351cfd76ec667d0ca34795e6f50256e",
       "size": 261,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/evaluate.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/evaluate.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/gamepad_types.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/gamepad_types.py",
       "sha256": "9ca1a150a5d0e5104983c55d4aafaf77195e7f97f274a01707e6fff14c2be160",
       "size": 2057,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/gamepad_types.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/gamepad_types.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/operations.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/operations.py",
       "sha256": "5f77f1271c86551f2f2c579f3f457786dcc3dffa30c6b681e9c1f2b6bebf8911",
       "size": 3315,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/operations.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/operations.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/signals.py",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/signals.py",
       "sha256": "4a84fdb3dbede47d7d4f12ead3775666e56c1198ee402cd91f4c1e363bfbfb3e",
       "size": 4976,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/signals.py"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/signals.py"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/ASSET_PROJECT_LICENSE",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/ASSET_PROJECT_LICENSE",
       "sha256": "c3f1449547cb9a72674f153bc8ff104e1a5a96df7339ca3d0db9805b84c91bdb",
       "size": 1060,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/ASSET_PROJECT_LICENSE"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/ASSET_PROJECT_LICENSE"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/UPSTREAM_LICENSE",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/UPSTREAM_LICENSE",
       "sha256": "6b0382b16279f26ff69014300541967a356a666eb0b91b422f6862f6b7dad17e",
       "size": 1211,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/UPSTREAM_LICENSE"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/UPSTREAM_LICENSE"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/autopilot-status.mjs",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/autopilot-status.mjs",
       "sha256": "692624e04dfcb232b1310774fbf9d161cb32f66724513e5059ccca7e5269c76c",
       "size": 1535,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/autopilot-status.mjs"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/autopilot-status.mjs"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/canonical_adapter.mjs",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/canonical_adapter.mjs",
       "sha256": "110b7e245d89a873bca61cd3988a99ea366d920432bb120c69e5f81213536aaf",
       "size": 6085,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/canonical_adapter.mjs"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/canonical_adapter.mjs"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/collection.css",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/collection.css",
       "sha256": "07c4b26effc5375f93d019aeee1c79986bfcbb4749a5cb835d16e0803494b09c",
       "size": 10320,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/collection.css"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/collection.css"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/IBM-Plex-LICENSE.txt",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/IBM-Plex-LICENSE.txt",
       "sha256": "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da",
       "size": 4456,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/IBM-Plex-LICENSE.txt"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/IBM-Plex-LICENSE.txt"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/IBMPlexSansCondensed-Regular.woff2",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/IBMPlexSansCondensed-Regular.woff2",
       "sha256": "a71a56e516751883cb7877112d39f9c13b92c2dc15caaf00277b7f9d941d673a",
       "size": 63228,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/IBMPlexSansCondensed-Regular.woff2"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/IBMPlexSansCondensed-Regular.woff2"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/JetBrainsMono-OFL.txt",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/JetBrainsMono-OFL.txt",
       "sha256": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
       "size": 4399,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/JetBrainsMono-OFL.txt"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/JetBrainsMono-OFL.txt"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/JetBrainsMono-Regular.woff2",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/JetBrainsMono-Regular.woff2",
       "sha256": "f1a7a03672cdd494ce0d5543fac6e4360fe22403c6de297fdc2e55a815f7baff",
       "size": 92380,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/fonts/JetBrainsMono-Regular.woff2"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/fonts/JetBrainsMono-Regular.woff2"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/gamepad-input-sources.js",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/gamepad-input-sources.js",
       "sha256": "dd96eeccffcda715f18de5191e364cae24b057ab74fbf6e26c6072b3e17eb048",
       "size": 17660,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/gamepad-input-sources.js"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/gamepad-input-sources.js"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/gamepad-overlay.html",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/gamepad-overlay.html",
       "sha256": "1e63fa68c0674548a4839eff1e049d0d7a2d2bafeb54eee849e8d234bb1f23c7",
       "size": 1297,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/gamepad-overlay.html"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/gamepad-overlay.html"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/gamepad-overlay.mjs",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/gamepad-overlay.mjs",
       "sha256": "1ea04bd8f3d810993febda77de061aa851a9184869b871fe0418ae095e55db40",
       "size": 831,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/gamepad-overlay.mjs"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/gamepad-overlay.mjs"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-app.js",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-app.js",
       "sha256": "83c0bdf1035b22d7e29a32215857616933ca982a660c00887a1685e06c64b340",
       "size": 14914,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-app.js"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-app.js"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-core.js",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-core.js",
       "sha256": "f26bd85d1a36dac77119a7b358d59384f2b66b6ee7053a4cfbab5a9eab810bf8",
       "size": 13040,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-core.js"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-core.js"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-layout-xbox.js",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-layout-xbox.js",
       "sha256": "f4fa2624c610bdb7f5d0cf854f9a82eea0a7f67f254f0c3714e0d4546a8e5bb6",
       "size": 280,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-layout-xbox.js"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-layout-xbox.js"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-renderer-svg.js",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-renderer-svg.js",
       "sha256": "b900b7ee9af0430c56f6edc029c6970e4627a9f189fefb8e15c6cd7559e0f236",
       "size": 52836,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-renderer-svg.js"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-renderer-svg.js"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-shell.css",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-shell.css",
       "sha256": "33a8829706c373a382abacc8ed441e3c3b3bb8af3d6e853e1946190708f78cff",
       "size": 1698,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-shell.css"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-shell.css"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-spec.js",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-spec.js",
       "sha256": "917dc03505124fa07f956fc5a675eba4d9af3d7dc0f3a25707f19b5feaa5552d",
       "size": 12199,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-spec.js"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-spec.js"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-theme-research.css",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-theme-research.css",
       "sha256": "ad4823247ee786abff854358c2d14d02aac5d4d51f0a716b5d7cbed6095f61d4",
       "size": 452,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/overlay-theme-research.css"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/overlay-theme-research.css"
     },
     {
       "executable": false,
-      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/upstream.json",
+      "path": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/upstream.json",
       "sha256": "37fd503572bfda8aa507070a36d7330f16c5b03c8a7f24b0c63f9bfc64e4add5",
       "size": 3870,
-      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_3/web/upstream.json"
+      "source": "src/dexstation/task_plugins/xbox_gamepad_v3_4/web/upstream.json"
     },
     {
       "executable": false,
@@ -1857,10 +1857,10 @@
     },
     {
       "executable": false,
-      "path": "tests/fixtures/golden/episode/xbox_gamepad_v3_3.json",
+      "path": "tests/fixtures/golden/episode/xbox_gamepad_v3_4.json",
       "sha256": "c82b659eb2d9efcc8a897018b52c4665a38c6fa3c3d78e14e721677d81896bf9",
       "size": 21652,
-      "source": "tests/fixtures/golden/episode/xbox_gamepad_v3_3.json"
+      "source": "tests/fixtures/golden/episode/xbox_gamepad_v3_4.json"
     },
     {
       "executable": false,
@@ -1892,10 +1892,10 @@
     },
     {
       "executable": false,
-      "path": "tests/fixtures/golden/scenes/xbox_gamepad_v3_3.json",
+      "path": "tests/fixtures/golden/scenes/xbox_gamepad_v3_4.json",
       "sha256": "9169917ce436ddccdfacf2a0ca83c8cb9d72c892feac91b08b44b6ecf6f5149c",
       "size": 354281,
-      "source": "tests/fixtures/golden/scenes/xbox_gamepad_v3_3.json"
+      "source": "tests/fixtures/golden/scenes/xbox_gamepad_v3_4.json"
     },
     {
       "executable": false,

@@ -24,7 +24,7 @@ def workbench():
 
 
 
-@pytest.mark.parametrize('task_id', ['empty', 'xbox_gamepad_v3_3', 'tabletop_cube_grasp'])
+@pytest.mark.parametrize('task_id', ['empty', 'xbox_gamepad_v3_4', 'tabletop_cube_grasp'])
 def test_three_tasks_compose_and_feed_fake_backend(workbench, task_id):
     task = load_task(task_id)
     before = deepcopy(task)
@@ -32,7 +32,7 @@ def test_three_tasks_compose_and_feed_fake_backend(workbench, task_id):
     assert task == before
     assert len(scene.objects) == len(task['objects'])
     assert len(scene.spec.fixtures) == len(workbench['geometry']['fixtures']) + sum(o.type == 'static' for o in scene.objects)
-    assert (scene.spec.gamepad is not None) == (task_id == 'xbox_gamepad_v3_3')
+    assert (scene.spec.gamepad is not None) == (task_id == 'xbox_gamepad_v3_4')
     fake = FakeBackend()
     for obj in scene.objects:
         fake.set_object_state(obj.name, obj.initial_pose_world)
@@ -60,7 +60,7 @@ def test_empty_is_builtin_identity_and_default_hands_are_open(workbench, monkeyp
 
 
 def test_static_fixture_collision_preserves_proxies_and_visuals(workbench):
-    task = load_task('xbox_gamepad_v3_3')
+    task = load_task('xbox_gamepad_v3_4')
     assert task['fixtures'] == []
     static = [o for o in task['objects'] if o['type'] == 'static']
     for obj in static:
@@ -112,12 +112,12 @@ def test_non_geometric_conflicts_fail_before_backend(workbench, mutate, message)
 def test_unsupported_backend_and_missing_profile_references(workbench, tmp_path):
     with pytest.raises(ValueError, match='Unsupported online backend'):
         compose(workbench, load_task('empty'), 'mujoco')
-    data = json.loads((ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_3/data/task.json').read_text())
+    data = json.loads((ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json').read_text())
     path = tmp_path / 'task.json'
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match='not found'):
         load_task(path)
-    (tmp_path / 'fixtures.json').symlink_to(ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_3/data/fixtures.json')
+    (tmp_path / 'fixtures.json').symlink_to(ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/fixtures.json')
     with pytest.raises(ValueError, match='regular file'):
         load_task(path)
 
@@ -164,7 +164,7 @@ def test_manifest_checksum_covers_references_and_wp5_placeholders(tmp_path):
 
 def test_task_reference_byte_changes_change_identity(workbench, tmp_path):
     for name in ('task.json', 'fixtures.json'):
-        shutil.copyfile(ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_3/data' / name, tmp_path / name)
+        shutil.copyfile(ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data' / name, tmp_path / name)
     before = compose(workbench, load_task(tmp_path), 'sapien', seed=1)
     with (tmp_path / 'fixtures.json').open('a') as stream:
         stream.write('\n')

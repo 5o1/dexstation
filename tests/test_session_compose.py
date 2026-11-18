@@ -48,7 +48,7 @@ class SceneBackend(FakeBackend):
     name='sapien'
     def __init__(self, scene):
         super().__init__()
-        if scene.task['id']=='xbox_gamepad_v3_3':
+        if scene.task['id']=='xbox_gamepad_v3_4':
             self._initial.task=dict(gamepad_signal=np.arange(32,dtype=float)/31,
                 gamepad_mask=np.arange(32)%2==0, control_joint_positions={'button_a':.001})
         elif scene.task['id']=='tabletop_cube_grasp':
@@ -87,7 +87,7 @@ def replay_npz(path):
     return path
 
 
-@pytest.mark.parametrize('task', ['empty','xbox_gamepad_v3_3'])
+@pytest.mark.parametrize('task', ['empty','xbox_gamepad_v3_4'])
 def test_cli_records_composed_task_layers(simulated, monkeypatch, tmp_path, task):
     path=Path(__file__).parents[1]/'scripts/run_collection.py'
     spec=importlib.util.spec_from_file_location('wp8a_cli',path)
@@ -116,7 +116,7 @@ def test_cli_records_composed_task_layers(simulated, monkeypatch, tmp_path, task
 def test_frozen_scene_reconstruction_ignores_current_profiles(simulated,monkeypatch,tmp_path):
     replay=replay_npz(tmp_path/'states.npz')
     output=tmp_path/'session'
-    c=controller.CollectionController(controller.CollectionOptions('sapien','replay',output,.06,task='xbox_gamepad_v3_3',record=True,replay=replay,rate_hz=50))
+    c=controller.CollectionController(controller.CollectionOptions('sapien','replay',output,.06,task='xbox_gamepad_v3_4',record=True,replay=replay,rate_hz=50))
     c.run()
     episode=read_episode(output/'episode-000000')
     import dexstation.profiles.compose as profiles
@@ -134,8 +134,8 @@ def test_missing_task_format_and_invalid_initial_state_fail_before_backend(simul
     def no_format(task):
         value=original(task);value.pop('recording',None);return value
     monkeypatch.setattr(profiles,'load_task',no_format)
-    with pytest.raises(ValueError,match='xbox_gamepad_v3_3.*recording format'):
-        scene_for('xbox_gamepad_v3_3')
+    with pytest.raises(ValueError,match='xbox_gamepad_v3_4.*recording format'):
+        scene_for('xbox_gamepad_v3_4')
     monkeypatch.setattr(profiles,'load_task',original)
     monkeypatch.setattr(controller,'validate_initial_state',lambda scene:dict(checked=True,ok=False,reason='test collision'))
     monkeypatch.setattr(controller,'create_backend',lambda *a,**kw:pytest.fail('backend started'))
@@ -194,7 +194,7 @@ def test_plugin_actions_and_builtin_rng_state(simulated,monkeypatch):
 
 
 def test_module_cells_have_no_default_payload_and_empty_has_no_plugin_import(monkeypatch):
-    task=controller.TaskRuntime(scene_for('xbox_gamepad_v3_3'))
+    task=controller.TaskRuntime(scene_for('xbox_gamepad_v3_4'))
     task.latest={'gamepad_signal':[0]*32}
     assert task.status()['cell_state']=={'signals':{'gamepad_signal':[0]*32}}
     import importlib
@@ -340,7 +340,7 @@ class ComposedDesk(server.SessionManager):
         return c.control_result
 
 
-@pytest.mark.parametrize('task', ['empty','xbox_gamepad_v3_3'])
+@pytest.mark.parametrize('task', ['empty','xbox_gamepad_v3_4'])
 def test_composed_api_record_stop_list_detail_void_export(simulated,monkeypatch,tmp_path,task):
     from aiohttp import ClientSession
     from aiohttp.test_utils import TestServer
@@ -366,7 +366,7 @@ def test_composed_api_record_stop_list_detail_void_export(simulated,monkeypatch,
             assert config['workbench']['name']=='ar5_08_g20_bench_bimanual'
             assert config['workbench']['cameras'][0]['name']=='camera_3'
             assert config['backends'][0]['check']=='import+version'
-            assert {item['id'] for item in config['tasks']}=={'empty','xbox_gamepad_v3_3','tabletop_cube_grasp'}
+            assert {item['id'] for item in config['tasks']}=={'empty','xbox_gamepad_v3_4','tabletop_cube_grasp'}
             cells=await call('tasks/'+task+'/cells')
             for cell in cells['cells']:
                 if 'module' in cell:assert cell['module'].startswith('/tasks/'+task+'/web/')
@@ -501,10 +501,10 @@ def test_composed_view_receives_robot_and_object_state(simulated,monkeypatch,tmp
         def close(self,**kwargs):pass
     monkeypatch.setattr(operator,'OperatorView',View)
     options=controller.CollectionOptions('sapien','replay',tmp_path/'out',.04,
-        task='xbox_gamepad_v3_3',replay=replay_npz(tmp_path/'states.npz'),view=True,rate_hz=50)
+        task='xbox_gamepad_v3_4',replay=replay_npz(tmp_path/'states.npz'),view=True,rate_hz=50)
     controller.CollectionController(options).run()
     assert frames and all('hand_q' in row and 'arm_q' in row and 'object_poses' in row for row in frames)
-    assert frames[-1]['task']['id']=='xbox_gamepad_v3_3'
+    assert frames[-1]['task']['id']=='xbox_gamepad_v3_4'
     assert len(frames[-1]['task']['channels']['gamepad_signal'])==32
 
 
@@ -531,7 +531,7 @@ def test_layered_episode_replay_records_same_task_without_current_profiles(simul
     replay=replay_npz(tmp_path/'states.npz')
     first=tmp_path/'first'
     controller.CollectionController(controller.CollectionOptions('sapien','replay',first,.06,
-        task='xbox_gamepad_v3_3',record=True,replay=replay,rate_hz=50)).run()
+        task='xbox_gamepad_v3_4',record=True,replay=replay,rate_hz=50)).run()
     import dexstation.profiles.compose as profiles
     monkeypatch.setattr(profiles,'load_workbench',lambda *a:pytest.fail('read current workbench'))
     monkeypatch.setattr(profiles,'load_task',lambda *a:pytest.fail('read current task'))
@@ -543,7 +543,7 @@ def test_layered_episode_replay_records_same_task_without_current_profiles(simul
     assert c.limits_status==dict(enabled=False,reason='workbench declares no workspace limits')
     episode=read_episode(second/'episode-000000')
     assert episode.workbench.meta['limits']==c.limits_status
-    assert episode.task is not None and episode.meta['identity']['task']['id']=='xbox_gamepad_v3_3'
+    assert episode.task is not None and episode.meta['identity']['task']['id']=='xbox_gamepad_v3_4'
     assert check_integrity(second/'episode-000000')['passed']
 
 

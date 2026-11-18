@@ -7,7 +7,7 @@ for which the thumb's leading fingertip sample reaches the rim push at rest and 
 with a strong pull back to the play pose (no change when the thumb alone suffices), then a weak one. The result
 is stored per stick mode as hand poses in the gamepad frame, so runtime arm IK places the wrist in the scene.
 
-    GAMEPAD_VLA_WORKSPACE=... python scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_micro.py SCENE_JSON PLAY_POSES_JSON
+    GAMEPAD_VLA_WORKSPACE=... python scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_micro.py SCENE_JSON PLAY_POSES_JSON
 """
 import argparse
 import json
@@ -18,8 +18,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'src'))
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik import ArmModel, Chain, GamepadGeometry, HandModel  # noqa: E402
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_plan import ASSIGNMENT, DIRECTIONS, RIM_PUSH_M, RIM_REACH_MARGIN_M, STICK_COVERAGE  # noqa: E402
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, Chain, GamepadGeometry, HandModel  # noqa: E402
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT, DIRECTIONS, RIM_PUSH_M, RIM_REACH_MARGIN_M, STICK_COVERAGE  # noqa: E402
 from dexstation.model.spec import load_spec  # noqa: E402
 
 

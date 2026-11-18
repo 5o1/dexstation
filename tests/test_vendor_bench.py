@@ -11,7 +11,7 @@ def test_maintained_bench_dimensions_and_materials():
     np.testing.assert_allclose(2 * scene.spec.table.half_extents[2], .015, atol=1e-6)
     column = next(f for f in scene.spec.fixtures if f.name == 'station_column')
     np.testing.assert_allclose(2 * column.half_extents[0], .060, atol=1e-6)
-    appearance = load_appearance(ROOT / 'src/dexstation/examples/ar5_g20/appearance/station_v3_3_fixture.json')
+    appearance = load_appearance(ROOT / 'src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json')
     for fixture in scene.spec.fixtures:
         if fixture.name.startswith('station_column'):
             assert match_material(appearance, fixture.name, '') == match_material(appearance, 'station_column', '')

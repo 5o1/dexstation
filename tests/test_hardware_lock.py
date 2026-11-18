@@ -22,12 +22,12 @@ def competing_process(path, result):
 def test_flock_cross_process_owner_and_release(tmp_path):
     path=tmp_path/'locks/hardware.lock'
     a=HardwareLease(path)
-    a.acquire(port=9001,task='xbox_gamepad_v3_3')
+    a.acquire(port=9001,task='xbox_gamepad_v3_4')
     context=mp.get_context('spawn');result=context.Queue()
     child=context.Process(target=competing_process,args=(path,result));child.start();child.join(10)
     assert child.exitcode==0
     owner=result.get(timeout=2)
-    assert owner['port']==9001 and owner['task']=='xbox_gamepad_v3_3'
+    assert owner['port']==9001 and owner['task']=='xbox_gamepad_v3_4'
     a.close()
     b=HardwareLease(path);b.acquire(port=9002,task='empty');b.close()
     assert path.is_file()
@@ -57,7 +57,7 @@ def test_manager_hardware_conflict_is_409_and_replay_has_no_lock(monkeypatch,tmp
     async def scenario():
         a,b=manager_at(tmp_path/'a'),manager_at(tmp_path/'b')
         a.service_port=9001
-        await a.start(dict(backend='sapien',source='ros2',task='xbox_gamepad_v3_3'))
+        await a.start(dict(backend='sapien',source='ros2',task='xbox_gamepad_v3_4'))
         service=TestServer(make_app(b,enable_remote_control=True,frame_provider=lambda:{}))
         await service.start_server()
         try:
@@ -65,7 +65,7 @@ def test_manager_hardware_conflict_is_409_and_replay_has_no_lock(monkeypatch,tmp
                 async with client.post(service.make_url('/api/v1/session/start'),json={'backend':'sapien','source':'ros2','task':'empty'},headers={'X-Gamepad-VLA-Client':'test'}) as response:
                     value=await response.json()
                     assert response.status==409 and value['error_code']=='hardware_busy'
-                    assert value['owner']['port']==9001 and value['owner']['task']=='xbox_gamepad_v3_3'
+                    assert value['owner']['port']==9001 and value['owner']['task']=='xbox_gamepad_v3_4'
             replay=tmp_path/'states.npz';replay.touch()
             c=manager_at(tmp_path/'c')
             await c.start(dict(backend='sapien',source='replay',replay=str(replay)))

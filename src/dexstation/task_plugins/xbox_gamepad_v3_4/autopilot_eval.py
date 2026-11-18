@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from dexstation.task_plugins.xbox_gamepad_v3_3.signals import SDL3_NAMES
+from dexstation.task_plugins.xbox_gamepad_v3_4.signals import SDL3_NAMES
 
 BUTTON_ON = .5
 BUTTON_OFF = .3
@@ -189,8 +189,8 @@ def task_instances(events):
 def evaluate_episode(path, tasks_path=None):
     """Score a saved episode: every task wholly inside the recording, from its rows' signals."""
     import re
-    from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik import load_asset
-    from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_tasks import load_tasks, task_steps
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import load_asset
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_tasks import load_tasks, task_steps
     from dexstation.recording.episode import read_episode, read_input_events
     from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT
     episode = read_episode(path)

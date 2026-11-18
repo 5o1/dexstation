@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score an IK autopilot episode from its recorded gamepad signals.
 
-    python scripts/tasks/xbox_gamepad_v3_3/evaluate_autopilot.py EPISODE_DIR [--tasks TASKS_JSON] [--steps]
+    python scripts/tasks/xbox_gamepad_v3_4/evaluate_autopilot.py EPISODE_DIR [--tasks TASKS_JSON] [--steps]
 """
 import argparse
 import json
@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--tasks', type=Path)
     parser.add_argument('--steps', action='store_true', help='also print every step result and false trigger')
     args = parser.parse_args()
-    summary, results, false_events = task_plugin('xbox_gamepad_v3_3').evaluate(args.episode, tasks_path=args.tasks)
+    summary, results, false_events = task_plugin('xbox_gamepad_v3_4').evaluate(args.episode, tasks_path=args.tasks)
     output = dict(summary=summary)
     if args.steps:
         output.update(steps=results, false_triggers=false_events)

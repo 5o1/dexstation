@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_plan import ASSIGNMENT, CONTROL_SIDE, DIRECTIONS
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT, CONTROL_SIDE, DIRECTIONS
 
 SCHEMA = AUTOPILOT_TASKS_SCHEMA
 ACTIONS = ('press', 'hold', 'tilt')

@@ -6,7 +6,7 @@ The pad is the collision-mesh surface patch that faces ``cos(a) * palmar + sin(a
 +y axis; distal = +z, along the finger). The point is the extreme vertex along that direction
 and the normal is the area-weighted face normal within ``--patch-mm`` of it.
 
-    python scripts/tasks/xbox_gamepad_v3_3/derive_autopilot_pads.py HAND_URDF_DIR OUTPUT_JSON
+    python scripts/tasks/xbox_gamepad_v3_4/derive_autopilot_pads.py HAND_URDF_DIR OUTPUT_JSON
 """
 import argparse
 import hashlib

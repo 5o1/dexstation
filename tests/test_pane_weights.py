@@ -23,7 +23,7 @@ def test_default_panes_and_site_override(tmp_path, monkeypatch):
     config.write_text(json.dumps({'web':{'pane_weights':{'gamepad_signals':5,'status':-1}}}))
     monkeypatch.setenv('DEXSTATION_SITE_CONFIG',str(config))
     weights = site.load_site(reload=True)['web']['pane_weights']
-    panes = plugins.task_panes(load_task('xbox_gamepad_v3_3'), weights)
+    panes = plugins.task_panes(load_task('xbox_gamepad_v3_4'), weights)
     assert [p['id'] for p in panes] == ['status','gamepad_signals','face','back','left','right','table','autopilot','arm_takeover']
     assert [p['id'] for p in plugins.task_panes(load_task('empty'))] == ['table','arm_takeover','status']
     assert [p['id'] for p in plugins.task_panes(load_task('tabletop_cube_grasp'))] == ['table','arm_takeover','status']
@@ -42,7 +42,7 @@ def test_bad_pane_override_fails_startup(tmp_path, monkeypatch, weights, match):
 
 
 def test_camera_schema_and_reference_validation(tmp_path):
-    task = load_task('xbox_gamepad_v3_3')
+    task = load_task('xbox_gamepad_v3_4')
     from dexstation.profiles.compose import _schema
     for key, value, message in [('object','missing','Unknown auxiliary camera object'),
         ('atlas_slot',5,'outside range'),('framing_margin',1,'outside range')]:

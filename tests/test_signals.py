@@ -3,7 +3,7 @@ import importlib.util
 import numpy as np
 import pytest
 
-from dexstation.task_plugins.xbox_gamepad_v3_3 import signals
+from dexstation.task_plugins.xbox_gamepad_v3_4 import signals
 
 
 def test_dpad5_reports_map_by_name():
@@ -59,7 +59,7 @@ def test_names_match_xbox_gamepad_physics():
 
 
 def test_physical_state_return_preserves_full_report_and_thresholds_only_buttons():
-    from dexstation.task_plugins.xbox_gamepad_v3_3.signals import sdl3_to_xinput, SDL3_NAMES, XINPUT_NAMES
+    from dexstation.task_plugins.xbox_gamepad_v3_4.signals import sdl3_to_xinput, SDL3_NAMES, XINPUT_NAMES
     physical=np.zeros((2,32),dtype=np.float32)
     physical[0,SDL3_NAMES.index('dpad_up')]=.31
     physical[0,SDL3_NAMES.index('dpad_left')]=.30

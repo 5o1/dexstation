@@ -60,7 +60,7 @@ Installed command:
 dexstation task validate minimal_task --json
 dexstation task validate empty
 dexstation task validate tabletop_cube_grasp
-dexstation task validate xbox_gamepad_v3_3
+dexstation task validate xbox_gamepad_v3_4
 ```
 
 JSON output is `{"valid": true, "errors": []}`. Failures return exit code 1,
@@ -96,7 +96,7 @@ query/fragment suffixes, or whitespace. It does not require or open those assets
 To check that every referenced asset file also exists, pass a workspace root:
 
 ```sh
-dexstation task validate xbox_gamepad_v3_3 --workspace ./workspace --json
+dexstation task validate xbox_gamepad_v3_4 --workspace ./workspace --json
 ```
 
 A reference such as `workspace://assets/mesh/fixture.stl` then requires

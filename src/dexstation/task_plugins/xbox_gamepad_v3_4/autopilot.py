@@ -1,5 +1,5 @@
 """Registered IK source adapter declared by task.json."""
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_source import IkAutopilotSource
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_source import IkAutopilotSource
 
 API_VERSION = 1
 

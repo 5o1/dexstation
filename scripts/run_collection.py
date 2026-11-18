@@ -24,7 +24,7 @@ def main():
     p.add_argument("--task", default=DEFAULT_TASK)
     p.add_argument("--seed", type=int)
     p.add_argument("--source", choices=source_names(), required=True)
-    p.add_argument("--autopilot-tasks", type=Path, help="IK autopilot task set (src/dexstation/task_plugins/xbox_gamepad_v3_3/data/autopilot/*.json)")
+    p.add_argument("--autopilot-tasks", type=Path, help="IK autopilot task set (src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/*.json)")
     p.add_argument("--replay", type=Path)
     p.add_argument("--ros-topic-prefix", default="", help="optional ROS subscription topic prefix")
     p.add_argument("--loop-replay", action="store_true")

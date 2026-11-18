@@ -8,7 +8,7 @@ the 2026-11-11 intent-IK feasibility study (``scripts/geom.py``: top surface alo
 press axis; D-pad pressed at 65 % of its arm; stick cap surface on the axis; trigger face
 whose normal opposes the hinge velocity).
 
-    python scripts/tasks/xbox_gamepad_v3_3/derive_autopilot_controls.py RESOURCES_DIR OUTPUT_JSON
+    python scripts/tasks/xbox_gamepad_v3_4/derive_autopilot_controls.py RESOURCES_DIR OUTPUT_JSON
 """
 import argparse
 import hashlib

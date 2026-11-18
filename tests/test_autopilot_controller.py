@@ -16,7 +16,7 @@ from dexstation.control.joint_motion import JointMotion, load_profile, limits_fr
 from dexstation.model.spec import load_spec, matrix_to_pose
 
 ROOT = Path(__file__).resolve().parents[1]
-TASKS = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_3/data/autopilot/game_combos_v1.json'
+TASKS = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/game_combos_v1.json'
 
 
 

@@ -41,7 +41,7 @@ def update_rows(path, change):
     change(data);path.write_text(''.join(json.dumps(row)+'\n' for row in data))
 
 
-@pytest.mark.parametrize('task',['empty','xbox_gamepad_v3_3'])
+@pytest.mark.parametrize('task',['empty','xbox_gamepad_v3_4'])
 def test_disk_matches_memory_protocol(tmp_path,task):
     writer=writer_for(tmp_path/'ep',task)
     memory=MemoryEpisodeWriter(task_id=task,task_format=writer.task_format)
@@ -73,7 +73,7 @@ def test_disk_matches_memory_protocol(tmp_path,task):
 
 @pytest.mark.parametrize('task,damage',[
     (task,damage)
-    for task in ('empty','xbox_gamepad_v3_3')
+    for task in ('empty','xbox_gamepad_v3_4')
     for damage in ('none','truncated','corrupt','manifest_count','workbench_count','step_gap',
                    'clock_equal','receiver_count','row_duration','empty','task_count','task_time','task_order')
     if task!='empty' or not damage.startswith('task_')
@@ -154,9 +154,9 @@ writer.append(backend.observe(),{},applied_monotonic_ns=0,input_sequences={},arm
 
 @pytest.mark.parametrize('damage',['time','step','count','events','commands'])
 def test_recovery_stops_at_first_invalid_aligned_row(tmp_path,damage):
-    path=saved(tmp_path/'ep','xbox_gamepad_v3_3')
+    path=saved(tmp_path/'ep','xbox_gamepad_v3_4')
     update_json(path/'episode.json',lambda m:m.update(status='recording'))
-    target=path/'task/xbox_gamepad_v3_3/steps.jsonl'
+    target=path/'task/xbox_gamepad_v3_4/steps.jsonl'
     if damage=='time':update_rows(target,lambda r:r[1].update(sim_time_s=.041))
     elif damage=='step':update_rows(target,lambda r:r[1].update(step=5))
     elif damage=='count':update_rows(target,lambda r:r.pop())
@@ -183,14 +183,14 @@ def test_empty_interruption_and_completed_corruption_require_explicit_recovery(t
 
 
 def test_joined_asserts_clocks_after_in_memory_edit(tmp_path):
-    episode=read_episode(saved(tmp_path/'ep','xbox_gamepad_v3_3'))
+    episode=read_episode(saved(tmp_path/'ep','xbox_gamepad_v3_4'))
     episode.task.rows[1]['sim_time_s']+=.001
     with pytest.raises(ValueError,match='times differ'):episode.joined()
 
 
 def test_task_namespace_and_preencoding_are_atomic_at_validation(tmp_path):
-    writer=writer_for(tmp_path/'ep','xbox_gamepad_v3_3')
-    obs=next(observations('xbox_gamepad_v3_3'))
+    writer=writer_for(tmp_path/'ep','xbox_gamepad_v3_4')
+    obs=next(observations('xbox_gamepad_v3_4'))
     obs.task['step']=999
     with pytest.raises(ValueError,match='clock'):append(writer,obs)
     del obs.task['step'];obs.task['bad']=float('nan')
@@ -198,25 +198,25 @@ def test_task_namespace_and_preencoding_are_atomic_at_validation(tmp_path):
     assert writer.stream.tell()==0 and writer.meta['rows']==0
     writer.close('interrupted')
     writer=writer_for(tmp_path/'empty')
-    with pytest.raises(ValueError,match='Empty'):append(writer,next(observations('xbox_gamepad_v3_3')))
+    with pytest.raises(ValueError,match='Empty'):append(writer,next(observations('xbox_gamepad_v3_4')))
     with pytest.raises(ValueError,match='absent'):writer.event('task','reset',{})
     writer.close()
     with pytest.raises(ValueError,match='closed'):append(writer,next(observations()))
 
 
 def test_frozen_profiles_and_manifest_identity(tmp_path):
-    path=saved(tmp_path/'ep','xbox_gamepad_v3_3')
+    path=saved(tmp_path/'ep','xbox_gamepad_v3_4')
     episode=read_episode(path)
-    assert episode.meta['identity']==metadata('xbox_gamepad_v3_3')['identity']
-    update_json(path/'task/xbox_gamepad_v3_3/meta.json',lambda m:m.update(task_profile_text='changed'))
+    assert episode.meta['identity']==metadata('xbox_gamepad_v3_4')['identity']
+    update_json(path/'task/xbox_gamepad_v3_4/meta.json',lambda m:m.update(task_profile_text='changed'))
     with pytest.raises(ValueError,match='hash'):read_episode(path)
 
 
 def test_initial_states_are_separate(tmp_path):
-    meta=metadata('xbox_gamepad_v3_3')
+    meta=metadata('xbox_gamepad_v3_4')
     meta['motion_initial_state']={'workbench':{'arm':'wb-only'},'task':{'button':'task-only'}}
     writer=EpisodeWriter(tmp_path/'ep',meta,task_format='xbox-gamepad-rec-v1')
-    for obs in observations('xbox_gamepad_v3_3'):append(writer,obs)
+    for obs in observations('xbox_gamepad_v3_4'):append(writer,obs)
     writer.close()
     episode=read_episode(writer.path)
     assert episode.workbench.meta['initial_state']=={'arm':'wb-only'}
@@ -226,7 +226,7 @@ def test_initial_states_are_separate(tmp_path):
 
 def test_manifest_matches_episode_schema(tmp_path):
     from helpers import validate_instance, load_schema
-    for task in ('empty','xbox_gamepad_v3_3'):
+    for task in ('empty','xbox_gamepad_v3_4'):
         path=saved(tmp_path/task,task)
         validate_instance(json.loads((path/'episode.json').read_text()),load_schema('episode'))
 
@@ -284,7 +284,7 @@ def test_session_uses_runtime_scene_and_fake_backend(tmp_path,monkeypatch):
 
 
 def test_layered_integrity_cli(tmp_path,monkeypatch):
-    source=saved(tmp_path/'ep','xbox_gamepad_v3_3')
+    source=saved(tmp_path/'ep','xbox_gamepad_v3_4')
     output=tmp_path/'integrity.json'
     script=Path(__file__).resolve().parents[1]/'scripts/check_collection.py'
     import runpy
@@ -296,10 +296,10 @@ def test_layered_integrity_cli(tmp_path,monkeypatch):
 
 
 def test_gamepad_asset_and_solver_metadata_belong_to_task_layer(tmp_path):
-    meta=metadata('xbox_gamepad_v3_3')
+    meta=metadata('xbox_gamepad_v3_4')
     meta.update(asset_versions={'robot':'test-robot','gamepad':'0.4.3'},gamepad_solver={'position_iterations':8})
     writer=EpisodeWriter(tmp_path/'ep',meta,task_format='xbox-gamepad-rec-v1')
-    for obs in observations('xbox_gamepad_v3_3'):append(writer,obs)
+    for obs in observations('xbox_gamepad_v3_4'):append(writer,obs)
     writer.close()
     episode=read_episode(writer.path)
     assert episode.workbench.meta['asset_versions']=={'robot':'test-robot'}
@@ -309,8 +309,8 @@ def test_gamepad_asset_and_solver_metadata_belong_to_task_layer(tmp_path):
 
 
 def test_joined_keeps_identically_named_task_channels_separate(tmp_path):
-    writer=writer_for(tmp_path/'ep','xbox_gamepad_v3_3')
-    obs=next(observations('xbox_gamepad_v3_3'));obs.task['commands']={'custom':'task-only'}
+    writer=writer_for(tmp_path/'ep','xbox_gamepad_v3_4')
+    obs=next(observations('xbox_gamepad_v3_4'));obs.task['commands']={'custom':'task-only'}
     append(writer,obs,commands={'robot':'workbench-only'});writer.close()
     episode=read_episode(writer.path)
     assert episode.joined()[0]['task']['commands']=={'custom':'task-only'}
@@ -321,9 +321,9 @@ def test_joined_keeps_identically_named_task_channels_separate(tmp_path):
 
 def test_recover_cli_keeps_the_original_and_refuses_a_second_backup(tmp_path):
     from dexstation.recording.integrity import main
-    path=saved(tmp_path/'ep','xbox_gamepad_v3_3')
+    path=saved(tmp_path/'ep','xbox_gamepad_v3_4')
     update_json(path/'episode.json',lambda m:m.update(status='recording'))
-    update_rows(path/'task/xbox_gamepad_v3_3/steps.jsonl',lambda r:r.pop())
+    update_rows(path/'task/xbox_gamepad_v3_4/steps.jsonl',lambda r:r.pop())
     before={str(p.relative_to(path)):p.read_bytes() for p in path.rglob('*') if p.is_file()}
     assert main([str(path)])==0
     backup=path.with_name('ep.before-recover')

@@ -111,23 +111,19 @@
     "dexstation.task_plugins": "tasks",
     "dexstation.task_plugins.empty": "tasks",
     "dexstation.task_plugins.tabletop_cube_grasp": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_eval": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_plan": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_source": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_tasks": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.evaluate": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.gamepad_types": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.operations": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_3.signals": "tasks"
+    "dexstation.task_plugins.xbox_gamepad_v3_4": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_source": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_tasks": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.evaluate": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.gamepad_types": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.operations": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks"
   },
   "reverse_allowlist": [
-    [
-      "dexstation.render.operator_view",
-      "dexstation.server.app"
-    ],
     [
       "dexstation.profiles.export",
       "dexstation.backends.mujoco_export"
@@ -138,11 +134,15 @@
     ],
     [
       "dexstation.profiles.export",
-      "dexstation.recording.episode"
+      "dexstation.control.workspace_limits"
     ],
     [
       "dexstation.profiles.export",
-      "dexstation.control.workspace_limits"
+      "dexstation.recording.episode"
+    ],
+    [
+      "dexstation.render.operator_view",
+      "dexstation.server.app"
     ]
   ]
 }

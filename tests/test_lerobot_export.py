@@ -11,7 +11,7 @@ from dexstation.recording.lerobot_export import export_episode
 from helpers import writer_for, observations, append
 
 
-@pytest.mark.parametrize('task',['empty','xbox_gamepad_v3_3'])
+@pytest.mark.parametrize('task',['empty','xbox_gamepad_v3_4'])
 def test_lerobot_uses_workbench_actions_and_task_namespaces(tmp_path,task):
     pq=pytest.importorskip('pyarrow.parquet')
     writer=writer_for(tmp_path/'source',task)
@@ -33,5 +33,5 @@ def test_lerobot_uses_workbench_actions_and_task_namespaces(tmp_path,task):
         assert table['observation.task.gamepad_signal'].to_pylist()[0]==(np.arange(32)/31).tolist()
         info=json.loads((tmp_path/'dataset/meta/info.json').read_text())
         assert info['features']['observation.task.control_joint_positions']['names']==['axis','button']
-    expected='Empty table' if task=='empty' else 'Xbox gamepad on fixture v3.3'
+    expected='Empty table' if task=='empty' else 'Xbox gamepad on fixture v3.4'
     assert pq.read_table(tmp_path/'dataset/meta/tasks.parquet')['__index_level_0__'].to_pylist()==[expected]

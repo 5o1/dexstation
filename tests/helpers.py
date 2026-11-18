@@ -74,7 +74,7 @@ def spec():
 
 def gamepad_camera_task():
     """Read presentation data without importing a task implementation."""
-    return json.loads((ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_3/data/task.json').read_text())
+    return json.loads((ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json').read_text())
 
 
 def camera_backend(backend):
@@ -373,7 +373,7 @@ def bench_directory():
     return directory
 
 
-def bench_scene(task='xbox_gamepad_v3_3'):
+def bench_scene(task='xbox_gamepad_v3_4'):
     """Compose maintained profiles for tests that need the actual bench geometry."""
     from dexstation.profiles.compose import compose, load_task, load_workbench
     return compose(load_workbench(bench_directory()),

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/tasks/xbox_gamepad_v3_3/web/gamepad-overlay.mjs",
+    "path": "/tasks/xbox_gamepad_v3_4/web/gamepad-overlay.mjs",
     "query": {},
     "body": null
   },

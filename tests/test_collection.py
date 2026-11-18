@@ -17,8 +17,8 @@ from dexstation.model.contact import has_robot_contact
 
 
 def gamepad_writer(path, meta):
-    return EpisodeWriter(path, meta, task_id='xbox_gamepad_v3_3', task_format='xbox-gamepad-rec-v1',
-                         task_meta={'task_profile':{'title':'Xbox gamepad on fixture v3.3'}})
+    return EpisodeWriter(path, meta, task_id='xbox_gamepad_v3_4', task_format='xbox-gamepad-rec-v1',
+                         task_meta={'task_profile':{'title':'Xbox gamepad on fixture v3.4'}})
 
 
 

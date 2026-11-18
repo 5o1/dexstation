@@ -21,6 +21,8 @@ def permissive_workspace_limits(monkeypatch):
 def isolated_workstation_environment(monkeypatch):
     """Each test supplies its own workstation settings when it needs them."""
     for name in tuple(os.environ):
+        if name == 'DEXSTATION_UPDATE_GOLDEN':
+            continue
         if name.startswith(('DEXSTATION_', 'DEXHAND_', 'GAMEPAD_VLA_')) or name == 'CUDA_VISIBLE_DEVICES':
             monkeypatch.delenv(name)
 
