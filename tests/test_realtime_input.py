@@ -275,3 +275,31 @@ def test_arm_without_message_info_checks_publishers_per_message_and_survives_clo
     source.close()
     clock[0]+=5.
     source.health.snapshot()  # status after close must not touch the destroyed node
+
+
+def test_manus_hand_command_needs_fresh_glove_data():
+    # The mirrored handretarget node republishes its last command after the glove stops.
+    from dexstation.inputs.replay import Ros2Source
+    from dexstation.inputs.arm_mapping import ArmMapper
+    N = SimpleNamespace
+    callbacks = {}; clock = [10.]
+    class Node:
+        def create_subscription(self, typ, topic, callback, qos): callbacks[topic] = callback
+        def destroy_node(self): pass
+    source = Ros2Source(ArmMapper({s: [0.]*7 for s in ('left', 'right')}), node=Node(), joint_state_type=object, clock=lambda: clock[0])
+    source.hand_requires_glove = True  # as with the real MANUS glove subscriptions
+    hand = N(name=[], position=[0.]*20)
+    cb = callbacks['/cb_left_hand_control_cmd']
+    cb(hand)
+    assert source.poll(clock[0]) == []  # no glove data has ever arrived
+    assert source.health.snapshot()['left_hand']['input_reason'] == 'no MANUS glove data'
+    with source._lock: source.glove_received['left'] = clock[0]
+    cb(hand)
+    assert len(source.poll(clock[0])) == 1
+    clock[0] += .3
+    with source._lock: source.glove_received['left'] = clock[0] - .3  # glove stopped, command keeps coming
+    cb(hand)
+    assert source.poll(clock[0]) == []
+    snapshot = source.health.snapshot()['left_hand']
+    assert snapshot['warning'] is True and snapshot['input_reason'] == 'MANUS glove data stale'
+    source.close()
