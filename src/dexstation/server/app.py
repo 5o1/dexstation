@@ -416,6 +416,8 @@ class ApiError(Exception):
 
 
 def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
+    from dexstation.server.handlers.state import APP_STATE, AppState
+    from dexstation.server.handlers import session
     from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSMsgType
     from dexstation.runtime.provenance import code_provenance
     from dexstation.inputs.linkerta_reader import CanPreflightError
@@ -458,41 +460,31 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     audit=(manager.root/'api_audit.jsonl').open('a',buffering=1)
     recording_lock=asyncio.Lock()
     idle=IdleSession(site_value('collection.idle_timeout_s',7200) if idle_timeout_s is None else idle_timeout_s, clock)
+    app_state = AppState(
+        manager=manager,
+        services=services,
+        can_system=can_system,
+        startup_code=startup_code,
+        root=root,
+        pane_weights=pane_weights,
+        scene=scene,
+        camera=camera,
+        snapshots=snapshots,
+        glove_recorder=glove_recorder,
+        cookie=cookie,
+        remote_enabled=remote_enabled,
+        safety=safety,
+        stream=stream,
+        frame_row=frame_row,
+        client=client,
+        recent=recent,
+        revision=revision,
+        audit=audit,
+        recording_lock=recording_lock,
+        idle=idle,
+        managed=managed,
+        frame_provider=frame_provider)
 
-    def snapshot():
-        current=dict(manager.refresh(), **manager.active_options)
-        current.setdefault('task',dict(id=scene.task['id'],version=scene.task['version'],title=scene.task['title'],channels={},actions={},cell_state={},plugin_error=None))
-        current.setdefault('workbench',scene.identity['workbench'])
-        current.setdefault('takeover',{})
-        current.setdefault('limits',dict(enabled=False,reason='limits not loaded'))
-        current.setdefault('hardware_lease',dict(held=False,owner=None))
-        current.setdefault('scene_check',dict(checked=False,reason='initial-state geometry check pending WP5'))
-        if frame_provider:
-            current.update(frame_provider())
-        if frame_row:
-            for key in ('overlay','gamepad_signal','gamepad_mask','sim_time_s','arm_clamps','view'):
-                if key in frame_row:current[key]=frame_row[key]
-        current['arm_input'] = arm_input_status(current.get('input_health', {}))
-        free=shutil.disk_usage(manager.root).free
-        status=current.get('recording_status',{})
-        saved=status.get('last_saved') or {}
-        current.update(service_code=dict(startup_code), server_wall_time_ns=time.time_ns(), safety=safety, stream=current.get('stream') if frame_provider else stream, remote_control_enabled=remote_enabled,
-            disk=dict(free_bytes=free,warning=free<DISK_MIN_BYTES),
-            integrity=status.get('integrity') or dict(episode_id=None,state='pending',phase='idle',passed=None), recent_control_events=list(recent), revision=revision,
-            scene_snapshot=snapshots.status(), glove_recording=glove_recorder.status(),
-            session_id=manager.output.name if manager.output else None,
-            episode_id=(str(manager.output.relative_to(manager.root)).replace('/','~')+'~'+status['episode']) if manager.output and status.get('episode') else None)
-        return current
-
-    def event(endpoint, who, values):
-        nonlocal revision
-        revision+=1
-        idle.touch()
-        recent.append(dict(wall_time_ns=time.time_ns(),operation=endpoint,client=who,parameters=values))
-
-    def response(value=None):
-        state=snapshot()
-        return web.json_response(dict(value or {},state=state,safety=state['safety']))
 
     @web.middleware
     async def revalidate_page_code(request, handler):
@@ -506,17 +498,17 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
 
     @web.middleware
     async def presence(request, handler):
-        browser = secrets.compare_digest(request.cookies.get('collection_web_session',''),cookie)
+        browser = secrets.compare_digest(request.cookies.get('collection_web_session',''),app_state.cookie)
         connected = request.path in (API_PREFIX + '/events','/video','/aux-video') or (request.method in ('GET','HEAD') and (browser or request.path=='/'))
         if connected:
-            idle.connections += 1
-            idle.touch()
+            app_state.idle.connections += 1
+            app_state.idle.touch()
         try:
             return await handler(request)
         finally:
             if connected:
-                idle.connections -= 1
-                idle.touch()
+                app_state.idle.connections -= 1
+                app_state.idle.touch()
 
     @web.middleware
     async def contract(request,handler):
@@ -540,84 +532,84 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
                 if not isinstance(values,dict):raise ApiError(400,'invalid_json','Request body must be a JSON object.')
                 request['values']=values
                 request['client']=who
-                is_web=secrets.compare_digest(request.cookies.get('collection_web_session',''),cookie)
+                is_web=secrets.compare_digest(request.cookies.get('collection_web_session',''),app_state.cookie)
                 request['is_web']=is_web
                 if request.path==API_PREFIX + '/remote-control' and not is_web:
                     raise ApiError(403,'web_session_required','Only the local web page can toggle remote control. Ask the station operator.')
-                if not is_web and not remote_enabled:
+                if not is_web and not app_state.remote_enabled:
                     raise ApiError(403,'remote_control_disabled','Ask the station operator to enable remote control on the web page.')
             if request.method not in ('GET','HEAD','OPTIONS'):
-                idle.touch()
+                app_state.idle.touch()
             result=await handler(request)
         except CanPreflightError as exc:
             result=web.json_response(dict(error='linkerta_can_unavailable', can=exc.can),status=409)
         except ApiError as exc:
-            result=web.json_response(dict(error_code=exc.code,message=exc.message,state=snapshot(),safety=safety),status=exc.status)
+            result=web.json_response(dict(error_code=exc.code,message=exc.message,state=app_state.snapshot(),safety=app_state.safety),status=exc.status)
         except (ValueError,KeyError,TypeError,queue.Full) as exc:
-            result=web.json_response(dict(error_code='invalid_request',message=f'Invalid parameters or data. Check and retry: {exc}',state=snapshot(),safety=safety),status=400)
+            result=web.json_response(dict(error_code='invalid_request',message=f'Invalid parameters or data. Check and retry: {exc}',state=app_state.snapshot(),safety=app_state.safety),status=400)
         except GloveRecordingConflict as exc:
-            result=web.json_response(dict(error_code='glove_recording_busy',message=str(exc),state=snapshot(),safety=safety),status=409)
+            result=web.json_response(dict(error_code='glove_recording_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
         except SnapshotConflict as exc:
-            result=web.json_response(dict(error_code='snapshot_busy',message=str(exc),state=snapshot(),safety=safety),status=409)
+            result=web.json_response(dict(error_code='snapshot_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
         except CameraConflict as exc:
-            result=web.json_response(dict(error_code='camera_busy',message=str(exc),state=snapshot(),safety=safety),status=409)
+            result=web.json_response(dict(error_code='camera_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
         except HardwareLockUnavailable as exc:
             result=web.json_response(dict(error=str(exc)),status=503)
         except HardwareConflict as exc:
-            result=web.json_response(dict(error_code='hardware_busy',message=str(exc),owner=exc.owner,state=snapshot(),safety=safety),status=409)
+            result=web.json_response(dict(error_code='hardware_busy',message=str(exc),owner=exc.owner,state=app_state.snapshot(),safety=app_state.safety),status=409)
         except ForeignPublisherError as exc:
             result=web.json_response(dict(error='foreign_linkerta_publisher', input=exc.input),status=409)
         except InputConflict as exc:
-            result=web.json_response(dict(error_code='input_busy',message=str(exc),state=snapshot(),safety=safety),status=409)
+            result=web.json_response(dict(error_code='input_busy',message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=409)
         except RuntimeError as exc:
-            result=web.json_response(dict(error_code='operation_failed',message=f'Operation failed. Check the service log before retrying: {exc}',state=snapshot(),safety=safety),status=503)
+            result=web.json_response(dict(error_code='operation_failed',message=f'Operation failed. Check the service log before retrying: {exc}',state=app_state.snapshot(),safety=app_state.safety),status=503)
         except web.HTTPException as exc:
-            result=web.json_response(dict(error_code='not_found' if exc.status==404 else 'http_error',message='Endpoint or method not found. Check the API v1 documentation.',state=snapshot(),safety=safety),status=exc.status)
+            result=web.json_response(dict(error_code='not_found' if exc.status==404 else 'http_error',message='Endpoint or method not found. Check the API v1 documentation.',state=app_state.snapshot(),safety=app_state.safety),status=exc.status)
         if is_api and (request.method not in ('GET','HEAD','OPTIONS') or result.status>=400):
             body=json.loads(result.text) if isinstance(result,web.Response) and result.content_type=='application/json' else {}
-            audit.write(json.dumps(dict(wall_time_ns=time.time_ns(),endpoint=request.path,method=request.method,
+            app_state.audit.write(json.dumps(dict(wall_time_ns=time.time_ns(),endpoint=request.path,method=request.method,
                 parameters=({'role':'linkerta'} if request.path==API_PREFIX + '/can/bring-up' else values),client=who or 'unspecified',result=dict(http_status=result.status,
                     error_code=body.get('error_code') if isinstance(body,dict) else None,
-                    session_state=manager.refresh().get('session_state'),episode_id=snapshot()['episode_id'])),ensure_ascii=False)+'\n')
+                    session_state=app_state.manager.refresh().get('session_state'),episode_id=app_state.snapshot()['episode_id'])),ensure_ascii=False)+'\n')
         return result
 
     async def index(request):
-        page = (root/'index.html').read_text()
-        presentation = json.dumps(services.web_presentation).replace('<', '\\u003c')
+        page = (app_state.root/'index.html').read_text()
+        presentation = json.dumps(app_state.services.web_presentation).replace('<', '\\u003c')
         page = page.replace('<!-- service-presentation -->', '<script type="application/json" id="service-presentation">'+presentation+'</script>')
-        for marker, fragment in services.web_fragments.items():
+        for marker, fragment in app_state.services.web_fragments.items():
             if marker == 'controls':
                 page = page.replace('/* service-controls */\nfunction offerCan(error){throw error;}', fragment)
             else:
                 page = page.replace('<!-- service-'+marker+' -->', fragment)
         result=web.Response(text=page, content_type='text/html')
-        result.set_cookie('collection_web_session',cookie,httponly=True,samesite='Strict')
+        result.set_cookie('collection_web_session',app_state.cookie,httponly=True,samesite='Strict')
         return result
 
     async def config(request):
         discovery = plugin_status()
         files=site_value('collection.replay_files',[])
-        default=dict(defaults(),**getattr(manager,"default_values",{}))
+        default=dict(defaults(),**getattr(app_state.manager,"default_values",{}))
         if default['replay'] and default['replay'] not in files:files=[default['replay'],*files]
         profiles=['auto','station','legacy']
         if default['motion_profile'] not in profiles:profiles.append(default['motion_profile'])
-        return response(dict(managed=managed,defaults=default,replay_files=files,motion_profiles=profiles,
-            retarget_methods=list(services.retarget_methods),
-            signal_sources=list(services.signal_sources),
-            workbench=dict(scene.identity['workbench'],cameras=[asdict(c) for c in scene.cameras]),
-            panes=task_panes({},pane_weights),
+        return app_state.response(dict(managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
+            retarget_methods=list(app_state.services.retarget_methods),
+            signal_sources=list(app_state.services.signal_sources),
+            workbench=dict(app_state.scene.identity['workbench'],cameras=[asdict(c) for c in app_state.scene.cameras]),
+            panes=task_panes({},app_state.pane_weights),
             pane_source_capabilities={name:dict(teleop_calibration=source_capabilities(name).teleop_calibration) for name in source_names(api=True)},
             tasks=task_catalog(),backends=[backend_availability(e.name) for e in backend_entries(online=True)],scene_variants=['full','free-space'],sources=list(source_names(api=True)),
             autopilot_tasks=task_set_files(),
             glove_recording_defaults=dict(duration_s=sum(d for _, d in PROTOCOL),countdown_s=5),
-            snapshot_defaults=dict(delay_s=snapshots.default_delay,width=snapshots.width,height=snapshots.height,max_bytes=snapshots.max_bytes),
-            estop_hint=services.estop_hint, **discovery))
+            snapshot_defaults=dict(delay_s=app_state.snapshots.default_delay,width=app_state.snapshots.width,height=app_state.snapshots.height,max_bytes=app_state.snapshots.max_bytes),
+            estop_hint=app_state.services.estop_hint, **discovery))
 
     async def task_cells(request):
         from dexstation.profiles.compose import load_task
         task=load_task(request.match_info['task_id'])
         cells=json.loads(json.dumps(task['cells']))
-        panes=task_panes(task,pane_weights)
+        panes=task_panes(task,app_state.pane_weights)
         for cell in [*cells,*panes]:
             for key in ('module','css'):
                 if key in cell:
@@ -634,62 +626,31 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         return web.FileResponse(path)
 
     async def task_action(request):
-        running()
+        app_state.running()
         values=request['values']
         if not isinstance(values.get('action'),str) or not isinstance(values.get('params',{}),dict):
             raise ApiError(400,'invalid_request','Task action needs an action string and params object.')
-        reply=await manager.command(dict(action='task-action',name=values['action'],params=values.get('params',{}),client=request['client']))
-        event('task/action',request['client'],values)
+        reply=await app_state.manager.command(dict(action='task-action',name=values['action'],params=values.get('params',{}),client=request['client']))
+        app_state.event('task/action',request['client'],values)
         if reply.get('error_code')=='recording_active':
             return web.json_response(reply,status=409)
         return web.json_response(reply)
 
     async def status(request):
-        return web.json_response(snapshot())
+        return web.json_response(app_state.snapshot())
 
-    async def start(request):
-        if manager.worker and manager.worker.is_alive():
-            raise ApiError(409,'session_active','Simulation session already active. Stop it first.')
-        v=dict(request['values'])
-        if 'duration_s' in v:v['duration']=v.pop('duration_s')
-        manager.service_port=request.url.port
-        await manager.start(v)
-        event('session/start',request['client'],v)
-        return response()
-
-    async def can_bring_up(request):
-        values = request['values']
-        if values.get('role') != 'linkerta':
-            raise ApiError(400, 'invalid_role', 'Only the LinkerTA CAN role is supported.')
-        if not hasattr(can_system, 'bring_up') or not services.can_bring_up:
-            raise ApiError(409, 'bring_up_unavailable', 'CAN bring-up not available')
-        result = await asyncio.to_thread(can_system.bring_up, 'linkerta', values.get('password'))
-        return web.json_response(result, status=200 if result['ok'] else 409)
-
-    async def stop(request):
-        async with recording_lock:
-            await glove_recorder.cancel()
-            await manager.stop(request['client'])
-        event('session/stop',request['client'],{})
-        return response()
-
-    def running():
-        s=manager.refresh()
-        if not manager.worker or not manager.worker.is_alive() or s.get('session_state')!='running':
-            raise ApiError(409,'session_not_running','Simulation session not ready. Start it and wait until ready.')
-        return s
 
     async def recording_start(request):
-        async with recording_lock:
-            s=running()
-            if manager.pending_start or s.get('recording_status',{}).get('state') in ('recording','saving','checking'):
+        async with app_state.recording_lock:
+            s=app_state.running()
+            if app_state.manager.pending_start or s.get('recording_status',{}).get('state') in ('recording','saving','checking'):
                 raise ApiError(409,'recording_active','Recording or saving already in progress. Check status first.')
-            if manager.input_state.get('components',{}).get('retarget',{}).get('state') == 'starting':
+            if app_state.manager.input_state.get('components',{}).get('retarget',{}).get('state') == 'starting':
                 raise ApiError(409,'retarget_switching','Wait for retarget data before recording.')
             v=request['values']
             if type(v.get('force',False)) is not bool:
                 raise ApiError(400,'invalid_request','force must be a boolean.')
-            result=await manager.command(dict(action='start',client=request['client'],force=v.get('force',False)))
+            result=await app_state.manager.command(dict(action='start',client=request['client'],force=v.get('force',False)))
             if not result['accepted']:
                 code=result['error_code']
                 if code=='debug_variant':
@@ -698,97 +659,97 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
                     raise ApiError(409,code,'Recording is off while the signal source is Real robot. Switch to Teleop first.')
                 raise ApiError(409,code,'Unhealthy inputs: '+', '.join(result.get('unhealthy',[]))+'; restore inputs before retrying, or explicitly use force if authorized.')
             if v.get('note'):
-                await manager.command(dict(action='note',client=request['client'],text=str(v['note'])))
-            event('recording/start',request['client'],v)
-            return response(dict(episode_id=snapshot()['episode_id']))
+                await app_state.manager.command(dict(action='note',client=request['client'],text=str(v['note'])))
+            app_state.event('recording/start',request['client'],v)
+            return app_state.response(dict(episode_id=app_state.snapshot()['episode_id']))
 
     async def retarget_switch(request):
-        async with recording_lock:
-            state=running()
-            if manager.pending_start or state.get('recording_status',{}).get('state') in ('recording','saving','checking'):
+        async with app_state.recording_lock:
+            state=app_state.running()
+            if app_state.manager.pending_start or state.get('recording_status',{}).get('state') in ('recording','saving','checking'):
                 raise ApiError(409,'recording_active','Stop recording before switching retarget.')
             method=request['values'].get('method')
-            if method not in services.retarget_methods:
+            if method not in app_state.services.retarget_methods:
                 raise ApiError(400,'invalid_request','Unknown retarget method.')
-            if not manager.input_chain or manager.input_chain.manual:
+            if not app_state.manager.input_chain or app_state.manager.input_chain.manual:
                 raise ApiError(409,'input_busy','Switch requires the session-owned ROS input chain.')
-            result=await manager.command(dict(action='retarget',method=method,client=request['client']))
+            result=await app_state.manager.command(dict(action='retarget',method=method,client=request['client']))
             if not result['accepted']:
                 raise ApiError(409,'recording_active','Stop recording before switching retarget.')
-            await asyncio.to_thread(manager.input_chain.switch_retarget,method)
-            manager.input_state=dict(manager.input_state,retarget=method,state='starting',
-                components=dict(manager.input_state.get('components',{}),retarget=dict(state='starting')))
-            manager.active_options['retarget']=method
-            event('retarget/switch',request['client'],dict(method=method))
-            return response()
+            await asyncio.to_thread(app_state.manager.input_chain.switch_retarget,method)
+            app_state.manager.input_state=dict(app_state.manager.input_state,retarget=method,state='starting',
+                components=dict(app_state.manager.input_state.get('components',{}),retarget=dict(state='starting')))
+            app_state.manager.active_options['retarget']=method
+            app_state.event('retarget/switch',request['client'],dict(method=method))
+            return app_state.response()
 
     async def signal_source_switch(request):
-        async with recording_lock:
-            state=running()
-            if manager.pending_start or state.get('recording_status',{}).get('state') in ('recording','saving','checking'):
+        async with app_state.recording_lock:
+            state=app_state.running()
+            if app_state.manager.pending_start or state.get('recording_status',{}).get('state') in ('recording','saving','checking'):
                 raise ApiError(409,'recording_active','Stop recording before switching the signal source.')
             source=request['values'].get('source')
             if source not in ('teleop','real_robot'):
                 raise ApiError(400,'invalid_request','Unknown signal source.')
-            if not source_capabilities(manager.active_options.get('source')).real_robot_mirror:
+            if not source_capabilities(app_state.manager.active_options.get('source')).real_robot_mirror:
                 raise ApiError(409,'source_fixed','Signal source can only be switched in a ROS2 session.')
-            result=await manager.command(dict(action='signal-source',source=source,client=request['client']))
+            result=await app_state.manager.command(dict(action='signal-source',source=source,client=request['client']))
             if not result['accepted']:
                 code=result.get('error_code','source_failed')
                 messages=dict(recording_active='Stop recording before switching the signal source.',
                               source_fixed='Signal source can only be switched in a ROS2 session.')
                 raise ApiError(409,code,messages.get(code,'Could not switch the signal source: '+str(result.get('error'))))
-            manager.active_options['signal_source']=source
-            event('signal-source/switch',request['client'],dict(source=source))
-            return response()
+            app_state.manager.active_options['signal_source']=source
+            app_state.event('signal-source/switch',request['client'],dict(source=source))
+            return app_state.response()
 
     async def recording_stop(request):
-        async with recording_lock:
-            s=manager.refresh()
-            episode_id=snapshot()['episode_id']
-            if manager.worker and manager.worker.is_alive() and s.get('recording_status',{}).get('state')=='recording':
+        async with app_state.recording_lock:
+            s=app_state.manager.refresh()
+            episode_id=app_state.snapshot()['episode_id']
+            if app_state.manager.worker and app_state.manager.worker.is_alive() and s.get('recording_status',{}).get('state')=='recording':
                 # Returns immediately; saving/checking runs in the controller process.
-                manager.control(dict(action='stop',client=request['client']))
-            event('recording/stop',request['client'],{})
-            return response(dict(episode_id=episode_id))
+                app_state.manager.control(dict(action='stop',client=request['client']))
+            app_state.event('recording/stop',request['client'],{})
+            return app_state.response(dict(episode_id=episode_id))
 
     async def notes(request):
-        running()
+        app_state.running()
         text=request['values'].get('text')
         if not isinstance(text,str):raise ApiError(400,'invalid_request','Note text must be a string.')
-        await manager.command(dict(action='note',client=request['client'],text=text))
-        event('notes',request['client'],dict(text=text))
-        return response()
+        await app_state.manager.command(dict(action='note',client=request['client'],text=text))
+        app_state.event('notes',request['client'],dict(text=text))
+        return app_state.response()
 
     async def episodes(request):
-        return web.json_response(await asyncio.to_thread(manager.episodes, **({'task':request.query['task']} if 'task' in request.query else {})))
+        return web.json_response(await asyncio.to_thread(app_state.manager.episodes, **({'task':request.query['task']} if 'task' in request.query else {})))
 
     async def episode(request):
-        path=manager.episode(request.match_info['id'])
+        path=app_state.manager.episode(request.match_info['id'])
         meta=episode_metadata(path)
         check=path/'integrity.json'
-        return response(dict(id=request.match_info['id'],meta=meta,
+        return app_state.response(dict(id=request.match_info['id'],meta=meta,
             integrity=read_integrity(path),voided=(path/'discarded.json').exists()))
 
     async def void(request):
-        path=manager.episode(request.match_info['id'])
+        path=app_state.manager.episode(request.match_info['id'])
         if json.loads((path/'episode.json').read_text())['status']=='recording':
             raise ApiError(409,'episode_recording','Episode is still recording. Stop and save it before marking it as void.')
         value=discard_episode(path,request['values'].get('reason',''))
-        event('episodes/void',request['client'],dict(id=request.match_info['id']))
-        return response(value)
+        app_state.event('episodes/void',request['client'],dict(id=request.match_info['id']))
+        return app_state.response(value)
 
     async def export(request):
         identifier=request.match_info['id']
-        event('episodes/export',request['client'],dict(id=identifier))
-        return response(await manager.export(identifier))
+        app_state.event('episodes/export',request['client'],dict(id=identifier))
+        return app_state.response(await app_state.manager.export(identifier))
 
     async def glove_recording_start(request):
-        async with recording_lock:
-            if glove_recorder.active:
+        async with app_state.recording_lock:
+            if app_state.glove_recorder.active:
                 raise GloveRecordingConflict('A glove recording is already running')
-            state = running()
-            source = manager.active_options.get('source', state.get('source'))
+            state = app_state.running()
+            source = app_state.manager.active_options.get('source', state.get('source'))
             if not source_capabilities(source).glove_recording:
                 raise ApiError(409, 'glove_recording_requires_ros2', 'Glove recording needs the ROS2 source')
             values = request['values']
@@ -797,73 +758,73 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
                 raise ValueError('hand must be left or right')
             if state.get('glove_health', {}).get(hand, {}).get('state') != 'ready':
                 raise ApiError(409, 'glove_unhealthy', ('Left' if hand == 'left' else 'Right')+' glove has no data or stale data')
-            if not manager.output:
+            if not app_state.manager.output:
                 raise ApiError(409, 'session_not_running', 'Simulation session directory is not ready')
             def alive():
-                return bool(manager.worker and manager.worker.is_alive() and
-                            manager.refresh().get('session_state') == 'running')
-            result = glove_recorder.start(hand, values.get('label', 'subject01'), manager.output, alive)
-            event('glove-recording', request['client'], values)
-            return response(dict(glove_recording=result))
+                return bool(app_state.manager.worker and app_state.manager.worker.is_alive() and
+                            app_state.manager.refresh().get('session_state') == 'running')
+            result = app_state.glove_recorder.start(hand, values.get('label', 'subject01'), app_state.manager.output, alive)
+            app_state.event('glove-recording', request['client'], values)
+            return app_state.response(dict(glove_recording=result))
 
     async def glove_recording_cancel(request):
-        async with recording_lock:
-            result = await glove_recorder.cancel()
-            event('glove-recording/cancel', request['client'], {})
-            return response(dict(glove_recording=result))
+        async with app_state.recording_lock:
+            result = await app_state.glove_recorder.cancel()
+            app_state.event('glove-recording/cancel', request['client'], {})
+            return app_state.response(dict(glove_recording=result))
 
     async def scene_snapshot_start(request):
-        running()
-        run = getattr(manager,'view_run',None) or (manager.output/'view' if manager.output else None)
+        app_state.running()
+        run = getattr(app_state.manager,'view_run',None) or (app_state.manager.output/'view' if app_state.manager.output else None)
         if run is None or not (run/'snapshot.mmap').is_file():
             raise ApiError(409,'session_not_running','Wait until the simulation view is ready before taking a snapshot.')
         values=request['values']
-        result=snapshots.start(run,delay_s=values.get('delay_s'),label=values.get('label',''))
-        event('snapshot',request['client'],dict(delay_s=result['delay_s'],label=result['label']))
-        return response(dict(snapshot=result))
+        result=app_state.snapshots.start(run,delay_s=values.get('delay_s'),label=values.get('label',''))
+        app_state.event('snapshot',request['client'],dict(delay_s=result['delay_s'],label=result['label']))
+        return app_state.response(dict(snapshot=result))
 
     async def scene_snapshot_cancel(request):
-        result=await snapshots.cancel()
-        event('snapshot/cancel',request['client'],{})
-        return response(dict(snapshot=result))
+        result=await app_state.snapshots.cancel()
+        app_state.event('snapshot/cancel',request['client'],{})
+        return app_state.response(dict(snapshot=result))
 
     async def scene_snapshots(request):
-        return web.json_response(await asyncio.to_thread(snapshots.list))
+        return web.json_response(await asyncio.to_thread(app_state.snapshots.list))
 
     async def scene_snapshot_file(request):
         name=request.match_info['name']
         try:
             if name.endswith(('.png','.json')):
-                return web.FileResponse(snapshots.file(name))
-            meta=snapshots.file(name+'/meta.json')
+                return web.FileResponse(app_state.snapshots.file(name))
+            meta=app_state.snapshots.file(name+'/meta.json')
             return web.json_response(dict(name=name,meta=json.loads(meta.read_text()),
                 files=sorted(p.name for p in meta.parent.iterdir() if p.is_file())))
         except FileNotFoundError:
             raise web.HTTPNotFound()
 
     async def remote(request):
-        nonlocal remote_enabled
+
         value=request['values'].get('enabled')
         if type(value) is not bool:raise ApiError(400,'invalid_request','enabled must be a boolean.')
-        remote_enabled=value
-        event('remote-control',request['client'],dict(enabled=value))
-        return response()
+        app_state.remote_enabled=value
+        app_state.event('remote-control',request['client'],dict(enabled=value))
+        return app_state.response()
 
     async def events(request):
         result=web.StreamResponse(headers={'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'})
         await result.prepare(request)
         try:
             while True:
-                data=json.dumps(snapshot(),ensure_ascii=False,separators=(',',':'))
+                data=json.dumps(app_state.snapshot(),ensure_ascii=False,separators=(',',':'))
                 await asyncio.wait_for(result.write(('data: '+data+'\n\n').encode()),2)
                 await asyncio.sleep(.05)
         except (ConnectionError,asyncio.TimeoutError,asyncio.CancelledError):pass
         return result
 
     async def video(request):
-        if not manager.worker or not manager.worker.is_alive():raise web.HTTPServiceUnavailable(text='no active simulation')
+        if not app_state.manager.worker or not app_state.manager.worker.is_alive():raise web.HTTPServiceUnavailable(text='no active simulation')
         try:
-            upstream=await client.ws_connect(f'http://127.0.0.1:{manager.port}{request.path}')
+            upstream=await app_state.client.ws_connect(f'http://127.0.0.1:{app_state.manager.port}{request.path}')
         except (ClientError,OSError,asyncio.TimeoutError):return web.Response(status=503,text='stream unavailable')
         result=web.WebSocketResponse()
         await result.prepare(request)
@@ -883,7 +844,7 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         return result
 
     async def glove_overlay(request):
-        running()
+        app_state.running()
         from dexstation.inputs.glove_overlay import DEFAULT_LAYERS
         layers = request['values'].get('layers')
         if isinstance(layers, dict):
@@ -891,124 +852,125 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
             layers = {k: v for k, v in layers.items() if k != 'B'}
         if not isinstance(layers, dict) or set(layers) != set(DEFAULT_LAYERS) or any(type(v) is not bool for v in layers.values()):
             raise ValueError('expected enabled/A/C booleans')
-        await manager.command(dict(action='glove-overlay', layers=layers, client=request['client']))
-        return response()
+        await app_state.manager.command(dict(action='glove-overlay', layers=layers, client=request['client']))
+        return app_state.response()
 
     async def view(request):
-        running()
+        app_state.running()
         value=request['values'].get('view')
         if value != 'camera_3':raise ApiError(400,'invalid_request','Collection main view is fixed to camera_3. Use the positioning panes.')
-        await manager.command(dict(action='view',view=value,client=request['client']))
-        event('view',request['client'],dict(view=value))
-        return response()
+        await app_state.manager.command(dict(action='view',view=value,client=request['client']))
+        app_state.event('view',request['client'],dict(view=value))
+        return app_state.response()
 
     def camera_kwargs(request):
         return dict(camera_name=request.query['camera_name']) if 'camera_name' in request.query else {}
 
     async def camera_module(request):
-        module = (root/'camera-panel.mjs').read_text().replace('/* camera-service-presentation */', services.camera_presentation)
+        module = (app_state.root/'camera-panel.mjs').read_text().replace('/* camera-service-presentation */', app_state.services.camera_presentation)
         return web.Response(text=module, content_type='text/javascript')
 
     async def camera_status(request):
-        return web.json_response(await asyncio.to_thread(camera.status, **camera_kwargs(request)), headers={'Cache-Control':'no-store'})
+        return web.json_response(await asyncio.to_thread(app_state.camera.status, **camera_kwargs(request)), headers={'Cache-Control':'no-store'})
 
     async def camera_preview(request):
-        pixels=await asyncio.to_thread(camera.preview_jpeg, **camera_kwargs(request))
+        pixels=await asyncio.to_thread(app_state.camera.preview_jpeg, **camera_kwargs(request))
         return web.Response(body=pixels,content_type='image/jpeg',headers={'Cache-Control':'no-store'})
 
     async def camera_photos(request):
-        return web.json_response(await asyncio.to_thread(camera.photos, **camera_kwargs(request)))
+        return web.json_response(await asyncio.to_thread(app_state.camera.photos, **camera_kwargs(request)))
 
     async def camera_photo(request):
         try:
-            path=camera.photo(request.match_info['name'], **camera_kwargs(request))
+            path=app_state.camera.photo(request.match_info['name'], **camera_kwargs(request))
         except FileNotFoundError:
             raise web.HTTPNotFound()
         return web.FileResponse(path)
 
     async def camera_write(request):
         action=request.match_info['action']
-        methods={'start':camera.start,'stop':camera.stop,'snapshot':camera.snapshot,
-                 'record/start':camera.record_start,'record/stop':camera.record_stop}
+        methods={'start':app_state.camera.start,'stop':app_state.camera.stop,'snapshot':app_state.camera.snapshot,
+                 'record/start':app_state.camera.record_start,'record/stop':app_state.camera.record_stop}
         method=methods.get(action)
         if method is None:raise web.HTTPNotFound()
         args=(request['values'].get('label',''),) if action=='snapshot' else ()
         value=await asyncio.to_thread(method,*args,**(camera_kwargs(request) if action=='snapshot' else {}))
-        event('camera/'+action,request['client'],request['values'])
+        app_state.event('camera/'+action,request['client'],request['values'])
         # Recording responses remain exactly as returned by the station tool.
         return web.json_response(value,headers={'Cache-Control':'no-store'})
 
     async def camera_record_state(request):
-        return web.json_response(await asyncio.to_thread(camera.record_state),headers={'Cache-Control':'no-store'})
+        return web.json_response(await asyncio.to_thread(app_state.camera.record_state),headers={'Cache-Control':'no-store'})
 
     async def stop_idle():
         # Serialize with recording/start so an accepted start cannot race the stop.
-        async with recording_lock:
-            if managed and manager.worker and manager.worker.is_alive() and idle.expired(manager.refresh(), manager.pending_start):
-                await glove_recorder.cancel()
-                await manager.stop('idle-timeout')
-                values=dict(idle_timeout_s=idle.timeout_s)
-                event('session/idle-stop','service',values)
+        async with app_state.recording_lock:
+            if app_state.managed and app_state.manager.worker and app_state.manager.worker.is_alive() and app_state.idle.expired(app_state.manager.refresh(), app_state.manager.pending_start):
+                await app_state.glove_recorder.cancel()
+                await app_state.manager.stop('idle-timeout')
+                values=dict(idle_timeout_s=app_state.idle.timeout_s)
+                app_state.event('session/idle-stop','service',values)
                 # A control event is production audit, not a per-frame diagnostic.
-                if manager.output:
-                    with (manager.output/'events.jsonl').open('a') as journal:
+                if app_state.manager.output:
+                    with (app_state.manager.output/'events.jsonl').open('a') as journal:
                         journal.write(json.dumps(dict(action='session/idle-stop',client='service',
                             wall_time_ns=time.time_ns(),**values))+'\n')
 
     async def inspect():
-        nonlocal safety
+
         while True:
-            safety=await asyncio.to_thread(services.safety_check or detect_safety)
-            manager.refresh()
+            app_state.safety=await asyncio.to_thread(app_state.services.safety_check or detect_safety)
+            app_state.manager.refresh()
             await stop_idle()
             await asyncio.sleep(SAFETY_INTERVAL_S)
 
     async def measure_stream():
-        nonlocal stream,frame_row
+
         while True:
-            if manager.worker and manager.worker.is_alive() and manager.port:
+            if app_state.manager.worker and app_state.manager.worker.is_alive() and app_state.manager.port:
                 try:
-                    async with client.get(f'http://127.0.0.1:{manager.port}/state',timeout=ClientTimeout(total=2)) as r:
+                    async with app_state.client.get(f'http://127.0.0.1:{app_state.manager.port}/state',timeout=ClientTimeout(total=2)) as r:
                         row=await r.json()
-                        stream=row.get('stream');frame_row=row
-                except (ClientError,OSError,asyncio.TimeoutError):stream=None
-            else:stream=None;frame_row={}
+                        app_state.stream=row.get('stream');app_state.frame_row=row
+                except (ClientError,OSError,asyncio.TimeoutError):app_state.stream=None
+            else:app_state.stream=None;app_state.frame_row={}
             await asyncio.sleep(.05)
 
     async def lifecycle(app):
-        nonlocal client
-        client=ClientSession()
+
+        app_state.client=ClientSession()
         tasks=[asyncio.create_task(inspect())]
-        if not frame_provider:tasks.append(asyncio.create_task(measure_stream()))
+        if not app_state.frame_provider:tasks.append(asyncio.create_task(measure_stream()))
         yield
         for task in tasks:task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
         try:
-            await glove_recorder.cancel()
-            await snapshots.close()
-            await asyncio.to_thread(camera.stop)
+            await app_state.glove_recorder.cancel()
+            await app_state.snapshots.close()
+            await asyncio.to_thread(app_state.camera.stop)
         finally:
             try:
-                if managed:await manager.stop()
-                if manager.export_process and manager.export_process.returncode is None:
-                    await manager.export_process.wait()
+                if app_state.managed:await app_state.manager.stop()
+                if app_state.manager.export_process and app_state.manager.export_process.returncode is None:
+                    await app_state.manager.export_process.wait()
             finally:
-                await client.close();audit.close()
+                await app_state.client.close();app_state.audit.close()
 
     app=web.Application(middlewares=[revalidate_page_code,presence,contract])
-    app['glove_recorder']=glove_recorder
-    app['scene_snapshots']=snapshots
-    app['idle_session']=idle
+    app[APP_STATE] = app_state
+    app['glove_recorder']=app_state.glove_recorder
+    app['scene_snapshots']=app_state.snapshots
+    app['idle_session']=app_state.idle
     app['stop_idle']=stop_idle
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get('/',index)
     app.router.add_get('/video',video_handler or video)
     app.router.add_get('/aux-video',auxiliary_video_handler or video)
-    app.router.add_get('/auxiliary-panel.mjs',lambda request:web.FileResponse(root/'auxiliary-panel.mjs'))
-    app.router.add_get('/teleop-table.mjs',lambda request:web.FileResponse(root/'teleop-table.mjs'))
-    app.router.add_post(API_PREFIX + '/can/bring-up',can_bring_up)
+    app.router.add_get('/auxiliary-panel.mjs',lambda request:web.FileResponse(app_state.root/'auxiliary-panel.mjs'))
+    app.router.add_get('/teleop-table.mjs',lambda request:web.FileResponse(app_state.root/'teleop-table.mjs'))
+    app.router.add_post(API_PREFIX + '/can/bring-up',session.can_bring_up)
     app.router.add_get('/camera-panel.mjs',camera_module)
-    app.router.add_get('/task-cells.mjs',lambda request:web.FileResponse(root/'task-cells.mjs'))
+    app.router.add_get('/task-cells.mjs',lambda request:web.FileResponse(app_state.root/'task-cells.mjs'))
     app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',task_cells)
     app.router.add_get('/tasks/{task_id}/web/{file:.+}',task_web)
     app.router.add_post(API_PREFIX + '/task/action',task_action)
@@ -1024,11 +986,11 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     app.router.add_get(API_PREFIX + '/camera/photos/{name}',camera_photo)
     app.router.add_get(API_PREFIX + '/camera/record/state',camera_record_state)
     app.router.add_post(API_PREFIX + '/camera/{action:start|stop|snapshot|record/start|record/stop}',camera_write)
-    app.router.add_static('/overlay',root/'overlay')
-    app.router.add_static('/web',root.parents[1]/'render/web')
+    app.router.add_static('/overlay',app_state.root/'overlay')
+    app.router.add_static('/web',app_state.root.parents[1]/'render/web')
     for path,handler in [('config',config),('status',status),('events',events),('episodes',episodes),('episodes/{id}',episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
-    for path,handler in [('retarget/switch',retarget_switch),('signal-source/switch',signal_source_switch),('session/start',start),('session/stop',stop),('recording/start',recording_start),('recording/stop',recording_stop),
+    for path,handler in [('retarget/switch',retarget_switch),('signal-source/switch',signal_source_switch),('session/start',session.start),('session/stop',session.stop),('recording/start',recording_start),('recording/stop',recording_stop),
                          ('notes',notes),('episodes/{id}/void',void),('episodes/{id}/export',export),('remote-control',remote),('view',view),('glove-overlay',glove_overlay)]:
         app.router.add_post(API_PREFIX + '/'+path,handler)
     return app
