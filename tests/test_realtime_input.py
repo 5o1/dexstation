@@ -239,3 +239,39 @@ def test_arm_endpoint_gid_is_required_and_foreign_publisher_immediately_removes_
     cb(msg,N(publisher_gid=b'not-yet-discovered'))
     assert source.poll(clock[0])==[]
     source.close()
+
+
+def test_arm_without_message_info_checks_publishers_per_message_and_survives_close():
+    # ROS 2 Humble's rclpy calls subscription callbacks with the message only.
+    from dexstation.inputs.replay import Ros2Source
+    from dexstation.inputs.arm_mapping import ArmMapper
+    from dexstation.inputs.linkerta_reader import READER_NODE
+    N = SimpleNamespace
+    callbacks={};clock=[10.];own=N(node_name=READER_NODE,endpoint_gid=b'own')
+    foreign=N(node_name='linkerta_node',endpoint_gid=b'vendor')
+    graph={s:[own] for s in ('left','right')};destroyed=[False]
+    class Node:
+        def create_subscription(self,typ,topic,callback,qos):callbacks[topic]=callback
+        def get_publishers_info_by_topic(self,topic):
+            assert not destroyed[0], 'graph queried after destroy_node'
+            return graph['left' if 'left' in topic else 'right']
+        def destroy_node(self):destroyed[0]=True
+    source=Ros2Source(ArmMapper({s:[0.]*7 for s in ('left','right')}),node=Node(),joint_state_type=object,clock=lambda:clock[0])
+    msg=SimpleNamespace(name=[],position=[0.]*7)
+    cb=callbacks['/left_arm_joint_control']
+    cb(msg)
+    assert len(source.poll(clock[0]))==1
+    # A foreign publisher blocks the side on the next message, without waiting for the 1 Hz refresh.
+    graph['left']=[own,foreign]
+    cb(msg)
+    assert source.poll(clock[0])==[]
+    assert source.health.snapshot()['left_arm']['input_reason']=='foreign publisher on /left_arm_joint_control: linkerta_node'
+    graph['left']=[own]
+    cb(msg)
+    assert len(source.poll(clock[0]))==1
+    graph['left']=[]
+    cb(msg)
+    assert source.poll(clock[0])==[]
+    source.close()
+    clock[0]+=5.
+    source.health.snapshot()  # status after close must not touch the destroyed node

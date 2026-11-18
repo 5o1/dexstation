@@ -114,7 +114,8 @@ class Ros2Source:
                     qos_module.ReliabilityPolicy, self.reliability[kind].upper()))
             def callback(s, k):
                 if k == 'arm' and self.publisher_checks:
-                    def arm(msg, info):
+                    def arm(msg, info=None):
+                        # rclpy passes MessageInfo only from Iron on; Humble calls arm(msg).
                         self._receive_arm(s, msg, info)
                     return arm
                 return lambda msg: self._receive(s, k, msg)
@@ -134,8 +135,8 @@ class Ros2Source:
             self._thread.start()
 
     def _refresh_publishers(self, force=False):
-        if not self.publisher_checks or (not force and self.clock()-self.publisher_checked < 1.):
-            return
+        if self._closing or not self.publisher_checks or (not force and self.clock()-self.publisher_checked < 1.):
+            return  # never query a node that close() is destroying
         from dexstation.inputs.linkerta_reader import publisher_evidence
         rows = publisher_evidence(self.node, self.publisher_topics)
         with self._lock:
@@ -152,6 +153,21 @@ class Ros2Source:
                     self.arm_publisher_errors.pop(side, None)
 
     def _receive_arm(self, side, msg, info):
+        if info is None:
+            # Without MessageInfo the sender is unknown: check the topic's publishers for every
+            # message, so any non-LinkerTA publisher blocks the side as soon as it appears.
+            self._refresh_publishers(force=True)
+            with self._lock:
+                reason = self.arm_publisher_errors.get(side)
+                if not reason and not self.publisher_rows.get(side, {}).get('allowed'):
+                    reason = f'no confirmed LinkerTA publisher on {self.publisher_topics[side]}'
+                if reason:
+                    self.arm_publisher_errors[side] = reason
+                    self.latest.pop(('arm', side), None)
+                    self.latest_events.pop(side+'_arm', None)
+                    return
+                self._receive_locked(side, 'arm', msg)
+            return
         gid = bytes(info.publisher_gid)
         self._refresh_publishers()
         if gid not in self.publisher_rows.get(side, {}).get('allowed', set()):
