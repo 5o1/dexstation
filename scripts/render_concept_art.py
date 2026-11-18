@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Station-only concept-art generation; never run this on WSL.
 
-Fixed front view in bench world meters: eye=(2.4, 0.6202, 1.7),
-target=(0.35, 0.6202, 1.05), up=(0, 0, 1); +x looks toward the
-bench, so the robot's left side appears on the image's right. Perspective
-vertical FOV=50 degrees, 1280x720, near=.001 m, far=20 m.
+Fixed top-down view in bench world meters: eye=(0.45, 0.6202, 3.2),
+target=(0.45, 0.6202, 1.0), up=(1, 0, 0) (the robot's forward points up in
+the image, so its left arm appears on the image's left, as the operator sees
+it). Only the arm and hand links are rendered: every other render body (table,
+frame, column, backdrop, fixture, gamepad, cameras) is hidden first, otherwise
+they occlude the robot. Perspective vertical FOV=50 degrees, 1280x720,
+near=.001 m, far=20 m. The SVG viewBox is cropped to the union of the four
+part masks plus a 4 % margin.
 Segmentation channel 1 supplies per-link entity IDs, independently of color.
 Each union mask is binarized and traced along pixel edges (including holes),
 then simplified with closed-ring Ramer-Douglas-Peucker tolerance=1.5 pixels.
@@ -28,9 +32,9 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 WIDTH, HEIGHT = 1280, 720
-EYE = (2.4, .6202, 1.7)
-TARGET = (.35, .6202, 1.05)
-UP = (0., 0., 1.)
+EYE = (.45, .6202, 3.2)
+TARGET = (.45, .6202, 1.0)
+UP = (1., 0., 0.)
 TOLERANCE_PX = 1.5
 PARTS = ('left_arm', 'right_arm', 'left_hand', 'right_hand')
 
@@ -135,12 +139,20 @@ def main(argv=None):
     from xbox_gamepad_physics.examples.scene import look_at
 
     configure_runtime()
-    scene = compose(load_workbench(DEFAULT_WORKBENCH), load_task(args.task), 'sapien', seed=0)
+    # Same scene construction as a collection session (resolves the shipped workbench name).
+    from dexstation.runtime.controller import CollectionOptions, compose_options
+    scene = compose_options(CollectionOptions('sapien', 'udp', Path(tempfile.gettempdir()), 1., task=args.task, seed=0))
     with tempfile.TemporaryDirectory(prefix='concept-art-') as directory:
         backend = SapienBackend(scene, render=True, work_dir=directory)
         try:
             # Constructor reset() supplies the composed initial pose. No step().
             ids = part_link_ids(backend)
+            import sapien
+            keep = {i for part_ids in ids.values() for i in part_ids}
+            for entity in backend.scene.entities:
+                body = entity.find_component_by_type(sapien.render.RenderBodyComponent)
+                if body is not None and entity.per_scene_id not in keep:
+                    body.visibility = 0.  # only the arms and hands are drawn
             camera = backend.scene.add_camera('concept_front', WIDTH, HEIGHT, math.radians(50), .001, 20.)
             camera.entity.set_pose(look_at(np.asarray(EYE), np.asarray(TARGET), np.asarray(UP)))
             backend.scene.update_render()
@@ -152,8 +164,13 @@ def main(argv=None):
                 if not mask.any():
                     raise ValueError(f'{part} is invisible from the fixed front camera; output was not replaced')
                 paths[part] = mask_path(mask)
-            svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}">',
-                '  <!-- Simulation-derived initial-pose masks; render_concept_art.py, front camera, RDP 1.5 px. -->']
+            union = np.isin(entities, sorted(keep))
+            rows, cols = np.nonzero(union)
+            pad = round(.04 * max(np.ptp(rows), np.ptp(cols)))
+            x0, y0 = max(0, cols.min()-pad), max(0, rows.min()-pad)
+            x1, y1 = min(WIDTH, cols.max()+1+pad), min(HEIGHT, rows.max()+1+pad)
+            svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {x1-x0} {y1-y0}">',
+                '  <!-- Simulation-derived initial-pose masks of the AR5 and G20 links; render_concept_art.py, top-down camera, RDP 1.5 px. -->']
             for part in PARTS:
                 svg.append(f'  <g id="{part}" fill="var(--muted, #9a978f)" fill-rule="evenodd"><path d="{paths[part]}"/></g>')
             svg.append('</svg>\n')
