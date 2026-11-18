@@ -1,5 +1,7 @@
 # Changelog
 
+- Keep collection session settings visible inline in a compact, accessible header with a colored session chip, prominent red recording state, icon view toggles, and one stream status strip.
+
 - Display live arm mapping acceptance directly with commanded references and target collision/angle diagnostics; remove alignment rules and guidance, and explicitly disable sweep/path/travel checks for live mapping while preserving the default mapper behavior and threshold-free v3 profile.
 
 - Add live shape-based arm mapping, pose-space matching and certified capture, part-aware rejection, takeover telemetry, and the simulation Arm takeover pane with provisional v2 thresholds.

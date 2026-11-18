@@ -40,7 +40,26 @@ export function savedViews(value,panes,legacy=false){
   return panes.filter(p=>!Array.isArray(value)||value.includes(p.id)||(legacy&&p.module)).map(p=>p.id);
 }
 
-export function auxiliaryPanel(root,status,toolbar) {
+export function paneToggle(definition,selected,onChange,doc=document){
+ const button=doc.createElement('button'),title=definition.title+' view';
+ button.type='button';button.className='icon-button';button.dataset.pane=definition.id;
+ button.setAttribute('aria-label',title);button.dataset.tooltip=title;
+ button.setAttribute('aria-pressed',String(selected));
+ const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+ if(definition.id==='table')svg.innerHTML='<path d="M3 6h18v12H3ZM8 6v12m8-12v12M3 12h18M6 18v3m12-3v3"/>';
+ else{
+  svg.innerHTML='<rect x="3" y="3" width="18" height="18" rx="2"/>';
+  const mark=doc.createElementNS('http://www.w3.org/2000/svg','text');
+  mark.setAttribute('x','12');mark.setAttribute('y','16');mark.setAttribute('text-anchor','middle');mark.setAttribute('fill','currentColor');mark.setAttribute('stroke','none');mark.setAttribute('font-size','11');
+  mark.textContent=definition.title.slice(0,2).toUpperCase();svg.append(mark);
+ }
+ button.append(svg);
+ button.onclick=()=>{const pressed=button.getAttribute('aria-pressed')!=='true';button.setAttribute('aria-pressed',String(pressed));onChange(pressed);};
+ return button;
+}
+
+export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value) {
   const panes=new Map();let session=null,state={},saved=null,legacy=true;
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
   const choices=new Map();
@@ -57,7 +76,7 @@ export function auxiliaryPanel(root,status,toolbar) {
     workspace.dataset.layout=`${plan.columns}x${plan.rows}`;
   }
   const video=operatorVideo(document.createElement('canvas'),{
-    path:'/aux-video',onStatus:value=>status.textContent=value,
+    path:'/aux-video',onStatus,
     drawFrame(frame,meta){
       for(const pane of panes.values()){
         if(!pane.canvas||pane.element.hidden)continue;
@@ -71,8 +90,8 @@ export function auxiliaryPanel(root,status,toolbar) {
   function update(){
     const names=[];
     for(const pane of panes.values()){
-      pane.element.hidden=!(pane.check?.checked??true)||!paneVisible(pane.definition,state);
-      if(pane.label)pane.label.hidden=!paneVisible(pane.definition,state);
+      pane.element.hidden=(pane.toggle?.getAttribute('aria-pressed')==='false')||!paneVisible(pane.definition,state);
+      if(pane.toggle)pane.toggle.hidden=!paneVisible(pane.definition,state);
       if(!pane.element.hidden&&pane.canvas)names.push(pane.definition.camera);
       if(pane.element.hidden){
         pane.element.classList.remove('enlarged');pane.element.setAttribute('aria-expanded','false');
@@ -83,7 +102,7 @@ export function auxiliaryPanel(root,status,toolbar) {
     if(session&&names.length&&!document.hidden)video.connect(session);else video.stop();
   }
   function setPanes(definitions){
-    for(const pane of panes.values()){pane.label?.remove();if(!pane.core)pane.element.remove();}
+    for(const pane of panes.values()){pane.toggle?.remove();if(!pane.core)pane.element.remove();}
     panes.clear();
     const selected=savedViews(saved,definitions,legacy);
     for(const definition of orderedPanes(definitions)){
@@ -100,17 +119,15 @@ export function auxiliaryPanel(root,status,toolbar) {
         pane.canvas=document.createElement('canvas');pane.canvas.width=960;pane.canvas.height=540;pane.canvas.setAttribute('aria-label',title+' simulation view');element.append(pane.canvas);
       }
       if(definition.camera||definition.module){
-        const label=document.createElement('label'),check=document.createElement('input');
-        check.type='checkbox';check.checked=choices.has(id)?choices.get(id):selected.includes(id);check.setAttribute('aria-label',title+' view');
-        label.append(check,document.createTextNode(title));toolbar.append(label);pane.check=check;pane.label=label;
-        check.onchange=()=>{
-          for(const [name,p] of panes)if(p.check)choices.set(name,p.check.checked);
+        pane.toggle=paneToggle(definition,choices.has(id)?choices.get(id):selected.includes(id),()=>{
+          for(const [name,p] of panes)if(p.toggle)choices.set(name,p.toggle.getAttribute('aria-pressed')==='true');
           const stored=new Set(Array.isArray(saved)?saved:[]);
           for(const [name,checked] of choices){if(checked)stored.add(name);else stored.delete(name);}
           saved=[...stored];legacy=false;
           try{localStorage.setItem(storageKey,JSON.stringify(saved));localStorage.setItem(versionKey,'1');}catch{}
           update();
-        };
+        });
+        toolbar.append(pane.toggle);
       }
       panes.set(id,pane);
     }

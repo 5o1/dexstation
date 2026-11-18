@@ -15,7 +15,7 @@ const state={source:'ros2',glove_health:{left:{state:'ready'},right:{state:'star
  input_health:{left_hand:healthy(),right_hand:healthy(),left_arm:healthy(),right_arm:healthy()}};
 const ctx={state,document:{createElement:()=>({dataset:{},setAttribute(){},prepend(dot){this.dot=dot},
  animate(frames,options){animations.push({target:this,frames,options});return {cancel(){}}}})},
- $:()=>({replaceChildren:()=>{lamps.length=0},append:el=>lamps.push(el),classList:{add(){}}}),events:{},lastState:state,message:()=>{}};
+ $:()=>({dataset:{},setAttribute(){},replaceChildren:()=>{lamps.length=0},append:el=>lamps.push(el),classList:{add(){}}}),events:{},lastState:state,message:()=>{}};
 vm.createContext(ctx);vm.runInContext(block,ctx);
 const render=()=>vm.runInContext('showInputLamps(state)',ctx);
 const states=()=>lamps.map(l=>l.dataset.state);
@@ -48,7 +48,7 @@ ctx.events.onerror();assert.equal(animations.length,beforeDisconnect+3);
 
 {
 
-const els={};const el=id=>els[id]??=(id==='inputChain'?{dataset:{},kids:[],append(x){this.kids.push(x)},replaceChildren(){this.kids=[]}}:{value:'',dataset:{}});
+const els={};const el=id=>els[id]??=(id==='inputChain'?{dataset:{},kids:[],append(x){this.kids.push(x)},replaceChildren(){this.kids=[]}}:{value:'',dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=String(v)}});
 const state={source:'ros2',session_state:'running',signal_source:'real_robot',recording_status:{state:'idle'},input_chain:{state:'ready',components:{}},
  real_robot:{left_arm:{state:'ready'},right_arm:{state:'failed',error:'connect: timeout'},left_hand:{state:'busy',error:'Another program is using can1'},right_hand:{state:'ready'}},
  input_health:{left_arm:{age_s:.01},left_hand:{age_s:.02},right_hand:{age_s:.02}}};
@@ -56,15 +56,15 @@ const ctx={state,$:el,localStorage:{setItem(){}},document:{activeElement:null,cr
 vm.createContext(ctx);vm.runInContext(block,ctx);vm.runInContext('showInputLamps(state)',ctx);
 const lamps=els.inputChain.kids;assert.deepEqual(lamps.map(l=>l.textContent),['ARM L','ARM R','HAND L','HAND R']);
 assert.deepEqual(lamps.map(l=>l.dataset.state),['ready','failed','busy','ready']);
-assert.equal(lamps[1].title,'connect: timeout');assert.equal(els.startRecord.disabled,true);assert.equal(els.signalSource.value,'real_robot');
+assert.equal(lamps[1].title,'connect: timeout');assert.equal(els.startRecord.disabled,true);assert.match(els.startRecord.dataset.tooltip,/Record \(R\).*Real robot/);assert.equal(els.startRecord.attrs['aria-label'],els.startRecord.dataset.tooltip);assert.equal(els.startRecord.title,undefined);assert.equal(els.signalSource.value,'real_robot');
 state.signal_source='teleop';vm.runInContext('showInputLamps(state)',ctx);
-assert.deepEqual(els.inputChain.kids.map(l=>l.textContent),['GLOVE L','GLOVE R','RETARGET','LTA']);assert.equal(els.startRecord.disabled,false);
+assert.deepEqual(els.inputChain.kids.map(l=>l.textContent),['GLOVE L','GLOVE R','RETARGET','LTA']);assert.equal(els.startRecord.disabled,false);assert.equal(els.startRecord.dataset.tooltip,'Record (R)');
 
 }
 
 {
 
-const select={value:'manus_dex'},root={dataset:{},append(){},replaceChildren(){}};
+const select={value:'manus_dex'},root={dataset:{},setAttribute(){},append(){},replaceChildren(){}};
 const state={source:'ros2',session_state:'running',recording_status:{state:'recording'},input_chain:{state:'starting',retarget:'external_retarget'}};
 const saved={};const ctx={state,retargetStorageKey:'dexstation.input.retarget',$:id=>id==='retarget'?select:root,localStorage:{setItem:(k,v)=>saved[k]=v},document:{activeElement:null,createElement:()=>({dataset:{},setAttribute(){},prepend(){},animate(){return {cancel(){}}}})}};
 vm.createContext(ctx);vm.runInContext(block,ctx);vm.runInContext('showInputLamps(state)',ctx);

@@ -25,7 +25,7 @@ export function installCameraPanel(doc = document, fetcher = fetch) {
   selector.id = 'cameraPreviewTarget';
   selectorLabel.textContent = 'Preview camera ';
   selectorLabel.append(selector);
-  $('cameraPanel').append(selectorLabel);
+  ($('cameraPanelBody') || $('cameraPanel')).append(selectorLabel);
   const target = path => selectedCamera == null ? path
     : path + (path.includes('?') ? '&' : '?') + 'camera_name=' + encodeURIComponent(selectedCamera);
   metrics.selectCamera = async name => {

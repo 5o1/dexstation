@@ -48,21 +48,19 @@ def test_browser_defaults_restore_and_persist_layer_controls():
     script="""import assert from 'node:assert/strict';
 import vm from 'node:vm';
 for(const saved of [null,{enabled:false,A:false,B:true,C:true}]){
- const controls=[],writes=[];let stored=saved;
+ const controls=['enabled','A','C'].map(key=>({key,setAttribute(k,v){this[k]=v}})),writes=[];let stored=saved;
  const ctx={localStorage:{getItem:()=>JSON.stringify(stored),setItem:(k,v)=>{stored=JSON.parse(v)}},
- document:{createElement:()=>({style:{},append(...args){this.children=args;}})},
- $:()=>({append:label=>controls.push(label)}),videoSession:'running',
+ $:()=>({querySelector:selector=>controls.find(button=>selector.includes('\"'+button.key+'\"'))}),videoSession:'running',
  action:fn=>fn(),api:async(path,value)=>writes.push({path,value})};
  vm.createContext(ctx);vm.runInContext(BLOCK,ctx);
  assert.equal(controls.length,3);
- assert.deepEqual(controls.map(l=>l.children[0].checked),saved?[false,false,true]:[true,true,true]);
- const master=controls[0].children[0];master.checked=!master.checked;master.onchange();
- assert.equal(stored.enabled,master.checked);assert.equal(writes[0].path,'/api/v1/glove-overlay');
+ assert.deepEqual(controls.map(button=>button['aria-pressed']),saved?['false','false','true']:['true','true','true']);
+ const master=controls[0];const before=master['aria-pressed'];master.onclick();
+ assert.equal(master['aria-pressed'],String(before!=='true'));
+ assert.equal(stored.enabled,master['aria-pressed']==='true');assert.equal(writes[0].path,'/api/v1/glove-overlay');
  assert.deepEqual(Object.keys(writes[0].value.layers),['enabled','A','C']);
 }
 """.replace('BLOCK',json.dumps(block))
-    # Text nodes are just labels in this minimal DOM.
-    script=script.replace("document:{createElement", "document:{createTextNode:s=>s,createElement")
     result=subprocess.run(['node','--input-type=module','-e',script],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
 

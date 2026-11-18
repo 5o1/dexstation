@@ -92,7 +92,6 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 #gloveGuide[data-phase=failed]{color:var(--err)}
 #gloveGuide[data-phase=countdown] #glovePrompt,#gloveGuide[data-phase=completed] #gloveNext,#gloveGuide[data-phase=cancelled] #gloveNext,#gloveGuide[data-phase=failed] #gloveNext{font-family:var(--font-number);font-variant-numeric:tabular-nums}
 
-.task-identity{font-size:18px;gap:18px}.task-identity span{font-size:14px;color:var(--muted)}
 #task{max-width:300px}
 #mainPrompts{position:absolute;top:26px;left:8px;right:8px;z-index:11;pointer-events:none;line-height:1.25}
 #takeoverBanner,#taskBanner{font-size:clamp(18px,1.65vw,32px);padding:5px 8px;background:#000c;overflow-wrap:anywhere}

@@ -12,6 +12,10 @@ dexstation-server --host 127.0.0.1 --port 8780 --enable-remote-control
 
 Open the local URL, select the workbench `ar5_08_g20_bench_bimanual`, task `empty`, and an input. Start simulation, then record explicitly. The other included tasks are `tabletop_cube_grasp` and `xbox_gamepad_v3_3`. The gamepad task requires its separately downloaded release resources. Inputs include UDP, replay, ROS2, and task-owned sources. See [anatomical input](anatomical-retarget.md) for LinkerTA and Manus.
 
+The compact session row keeps Task, Input, Retarget, Motion, Backend, and Duration beside the Start and Stop icons. Replay file appears when Input is replay. Start-only settings remain visible but disabled during a session; Retarget and the live Signal selector retain their existing availability rules. Signal selects Teleop or Real robot during a ROS2 session when supported by the service.
+
+The recording row shows recording status, Record and Stop icons, Note and Add note, input-chain status, three glove-overlay toggles, and the labeled Remote switch. The red Record dot and square Stop sit beside the episode summary; while recording, the group turns red with a large elapsed timer. The session state appears as a colored chip next to Start and Stop. Session values stay bright with full-value tooltips when truncated. Hover or focus an icon for its tooltip. R records, S stops recording, and N focuses Note. Snapshot, Saved snapshots, Glove recording, Camera, and Events / episodes open from icons; their parameter controls keep text labels. Positioning views such as Table top use icon toggles with visible pressed states. Stream, disk, and integrity status share one compact strip, with matching video status shown once.
+
 Python entries prefer these environment names. Deprecated aliases remain accepted, with the first nonempty value winning from left to right and one deprecation warning per process:
 
 | Preferred | Deprecated aliases |
