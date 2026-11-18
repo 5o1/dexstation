@@ -4,7 +4,19 @@ import json
 from pathlib import Path
 
 import numpy as np
-from dexstation.config.paths import resolve_workspace_path
+from dexstation.config.paths import package_path, resolve_workspace_path
+
+
+def appearance_path(appearance, source_dir):
+    """Resolve a spec's appearance reference: absolute, next to the spec, or a built-in package resource."""
+    path = Path(appearance)
+    if path.is_absolute():
+        return path
+    if source_dir is None:
+        raise ValueError("relative appearance requires a loaded spec's source directory")
+    local = Path(source_dir) / path
+    # Built-in references such as configs/appearance/... live inside the package, not in the checkout.
+    return local if local.exists() else package_path(str(appearance))
 
 
 def load_appearance(path):

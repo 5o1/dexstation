@@ -26,7 +26,7 @@ from dexstation.backends.observation import Observation
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS
 from dexstation.model.robot_description import compose_robot_urdf
-from dexstation.model.appearance import load_appearance, match_material, match_visual_split
+from dexstation.model.appearance import appearance_path, load_appearance, match_material, match_visual_split
 
 from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes
 from dexstation.contracts.profiles import RuntimeScene
@@ -113,12 +113,7 @@ class SapienBackend:
         self.appearance = None
         self.material_assignments = []
         if spec.appearance:
-            path = Path(spec.appearance)
-            if not path.is_absolute():
-                if spec.source_dir is None:
-                    raise ValueError("relative appearance requires a loaded spec's source directory")
-                path = spec.source_dir / path
-            self.appearance = load_appearance(path)
+            self.appearance = load_appearance(appearance_path(spec.appearance, spec.source_dir))
 
         table = self.scene.create_actor_builder()
         table.add_box_collision(half_size=list(spec.table.half_extents))
