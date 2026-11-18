@@ -164,7 +164,7 @@ def test_udp_receiver_failure_reaches_parent_poll(monkeypatch):
  finally:
   source.close()
 
-def test_replay_physics_and_view_use_the_recorded_scene(monkeypatch,tmp_path,permissive_workspace_limits):
+def test_replay_physics_and_view_use_the_recorded_scene(monkeypatch,tmp_path):
  import dexstation.runtime.controller as module
  import dexstation.render.operator_view as view_module
  from dexstation.model.spec import load_spec, spec_to_dict
@@ -220,17 +220,14 @@ def test_replay_physics_and_view_use_the_recorded_scene(monkeypatch,tmp_path,per
  monkeypatch.setattr(module,'create_backend',lambda name,spec,**kw:Backend(spec,**kw))
  monkeypatch.setattr(module,'Session',Recorder);monkeypatch.setattr(view_module,'OperatorView',View)
  options=module.CollectionOptions('sapien','replay',tmp_path/'out',.02,replay=episode,rate_hz=50,view=True)
- # Frozen episode scenes currently have no limits_path; this test checks scene routing.
- from helpers import permissive_limits_builder
- limits=permissive_limits_builder(None,scene)
- controller=module.CollectionController(options,limits=limits);controller.run()
+ controller=module.CollectionController(options);controller.run()
  assert seen['physics']==seen['view']=='frozen-recorded-scene'
  assert seen['restored'] and isinstance(seen['scene'],RuntimeScene)
  assert seen['collisions']==(True,True) and options.scene_variant=='full'
  meta=json.loads((episode/'episode.json').read_text());meta['identity']['backend']['name']='mujoco'
  (episode/'episode.json').write_text(json.dumps(meta))
  with pytest.raises(ValueError,match='recorded physics backend'):
-  module.CollectionController(options,limits=limits).run()
+  module.CollectionController(options).run()
 
 def test_sapien_reset_restores_state_without_rewriting_articulation_properties():
  calls=[]

@@ -69,11 +69,25 @@ def compose_options(options):
     return scene
 
 
+def declares_limits(scene):
+    """Only a profile file path declares limits; replay placeholders do not.
+
+    Missing files still count as declared so loading them fails loudly.
+    Frozen episode reconstruction supplies Path('.') or no path and must not
+    acquire limits from the current workbench configuration.
+    """
+    path = getattr(scene, 'limits_path', None)
+    return (bool(scene.workbench.get('limits')) and path is not None
+            and Path(path) != Path('.') and not Path(path).is_dir())
+
+
 def load_control_limits(scene):
-    """Load configured safety; invalid or missing configuration fails session start."""
+    """Load declared safety, or visibly disable it for an undeclared workbench."""
+    if not declares_limits(scene):
+        return None, dict(enabled=False, reason='workbench declares no workspace limits')
     from dexstation.profiles.compose import _schema
     from dexstation.control.workspace_limits import load_limits
-    path = scene.limits_path
+    path = Path(scene.limits_path)
     try:
         config = json.loads(path.read_text())
         # Validate before honoring explicit disable flags. Documented nulls such as

@@ -1,6 +1,6 @@
 # Changelog
 
-- Activate the configured workspace limits in sessions: accept documented null constraints, pass the complete runtime scene to the loader, and fail startup clearly on invalid or missing limits files.
+- Activate declared workspace limits in sessions: accept documented null constraints, pass the complete runtime scene to the loader, and fail startup clearly on invalid or missing declared files; show limits as disabled for undeclared workbenches and frozen episode replays.
 
 - Remove the Remote switch from the collection page; remote writes are enabled by default (`--disable-remote-control` restores page-only writes).
 - Receive LinkerTA arm commands on ROS 2 Humble (no MessageInfo) with a per-message publisher check, and select the first replay file when the server has no default.
