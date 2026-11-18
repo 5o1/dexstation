@@ -149,6 +149,8 @@ class SapienBackend:
             # appearance rules. Loading them again drew an uncolored copy over the colored one
             # (the physics backend skips them the same way, in the other direction).
             projected = {fixture.name for fixture in spec.fixtures}
+            self._static_fixture_objects = {obj.name for obj in self.runtime_scene.objects
+                                            if object_type(obj.type).static and obj.name in projected}
             for obj in self.runtime_scene.objects:
                 if object_type(obj.type).static and obj.name not in projected:
                     self.objects[obj.name] = load_task_object(self.scene, obj, render=render)
@@ -378,6 +380,8 @@ class SapienBackend:
         return next(link.entity for link in robot.get_links() if link.name == name)
 
     def set_object_state(self, name, pose, twist=None):
+        if name in getattr(self, '_static_fixture_objects', ()):
+            return  # built once as a fixed fixture; observations still report its (unchanging) pose
         self.objects[name].set_state(pose, twist)
 
     def set_review_state(self, snapshot):
