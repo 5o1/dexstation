@@ -417,7 +417,7 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs
+    from dexstation.server.handlers import session, recording, inputs, capture
     from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSMsgType
     from dexstation.runtime.provenance import code_provenance
     from dexstation.inputs.linkerta_reader import CanPreflightError
@@ -640,64 +640,6 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
         return web.json_response(app_state.snapshot())
 
 
-    async def glove_recording_start(request):
-        async with app_state.recording_lock:
-            if app_state.glove_recorder.active:
-                raise GloveRecordingConflict('A glove recording is already running')
-            state = app_state.running()
-            source = app_state.manager.active_options.get('source', state.get('source'))
-            if not source_capabilities(source).glove_recording:
-                raise ApiError(409, 'glove_recording_requires_ros2', 'Glove recording needs the ROS2 source')
-            values = request['values']
-            hand = values.get('hand')
-            if hand not in ('left', 'right'):
-                raise ValueError('hand must be left or right')
-            if state.get('glove_health', {}).get(hand, {}).get('state') != 'ready':
-                raise ApiError(409, 'glove_unhealthy', ('Left' if hand == 'left' else 'Right')+' glove has no data or stale data')
-            if not app_state.manager.output:
-                raise ApiError(409, 'session_not_running', 'Simulation session directory is not ready')
-            def alive():
-                return bool(app_state.manager.worker and app_state.manager.worker.is_alive() and
-                            app_state.manager.refresh().get('session_state') == 'running')
-            result = app_state.glove_recorder.start(hand, values.get('label', 'subject01'), app_state.manager.output, alive)
-            app_state.event('glove-recording', request['client'], values)
-            return app_state.response(dict(glove_recording=result))
-
-    async def glove_recording_cancel(request):
-        async with app_state.recording_lock:
-            result = await app_state.glove_recorder.cancel()
-            app_state.event('glove-recording/cancel', request['client'], {})
-            return app_state.response(dict(glove_recording=result))
-
-    async def scene_snapshot_start(request):
-        app_state.running()
-        run = getattr(app_state.manager,'view_run',None) or (app_state.manager.output/'view' if app_state.manager.output else None)
-        if run is None or not (run/'snapshot.mmap').is_file():
-            raise ApiError(409,'session_not_running','Wait until the simulation view is ready before taking a snapshot.')
-        values=request['values']
-        result=app_state.snapshots.start(run,delay_s=values.get('delay_s'),label=values.get('label',''))
-        app_state.event('snapshot',request['client'],dict(delay_s=result['delay_s'],label=result['label']))
-        return app_state.response(dict(snapshot=result))
-
-    async def scene_snapshot_cancel(request):
-        result=await app_state.snapshots.cancel()
-        app_state.event('snapshot/cancel',request['client'],{})
-        return app_state.response(dict(snapshot=result))
-
-    async def scene_snapshots(request):
-        return web.json_response(await asyncio.to_thread(app_state.snapshots.list))
-
-    async def scene_snapshot_file(request):
-        name=request.match_info['name']
-        try:
-            if name.endswith(('.png','.json')):
-                return web.FileResponse(app_state.snapshots.file(name))
-            meta=app_state.snapshots.file(name+'/meta.json')
-            return web.json_response(dict(name=name,meta=json.loads(meta.read_text()),
-                files=sorted(p.name for p in meta.parent.iterdir() if p.is_file())))
-        except FileNotFoundError:
-            raise web.HTTPNotFound()
-
     async def remote(request):
 
         value=request['values'].get('enabled')
@@ -739,45 +681,6 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
             await upstream.close();await result.close()
         return result
 
-
-    def camera_kwargs(request):
-        return dict(camera_name=request.query['camera_name']) if 'camera_name' in request.query else {}
-
-    async def camera_module(request):
-        module = (app_state.root/'camera-panel.mjs').read_text().replace('/* camera-service-presentation */', app_state.services.camera_presentation)
-        return web.Response(text=module, content_type='text/javascript')
-
-    async def camera_status(request):
-        return web.json_response(await asyncio.to_thread(app_state.camera.status, **camera_kwargs(request)), headers={'Cache-Control':'no-store'})
-
-    async def camera_preview(request):
-        pixels=await asyncio.to_thread(app_state.camera.preview_jpeg, **camera_kwargs(request))
-        return web.Response(body=pixels,content_type='image/jpeg',headers={'Cache-Control':'no-store'})
-
-    async def camera_photos(request):
-        return web.json_response(await asyncio.to_thread(app_state.camera.photos, **camera_kwargs(request)))
-
-    async def camera_photo(request):
-        try:
-            path=app_state.camera.photo(request.match_info['name'], **camera_kwargs(request))
-        except FileNotFoundError:
-            raise web.HTTPNotFound()
-        return web.FileResponse(path)
-
-    async def camera_write(request):
-        action=request.match_info['action']
-        methods={'start':app_state.camera.start,'stop':app_state.camera.stop,'snapshot':app_state.camera.snapshot,
-                 'record/start':app_state.camera.record_start,'record/stop':app_state.camera.record_stop}
-        method=methods.get(action)
-        if method is None:raise web.HTTPNotFound()
-        args=(request['values'].get('label',''),) if action=='snapshot' else ()
-        value=await asyncio.to_thread(method,*args,**(camera_kwargs(request) if action=='snapshot' else {}))
-        app_state.event('camera/'+action,request['client'],request['values'])
-        # Recording responses remain exactly as returned by the station tool.
-        return web.json_response(value,headers={'Cache-Control':'no-store'})
-
-    async def camera_record_state(request):
-        return web.json_response(await asyncio.to_thread(app_state.camera.record_state),headers={'Cache-Control':'no-store'})
 
     async def stop_idle():
         # Serialize with recording/start so an accepted start cannot race the stop.
@@ -846,23 +749,23 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     app.router.add_get('/auxiliary-panel.mjs',lambda request:web.FileResponse(app_state.root/'auxiliary-panel.mjs'))
     app.router.add_get('/teleop-table.mjs',lambda request:web.FileResponse(app_state.root/'teleop-table.mjs'))
     app.router.add_post(API_PREFIX + '/can/bring-up',session.can_bring_up)
-    app.router.add_get('/camera-panel.mjs',camera_module)
+    app.router.add_get('/camera-panel.mjs',capture.camera_module)
     app.router.add_get('/task-cells.mjs',lambda request:web.FileResponse(app_state.root/'task-cells.mjs'))
     app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',task_cells)
     app.router.add_get('/tasks/{task_id}/web/{file:.+}',task_web)
     app.router.add_post(API_PREFIX + '/task/action',task_action)
-    app.router.add_post(API_PREFIX + '/glove-recording',glove_recording_start)
-    app.router.add_post(API_PREFIX + '/glove-recording/cancel',glove_recording_cancel)
-    app.router.add_post(API_PREFIX + '/snapshot',scene_snapshot_start)
-    app.router.add_post(API_PREFIX + '/snapshot/cancel',scene_snapshot_cancel)
-    app.router.add_get(API_PREFIX + '/snapshots',scene_snapshots)
-    app.router.add_get(API_PREFIX + '/snapshots/{name:.+}',scene_snapshot_file)
-    app.router.add_get(API_PREFIX + '/camera/status',camera_status)
-    app.router.add_get(API_PREFIX + '/camera/preview.jpg',camera_preview)
-    app.router.add_get(API_PREFIX + '/camera/photos',camera_photos)
-    app.router.add_get(API_PREFIX + '/camera/photos/{name}',camera_photo)
-    app.router.add_get(API_PREFIX + '/camera/record/state',camera_record_state)
-    app.router.add_post(API_PREFIX + '/camera/{action:start|stop|snapshot|record/start|record/stop}',camera_write)
+    app.router.add_post(API_PREFIX + '/glove-recording',capture.glove_recording_start)
+    app.router.add_post(API_PREFIX + '/glove-recording/cancel',capture.glove_recording_cancel)
+    app.router.add_post(API_PREFIX + '/snapshot',capture.scene_snapshot_start)
+    app.router.add_post(API_PREFIX + '/snapshot/cancel',capture.scene_snapshot_cancel)
+    app.router.add_get(API_PREFIX + '/snapshots',capture.scene_snapshots)
+    app.router.add_get(API_PREFIX + '/snapshots/{name:.+}',capture.scene_snapshot_file)
+    app.router.add_get(API_PREFIX + '/camera/status',capture.camera_status)
+    app.router.add_get(API_PREFIX + '/camera/preview.jpg',capture.camera_preview)
+    app.router.add_get(API_PREFIX + '/camera/photos',capture.camera_photos)
+    app.router.add_get(API_PREFIX + '/camera/photos/{name}',capture.camera_photo)
+    app.router.add_get(API_PREFIX + '/camera/record/state',capture.camera_record_state)
+    app.router.add_post(API_PREFIX + '/camera/{action:start|stop|snapshot|record/start|record/stop}',capture.camera_write)
     app.router.add_static('/overlay',app_state.root/'overlay')
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
     for path,handler in [('config',config),('status',status),('events',events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:

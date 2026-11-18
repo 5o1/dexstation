@@ -1,0 +1,115 @@
+"""Capture routes and supporting operations."""
+from aiohttp import web
+from dexstation.server import app as server
+from dexstation.server.handlers.state import APP_STATE
+
+async def glove_recording_start(request):
+    app_state = request.app[APP_STATE]
+    async with app_state.recording_lock:
+        if app_state.glove_recorder.active:
+            raise server.GloveRecordingConflict('A glove recording is already running')
+        state = app_state.running()
+        source = app_state.manager.active_options.get('source', state.get('source'))
+        if not server.source_capabilities(source).glove_recording:
+            raise server.ApiError(409, 'glove_recording_requires_ros2', 'Glove recording needs the ROS2 source')
+        values = request['values']
+        hand = values.get('hand')
+        if hand not in ('left', 'right'):
+            raise ValueError('hand must be left or right')
+        if state.get('glove_health', {}).get(hand, {}).get('state') != 'ready':
+            raise server.ApiError(409, 'glove_unhealthy', ('Left' if hand == 'left' else 'Right')+' glove has no data or stale data')
+        if not app_state.manager.output:
+            raise server.ApiError(409, 'session_not_running', 'Simulation session directory is not ready')
+        def alive():
+            return bool(app_state.manager.worker and app_state.manager.worker.is_alive() and
+                        app_state.manager.refresh().get('session_state') == 'running')
+        result = app_state.glove_recorder.start(hand, values.get('label', 'subject01'), app_state.manager.output, alive)
+        app_state.event('glove-recording', request['client'], values)
+        return app_state.response(dict(glove_recording=result))
+
+async def glove_recording_cancel(request):
+    app_state = request.app[APP_STATE]
+    async with app_state.recording_lock:
+        result = await app_state.glove_recorder.cancel()
+        app_state.event('glove-recording/cancel', request['client'], {})
+        return app_state.response(dict(glove_recording=result))
+
+async def scene_snapshot_start(request):
+    app_state = request.app[APP_STATE]
+    app_state.running()
+    run = getattr(app_state.manager,'view_run',None) or (app_state.manager.output/'view' if app_state.manager.output else None)
+    if run is None or not (run/'snapshot.mmap').is_file():
+        raise server.ApiError(409,'session_not_running','Wait until the simulation view is ready before taking a snapshot.')
+    values=request['values']
+    result=app_state.snapshots.start(run,delay_s=values.get('delay_s'),label=values.get('label',''))
+    app_state.event('snapshot',request['client'],dict(delay_s=result['delay_s'],label=result['label']))
+    return app_state.response(dict(snapshot=result))
+
+async def scene_snapshot_cancel(request):
+    app_state = request.app[APP_STATE]
+    result=await app_state.snapshots.cancel()
+    app_state.event('snapshot/cancel',request['client'],{})
+    return app_state.response(dict(snapshot=result))
+
+async def scene_snapshots(request):
+    app_state = request.app[APP_STATE]
+    return web.json_response(await server.asyncio.to_thread(app_state.snapshots.list))
+
+async def scene_snapshot_file(request):
+    app_state = request.app[APP_STATE]
+    name=request.match_info['name']
+    try:
+        if name.endswith(('.png','.json')):
+            return web.FileResponse(app_state.snapshots.file(name))
+        meta=app_state.snapshots.file(name+'/meta.json')
+        return web.json_response(dict(name=name,meta=server.json.loads(meta.read_text()),
+            files=sorted(p.name for p in meta.parent.iterdir() if p.is_file())))
+    except FileNotFoundError:
+        raise web.HTTPNotFound()
+
+def camera_kwargs(request):
+    app_state = request.app[APP_STATE]
+    return dict(camera_name=request.query['camera_name']) if 'camera_name' in request.query else {}
+
+async def camera_module(request):
+    app_state = request.app[APP_STATE]
+    module = (app_state.root/'camera-panel.mjs').read_text().replace('/* camera-service-presentation */', app_state.services.camera_presentation)
+    return web.Response(text=module, content_type='text/javascript')
+
+async def camera_status(request):
+    app_state = request.app[APP_STATE]
+    return web.json_response(await server.asyncio.to_thread(app_state.camera.status, **camera_kwargs(request)), headers={'Cache-Control':'no-store'})
+
+async def camera_preview(request):
+    app_state = request.app[APP_STATE]
+    pixels=await server.asyncio.to_thread(app_state.camera.preview_jpeg, **camera_kwargs(request))
+    return web.Response(body=pixels,content_type='image/jpeg',headers={'Cache-Control':'no-store'})
+
+async def camera_photos(request):
+    app_state = request.app[APP_STATE]
+    return web.json_response(await server.asyncio.to_thread(app_state.camera.photos, **camera_kwargs(request)))
+
+async def camera_photo(request):
+    app_state = request.app[APP_STATE]
+    try:
+        path=app_state.camera.photo(request.match_info['name'], **camera_kwargs(request))
+    except FileNotFoundError:
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
+
+async def camera_write(request):
+    app_state = request.app[APP_STATE]
+    action=request.match_info['action']
+    methods={'start':app_state.camera.start,'stop':app_state.camera.stop,'snapshot':app_state.camera.snapshot,
+             'record/start':app_state.camera.record_start,'record/stop':app_state.camera.record_stop}
+    method=methods.get(action)
+    if method is None:raise web.HTTPNotFound()
+    args=(request['values'].get('label',''),) if action=='snapshot' else ()
+    value=await server.asyncio.to_thread(method,*args,**(camera_kwargs(request) if action=='snapshot' else {}))
+    app_state.event('camera/'+action,request['client'],request['values'])
+    # Recording responses remain exactly as returned by the station tool.
+    return web.json_response(value,headers={'Cache-Control':'no-store'})
+
+async def camera_record_state(request):
+    app_state = request.app[APP_STATE]
+    return web.json_response(await server.asyncio.to_thread(app_state.camera.record_state),headers={'Cache-Control':'no-store'})
