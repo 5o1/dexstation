@@ -102,6 +102,7 @@
     "dexstation.server.handlers.recording": "server",
     "dexstation.server.handlers.session": "server",
     "dexstation.server.handlers.state": "server",
+    "dexstation.server.handlers.tasks": "server",
     "dexstation.server.handlers.video": "server",
     "dexstation.task_plugins": "tasks",
     "dexstation.task_plugins.empty": "tasks",

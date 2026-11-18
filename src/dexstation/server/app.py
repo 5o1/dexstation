@@ -417,7 +417,7 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=False, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks
     from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSMsgType
     from dexstation.runtime.provenance import code_provenance
     from dexstation.inputs.linkerta_reader import CanPreflightError
@@ -605,36 +605,6 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
             snapshot_defaults=dict(delay_s=app_state.snapshots.default_delay,width=app_state.snapshots.width,height=app_state.snapshots.height,max_bytes=app_state.snapshots.max_bytes),
             estop_hint=app_state.services.estop_hint, **discovery))
 
-    async def task_cells(request):
-        from dexstation.profiles.compose import load_task
-        task=load_task(request.match_info['task_id'])
-        cells=json.loads(json.dumps(task['cells']))
-        panes=task_panes(task,app_state.pane_weights)
-        for cell in [*cells,*panes]:
-            for key in ('module','css'):
-                if key in cell:
-                    cell[key]='/tasks/'+task['id']+'/'+cell[key]
-        return web.json_response(dict(cells=cells,panes=panes,actions=task['actions']))
-
-    async def task_web(request):
-        from dexstation.profiles.compose import load_task
-        try:task=load_task(request.match_info['task_id'])
-        except ValueError:raise web.HTTPNotFound()
-        base=task_web_directory(task['id']).resolve()
-        path=(base/request.match_info['file']).resolve()
-        if not path.is_relative_to(base) or not path.is_file():raise web.HTTPNotFound()
-        return web.FileResponse(path)
-
-    async def task_action(request):
-        app_state.running()
-        values=request['values']
-        if not isinstance(values.get('action'),str) or not isinstance(values.get('params',{}),dict):
-            raise ApiError(400,'invalid_request','Task action needs an action string and params object.')
-        reply=await app_state.manager.command(dict(action='task-action',name=values['action'],params=values.get('params',{}),client=request['client']))
-        app_state.event('task/action',request['client'],values)
-        if reply.get('error_code')=='recording_active':
-            return web.json_response(reply,status=409)
-        return web.json_response(reply)
 
     async def status(request):
         return web.json_response(app_state.snapshot())
@@ -729,9 +699,9 @@ def make_app(manager=None, *, enable_remote_control=False, video_handler=None, a
     app.router.add_post(API_PREFIX + '/can/bring-up',session.can_bring_up)
     app.router.add_get('/camera-panel.mjs',capture.camera_module)
     app.router.add_get('/task-cells.mjs',lambda request:web.FileResponse(app_state.root/'task-cells.mjs'))
-    app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',task_cells)
-    app.router.add_get('/tasks/{task_id}/web/{file:.+}',task_web)
-    app.router.add_post(API_PREFIX + '/task/action',task_action)
+    app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',tasks.task_cells)
+    app.router.add_get('/tasks/{task_id}/web/{file:.+}',tasks.task_web)
+    app.router.add_post(API_PREFIX + '/task/action',tasks.task_action)
     app.router.add_post(API_PREFIX + '/glove-recording',capture.glove_recording_start)
     app.router.add_post(API_PREFIX + '/glove-recording/cancel',capture.glove_recording_cancel)
     app.router.add_post(API_PREFIX + '/snapshot',capture.scene_snapshot_start)
