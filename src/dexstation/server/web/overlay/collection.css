@@ -103,7 +103,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 .session-actions{display:inline-flex;align-items:center;gap:4px;flex:none}
 .session-row label{color:var(--muted);font-size:13px}
 .session-row select{width:100px;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-size:14px}
-#task{width:150px}#duration{width:60px}
+#task{width:150px}#retarget{width:auto;max-width:240px}#duration{width:60px}
 #sessionStatus{display:inline-flex;align-items:center;min-height:28px;padding:2px 8px;border:1px solid #60656b;border-radius:3px;background:#34383d;color:#e1e3e6;font-size:18px;line-height:24px;white-space:nowrap}
 #sessionStatus[data-state=running]{background:#173d29;border-color:var(--ok);color:#7cf2b0}
 #sessionStatus[data-state=starting],#sessionStatus[data-state=stopping]{background:#4a3610;border-color:var(--wait);color:#ffcd62}
