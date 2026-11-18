@@ -75,14 +75,10 @@ def load_control_limits(scene):
     if not path.is_file():
         return None, dict(enabled=False, reason='limits configuration missing; pending WP5')
     config = json.loads(path.read_text())
-    def incomplete(value):
-        if isinstance(value, dict):
-            return any(incomplete(v) for v in value.values())
-        if isinstance(value, list):
-            return any(incomplete(v) for v in value)
-        return value is None
-    if incomplete(config) or not any(config.get(k, {}).get('enabled', False) for k in ('spatial', 'angular')):
-        return None, dict(enabled=False, reason='limits parameters are null or disabled; pending WP5')
+    # load_limits validates the file against limits.schema.json; documented nulls (for
+    # example joint.ik_branch: no IK-branch constraint) are valid values, not missing ones.
+    if not any(config.get(k, {}).get('enabled', False) for k in ('spatial', 'angular')):
+        return None, dict(enabled=False, reason='spatial and angular limits are both disabled in the configuration')
     from dexstation.control.workspace_limits import load_limits
     return load_limits(path, scene.spec).with_task_keep_out(scene.task['keep_out']), dict(enabled=True, reason=None)
 

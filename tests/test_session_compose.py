@@ -202,11 +202,27 @@ def test_module_cells_have_no_default_payload_and_empty_has_no_plugin_import(mon
     assert value['channels']==value['actions']==value['cell_state']=={}
 
 
-def test_null_limits_are_disabled_without_altering_targets(tmp_path):
+def test_invalid_limits_fail_loudly_instead_of_disabling_safety(tmp_path):
     scene=scene_for()
     path=tmp_path/'limits.json';path.write_text(json.dumps({'spatial':{'enabled':True,'margin_m':None}}))
-    limits,status=controller.load_control_limits(replace(scene,limits_path=path))
-    assert limits is None and status['enabled'] is False and 'null' in status['reason']
+    with pytest.raises(ValueError):
+        controller.load_control_limits(replace(scene,limits_path=path))
+
+
+def test_shipped_limits_enable_safety_despite_documented_nulls(monkeypatch):
+    # joint.ik_branch is null by design (no IK-branch constraint); it must not disable the limits.
+    import dexstation.control.workspace_limits as workspace_limits
+    loaded=[]
+    class Stub:
+        def with_task_keep_out(self,keep_out):return self
+    def fake_load(path,spec,**kw):
+        from dexstation.profiles.compose import _schema
+        _schema(json.loads(path.read_text()),'limits');loaded.append(path);return Stub()
+    monkeypatch.setattr(workspace_limits,'load_limits',fake_load)  # skip the heavy distance-field build
+    scene=scene_for()
+    assert json.loads(scene.limits_path.read_text())['joint']['ik_branch'] is None
+    limits,status=controller.load_control_limits(scene)
+    assert loaded==[scene.limits_path] and isinstance(limits,Stub) and status==dict(enabled=True,reason=None)
 
 
 def test_debug_variants_and_seed_validation(tmp_path):
