@@ -1,5 +1,7 @@
 # Changelog
 
+- Add Chinese glove-recording prompts (`collection.glove_prompt_language: zh`); speech picks a voice matching the prompt language.
+
 - Remove the Remote switch from the collection page; remote writes are enabled by default (`--disable-remote-control` restores page-only writes).
 - Receive LinkerTA arm commands on ROS 2 Humble (no MessageInfo) with a per-message publisher check, and select the first replay file when the server has no default.
 

@@ -144,7 +144,7 @@ function createGloveAudio(host){
  function speak(text,alreadyCued=false){
   if(!enabled||!activated)return;
   try{
-   const synth=host.speechSynthesis,voice=synth?.getVoices().find(v=>/^en[-_]/i.test(v.lang));
+   const synth=host.speechSynthesis,language=/[\u3400-\u9fff]/.test(text)?/^zh[-_]/i:/^en[-_]/i,voice=synth?.getVoices().find(v=>language.test(v.lang));
    if(!voice||!host.SpeechSynthesisUtterance){if(!alreadyCued)beep();return;}
    synth.cancel();const utterance=new host.SpeechSynthesisUtterance(text);utterance.lang=voice.lang;utterance.voice=voice;
    utterance.onerror=()=>{if(!alreadyCued)beep();};synth.speak(utterance);
@@ -156,8 +156,8 @@ function createGloveAudio(host){
    const key=cue?`${g.id}:${cue}`:null;if(!key||key===lastCue)return;
    lastCue=key;if(!enabled)return;
    if(g.phase==='countdown')beep();
-   else if(g.phase==='recording'){if(g.step===1)beep(true);speak((g.prompt||'').split(':')[0],g.step===1);}
-   else speak('Done');
+   else if(g.phase==='recording'){if(g.step===1)beep(true);speak((g.prompt||'').split(/[:：]/)[0],g.step===1);}
+   else speak(g.language==='zh'?'完成':'Done');
   }};
 }
 const gloveAudio=createGloveAudio(window);$('gloveSound').checked=gloveAudio.enabled;
@@ -187,7 +187,7 @@ new MutationObserver(placeGloveGuide).observe($('statusTile'),{attributes:true,a
 function showGloveRecording(state={}){
  const g=state.glove_recording||{phase:'idle'},busy=['countdown','recording'].includes(g.phase),terminal=['completed','failed','cancelled'].includes(g.phase);
  gloveAudio.update(g);
- const hand=g.hand==='left'?'Left hand':'Right hand',selected=$('gloveHand').value;
+ const zh=g.language==='zh',hand=g.hand==='left'?(zh?'左手':'Left hand'):(zh?'右手':'Right hand'),selected=$('gloveHand').value;
  $('gloveStart').disabled=busy||state.session_state!=='running'||state.source!=='ros2'||state.glove_health?.[selected]?.state!=='ready';
  $('gloveCancel').hidden=!busy;$('gloveHand').disabled=$('gloveLabel').disabled=busy;
  const key=terminal?`${g.id}:${g.phase}`:null;
@@ -196,10 +196,10 @@ function showGloveRecording(state={}){
  $('gloveGuide').hidden=!visible;$('videoWorkspace').classList.toggle('glove-guiding',visible);
  if(!visible)return;
  $('gloveGuide').dataset.phase=g.phase;
- $('glovePrompt').textContent=g.phase==='countdown'?`${hand} · starts in ${Math.ceil(g.remaining_s||0)} s`:g.phase==='recording'?g.prompt:g.phase==='completed'?'Done':g.phase==='cancelled'?'Cancelled':g.error||'Recording failed';
+ $('glovePrompt').textContent=g.phase==='countdown'?(zh?`${hand} · ${Math.ceil(g.remaining_s||0)} 秒后开始`:`${hand} · starts in ${Math.ceil(g.remaining_s||0)} s`):g.phase==='recording'?g.prompt:g.phase==='completed'?(zh?'完成':'Done'):g.phase==='cancelled'?(zh?'已取消':'Cancelled'):g.error||(zh?'录制失败':'Recording failed');
  $('gloveSeconds').textContent=busy?Math.ceil(g.remaining_s||0):'';
- $('gloveProgress').textContent=g.phase==='recording'?`${g.step} / ${g.total_steps}`:terminal?`${g.count??0} messages`:'';
- $('gloveNext').textContent=busy?(g.next_prompt?`Next · ${g.next_prompt}`:''):g.output_dir?.split('/').pop()||'';
+ $('gloveProgress').textContent=g.phase==='recording'?`${g.step} / ${g.total_steps}`:terminal?(zh?`${g.count??0} 条消息`:`${g.count??0} messages`):'';
+ $('gloveNext').textContent=busy?(g.next_prompt?`${zh?'下一步':'Next'} · ${g.next_prompt}`:''):g.output_dir?.split('/').pop()||'';
  placeGloveGuide();
 }
 let snapshotSignature='';
