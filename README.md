@@ -18,7 +18,7 @@ The `sim` extra pins SAPIEN `3.0.3+concon.physx5.6.1.a3` to the custom wheel in 
 
 **LinkerTA + Manus input:** the public input example uses `manus_anatomical` and the maintained G20 reference models. Independently install compatible ROS2 `rclpy`, `sensor_msgs`, and `manus_ros2_msgs` packages. See the [input tutorial](docs/user/anatomical-retarget.md) and [file-level provenance](src/dexstation/inputs/linkerta_assets/PROVENANCE.md). Hardware input startup requires explicit authorization; tests use constructed messages.
 
-**Simulated AR5 0.8 + G20 bench:** select workbench `ar5_08_g20_bench_bimanual` with task `empty`, `tabletop_cube_grasp`, or `xbox_gamepad_v3_3`. Reference calibration, poses, gains, and limits ship unchanged and require validation for your setup. External vendor assets are downloaded by users, not redistributed:
+**Simulated AR5 0.8 + G20 bench:** select workbench `ar5_08_g20_bench_bimanual` with task `empty`, `tabletop_cube_grasp`, or `xbox_gamepad_v3_4`. Reference calibration, poses, gains, and limits ship unchanged and require validation for your setup. External vendor assets are downloaded by users, not redistributed:
 
 ```bash
 export DEXSTATION_WORKSPACE="$PWD/workspace"

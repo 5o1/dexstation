@@ -1,5 +1,5 @@
 {
-  "name": "station-v3_3-fixture",
+  "name": "station-v3_4-fixture",
   "color_space": "linear_rgb",
   "materials": [
     {
@@ -208,26 +208,26 @@
       "source": "2026-10-23 ego calibration image position_mid, median of green-screen ROIs [380,20,700,200] and [260,250,560,380], sRGB->linear; camera auto white balance, not neutralised like the photo-0 entries"
     },
     {
-      "name": "v33_base_acrylic",
+      "name": "v34_base_aluminum",
       "match": {
         "link_glob": [
-          "v3_visual_base_acrylic"
+          "v3_visual_base_aluminum"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.7912979403326302,
-        0.8962693533742664,
-        0.9215818562772946,
-        0.24
+        0.5209955732043543,
+        0.5583403896342679,
+        0.5972017883637634,
+        1.0
       ],
-      "metallic": 0.0,
-      "roughness": 0.075,
+      "metallic": 0.8,
+      "roughness": 0.32,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_column_lower",
+      "name": "v34_column_lower",
       "match": {
         "link_glob": [
           "v3_visual_column_lower"
@@ -243,10 +243,10 @@
       "metallic": 0.0,
       "roughness": 0.38,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_column_sleeve",
+      "name": "v34_column_sleeve",
       "match": {
         "link_glob": [
           "v3_visual_column_sleeve"
@@ -265,7 +265,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_cradle_lower_jaw",
+      "name": "v34_cradle_lower_jaw",
       "match": {
         "link_glob": [
           "v3_visual_cradle_lower_jaw"
@@ -284,7 +284,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_guide_rod_1",
+      "name": "v34_guide_rod_1",
       "match": {
         "link_glob": [
           "v3_visual_guide_rod_1"
@@ -303,7 +303,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_guide_rod_2",
+      "name": "v34_guide_rod_2",
       "match": {
         "link_glob": [
           "v3_visual_guide_rod_2"
@@ -322,7 +322,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M6_height_bolt",
+      "name": "v34_hardware_M6_height_bolt",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M6_height_bolt"
@@ -341,7 +341,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M6_locknut",
+      "name": "v34_hardware_M6_locknut",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M6_locknut"
@@ -360,7 +360,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M6_washer_-1",
+      "name": "v34_hardware_M6_washer_-1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M6_washer_-1"
@@ -379,7 +379,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M6_washer_1",
+      "name": "v34_hardware_M6_washer_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M6_washer_1"
@@ -398,7 +398,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M8_axis_bolt",
+      "name": "v34_hardware_M8_axis_bolt",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M8_axis_bolt"
@@ -417,7 +417,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M8_hub_washer",
+      "name": "v34_hardware_M8_hub_washer",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M8_hub_washer"
@@ -436,7 +436,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M8_sliding_sleeve",
+      "name": "v34_hardware_M8_sliding_sleeve",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M8_sliding_sleeve"
@@ -455,7 +455,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M8_star_knob_envelope",
+      "name": "v34_hardware_M8_star_knob_envelope",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M8_star_knob_envelope"
@@ -474,7 +474,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M8_washer_1",
+      "name": "v34_hardware_M8_washer_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M8_washer_1"
@@ -493,7 +493,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_M8_washer_2",
+      "name": "v34_hardware_M8_washer_2",
       "match": {
         "link_glob": [
           "v3_visual_hardware_M8_washer_2"
@@ -512,7 +512,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_M5_0",
+      "name": "v34_hardware_base_M5_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_M5_0"
@@ -520,7 +520,7 @@
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -528,10 +528,10 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_M5_1",
+      "name": "v34_hardware_base_M5_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_M5_1"
@@ -539,7 +539,7 @@
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -547,10 +547,10 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_M5_2",
+      "name": "v34_hardware_base_M5_2",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_M5_2"
@@ -558,7 +558,7 @@
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -566,10 +566,10 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_M5_3",
+      "name": "v34_hardware_base_M5_3",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_M5_3"
@@ -577,7 +577,7 @@
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -585,18 +585,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_bottom_washer_0",
+      "name": "v34_hardware_base_insert_0",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_bottom_washer_0"
+          "v3_visual_hardware_base_insert_0"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -604,18 +604,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_bottom_washer_1",
+      "name": "v34_hardware_base_insert_1",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_bottom_washer_1"
+          "v3_visual_hardware_base_insert_1"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -623,18 +623,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_bottom_washer_2",
+      "name": "v34_hardware_base_insert_2",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_bottom_washer_2"
+          "v3_visual_hardware_base_insert_2"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -642,18 +642,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_bottom_washer_3",
+      "name": "v34_hardware_base_insert_3",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_bottom_washer_3"
+          "v3_visual_hardware_base_insert_3"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -661,18 +661,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_nut_0",
+      "name": "v34_hardware_base_insert_4",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_nut_0"
+          "v3_visual_hardware_base_insert_4"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -680,18 +680,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_nut_1",
+      "name": "v34_hardware_base_insert_5",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_nut_1"
+          "v3_visual_hardware_base_insert_5"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -699,18 +699,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_nut_2",
+      "name": "v34_hardware_base_insert_6",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_nut_2"
+          "v3_visual_hardware_base_insert_6"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -718,18 +718,18 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_nut_3",
+      "name": "v34_hardware_base_insert_7",
       "match": {
         "link_glob": [
-          "v3_visual_hardware_base_nut_3"
+          "v3_visual_hardware_base_insert_7"
         ],
         "mesh_glob": []
       },
       "base_color": [
-        0.40197777983219574,
+        0.4019777798321958,
         0.45078578283822346,
         0.5028864580325687,
         1.0
@@ -737,10 +737,10 @@
       "metallic": 0.72,
       "roughness": 0.25,
       "status": "design",
-      "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
     },
     {
-      "name": "v33_hardware_base_top_washer_0_0",
+      "name": "v34_hardware_base_top_washer_0_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_0_0"
@@ -759,7 +759,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_0_1",
+      "name": "v34_hardware_base_top_washer_0_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_0_1"
@@ -778,7 +778,26 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_1_0",
+      "name": "v34_hardware_base_top_washer_0_2",
+      "match": {
+        "link_glob": [
+          "v3_visual_hardware_base_top_washer_0_2"
+        ],
+        "mesh_glob": []
+      },
+      "base_color": [
+        0.4019777798321958,
+        0.45078578283822346,
+        0.5028864580325687,
+        1.0
+      ],
+      "metallic": 0.72,
+      "roughness": 0.25,
+      "status": "design",
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
+    },
+    {
+      "name": "v34_hardware_base_top_washer_1_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_1_0"
@@ -797,7 +816,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_1_1",
+      "name": "v34_hardware_base_top_washer_1_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_1_1"
@@ -816,7 +835,26 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_2_0",
+      "name": "v34_hardware_base_top_washer_1_2",
+      "match": {
+        "link_glob": [
+          "v3_visual_hardware_base_top_washer_1_2"
+        ],
+        "mesh_glob": []
+      },
+      "base_color": [
+        0.4019777798321958,
+        0.45078578283822346,
+        0.5028864580325687,
+        1.0
+      ],
+      "metallic": 0.72,
+      "roughness": 0.25,
+      "status": "design",
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
+    },
+    {
+      "name": "v34_hardware_base_top_washer_2_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_2_0"
@@ -835,7 +873,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_2_1",
+      "name": "v34_hardware_base_top_washer_2_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_2_1"
@@ -854,7 +892,26 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_3_0",
+      "name": "v34_hardware_base_top_washer_2_2",
+      "match": {
+        "link_glob": [
+          "v3_visual_hardware_base_top_washer_2_2"
+        ],
+        "mesh_glob": []
+      },
+      "base_color": [
+        0.4019777798321958,
+        0.45078578283822346,
+        0.5028864580325687,
+        1.0
+      ],
+      "metallic": 0.72,
+      "roughness": 0.25,
+      "status": "design",
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
+    },
+    {
+      "name": "v34_hardware_base_top_washer_3_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_3_0"
@@ -873,7 +930,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_base_top_washer_3_1",
+      "name": "v34_hardware_base_top_washer_3_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_base_top_washer_3_1"
@@ -892,7 +949,26 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_compression_spring_1",
+      "name": "v34_hardware_base_top_washer_3_2",
+      "match": {
+        "link_glob": [
+          "v3_visual_hardware_base_top_washer_3_2"
+        ],
+        "mesh_glob": []
+      },
+      "base_color": [
+        0.4019777798321958,
+        0.45078578283822346,
+        0.5028864580325687,
+        1.0
+      ],
+      "metallic": 0.72,
+      "roughness": 0.25,
+      "status": "design",
+      "source": "v3.4.0 colors.json; aluminum uses presentation_materials.aluminum; printed/steel retain existing roughness and metallic conventions"
+    },
+    {
+      "name": "v34_hardware_compression_spring_1",
       "match": {
         "link_glob": [
           "v3_visual_hardware_compression_spring_1"
@@ -911,7 +987,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_compression_spring_2",
+      "name": "v34_hardware_compression_spring_2",
       "match": {
         "link_glob": [
           "v3_visual_hardware_compression_spring_2"
@@ -930,7 +1006,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_fixed_ring_M3_0",
+      "name": "v34_hardware_fixed_ring_M3_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_fixed_ring_M3_0"
@@ -949,7 +1025,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_fixed_ring_M3_120",
+      "name": "v34_hardware_fixed_ring_M3_120",
       "match": {
         "link_glob": [
           "v3_visual_hardware_fixed_ring_M3_120"
@@ -968,7 +1044,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_fixed_ring_M3_240",
+      "name": "v34_hardware_fixed_ring_M3_240",
       "match": {
         "link_glob": [
           "v3_visual_hardware_fixed_ring_M3_240"
@@ -987,7 +1063,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_fixed_ring_nut_0",
+      "name": "v34_hardware_fixed_ring_nut_0",
       "match": {
         "link_glob": [
           "v3_visual_hardware_fixed_ring_nut_0"
@@ -1006,7 +1082,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_fixed_ring_nut_120",
+      "name": "v34_hardware_fixed_ring_nut_120",
       "match": {
         "link_glob": [
           "v3_visual_hardware_fixed_ring_nut_120"
@@ -1025,7 +1101,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_fixed_ring_nut_240",
+      "name": "v34_hardware_fixed_ring_nut_240",
       "match": {
         "link_glob": [
           "v3_visual_hardware_fixed_ring_nut_240"
@@ -1044,7 +1120,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_moving_ring_M3_180",
+      "name": "v34_hardware_moving_ring_M3_180",
       "match": {
         "link_glob": [
           "v3_visual_hardware_moving_ring_M3_180"
@@ -1063,7 +1139,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_moving_ring_M3_300",
+      "name": "v34_hardware_moving_ring_M3_300",
       "match": {
         "link_glob": [
           "v3_visual_hardware_moving_ring_M3_300"
@@ -1082,7 +1158,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_moving_ring_M3_60",
+      "name": "v34_hardware_moving_ring_M3_60",
       "match": {
         "link_glob": [
           "v3_visual_hardware_moving_ring_M3_60"
@@ -1101,7 +1177,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_moving_ring_nut_180",
+      "name": "v34_hardware_moving_ring_nut_180",
       "match": {
         "link_glob": [
           "v3_visual_hardware_moving_ring_nut_180"
@@ -1120,7 +1196,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_moving_ring_nut_300",
+      "name": "v34_hardware_moving_ring_nut_300",
       "match": {
         "link_glob": [
           "v3_visual_hardware_moving_ring_nut_300"
@@ -1139,7 +1215,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hardware_moving_ring_nut_60",
+      "name": "v34_hardware_moving_ring_nut_60",
       "match": {
         "link_glob": [
           "v3_visual_hardware_moving_ring_nut_60"
@@ -1158,7 +1234,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hirth_fixed",
+      "name": "v34_hirth_fixed",
       "match": {
         "link_glob": [
           "v3_visual_hirth_fixed"
@@ -1177,7 +1253,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_hirth_moving",
+      "name": "v34_hirth_moving",
       "match": {
         "link_glob": [
           "v3_visual_hirth_moving"
@@ -1196,7 +1272,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_pad_back",
+      "name": "v34_pad_back",
       "match": {
         "link_glob": [
           "v3_visual_pad_back"
@@ -1215,7 +1291,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_pad_lower_jaw",
+      "name": "v34_pad_lower_jaw",
       "match": {
         "link_glob": [
           "v3_visual_pad_lower_jaw"
@@ -1234,7 +1310,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_pad_upper_jaw",
+      "name": "v34_pad_upper_jaw",
       "match": {
         "link_glob": [
           "v3_visual_pad_upper_jaw"
@@ -1253,7 +1329,7 @@
       "source": "config/colors.json; scripts/render_scene.py roughness; acrylic uses clear color/roughness and alpha .24 (technical transparency .76); raster alpha approximation, no refractive transmission"
     },
     {
-      "name": "v33_slider_upper_jaw",
+      "name": "v34_slider_upper_jaw",
       "match": {
         "link_glob": [
           "v3_visual_slider_upper_jaw"

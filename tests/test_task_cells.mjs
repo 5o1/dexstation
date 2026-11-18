@@ -105,9 +105,9 @@ const pluginPanes=[
  {id:'autopilot',title:'Autopilot',module:'autopilot-status.mjs',visible_when:{source:'ik_autopilot'}},
 ];
 const actualModules={};
-for(const name of ['gamepad-overlay.mjs','autopilot-status.mjs'])actualModules[name]=await import(`../src/dexstation/task_plugins/xbox_gamepad_v3_3/web/${name}`);
+for(const name of ['gamepad-overlay.mjs','autopilot-status.mjs'])actualModules[name]=await import(`../src/dexstation/task_plugins/xbox_gamepad_v3_4/web/${name}`);
 const actual=taskCells(pluginRoot,{config:taskConfig,grid,sessionControls,request:async()=>({cells:[],panes:pluginPanes}),importModule:async name=>actualModules[name]});
-const pluginState={source:'ik_autopilot',autopilot:{set:'Fixture',success:3},task:{id:'xbox_gamepad_v3_3',channels:{gamepad_signal:Array(32).fill(0),gamepad_mask:Array(32).fill(true)}}};
+const pluginState={source:'ik_autopilot',autopilot:{set:'Fixture',success:3},task:{id:'xbox_gamepad_v3_4',channels:{gamepad_signal:Array(32).fill(0),gamepad_mask:Array(32).fill(true)}}};
 await actual.update(pluginState);
 assert.equal(sessionControls.children.length,1);
 assert.equal(pluginRoot.children.length,0,'Gamepad task has no below-grid cells');

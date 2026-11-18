@@ -45,7 +45,7 @@ def load_example(name):
 
 
 EXAMPLE_SCHEMAS = {
-    'empty': 'task', 'xbox_gamepad_v3_3': 'task', 'tabletop_cube_grasp': 'task',
+    'empty': 'task', 'xbox_gamepad_v3_4': 'task', 'tabletop_cube_grasp': 'task',
     'articulated_hinge': 'task',
     'ar5_08_g20_bench_bimanual': 'workbench', 'limits': 'limits', 'takeover': 'takeover',
     'calibration_teleop': 'calibration', 'calibration_real_robot': 'calibration',
@@ -247,7 +247,7 @@ def test_http_coverage_and_reviewer_cell_state_ruling():
     examples = [load_example(name) for name in EXAMPLE_SCHEMAS if name.startswith('http_')]
     assert {(e['request']['method'], e['request']['path']) for e in examples} == {
         ('GET', '/api/v1/config'), ('GET', '/api/v1/tasks/tabletop_cube_grasp/cells'),
-        ('GET', '/tasks/xbox_gamepad_v3_3/web/gamepad-overlay.mjs'),
+        ('GET', '/tasks/xbox_gamepad_v3_4/web/gamepad-overlay.mjs'),
         ('POST', '/api/v1/session/start'), ('POST', '/api/v1/task/action'),
         ('GET', '/api/v1/status'), ('GET', '/api/v1/episodes'),
     }
@@ -282,7 +282,7 @@ def test_task_cannot_define_cameras(name):
     lambda t: t['objects'][0].update(release='legacy-root-field'),
 ])
 def test_reviewer_task_contract_rejects_invalid_state_or_collision(mutate):
-    data = load_example('xbox_gamepad_v3_3')
+    data = load_example('xbox_gamepad_v3_4')
     mutate(data)
     with pytest.raises(ContractValidationError):
         validate_instance(data, load_schema('task'))

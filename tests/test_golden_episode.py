@@ -37,7 +37,7 @@ def episode_layout(path):
     return dict(files=files, keys=keys)
 
 
-@pytest.mark.parametrize('task', ['empty', 'xbox_gamepad_v3_3'])
+@pytest.mark.parametrize('task', ['empty', 'xbox_gamepad_v3_4'])
 def test_episode_layout(task, tmp_path, monkeypatch):
     scene = golden_scene(ROOT / f'src/dexstation/task_plugins/{task}/data/task.json', tmp_path, monkeypatch)
     # Fingertip mesh extraction is the only asset-dependent Session operation.

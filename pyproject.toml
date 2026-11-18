@@ -38,7 +38,7 @@ include = ["dexstation", "dexstation.*"]
 "dexstation.examples.ar5_g20" = ["data/*", "data/calibration/*", "data/sources/*", "appearance/*", "motion_assets/*", "motion_assets/vendor/*"]
 "dexstation.task_plugins.empty" = ["data/*"]
 "dexstation.task_plugins.tabletop_cube_grasp" = ["data/*"]
-"dexstation.task_plugins.xbox_gamepad_v3_3" = ["data/*", "data/autopilot/*", "assets/*", "web/*", "web/fonts/*"]
+"dexstation.task_plugins.xbox_gamepad_v3_4" = ["data/*", "data/autopilot/*", "assets/*", "web/*", "web/fonts/*"]
 
 [tool.pytest.ini_options]
 addopts = "-ra"

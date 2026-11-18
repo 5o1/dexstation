@@ -1,5 +1,5 @@
 """Offline evaluation hook declared by task.json."""
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_eval import evaluate_episode
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import evaluate_episode
 
 API_VERSION = 1
 

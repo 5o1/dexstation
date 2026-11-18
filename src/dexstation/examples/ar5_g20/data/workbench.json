@@ -24,7 +24,7 @@
       "base_scene": {
         "name": "sources/base_scene.json",
         "variant": "composition-input",
-        "sha256": "c5d24d987bce98e2450d5f309c95fd3061b02af01c7a17238dd65c7ed98e6c89"
+        "sha256": "accf70608171819e8c0cab04dff4fd79900e719cecad685a12812d78411d4120"
       },
       "external_resources": {
         "name": "sources/external_resources.json",
@@ -32,7 +32,7 @@
         "sha256": "0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67"
       }
     },
-    "sha256": "900696532058d08b11278e0d5acde37d41786f2c3df719203811ccc191a1e783"
+    "sha256": "57d149d37bad3c4e3e4827a209d944ca17b3df56de531e08e89821d01f2258d4"
   },
   "world_frame": "world",
   "geometry": {
@@ -1185,5 +1185,5 @@
     "impedance": null
   },
   "estop_script_key": "station.estop_script",
-  "appearance": "configs/appearance/station_v3_3_fixture.json"
+  "appearance": "configs/appearance/station_v3_4_fixture.json"
 }

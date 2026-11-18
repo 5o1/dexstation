@@ -32,7 +32,7 @@ def test_gamepad_registry_source_drives_controller_on_simulation_clock(simulated
     This checks integration and scheduling, not IK accuracy or native dynamics.
     """
     from dexstation.runtime import controller
-    from dexstation.task_plugins.xbox_gamepad_v3_3 import autopilot_source as source
+    from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_source as source
     from dexstation.inputs.registry import get_source
     polls, batches = [], []
     monkeypatch.setattr(source, 'ArmModel', lambda spec, side: NS(
@@ -50,9 +50,9 @@ def test_gamepad_registry_source_drives_controller_on_simulation_clock(simulated
         batches.append(commands)
         return commands
     monkeypatch.setattr(source.IkAutopilotSource, 'poll', poll)
-    tasks = plugins.task_plugin('xbox_gamepad_v3_3').task_sets('ik_autopilot')[0]
+    tasks = plugins.task_plugin('xbox_gamepad_v3_4').task_sets('ik_autopilot')[0]
     options = controller.CollectionOptions('sapien', 'ik_autopilot', tmp_path/'run', .2,
-        task='xbox_gamepad_v3_3', autopilot_tasks=Path(tasks), rate_hz=30, motion_profile='legacy', record=True)
+        task='xbox_gamepad_v3_4', autopilot_tasks=Path(tasks), rate_hz=30, motion_profile='legacy', record=True)
     c = controller.CollectionController(options)
     assert c.run()['ticks'] == 6
     assert type(c.source) is source.IkAutopilotSource
@@ -64,8 +64,8 @@ def test_gamepad_registry_source_drives_controller_on_simulation_clock(simulated
     assert c.backend.commands == batches[-1]
     assert c.status()['autopilot'] == c.source.autopilot_status()
     episode = tmp_path/'run/episode-000000'
-    assert (episode/'task/xbox_gamepad_v3_3/meta.json').is_file()
-    summary, results, false_events = plugins.task_plugin('xbox_gamepad_v3_3').evaluate(episode, tasks_path=tasks)
+    assert (episode/'task/xbox_gamepad_v3_4/meta.json').is_file()
+    summary, results, false_events = plugins.task_plugin('xbox_gamepad_v3_4').evaluate(episode, tasks_path=tasks)
     assert results == false_events == []  # Short approach has no completed task to score.
     assert summary['tasks'] == 0
 
@@ -134,7 +134,7 @@ def test_empty_and_cube_run_without_importing_gamepad_plugin(tmp_path, task_id):
 import importlib.abc, sys
 class Block(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, *args):
-        if fullname.startswith(('dexstation.task_plugins.xbox_gamepad_v3_3', 'xbox_gamepad_physics')):
+        if fullname.startswith(('dexstation.task_plugins.xbox_gamepad_v3_4', 'xbox_gamepad_physics')):
             raise AssertionError('unexpected task import: ' + fullname)
 sys.meta_path.insert(0, Block())
 from pathlib import Path
@@ -159,7 +159,7 @@ from helpers import permissive_limits_builder
 with patch('dexstation.control.workspace_limits.WorkspaceLimits',permissive_limits_builder), patch('dexstation.runtime.controller.configure_runtime'), patch('dexstation.runtime.controller.create_backend',lambda *a,**k:FakeBackend()), patch('dexstation.recording.session.fingertip_offsets',lambda spec:{}):
     c=CollectionController(CollectionOptions('sapien','inert',root/'run',.1,rate_hz=30,task=sys.argv[2],motion_profile='legacy'))
     assert c.run()['ticks']==3
-assert not any(n.startswith(('dexstation.task_plugins.xbox_gamepad_v3_3','xbox_gamepad_physics')) for n in sys.modules)
+assert not any(n.startswith(('dexstation.task_plugins.xbox_gamepad_v3_4','xbox_gamepad_physics')) for n in sys.modules)
 '''
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run([sys.executable,'-c',code,str(tmp_path),task_id],env=dict(os.environ,PYTHONPATH=os.pathsep.join((str(root/'src'),str(root/'tests'),os.environ.get('PYTHONPATH','')))),text=True,capture_output=True)
@@ -167,10 +167,10 @@ assert not any(n.startswith(('dexstation.task_plugins.xbox_gamepad_v3_3','xbox_g
 
 
 def test_declared_modules_and_offline_evaluation_resolve_through_entry(monkeypatch):
-    entry = plugins.task_plugin('xbox_gamepad_v3_3')
-    provider = entry.resolve('dexstation.task_plugins.xbox_gamepad_v3_3.autopilot')
+    entry = plugins.task_plugin('xbox_gamepad_v3_4')
+    provider = entry.resolve('dexstation.task_plugins.xbox_gamepad_v3_4.autopilot')
     assert callable(provider.make_source)
-    module = entry.resolve('dexstation.task_plugins.xbox_gamepad_v3_3.evaluate')
+    module = entry.resolve('dexstation.task_plugins.xbox_gamepad_v3_4.evaluate')
     calls = []
     monkeypatch.setattr(module,'evaluate_episode',lambda episode,**kwargs:calls.append((episode,kwargs)) or ('summary',[],[]))
     assert entry.evaluate(Path('/fixture/episode'), tasks_path='/fixture/tasks.json') == ('summary',[],[])

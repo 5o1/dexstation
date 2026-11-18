@@ -49,7 +49,7 @@ def press_depth(control, kind, travel_m=0.):
 def control_states(side, controls=None):
     """Named coverage states: hover, full press, and for sticks every direction at ``STICK_COVERAGE`` tilt (dish
     drag), or with ``TILT_SIDE`` the side-wall push of every direction at rest and at full coverage tilt."""
-    from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik import load_asset
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import load_asset
     controls = controls or load_asset('xbox_one_s_controls.json')['controls']
     states = {}
     for control, finger in ASSIGNMENT[side].items():

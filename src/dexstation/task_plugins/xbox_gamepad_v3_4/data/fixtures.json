@@ -1,17 +1,17 @@
 [
   {
-    "name": "v3_proxy_base_acrylic",
+    "name": "v3_proxy_base_aluminum",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/base_acrylic.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/base_aluminum.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6534,
         0.6252000000000001,
-        0.77575,
+        0.77275,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -24,21 +24,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
-    "name": "v3_visual_base_acrylic",
+    "name": "v3_visual_base_aluminum",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/base_acrylic.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/base_aluminum.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6534,
         0.6252000000000001,
-        0.77575,
+        0.77275,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -51,21 +51,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_column_lower",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/column_lower.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/column_lower.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6883999999999999,
         0.6252000000000001,
-        0.81875,
+        0.81575,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -78,21 +78,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_column_lower",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/column_lower.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/column_lower.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6883999999999999,
         0.6252000000000001,
-        0.81875,
+        0.81575,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -105,14 +105,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_column_sleeve",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/column_sleeve.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/column_sleeve.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -132,14 +132,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_column_sleeve",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/column_sleeve.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/column_sleeve.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -159,14 +159,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_cradle_lower_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/cradle_lower_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/cradle_lower_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -186,14 +186,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_cradle_lower_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/cradle_lower_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/cradle_lower_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -213,14 +213,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_guide_rod_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/guide_rod_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/guide_rod_1.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -240,14 +240,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_guide_rod_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/guide_rod_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/guide_rod_1.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -267,14 +267,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_guide_rod_2",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/guide_rod_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/guide_rod_2.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -294,14 +294,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_guide_rod_2",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/guide_rod_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/guide_rod_2.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -321,14 +321,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M6_height_bolt",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M6_height_bolt.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M6_height_bolt.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -348,14 +348,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M6_locknut",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M6_locknut.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M6_locknut.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -375,14 +375,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M6_washer_-1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M6_washer_-1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M6_washer_-1.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -402,14 +402,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M6_washer_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M6_washer_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M6_washer_1.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -429,14 +429,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M8_axis_bolt",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_axis_bolt.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_axis_bolt.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -456,14 +456,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M8_hub_washer",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_hub_washer.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_hub_washer.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -483,14 +483,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M8_sliding_sleeve",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_sliding_sleeve.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_sliding_sleeve.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -510,14 +510,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_hardware_M8_star_knob_envelope",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_star_knob_envelope.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_star_knob_envelope.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -537,14 +537,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_hardware_M8_star_knob_envelope",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_star_knob_envelope.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_star_knob_envelope.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -564,14 +564,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M8_washer_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_washer_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_washer_1.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -591,14 +591,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_M8_washer_2",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_M8_washer_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_M8_washer_2.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -618,21 +618,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_M5_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_M5_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_M5_0.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.6602000000000001,
-        0.7837500000000001,
+        0.78125,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -645,21 +645,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_M5_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_M5_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_M5_1.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.6602000000000001,
-        0.7837500000000001,
+        0.78125,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -672,21 +672,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_M5_2",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_M5_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_M5_2.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.5902000000000001,
-        0.7837500000000001,
+        0.78125,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -699,21 +699,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_M5_3",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_M5_3.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_M5_3.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.5902000000000001,
-        0.7837500000000001,
+        0.78125,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -726,48 +726,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
-    "name": "v3_visual_hardware_base_bottom_washer_0",
+    "name": "v3_visual_hardware_base_insert_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_bottom_washer_0.stl"
-    },
-    "initial_pose": {
-      "frame": "world",
-      "pose": [
-        0.6723999999999999,
-        0.6602000000000001,
-        0.77625,
-        0.7071067811865475,
-        1.2610638064597776e-16,
-        -2.416823328363228e-17,
-        -0.7071067811865476
-      ]
-    },
-    "collision": {
-      "robots": false,
-      "environment": false,
-      "objects": false
-    },
-    "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
-  },
-  {
-    "name": "v3_visual_hardware_base_bottom_washer_1",
-    "type": "static",
-    "geometry": {
-      "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_bottom_washer_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_0.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.6602000000000001,
-        0.77625,
+        0.7736000000000001,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -780,21 +753,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
-    "name": "v3_visual_hardware_base_bottom_washer_2",
+    "name": "v3_visual_hardware_base_insert_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_bottom_washer_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_1.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
-        0.5902000000000001,
-        0.77625,
+        0.6602000000000001,
+        0.7736,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -807,21 +780,75 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
-    "name": "v3_visual_hardware_base_bottom_washer_3",
+    "name": "v3_visual_hardware_base_insert_2",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_bottom_washer_3.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_2.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.6404,
+        0.6602000000000001,
+        0.7736,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_insert_3",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_3.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.6083999999999999,
+        0.6602000000000001,
+        0.7736,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_insert_4",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_4.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.5902000000000001,
-        0.77625,
+        0.7736000000000001,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -834,75 +861,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
-    "name": "v3_visual_hardware_base_nut_0",
+    "name": "v3_visual_hardware_base_insert_5",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_nut_0.stl"
-    },
-    "initial_pose": {
-      "frame": "world",
-      "pose": [
-        0.6723999999999999,
-        0.6601999999999951,
-        0.7729,
-        0.7071067811865475,
-        1.2610638064597776e-16,
-        -2.416823328363228e-17,
-        -0.7071067811865476
-      ]
-    },
-    "collision": {
-      "robots": false,
-      "environment": false,
-      "objects": false
-    },
-    "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
-  },
-  {
-    "name": "v3_visual_hardware_base_nut_1",
-    "type": "static",
-    "geometry": {
-      "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_nut_1.stl"
-    },
-    "initial_pose": {
-      "frame": "world",
-      "pose": [
-        0.7043999999999999,
-        0.6601999999999951,
-        0.7729,
-        0.7071067811865475,
-        1.2610638064597776e-16,
-        -2.416823328363228e-17,
-        -0.7071067811865476
-      ]
-    },
-    "collision": {
-      "robots": false,
-      "environment": false,
-      "objects": false
-    },
-    "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
-  },
-  {
-    "name": "v3_visual_hardware_base_nut_2",
-    "type": "static",
-    "geometry": {
-      "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_nut_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_5.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.5902000000000001,
-        0.7729,
+        0.7736,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -915,21 +888,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
-    "name": "v3_visual_hardware_base_nut_3",
+    "name": "v3_visual_hardware_base_insert_6",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_nut_3.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_6.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
-        0.7043999999999999,
+        0.6403999999999999,
         0.5902000000000001,
-        0.7729,
+        0.7736,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -942,21 +915,48 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_insert_7",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_insert_7.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.6083999999999999,
+        0.5902000000000001,
+        0.7736,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_0_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_0_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_0_0.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.6602000000000001,
-        0.79225,
+        0.78625,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -969,21 +969,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_0_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_0_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_0_1.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.6602000000000001,
-        0.79325,
+        0.78725,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -996,21 +996,48 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_top_washer_0_2",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_0_2.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.6723999999999999,
+        0.6602000000000001,
+        0.78825,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_1_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_1_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_1_0.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.6602000000000001,
-        0.79225,
+        0.78625,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -1023,21 +1050,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_1_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_1_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_1_1.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.6602000000000001,
-        0.79325,
+        0.78725,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -1050,21 +1077,48 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_top_washer_1_2",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_1_2.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.7043999999999999,
+        0.6602000000000001,
+        0.78825,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_2_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_2_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_2_0.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.5902000000000001,
-        0.79225,
+        0.78625,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -1077,21 +1131,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_2_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_2_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_2_1.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.6723999999999999,
         0.5902000000000001,
-        0.79325,
+        0.78725,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -1104,21 +1158,48 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_top_washer_2_2",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_2_2.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.6723999999999999,
+        0.5902000000000001,
+        0.78825,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_3_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_3_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_3_0.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.5902000000000001,
-        0.79225,
+        0.78625,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -1131,21 +1212,21 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_base_top_washer_3_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_base_top_washer_3_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_3_1.stl"
     },
     "initial_pose": {
       "frame": "world",
       "pose": [
         0.7043999999999999,
         0.5902000000000001,
-        0.79325,
+        0.78725,
         0.7071067811865475,
         1.2610638064597776e-16,
         -2.416823328363228e-17,
@@ -1158,14 +1239,41 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
+  },
+  {
+    "name": "v3_visual_hardware_base_top_washer_3_2",
+    "type": "static",
+    "geometry": {
+      "fixture_type": "mesh",
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_base_top_washer_3_2.stl"
+    },
+    "initial_pose": {
+      "frame": "world",
+      "pose": [
+        0.7043999999999999,
+        0.5902000000000001,
+        0.78825,
+        0.7071067811865475,
+        1.2610638064597776e-16,
+        -2.416823328363228e-17,
+        -0.7071067811865476
+      ]
+    },
+    "collision": {
+      "robots": false,
+      "environment": false,
+      "objects": false
+    },
+    "status": "design",
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_compression_spring_1",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_compression_spring_1.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_compression_spring_1.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1185,14 +1293,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_compression_spring_2",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_compression_spring_2.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_compression_spring_2.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1212,14 +1320,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_fixed_ring_M3_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_fixed_ring_M3_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_fixed_ring_M3_0.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1239,14 +1347,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_fixed_ring_M3_120",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_fixed_ring_M3_120.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_fixed_ring_M3_120.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1266,14 +1374,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_fixed_ring_M3_240",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_fixed_ring_M3_240.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_fixed_ring_M3_240.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1293,14 +1401,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_fixed_ring_nut_0",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_fixed_ring_nut_0.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_fixed_ring_nut_0.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1320,14 +1428,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_fixed_ring_nut_120",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_fixed_ring_nut_120.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_fixed_ring_nut_120.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1347,14 +1455,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_fixed_ring_nut_240",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_fixed_ring_nut_240.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_fixed_ring_nut_240.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1374,14 +1482,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_moving_ring_M3_180",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_moving_ring_M3_180.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_moving_ring_M3_180.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1401,14 +1509,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_moving_ring_M3_300",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_moving_ring_M3_300.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_moving_ring_M3_300.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1428,14 +1536,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_moving_ring_M3_60",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_moving_ring_M3_60.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_moving_ring_M3_60.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1455,14 +1563,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_moving_ring_nut_180",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_moving_ring_nut_180.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_moving_ring_nut_180.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1482,14 +1590,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_moving_ring_nut_300",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_moving_ring_nut_300.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_moving_ring_nut_300.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1509,14 +1617,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_visual_hardware_moving_ring_nut_60",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hardware_moving_ring_nut_60.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hardware_moving_ring_nut_60.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1536,14 +1644,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_hirth_fixed",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hirth_fixed.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hirth_fixed.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1563,14 +1671,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_hirth_fixed",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hirth_fixed.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hirth_fixed.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1590,14 +1698,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_hirth_moving",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hirth_moving.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hirth_moving.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1617,14 +1725,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_hirth_moving",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/hirth_moving.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/hirth_moving.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1644,14 +1752,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_pad_back",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/pad_back.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/pad_back.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1671,14 +1779,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_pad_back",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/pad_back.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/pad_back.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1698,14 +1806,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_pad_lower_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/pad_lower_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/pad_lower_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1725,14 +1833,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_pad_lower_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/pad_lower_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/pad_lower_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1752,14 +1860,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_pad_upper_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/pad_upper_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/pad_upper_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1779,14 +1887,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_pad_upper_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/pad_upper_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/pad_upper_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1806,14 +1914,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   },
   {
     "name": "v3_proxy_slider_upper_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/slider_upper_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/slider_upper_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1833,14 +1941,14 @@
       "objects": false
     },
     "status": "design",
-    "source": "Exact v3.3.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
+    "source": "Exact v3.4.0 metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter"
   },
   {
     "name": "v3_visual_slider_upper_jaw",
     "type": "static",
     "geometry": {
       "fixture_type": "mesh",
-      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_3/meshes/slider_upper_jaw.stl"
+      "mesh": "workspace://assets/derived/gamepad_fixture_out_v3_4/meshes/slider_upper_jaw.stl"
     },
     "initial_pose": {
       "frame": "world",
@@ -1860,6 +1968,6 @@
       "objects": false
     },
     "status": "design",
-    "source": "v3.3.0 frozen visual reference; owner-edited slider preserved"
+    "source": "v3.4.0 frozen visual reference; owner-edited slider preserved"
   }
 ]

@@ -56,7 +56,7 @@ async def main(root):
         imports=(), versions={}, check=None)
     assert {'sapien', 'mujoco'} <= set(backend_names())
     assert source_names(api=True) == ('ros2', 'replay', 'udp', 'ik_autopilot')
-    assert {'empty', 'tabletop_cube_grasp', 'xbox_gamepad_v3_3'} <= {t['id'] for t in task_catalog()}
+    assert {'empty', 'tabletop_cube_grasp', 'xbox_gamepad_v3_4'} <= {t['id'] for t in task_catalog()}
     client = TestClient(TestServer(make_app(SessionManager(root/'api'), enable_remote_control=True)))
     async with client:
         page = await (await client.get('/')).text()

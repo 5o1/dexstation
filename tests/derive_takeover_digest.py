@@ -47,6 +47,11 @@ def derive_scene(expected):
     new_profile=json.loads((directory/'workbench.json').read_text())
     old_digest=old_profile['manifest']['sha256']
     current_digest=new_profile['manifest']['sha256']
+    if old_profile == new_profile:
+        # Goldens refreshed through DEXSTATION_UPDATE_GOLDEN already contain
+        # the current takeover and fixture reference digests.
+        assert profile_digest(new_profile,directory)==current_digest
+        return value
     expected_profile=copy.deepcopy(old_profile)
     expected_profile['manifest']['sha256']=current_digest
     assert expected_profile==new_profile, 'Only the manifest digest may change in the bench profile'

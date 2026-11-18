@@ -10,7 +10,7 @@ Copy `configs/site.example.json` to a local file and set `DEXSTATION_SITE_CONFIG
 dexstation-server --host 127.0.0.1 --port 8780
 ```
 
-Open the local URL, select the workbench `ar5_08_g20_bench_bimanual`, task `empty`, and an input. Start simulation, then record explicitly. The other included tasks are `tabletop_cube_grasp` and `xbox_gamepad_v3_3`. The gamepad task requires its separately downloaded release resources. Inputs include UDP, replay, ROS2, and task-owned sources. See [anatomical input](anatomical-retarget.md) for LinkerTA and Manus.
+Open the local URL, select the workbench `ar5_08_g20_bench_bimanual`, task `empty`, and an input. Start simulation, then record explicitly. The other included tasks are `tabletop_cube_grasp` and `xbox_gamepad_v3_4`. The gamepad task requires its separately downloaded release resources; see [fixture v3.4 assets and replay notes](../dev/gamepad-fixture.md). Inputs include UDP, replay, ROS2, and task-owned sources. See [anatomical input](anatomical-retarget.md) for LinkerTA and Manus.
 
 The compact session row keeps Task, Input, Retarget, Motion, and Backend beside the Start and Stop icons. Replay file appears when Input is replay. Start-only settings remain visible but disabled during a session; Retarget and the live Signal selector retain their existing availability rules. Signal selects Teleop or Real robot during a ROS2 session when supported by the service. The session length is not a page setting: sessions run until stopped, and scripted clients can still pass `duration_s` to `POST /api/v1/session/start`.
 

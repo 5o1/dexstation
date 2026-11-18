@@ -1,0 +1,44 @@
+{
+  "source": "Existing v3.3 placement; world_from_fixture retained at full precision from the original conversion placement.json. Proxy selection retained; base_acrylic becomes base_aluminum in v3.4.",
+  "world_from_fixture": [
+    [
+      -2.220446049250313e-16,
+      1.0,
+      -6.835808657661922e-17,
+      0.7183999999999999
+    ],
+    [
+      -1.0000000000000002,
+      -1.570092458683775e-16,
+      -1.5700924586837752e-16,
+      0.6252000000000001
+    ],
+    [
+      0.0,
+      1.9967346175427393e-16,
+      0.9999999999999999,
+      0.767
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "proxy_parts": [
+    "base_acrylic",
+    "column_lower",
+    "column_sleeve",
+    "cradle_lower_jaw",
+    "guide_rod_1",
+    "guide_rod_2",
+    "hardware_M8_star_knob_envelope",
+    "hirth_fixed",
+    "hirth_moving",
+    "pad_back",
+    "pad_lower_jaw",
+    "pad_upper_jaw",
+    "slider_upper_jaw"
+  ]
+}

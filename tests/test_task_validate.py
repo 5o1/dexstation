@@ -28,7 +28,7 @@ def write(profile):
     return root
 
 
-@pytest.mark.parametrize('name', ['empty', 'tabletop_cube_grasp', 'xbox_gamepad_v3_3'])
+@pytest.mark.parametrize('name', ['empty', 'tabletop_cube_grasp', 'xbox_gamepad_v3_4'])
 def test_builtins_validate(name):
     assert task.validate(name) == {'valid': True, 'errors': []}
     assert task.validate(task._BUILTINS / name / 'data') == {'valid': True, 'errors': []}
@@ -248,25 +248,25 @@ def test_workspace_symlink_escape_fails(profile, tmp_path):
 
 def test_gamepad_workspace_missing_and_present(tmp_path):
     # Materialize only inert files named by the declarations, not real meshes.
-    assert task.validate('xbox_gamepad_v3_3')['valid']
-    assert not task.validate('xbox_gamepad_v3_3', workspace=tmp_path)['valid']
-    fixtures = json.loads((task._BUILTINS / 'xbox_gamepad_v3_3/data/fixtures.json').read_text())
+    assert task.validate('xbox_gamepad_v3_4')['valid']
+    assert not task.validate('xbox_gamepad_v3_4', workspace=tmp_path)['valid']
+    fixtures = json.loads((task._BUILTINS / 'xbox_gamepad_v3_4/data/fixtures.json').read_text())
     for fixture in fixtures:
         mesh = fixture.get('geometry', {}).get('mesh', '')
         if mesh.startswith('workspace://assets/'):
             file = tmp_path / mesh.removeprefix('workspace://')
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text('inert asset fixture')
-    assert task.validate('xbox_gamepad_v3_3', workspace=tmp_path)['valid']
+    assert task.validate('xbox_gamepad_v3_4', workspace=tmp_path)['valid']
 
 
 def test_bundled_alias_table_is_read_without_execution(profile, tmp_path, monkeypatch):
     resolver = tmp_path / 'resolver.py'
     resolver.write_text("raise RuntimeError('resolver must not execute')\n_RESOURCE_PATHS = {'configs/demo/': 'examples/ar5_g20/appearance/'}\n")
     monkeypatch.setattr(task, '_RESOURCE_RESOLVER', resolver)
-    profile[1]['appearance'] = 'configs/demo/station_v3_3_fixture.json'
+    profile[1]['appearance'] = 'configs/demo/station_v3_4_fixture.json'
     assert task.validate(write(profile))['valid']
-    profile[1]['appearance'] = 'configs/unknown/station_v3_3_fixture.json'
+    profile[1]['appearance'] = 'configs/unknown/station_v3_4_fixture.json'
     assert 'unknown bundled resource alias' in str(task.validate(write(profile)))
     profile[1]['appearance'] = 'configs/demo/missing.json'
     assert not task.validate(write(profile))['valid']
@@ -275,5 +275,5 @@ def test_bundled_alias_table_is_read_without_execution(profile, tmp_path, monkey
 
 
 def test_existing_appearance_alias_is_valid_outside_task_directory(profile):
-    profile[1]['appearance'] = 'configs/appearance/station_v3_3_fixture.json'
+    profile[1]['appearance'] = 'configs/appearance/station_v3_4_fixture.json'
     assert task.validate(write(profile))['valid']

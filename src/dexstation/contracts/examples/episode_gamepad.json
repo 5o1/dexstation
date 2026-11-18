@@ -12,9 +12,9 @@
     },
     {
       "name": "task",
-      "task": "xbox_gamepad_v3_3",
+      "task": "xbox_gamepad_v3_4",
       "format": "xbox-gamepad-rec-v1",
-      "path": "task/xbox_gamepad_v3_3/"
+      "path": "task/xbox_gamepad_v3_4/"
     }
   ],
   "clock": {
@@ -29,7 +29,7 @@
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "task": {
-      "id": "xbox_gamepad_v3_3",
+      "id": "xbox_gamepad_v3_4",
       "version": "1.0",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },

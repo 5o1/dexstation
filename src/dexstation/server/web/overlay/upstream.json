@@ -14,5 +14,5 @@
     "Removed two task-overlay-only CSS selectors from the core stylesheet; task renderer retains its original styles.",
     "R3-2: task cells are outside main; enable vertical page scrolling without changing the operator viewport width."
   ],
-  "task_asset_provenance": "../../task_plugins/xbox_gamepad_v3_3/web/upstream.json"
+  "task_asset_provenance": "../../task_plugins/xbox_gamepad_v3_4/web/upstream.json"
 }

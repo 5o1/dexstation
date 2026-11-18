@@ -65,7 +65,7 @@ def scene_fixture(tmp_path, task='empty'):
         spec = replace(spec, gamepad=gamepad)
         objects = (ObjectSpec('gamepad', 'xbox_gamepad_physics', {'collision_mesh': 'sdf'}, {}, {}, gamepad.root_pose, None,
             {'robots': True, 'environment': True, 'objects': True}, {'profile': 'full_controls', 'fixed_root': True}),)
-        task_dict = dict(task_dict, id='xbox_gamepad_v3_3')
+        task_dict = dict(task_dict, id='xbox_gamepad_v3_4')
     return RuntimeScene(spec, {'physics': {'sapien': {'timestep_s': .001}, 'mujoco': {'timestep_s': .001}}}, task_dict,
         objects, (), (), (), {}, tmp_path/'limits.json', tmp_path/'takeover.json',
         {'measured_rotation_deg_about_vendor': {'left': -84.1, 'right': 85.85}, 'offset': [0., 0.]},

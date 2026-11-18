@@ -112,10 +112,10 @@ def test_profile_start_and_task_filtered_episode_requests(monkeypatch):
     m=module();calls=[]
     def request(base,path,data=None):calls.append((path,data));return 200,{}
     monkeypatch.setitem(m['main'].__globals__,'request',request)
-    assert m['main'](['session-start','--backend','sapien','--source','replay','--task','xbox_gamepad_v3_3',
+    assert m['main'](['session-start','--backend','sapien','--source','replay','--task','xbox_gamepad_v3_4',
         '--workbench','ar5_08_g20_bench_bimanual','--seed','17','--replay','states.npz'])==0
     path,body=calls[-1]
-    assert path=='session/start' and body['task']=='xbox_gamepad_v3_3' and body['seed']==17
+    assert path=='session/start' and body['task']=='xbox_gamepad_v3_4' and body['seed']==17
     assert body['workbench']=='ar5_08_g20_bench_bimanual' and body['scene_variant']=='full'
     assert m['main'](['episodes','--task','empty'])==0
     assert calls[-1]==('episodes?task=empty',None)

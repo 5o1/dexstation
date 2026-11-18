@@ -9,7 +9,7 @@ finger-only coverage of all control states, joint margins and palm clearance abo
 gamepad. The result stores the hand pose in the gamepad frame (so runtime arm IK places the
 wrist in any scene that keeps the gamepad pose), the arm seed, and per-state finger seeds.
 
-    GAMEPAD_VLA_WORKSPACE=... python scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_poses.py SCENE_JSON OUTPUT_JSON
+    GAMEPAD_VLA_WORKSPACE=... python scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py SCENE_JSON OUTPUT_JSON
 """
 import argparse
 import json
@@ -22,8 +22,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik import ArmModel, Chain, GamepadGeometry, HandModel  # noqa: E402
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_plan import ASSIGNMENT, control_states, hover_depth  # noqa: E402
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, Chain, GamepadGeometry, HandModel  # noqa: E402
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT, control_states, hover_depth  # noqa: E402
 from dexstation.model.spec import load_spec  # noqa: E402
 from autopilot_clearance import ExactPad, HandPoints, PadBody  # noqa: E402
 
@@ -528,7 +528,7 @@ def main():
     args = parser.parse_args()
     spec = load_spec(args.scene)
     output = dict(schema='dexhand-autopilot-play-poses-v1', scene=spec.name, gamepad_root_pose=list(spec.gamepad.root_pose),
-                  assignment=ASSIGNMENT, rule='scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_poses.py --seeds %d --rng %d' % (args.seeds, args.rng),
+                  assignment=ASSIGNMENT, rule='scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py --seeds %d --rng %d' % (args.seeds, args.rng),
                   sides={})
     if Path(args.output).exists():
         previous = json.loads(Path(args.output).read_text())

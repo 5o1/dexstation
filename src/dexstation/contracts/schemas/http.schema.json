@@ -528,7 +528,7 @@
               "const": "GET"
             },
             "path": {
-              "const": "/tasks/xbox_gamepad_v3_3/web/gamepad-overlay.mjs"
+              "const": "/tasks/xbox_gamepad_v3_4/web/gamepad-overlay.mjs"
             },
             "query": {
               "type": "object",

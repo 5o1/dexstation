@@ -213,5 +213,5 @@
     "impedance": null
   },
   "estop_script_key": "station.estop_script",
-  "appearance": "src/dexstation/examples/ar5_g20/appearance/station_v3_3_fixture.json"
+  "appearance": "src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json"
 }

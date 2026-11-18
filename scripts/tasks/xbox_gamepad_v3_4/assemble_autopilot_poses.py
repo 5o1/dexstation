@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Collect per-group play-pose search results into the runtime asset (task_plugins/xbox_gamepad_v3_3/assets/play_poses.json).
+"""Collect per-group play-pose search results into the runtime asset (task_plugins/xbox_gamepad_v3_4/assets/play_poses.json).
 
-    python scripts/tasks/xbox_gamepad_v3_3/assemble_autopilot_poses.py OUTPUT NAME=SIDE:RESULT_JSON [NAME=SIDE:RESULT_JSON ...]
+    python scripts/tasks/xbox_gamepad_v3_4/assemble_autopilot_poses.py OUTPUT NAME=SIDE:RESULT_JSON [NAME=SIDE:RESULT_JSON ...]
 
 Each RESULT_JSON comes from ``solve_autopilot_poses.py --controls ...`` (one control group, one side).
 Only the fields the runtime uses are kept, plus the offline checks that justify them.
@@ -45,7 +45,7 @@ def main():
                         arm_margin_deg=round(best['arm_margin_deg'], 2),
                         rest_clearance_mm=min(best['rest_clearance_mm'].values()),
                         dense_rest_clearance_mm=best.get('dense_rest_clearance_mm'),
-                        source=f'{Path(path).name}#{pick or 0} (scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_poses.py --controls {",".join(controls)})')))
+                        source=f'{Path(path).name}#{pick or 0} (scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py --controls {",".join(controls)})')))
     Path(args.output).write_text(json.dumps(out, indent=1) + '\n')
 
 

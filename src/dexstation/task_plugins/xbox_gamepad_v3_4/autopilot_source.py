@@ -16,10 +16,10 @@ import time
 
 import numpy as np
 
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_eval import BUTTON_ON, channel, false_triggers, score_step, stick_vector, summarize
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_ik import ArmModel, GamepadGeometry, HandModel, load_asset
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_plan import ASSIGNMENT, finger_target
-from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_tasks import load_tasks, task_steps
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import BUTTON_ON, channel, false_triggers, score_step, stick_vector, summarize
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, GamepadGeometry, HandModel, load_asset
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT, finger_target
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_tasks import load_tasks, task_steps
 from dexstation.runtime.health import InputHealth
 from dexstation.control.commands import ArmCommand, HandCommand, hand_command_from_packet
 from dexstation.recording.episode import SIDES
@@ -60,7 +60,7 @@ CLICK_GUARD_M_S, CLICK_GUARD_MAX_M = .004, .0006  # lift a tilting thumb at once
 
 
 def _direction_name(direction):
-    from dexstation.task_plugins.xbox_gamepad_v3_3.autopilot_plan import DIRECTIONS
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import DIRECTIONS
     return max(DIRECTIONS, key=lambda n: np.dot(DIRECTIONS[n], direction))
 
 
@@ -135,7 +135,7 @@ class IkAutopilotSource:
         self.axes = self.geometry.data['signal_axes']
         if not np.allclose(pose_to_matrix(self.poses['gamepad_root_pose']), self.geometry.pose, atol=1e-6):
             raise ValueError('IK autopilot play poses were solved for a different gamepad pose; '
-                             'rerun scripts/tasks/xbox_gamepad_v3_3/solve_autopilot_poses.py for this scene')
+                             'rerun scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py for this scene')
         self.arms = {s: ArmModel(spec, s) for s in SIDES}
         self.hands = {s: HandModel(spec, s) for s in SIDES}
         self.modes = {s: [self._prepare_mode(s, i, m) for i, m in enumerate(self.poses['sides'][s]['modes'])] for s in SIDES}
@@ -303,7 +303,7 @@ class IkAutopilotSource:
         """In a stick pose, move the wrist to the adjustment of the tilt in progress or about to land."""
         if self.arm_state[side] != 'ready':
             return
-        from dexstation.task_plugins.xbox_gamepad_v3_3 import autopilot_plan
+        from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_plan
         mode = self.modes[side][self.mode[side]]
         if not mode['micro'] or not autopilot_plan.TILT_SIDE:     # adjustments were solved for side-wall pushes
             return

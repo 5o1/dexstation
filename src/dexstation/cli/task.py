@@ -230,7 +230,7 @@ class _Checks:
             return  # Shape checks must precede traversal of declarations.
         if task['schema'] != versions.TASK_SCHEMA:
             self.error('$.schema', 'task schema differs from contracts/versions.py')
-        expected = {'xbox_gamepad_v3_3': versions.GAMEPAD_RECORDING_FORMAT,
+        expected = {'xbox_gamepad_v3_4': versions.GAMEPAD_RECORDING_FORMAT,
                     'tabletop_cube_grasp': versions.CUBE_RECORDING_FORMAT}.get(task['id'])
         actual = task.get('recording', {}).get('format')
         if expected and actual != expected:

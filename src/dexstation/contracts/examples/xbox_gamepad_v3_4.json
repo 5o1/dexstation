@@ -1,8 +1,8 @@
 {
   "schema": "dexhand-task-v1",
-  "id": "xbox_gamepad_v3_3",
+  "id": "xbox_gamepad_v3_4",
   "version": "1.0",
-  "title": "Xbox gamepad on fixture v3.3",
+  "title": "Xbox gamepad on fixture v3.4",
   "workbenches": [
     "ar5_08_g20_bench_bimanual"
   ],
@@ -55,7 +55,7 @@
   "sources": [
     {
       "id": "ik_autopilot",
-      "module": "dexstation.task_plugins.xbox_gamepad_v3_3.autopilot",
+      "module": "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot",
       "task_sets": "autopilot/game_combos_*.json"
     }
   ],
@@ -77,13 +77,13 @@
   ],
   "actions": {},
   "evaluation": {
-    "offline": "dexstation.task_plugins.xbox_gamepad_v3_3.evaluate"
+    "offline": "dexstation.task_plugins.xbox_gamepad_v3_4.evaluate"
   },
   "keep_out": [],
   "real_robot": {
     "twin_objects": "nominal"
   },
-  "appearance": "src/dexstation/examples/ar5_g20/appearance/station_v3_3_fixture.json",
+  "appearance": "src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json",
   "initial_robot_state": {
     "hand_q": {
       "right": [

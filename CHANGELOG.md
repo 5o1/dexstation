@@ -1,5 +1,7 @@
 # Changelog
 
+- Rename the gamepad task to `xbox_gamepad_v3_4` and follow fixture v3.4.0 with its aluminum base, lower-column flange, and base hardware; retain placement and the 13-proxy collision policy, add deterministic fixture derivation, and document frozen-episode replay limits.
+
 - Activate declared workspace limits in sessions: accept documented null constraints, pass the complete runtime scene to the loader, and fail startup clearly on invalid or missing declared files; show limits as disabled for undeclared workbenches and frozen episode replays.
 - Add Chinese glove-recording prompts (`collection.glove_prompt_language: zh`); speech picks a voice matching the prompt language.
 

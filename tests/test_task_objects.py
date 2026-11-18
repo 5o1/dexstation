@@ -215,7 +215,7 @@ def test_real_sapien_composed_gamepad_builds_each_static_object_once(tmp_path):
     from dexstation.profiles.compose import compose, load_task, load_workbench
     from dexstation.recording.session import create_registered_backend as create_backend
     scene=compose(load_workbench(ROOT/'src/dexstation/examples/ar5_g20/data'),
-                  load_task('xbox_gamepad_v3_3'),'sapien')
+                  load_task('xbox_gamepad_v3_4'),'sapien')
     if not Path(scene.spec.left_arm.urdf).is_file():
         pytest.skip('station assets required for real SAPIEN acceptance')
     statics=[o.name for o in scene.objects if o.type=='static']

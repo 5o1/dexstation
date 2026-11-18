@@ -2,9 +2,9 @@
   "files": [
     "episode.json",
     "integrity.json",
-    "task/xbox_gamepad_v3_3/events.jsonl",
-    "task/xbox_gamepad_v3_3/meta.json",
-    "task/xbox_gamepad_v3_3/steps.jsonl",
+    "task/xbox_gamepad_v3_4/events.jsonl",
+    "task/xbox_gamepad_v3_4/meta.json",
+    "task/xbox_gamepad_v3_4/steps.jsonl",
     "workbench/commands.jsonl",
     "workbench/events.jsonl",
     "workbench/meta.json",
@@ -73,13 +73,13 @@
       },
       "status": null
     },
-    "task/xbox_gamepad_v3_3/events.jsonl": {
+    "task/xbox_gamepad_v3_4/events.jsonl": {
       "kind": null,
       "payload": {
         "seed": null
       }
     },
-    "task/xbox_gamepad_v3_3/meta.json": {
+    "task/xbox_gamepad_v3_4/meta.json": {
       "channels": [
         {
           "dtype": null,
@@ -97,7 +97,7 @@
         "gamepad": [
           null
         ],
-        "v3_proxy_base_acrylic": [
+        "v3_proxy_base_aluminum": [
           null
         ],
         "v3_proxy_column_lower": [
@@ -136,7 +136,7 @@
         "v3_proxy_slider_upper_jaw": [
           null
         ],
-        "v3_visual_base_acrylic": [
+        "v3_visual_base_aluminum": [
           null
         ],
         "v3_visual_column_lower": [
@@ -196,28 +196,28 @@
         "v3_visual_hardware_base_M5_3": [
           null
         ],
-        "v3_visual_hardware_base_bottom_washer_0": [
+        "v3_visual_hardware_base_insert_0": [
           null
         ],
-        "v3_visual_hardware_base_bottom_washer_1": [
+        "v3_visual_hardware_base_insert_1": [
           null
         ],
-        "v3_visual_hardware_base_bottom_washer_2": [
+        "v3_visual_hardware_base_insert_2": [
           null
         ],
-        "v3_visual_hardware_base_bottom_washer_3": [
+        "v3_visual_hardware_base_insert_3": [
           null
         ],
-        "v3_visual_hardware_base_nut_0": [
+        "v3_visual_hardware_base_insert_4": [
           null
         ],
-        "v3_visual_hardware_base_nut_1": [
+        "v3_visual_hardware_base_insert_5": [
           null
         ],
-        "v3_visual_hardware_base_nut_2": [
+        "v3_visual_hardware_base_insert_6": [
           null
         ],
-        "v3_visual_hardware_base_nut_3": [
+        "v3_visual_hardware_base_insert_7": [
           null
         ],
         "v3_visual_hardware_base_top_washer_0_0": [
@@ -226,10 +226,16 @@
         "v3_visual_hardware_base_top_washer_0_1": [
           null
         ],
+        "v3_visual_hardware_base_top_washer_0_2": [
+          null
+        ],
         "v3_visual_hardware_base_top_washer_1_0": [
           null
         ],
         "v3_visual_hardware_base_top_washer_1_1": [
+          null
+        ],
+        "v3_visual_hardware_base_top_washer_1_2": [
           null
         ],
         "v3_visual_hardware_base_top_washer_2_0": [
@@ -238,10 +244,16 @@
         "v3_visual_hardware_base_top_washer_2_1": [
           null
         ],
+        "v3_visual_hardware_base_top_washer_2_2": [
+          null
+        ],
         "v3_visual_hardware_base_top_washer_3_0": [
           null
         ],
         "v3_visual_hardware_base_top_washer_3_1": [
+          null
+        ],
+        "v3_visual_hardware_base_top_washer_3_2": [
           null
         ],
         "v3_visual_hardware_compression_spring_1": [
@@ -462,7 +474,7 @@
       "task_profile_sha256": null,
       "task_profile_text": null
     },
-    "task/xbox_gamepad_v3_3/steps.jsonl": {
+    "task/xbox_gamepad_v3_4/steps.jsonl": {
       "control_joint_positions": {
         "button_a": null
       },
