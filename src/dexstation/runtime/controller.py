@@ -43,6 +43,12 @@ def input_source_meta(source, replay, loop):
     return dict(kind=source, replay=None if replay is None else str(replay), loop=bool(loop))
 
 
+def flatten_observation(observation):
+    """Expose robot fields and named task channels to flat-observation sources."""
+    from types import SimpleNamespace
+    return SimpleNamespace(**asdict(observation.robot), **observation.task)
+
+
 def create_backend(name, scene, **kwargs):
     if isinstance(scene, RuntimeScene):
         from dexstation.recording.session import create_registered_backend as registered_backend
@@ -1153,8 +1159,7 @@ class CollectionController:
                 self.source.sense_contacts(contact)
             if hasattr(self.source,'observe'):
                 if isinstance(observation,StepObservation) and capabilities.flattened_observation:
-                    from types import SimpleNamespace
-                    self.source.observe(SimpleNamespace(**asdict(observation.robot),**observation.task))
+                    self.source.observe(flatten_observation(observation))
                 else:self.source.observe(observation)
             if self.task_runtime and isinstance(observation,StepObservation):
                 self.task_runtime.latest=observation.task

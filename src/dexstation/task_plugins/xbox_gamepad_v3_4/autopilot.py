@@ -10,4 +10,4 @@ def validate_options(options):
 
 
 def make_source(context):
-    return IkAutopilotSource(context.spec, context.options.autopilot_tasks)
+    return IkAutopilotSource(context.spec, context.options.autopilot_tasks, scene=context.scene)

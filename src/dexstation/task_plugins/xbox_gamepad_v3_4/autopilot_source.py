@@ -10,12 +10,15 @@ close the loop on analog amounts and confirm every step (``autopilot_eval``).
 """
 from collections import deque
 from dataclasses import asdict
+import json
 import math
+from pathlib import Path
 import threading
 import time
 
 import numpy as np
 
+from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import BUTTON_ON, channel, false_triggers, score_step, stick_vector, summarize
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, GamepadGeometry, HandModel, load_asset
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT, finger_target
@@ -119,6 +122,29 @@ class Timeline:
         return dict(index=self.index, id=task['id'], cycle=self.cycle, start=self.origin, end=self.origin + task['duration'])
 
 
+def gamepad_signals(observation, task):
+    """Read the declared gamepad channel from a controller-flattened observation.
+
+    Legacy scene backends and the legacy Observation bridge still supply
+    gamepad_signal directly. Never infer missing signals from the channel mask.
+    """
+    channels = [c['name'] for c in task['observations'] if c['kind'] == GAMEPAD_CHANNEL_KIND]
+    if len(channels) != 1:
+        raise ValueError(f'IK autopilot needs exactly one {GAMEPAD_CHANNEL_KIND} observation channel')
+    name = channels[0]
+    if hasattr(observation, name):
+        pad = getattr(observation, name)
+        if not isinstance(pad, dict) or pad.get('values') is None:
+            raise ValueError(f'IK autopilot gamepad channel {name!r} is missing values')
+        values = pad['values']
+    elif getattr(observation, 'gamepad_signal', None) is not None:
+        values = observation.gamepad_signal
+    else:
+        raise ValueError(f'IK autopilot observation is missing gamepad channel {name!r} '
+                         f'({GAMEPAD_CHANNEL_KIND})')
+    return np.asarray(values, float)
+
+
 class IkAutopilotSource:
     def status_fields(self):
         return dict(autopilot=self.autopilot_status())
@@ -127,8 +153,11 @@ class IkAutopilotSource:
     def contact_reader(backend):
         return lambda side, link, pad_link: -backend.contact_force(side, link, 'gamepad', pad_link)
 
-    def __init__(self, spec, tasks_path, *, loop=True, poses=None, controls=None, clock=time.monotonic):
+    def __init__(self, spec, tasks_path, *, loop=True, poses=None, controls=None, clock=time.monotonic,
+                 scene=None):
         self.tasks = load_tasks(tasks_path)
+        self.task_definition = (scene.task if getattr(scene, 'task', None) is not None else
+                                json.loads((Path(__file__).with_name('data') / 'task.json').read_text()))
         self.poses = poses or load_asset('play_poses.json')
         self.geometry = GamepadGeometry(spec, controls)
         self.controls = self.geometry.controls
@@ -202,7 +231,7 @@ class IkAutopilotSource:
         for i, side in enumerate(SIDES):
             self.palm[side] = pose_to_matrix(np.asarray(observation.palm_pose_world[i]).tolist())
             self.arm_q[side] = np.asarray(observation.arm_q[i], float)
-        self.signals = np.asarray(observation.gamepad_signal, float)
+        self.signals = gamepad_signals(observation, self.task_definition)
         self._update_arms(t)
         self._update_corrections(t)
         if self.timeline.origin is not None:
