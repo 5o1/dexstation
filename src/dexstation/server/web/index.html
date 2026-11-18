@@ -266,7 +266,14 @@ function showSessionSettings(state){
  for(const id of ['task','source','replay','motionProfile','backend','taskStartSettings'])$(id).disabled=busy;
  $('replayLabel').hidden=$('source').value!=='replay';
 }
-function show(state){lastState=state;showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+function armInputCue(state){
+ // Spoken only (owner, 2026-11-19): nothing is drawn over CAM 3; the ARM lights show the state.
+ if(state.source!=='ros2'||state.signal_source==='real_robot'||!['starting','running'].includes(state.session_state))return '';
+ return ['left','right'].filter(side=>state.arm_input?.[side]?.available===false).map(side=>`${side.toUpperCase()} ARM INPUT: no CAN data (${state.arm_input[side].reason||'no reply'})`).join(' · ').replace(/ for [0-9.]+ s/g,'');
+}
+let lastArmInputCue='';
+function speakArmInput(state){const cue=armInputCue(state);if(cue&&cue!==lastArmInputCue)gloveAudio.speak(cue);lastArmInputCue=cue;}
+function show(state){lastState=state;speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 if(state.task?.id&&['starting','running','stopping'].includes(state.session_state))$('task').value=state.task.id;
 showSessionSettings(state);selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
