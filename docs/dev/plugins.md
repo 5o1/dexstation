@@ -312,6 +312,23 @@ and dispatches through the active mode. The legacy `/api/v1/task/action` route
 uses the same dispatcher. Modules consume capabilities, never mode IDs or device
 implementations. A hidden pane must not issue actions.
 
+### Shared session-control binding
+
+`api.addSessionControl(node, fields = {})` accepts an optional map from
+`session_options` keys to form elements, for example
+`api.addSessionControl(control, {autopilot_tasks: select})`. The existing node-only
+call and `api.sessionOptions(read)` remain supported. The latter still supplies
+options for a new start request.
+
+The shell applies the shared pure `sessionControlState(status, choices)`
+projection to registered fields: active sessions show `status.session_options`
+and disable the fields; ended sessions restore that browser's choices. Choices
+are retained across pane/task replacement and saved separately from runtime
+settings. Conditional pane/session-control visibility uses the effective source.
+Plugins need no value/disabled/restore callbacks and must not duplicate this
+binding in their rendering code. `api.status().autopilot` is passed through
+unchanged; `session_options` is a distinct shared field.
+
 ### Console mode registration
 
 An explicit `Services.register_modes(registry)` callback registers mode objects

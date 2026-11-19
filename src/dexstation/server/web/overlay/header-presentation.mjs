@@ -1,4 +1,12 @@
 // Presentation only: the page retains ownership of session and recording actions.
+export function writeSessionControl(control, value) {
+ const text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+ if (control.tagName === 'SELECT' && ![...control.options || control.children].some(option => option.value === text)) {
+  const option = control.ownerDocument.createElement('option');option.value = text;option.textContent = text;control.append(option);
+ }
+ control.value = text;
+}
+
 export function numericText(element,value){
  const text=String(value);
  if(element.textContent===text)return;

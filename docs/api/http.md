@@ -13,6 +13,31 @@ dexstation-ctl session-stop
 
 Stop recording with idempotent `record-stop --wait`. Wait for integrity results for the returned episode_id; do not reuse a previous episode's passed result. If a spoken "stop" is ambiguous, prefer stopping recording, which does not mean emergency stop or power-off. Voiding and exporting require an explicit episode ID. Preserve raw data and do not use force to bypass input health without authorization.
 
+## Effective session settings
+
+Status, SSE snapshots, and config's `state` include `session_options`. It is
+`null` with no accepted session. During `starting`, `running`, and `stopping`,
+it is the JSON-safe effective configuration accepted by the session manager,
+independent of which client started the session and of later site-default changes.
+Worker status packets do not replace this snapshot. Completed or failed sessions
+report `null`.
+
+Fields are `backend`, `source`, `task`, `workbench`, `scene_variant`, `seed`,
+`rate_hz`, `replay`, `loop_replay`, `autopilot_tasks`, `motion_profile`, `retarget`,
+`duration`, `arm_startup`, `ros_topic_prefix`, `diagnostics`, and `episode`.
+Paths are strings; unused replay/task-set/episode values are null. The HTTP
+`duration_s` alias is normalized to `duration` in seconds (null means unlimited).
+Episode replay overrides are resolved before publication; `episode` retains the
+requested identifier. Seed reports the composed scene's actual seed. Retarget
+changes accepted through the existing API update the effective retarget field.
+No worker addresses, output paths, or internal process handles are included.
+
+The shell displays these values read-only while a session is active, including
+plugin-registered session controls. Conditional controls use the accepted source.
+When the session ends, each browser restores its own draft/saved choices; remote
+session values never become that browser's saved preferences. `status.autopilot`
+remains a separate, unchanged plugin progress field.
+
 ## Registered Routes
 
 Source: `make_app` in [`collection_server.py`](../../src/dexstation/server/app.py), including its direct `app.router.add_*` calls, both final registration loops, and static resources. Request fields below come from the handlers and, for session start, `SessionManager.start`. Path and query fields are labeled; other fields are JSON body keys. "None" means no route-specific fields are consumed. All POST requests still require a JSON object, including `{}` when there are no fields.

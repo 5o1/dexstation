@@ -52,6 +52,13 @@ class SimulationMode(Mode):
     async def start_session(self, params, client):
         return await self.session.start(params)
 
+    def resolve_session_options(self, params):
+        from dexstation.server.app import resolve_start_options, describe_session_options
+        options = resolve_start_options(params, default_values=getattr(self.session, 'default_values', {}),
+                                        episode=getattr(self.session, 'episode', None))
+        options.validate(getattr(self.session, 'services', None))
+        return describe_session_options(options, episode=params.get('episode'))
+
     async def stop_session(self, params, client):
         return await self.session.stop(client)
 

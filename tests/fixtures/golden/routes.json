@@ -81,6 +81,10 @@
   ],
   [
     "GET",
+    "/session-controls.mjs"
+  ],
+  [
+    "GET",
     "/task-cells.mjs"
   ],
   [
@@ -182,6 +186,10 @@
   [
     "HEAD",
     "/overlay"
+  ],
+  [
+    "HEAD",
+    "/session-controls.mjs"
   ],
   [
     "HEAD",

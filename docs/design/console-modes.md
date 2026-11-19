@@ -71,7 +71,7 @@ A mode registers:
 | Lifecycle | `start()`, `stop()`. `stop()` returns only after every process and device of the mode is released. |
 
 Shared status fields every mode fills:
-- session state;
+- session state and accepted `session_options` (null when no session);
 - recording state;
 - input health per channel;
 - `parts`: for each of `left_arm`, `right_arm`, `left_hand`, `right_hand`, a state from §2 and a reason code;
@@ -102,6 +102,11 @@ Shared status fields every mode fills:
   through the active mode. Table top and shipped auxiliary cameras are scoped to
   Simulation. Native `title` attributes and explanatory hover text are removed;
   header control-name tooltips remain above the panes.
+- Reviewer rulings RW-M fix 2 and 2b add `session_options` as the accepted
+  session configuration. One pure shell projection binds both header and
+  plugin-registered session controls, read-only while active; browser choices
+  return afterward. Plugin registration declares option keys, while cell
+  rendering and plugin progress remain independent of the binding.
 - The real mode is an interface stub. It records lifecycle/part calls and owns
   a simulation twin through the existing Simulation session adapter. It neither
   connects hardware nor starts writer processes. Its main camera remains

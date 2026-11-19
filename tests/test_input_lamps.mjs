@@ -69,9 +69,9 @@ const select={value:'manus_dex'},root={dataset:{},setAttribute(){},append(){},re
 const state={source:'ros2',session_state:'running',recording_status:{state:'recording'},input_chain:{state:'starting',retarget:'external_retarget'}};
 const saved={};const ctx={state,inputLight,PART_COLORS,concept:{update(){}},retargetStorageKey:'dexstation.input.retarget',$:id=>id==='retarget'?select:root,localStorage:{setItem:(k,v)=>saved[k]=v},document:{activeElement:null,createElement:()=>({dataset:{},style:{},setAttribute(){},prepend(){},animate(){return {cancel(){}}}})}};
 vm.createContext(ctx);vm.runInContext(block,ctx);vm.runInContext('showInputLamps(state)',ctx);
-assert.equal(select.value,'external_retarget');assert.equal(select.disabled,true);assert.equal(saved['dexstation.input.retarget'],select.value);
+assert.equal(select.value,'manus_dex');assert.equal(saved['dexstation.input.retarget'],undefined);
 state.recording_status.state='idle';state.input_chain.retarget='manus_anatomical';vm.runInContext('showInputLamps(state)',ctx);
-assert.equal(select.disabled,false);assert.equal(select.value,'manus_anatomical');
+assert.equal(select.value,'manus_dex');assert.equal(saved['dexstation.input.retarget'],undefined);
 
 }
 console.log('Input lamps: freshness, transitions, real-robot mode and retarget locking passed');

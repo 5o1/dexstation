@@ -47,6 +47,7 @@ class AppState:
 
     def snapshot(self):
         current=self.modes.status()
+        current.setdefault('session_options', None)
         current.setdefault('task',dict(id=self.scene.task['id'],version=self.scene.task['version'],title=self.scene.task['title'],channels={},actions={},cell_state={},plugin_error=None))
         current.setdefault('workbench',self.scene.identity['workbench'])
         current.setdefault('takeover',{})
