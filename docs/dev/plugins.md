@@ -253,6 +253,36 @@ root that fills their grid rectangle; use its available height rather than a
 fixed pixel height. The console overlays a title and provides internal overflow
 for text content. The gamepad SVG preserves `xMidYMid meet` inside its iframe.
 
+The shell owns the title overlay and its Enlarge/Restore icon button for every
+grid pane, including task modules. A module must not add its own shell zoom
+control. Enlargement changes only the pane rectangle: its module root and state
+stay mounted. One pane can be enlarged at a time; Escape restores it. Enter and
+Space activate the button. Camera panes also retain their whole-area zoom click;
+module content clicks keep their own meaning. Shell button clicks do not enter
+the module content. The shell projects its overlay through a slot in the grid
+host's shadow root; modules continue to mount inside the supplied content root.
+
+Grid modules optionally receive `api.layout`:
+
+- `api.layout.enlarged`: a read-only live boolean, initially `false`.
+- `api.layout.subscribe(callback)`: calls `callback(enlarged)` immediately and
+  whenever that boolean changes. Returns an unsubscribe function. Hiding an
+  enlarged pane restores it and notifies subscribers. Failure or teardown
+  removes subscriptions automatically; callback failures stay inside that pane.
+
+```js
+export function mount(root, api) {
+  api.layout?.subscribe(enlarged => {
+    root.dataset.enlarged = String(enlarged);
+  });
+}
+```
+
+This API is independent of `api.subscribe`, whose task-status payload is
+unchanged. Below-grid cells do not receive `api.layout`. Modules need not use
+it to enlarge correctly. The control uses `aria-label`, `aria-pressed`, and only
+`Enlarge` / `Restore` control-name tooltips, with no `title` attribute.
+
 ```json
 {
   "auxiliary_cameras": [{

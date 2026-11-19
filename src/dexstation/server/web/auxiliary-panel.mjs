@@ -64,7 +64,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   const panes=new Map();let session=null,state={},saved=null,legacy=true;
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
   const choices=new Map();
-  const workspace=root.parentElement,main=workspace.querySelector('.view');
+  const workspace=root.parentElement,main=workspace.querySelector('.view'),zoom=installPaneZoom(workspace);
   function place(element,[x,y,w,h]){Object.assign(element.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});}
   function layout(){
     const visible=[...panes.values()].filter(p=>!p.element.hidden).map(p=>p.definition);
@@ -95,7 +95,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       if(pane.toggle)pane.toggle.hidden=!paneVisible(pane.definition,state);
       if(!pane.element.hidden&&pane.canvas)names.push(pane.definition.camera);
       if(pane.element.hidden){
-        pane.element.classList.remove('enlarged');pane.element.setAttribute('aria-expanded','false');
+        zoom.restore(pane.element);
         if(pane.canvas){const ctx=pane.canvas.getContext('2d',{alpha:false});ctx.fillStyle='#000';ctx.fillRect(0,0,pane.canvas.width,pane.canvas.height);}
       }
     }
@@ -103,7 +103,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
     if(session&&names.length&&!document.hidden)video.connect(session);else video.stop();
   }
   function setPanes(definitions){
-    for(const pane of panes.values()){pane.toggle?.remove();if(!pane.core)pane.element.remove();}
+    for(const pane of panes.values()){zoom.restore(pane.element);pane.toggle?.remove();if(!pane.core)pane.element.remove();}
     panes.clear();
     const selected=savedViews(saved,definitions,legacy);
     for(const definition of orderedPanes(definitions)){
@@ -130,6 +130,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
         });
         toolbar.append(pane.toggle);
       }
+      zoom.prepare(element);
       panes.set(id,pane);
     }
     update();
@@ -137,17 +138,55 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   const observer=new ResizeObserver(layout);observer.observe(workspace.parentElement);
   for(const sibling of workspace.parentElement.children)if(sibling!==workspace)observer.observe(sibling);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)video.stop();else update();});
-  return {stats:video.stats,setPanes,host(id){return panes.get(id).element;},
+  return {stats:video.stats,setPanes,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
     update(value){state=value;update();},setSession(id){session=id;update();},stop(){session=null;video.stop();}};
 }
 
 export function installPaneZoom(root){
-  const panes=()=>root.querySelectorAll('.video-pane');
-  function toggle(pane){const expand=!pane.classList.contains('enlarged');for(const p of panes()){p.classList.remove('enlarged');p.setAttribute('aria-expanded','false');}if(expand){pane.classList.add('enlarged');pane.setAttribute('aria-expanded','true');}}
-  function prepare(pane){pane.tabIndex=0;pane.setAttribute('role','button');pane.setAttribute('aria-expanded','false');}
-  for(const pane of panes())prepare(pane);
-  new MutationObserver(()=>{for(const pane of panes())if(!pane.hasAttribute('tabindex'))prepare(pane);}).observe(root,{childList:true,subtree:true});
-  root.addEventListener('click',event=>{const pane=event.target.closest('.video-pane');if(pane)toggle(pane);});
-  root.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(pane){event.preventDefault();toggle(pane);}}});
-  document.addEventListener('keydown',event=>{if(event.key==='Escape')for(const p of panes()){p.classList.remove('enlarged');p.setAttribute('aria-expanded','false');}});
+  const doc=root.ownerDocument,records=new WeakMap();let enlarged=null;
+  const icons={
+    enlarge:'M8 3H3v5m0-5 6 6m7-6h5v5m0-5-6 6M3 16v5h5m-5 0 6-6m12 1v5h-5m5 0-6-6',
+    restore:'M3 8h5V3m0 5L2 2m14 1v5h5m-5 0 6-6M8 21v-5H3m5 0-6 6m19-6h-5v5m0-5 6 6'
+  };
+  function set(pane,value){
+    const record=records.get(pane);
+    if(!record||record.layout.enlarged===value)return;
+    pane.classList.toggle('enlarged',value);pane.setAttribute('aria-expanded',String(value));
+    const name=value?'Restore':'Enlarge';
+    record.button.dataset.tooltip=name;record.button.setAttribute('aria-label',name);
+    record.button.setAttribute('aria-pressed',String(value));record.path.setAttribute('d',value?icons.restore:icons.enlarge);
+    for(const fn of record.listeners)fn(value);
+  }
+  function restore(pane=enlarged){if(pane){if(enlarged===pane)enlarged=null;set(pane,false);}}
+  function toggle(pane){
+    const expand=!records.get(pane).layout.enlarged;
+    restore();if(expand){enlarged=pane;set(pane,true);}
+  }
+  function prepare(pane){
+    if(records.has(pane))return;
+    const header=doc.createElement('div');header.className='pane-header';
+    const label=pane.querySelector('.pane-label');if(label)header.append(label);
+    const button=doc.createElement('button');button.type='button';button.className='icon-button pane-zoom';
+    button.dataset.tooltip='Enlarge';button.setAttribute('aria-label','Enlarge');button.setAttribute('aria-pressed','false');
+    const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg'),path=doc.createElementNS('http://www.w3.org/2000/svg','path');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+    path.setAttribute('d',icons.enlarge);svg.append(path);button.append(svg);header.append(button);pane.append(header);
+    const listeners=new Set(),layout={
+      get enlarged(){return pane.classList.contains('enlarged');},
+      subscribe(fn){listeners.add(fn);fn(layout.enlarged);return ()=>listeners.delete(fn);}
+    };
+    records.set(pane,{button,path,listeners,layout});pane.setAttribute('aria-expanded','false');
+    button.addEventListener('click',event=>{event.stopPropagation();toggle(pane);});
+    button.addEventListener('keydown',event=>{
+      if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(!event.repeat)toggle(pane);}
+    });
+    if(pane.classList.contains('video-pane')){pane.tabIndex=0;pane.setAttribute('role','button');}
+  }
+  for(const pane of root.querySelectorAll('.video-pane, .info-pane, .web-pane'))prepare(pane);
+  root.addEventListener('click',event=>{const pane=event.target.closest('.video-pane');if(pane&&records.has(pane))toggle(pane);});
+  root.addEventListener('keydown',event=>{
+    if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(pane&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
+  });
+  doc.addEventListener('keydown',event=>{if(event.key==='Escape')restore();});
+  return {prepare,restore,layout(pane){prepare(pane);return records.get(pane).layout;}};
 }

@@ -83,7 +83,7 @@ import {modeTabs} from '/console-modes.mjs';
 import {operatorVideo} from '/web/video.mjs';
 import {realCamera} from '/real-camera.mjs';
 import {numericText,showRecording,showSessionChip,selectTitles,streamStatus,writeSessionControl} from '/overlay/header-presentation.mjs';
-import {auxiliaryPanel,installPaneZoom} from '/auxiliary-panel.mjs';
+import {auxiliaryPanel} from '/auxiliary-panel.mjs';
 import {teleopTable} from '/teleop-table.mjs';
 import {taskCells,configureTaskSelection,CLIENT_HEADER} from '/task-cells.mjs';
 import {inputLight,PART_COLORS} from '/concept/input-states.mjs';
@@ -94,7 +94,7 @@ query.set('theme','research');query.set('source','canonical');history.replaceSta
 const showStreamStatus=streamStatus($('videoStatus'),$('auxiliaryStatus'));
 const realMainCamera=realCamera($('video'));
 const video=operatorVideo($('video'),{onStatus:s=>showStreamStatus('main',s)});window.operatorStats=video.stats;
-const auxiliary=auxiliaryPanel($('auxiliaryViews'),$('auxiliaryStatus'),$('viewToolbar'),s=>showStreamStatus('auxiliary',s));window.auxiliaryStats=auxiliary.stats;installPaneZoom($('videoWorkspace'));
+const auxiliary=auxiliaryPanel($('auxiliaryViews'),$('auxiliaryStatus'),$('viewToolbar'),s=>showStreamStatus('auxiliary',s));window.auxiliaryStats=auxiliary.stats;
 async function api(path,value){if(path==='/api/v1/action'&&['part.set','twin.set'].includes(value?.action)&&value.params?.on===true&&!['starting','running'].includes(lastState.session_state)){const started=await api('/api/v1/session/start',await selectedSessionOptions());show(started.state);}const r=await fetch(path,value===undefined?{headers:{[CLIENT_HEADER]:'web'}}:{method:'POST',headers:{'Content-Type':'application/json',[CLIENT_HEADER]:'web'},body:JSON.stringify(value)});const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||body.message||r.statusText),{body});return body}
 function message(e){$('message').textContent=String(e)}
 async function action(fn){try{$('message').textContent='';await fn()}catch(e){message(e)}}
