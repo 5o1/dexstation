@@ -38,7 +38,7 @@ def source():
     src.results, src.false_events, src.task_runs = [], [], 0
     src.ik_times, src.ik_failures, src.transitions = deque(), 0, 0
     src.controls = dict(a=dict(kind='button', channel='south'), b=dict(kind='button', channel='east'),
-                        ls=dict(kind='stick'))
+                        ls=dict(kind='stick'), lt=dict(kind='trigger', channel='left_trigger'))
     src.axes = dict(ls=dict(x=['left_x', 1], y=['left_y', 1]))
     src.history = deque()
     return src
@@ -106,7 +106,7 @@ def test_last_task_uses_actual_score_results_and_only_last_window(source):
     assert (last['id'], last['title'], last['cycle'], last['start'], last['end']) == ('first', 'First task', 0, 10., 12.)
     assert len(last['steps']) == 2
     for step, result in zip(last['steps'], source.results):
-        assert {k: v for k, v in step.items() if k not in ('direction', 'amount')} == dict(key=result['step'], **{k: result[k] for k in
+        assert {k: v for k, v in step.items() if k not in ('direction', 'amount', 'judgment')} == dict(key=result['step'], **{k: result[k] for k in
                            ('hand', 'finger', 'control', 'action', 'start', 'end', 'success', 'reason', 'latency_s')})
     assert last['steps'][0]['reason'] == 'signal never crossed the threshold'
     assert last['false_triggers'] == [dict(control='b', time=10.3)]
@@ -195,3 +195,160 @@ def test_client_false_trigger_lanes_match_plugin_assignment():
     expected = {control: (0 if side == 'left' else 2) + (finger == 'index')
                 for side, controls in ASSIGNMENT.items() for control, finger in controls.items()}
     assert mapping == expected
+
+
+def _sample(source, t, **values):
+    signals = np.zeros(len(SDL3_NAMES))
+    for name, value in values.items():
+        signals[channel(name)] = value
+    source.history.append((t, signals))
+    source.signals = signals
+    source.last_t = t
+
+
+def test_live_button_pending_hit_and_final_success(source):
+    source.timeline.start(10.)
+    _sample(source, 10.1, south=1.)  # Before the scorer's 50 ms guard.
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'pending'
+    _sample(source, 10.2, south=.499)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'pending'
+    _sample(source, 10.266, south=.5)
+    hit = source.autopilot_status()['timeline']['steps'][0]
+    assert hit['judgment'] == 'hit'
+    assert hit['latency_s'] == pytest.approx(.066)
+    _sample(source, 10.5)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'hit'
+    _sample(source, 12.4)
+    source._score_task(0, 10., 12.)
+    source.timeline.advance(13.)
+    final = source.autopilot_status()['last_task']['steps'][0]
+    assert final['judgment'] == 'ok'
+    assert final['latency_s'] == pytest.approx(.066)
+    assert final['reason'] is None
+
+
+def test_live_hit_is_overridden_by_failed_hold_score(source):
+    source.tasks['tasks'][0]['steps'][0]['action'] = 'hold'
+    source.timeline.start(10.)
+    _sample(source, 10.266, south=.5)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'hit'
+    _sample(source, 10.3)
+    _sample(source, 12.4)
+    source._score_task(0, 10., 12.)
+    final = source.autopilot_status()['last_task']['steps'][0]
+    assert final['judgment'] == 'err'
+    assert final['reason'] == 'released before the end of the hold'
+    assert final['latency_s'] == pytest.approx(.066)
+
+
+def test_live_miss_after_inclusive_press_window(source):
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import PRESS_WINDOW_S
+    source.timeline.start(10.)
+    close = task_steps(source.tasks, 0, 10.)[0].end + PRESS_WINDOW_S
+    _sample(source, close)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'pending'
+    source.last_t = close + .001
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'miss'
+
+
+def test_live_guard_and_future_sample_cursor(source):
+    source.timeline.start(10.)
+    _sample(source, 10.16, south=.5)
+    hit = source.autopilot_status()['timeline']['steps'][0]
+    assert hit['judgment'] == 'hit' and hit['latency_s'] == pytest.approx(-.04)
+    source._status_judgment_cache = {}
+    source._status_judgment_cursor = float('-inf')
+    source.history.clear()
+    _sample(source, 10.266, south=.5)
+    source.last_t = 10.2
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'pending'
+    source.last_t = 10.266
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'hit'
+
+
+def test_live_trigger_uses_requested_amount_in_next_window(source):
+    source.timeline.start(10.)
+    source.last_t = 10.
+    assert source.autopilot_status()['timeline']['next_steps'][0]['judgment'] == 'pending'
+    source.timeline.advance(13.)
+    _sample(source, 13.11, left_trigger=.249)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'pending'
+    _sample(source, 13.12, left_trigger=.25)
+    hit = source.autopilot_status()['timeline']['steps'][0]
+    assert hit['judgment'] == 'hit' and hit['latency_s'] == pytest.approx(.02)
+
+
+def test_live_stick_requires_direction_and_threshold(source):
+    import math
+    source.timeline.start(10.)
+    angle = math.pi / 4
+    def vector(t, delta, along):
+        magnitude = along / math.cos(delta)
+        _sample(source, t, left_x=magnitude*math.cos(angle+delta), left_y=magnitude*math.sin(angle+delta))
+    vector(10.5, 0., .399)
+    assert source.autopilot_status()['timeline']['steps'][1]['judgment'] == 'pending'
+    vector(10.6, math.radians(26), .6)
+    assert source.autopilot_status()['timeline']['steps'][1]['judgment'] == 'pending'
+    vector(10.7, math.radians(24), .41)
+    assert source.autopilot_status()['timeline']['steps'][1]['judgment'] == 'hit'
+
+
+def test_live_stick_uses_exact_scheduled_vector_not_display_direction(source):
+    import math
+    source.tasks['tasks'][0]['steps'][1]['direction'] = [1., .7]
+    source.timeline.start(10.)
+    angle = math.atan2(.7, 1.) - math.radians(20)
+    _sample(source, 10.6, left_x=.8*math.cos(angle), left_y=.8*math.sin(angle))
+    hit = source.autopilot_status()['timeline']['steps'][1]
+    assert hit['direction'] == 'up_right'  # Display name, not the scoring vector.
+    assert hit['judgment'] == 'hit'
+
+
+def test_live_window_closes_at_next_same_control(source):
+    source.tasks['tasks'][0]['steps'].append(dict(control='a', hand='right', finger='thumb', action='press', t=.5, duration=.1))
+    source.timeline.start(10.)
+    _sample(source, 10.5)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'pending'
+    _sample(source, 10.55, south=1.)
+    steps = source.autopilot_status()['timeline']['steps']
+    assert steps[0]['judgment'] == 'miss'
+    assert steps[2]['judgment'] == 'hit'
+
+
+def test_judgment_cursor_does_not_rescan_consumed_history(source):
+    class CountedHistory(deque):
+        reads = 0
+        def __reversed__(self):
+            for row in super().__reversed__():
+                self.reads += 1
+                yield row
+    source.timeline.start(10.)
+    source.history = CountedHistory((i/1000., np.zeros(len(SDL3_NAMES))) for i in range(10101))
+    source.last_t = 10.1
+    source.autopilot_status()  # One bootstrap scan of retained history.
+    source.history.reads = 0
+    _sample(source, 10.266, south=.5)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'hit'
+    assert source.history.reads == 2  # New row plus cursor boundary.
+    source.history.reads = 0
+    source.autopilot_status()
+    assert source.history.reads == 1
+    source.history.clear()  # A pruned sample does not erase an observed hit.
+    source.last_t = 10.8
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'hit'
+
+
+def test_judgment_projection_preserves_existing_fields_and_control_state(source):
+    import copy
+    source.timeline.start(10.)
+    expected = _timeline_status(source.timeline, source.last_t)
+    before = copy.deepcopy((source.results, source.false_events, source.arm_state, source.path_s, source.mode))
+    status = source.autopilot_status()
+    actual = copy.deepcopy(status['timeline'])
+    for step in actual['steps'] + actual['next_steps']:
+        assert step.pop('judgment') == 'pending'
+        assert step.pop('latency_s') is None
+        assert step.pop('reason') is None
+    assert actual == expected
+    assert (source.results, source.false_events, source.arm_state, source.path_s, source.mode) == before
+    json.dumps(status, allow_nan=False)

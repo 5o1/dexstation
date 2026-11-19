@@ -162,6 +162,79 @@ def _last_task_status(tasks, timeline, results, false_events):
                                 if e['task'] == task['id'] and start <= e['time'] <= end + .5])
 
 
+def _status_crossing(step, signals, controls, axes):
+    """The onset predicate from score_step, without its final hold/release tests."""
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import TRIGGER_ON, STICK_ON, STICK_ANGLE_DEG
+    kind = controls[step.control]['kind']
+    if kind != 'stick':
+        threshold = TRIGGER_ON * step.amount if kind == 'trigger' else BUTTON_ON
+        return bool(signals[channel(controls[step.control]['channel'])] >= threshold)
+    spec = axes[step.control]
+    x = float(signals[channel(spec['x'][0])] * spec['x'][1])
+    y = float(signals[channel(spec['y'][0])] * spec['y'][1])
+    dx, dy = step.direction
+    along = x * dx + y * dy
+    angle = math.degrees(math.atan2(abs(x * dy - y * dx), along))
+    return along >= STICK_ON * step.amount and angle <= STICK_ANGLE_DEG
+
+
+def _status_judgments(source, timeline, last_task):
+    """Consume each retained signal sample once; update only status-owned data.
+
+    The first call bootstraps from retained history. Later calls walk backward
+    only as far as the sample cursor, never rescanning previously consumed rows.
+    Final results remain authoritative; no scoring or motion state is changed.
+    """
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import FALSE_GUARD_S, PRESS_WINDOW_S
+    windows = []
+    if last_task:
+        windows.append((int(last_task['steps'][0]['key'].split('.')[0]), last_task['start'], last_task['steps']))
+    if timeline:
+        windows.append((timeline['task']['index'], timeline['task']['start'], timeline['steps']))
+        if timeline['next_steps']:
+            windows.append((int(timeline['next_steps'][0]['key'].split('.')[0]),
+                            timeline['next_task']['start'], timeline['next_steps']))
+    now = source.last_t
+    old = getattr(source, '_status_judgment_cache', {})
+    cursor = getattr(source, '_status_judgment_cursor', -math.inf)
+    if (source.history and source.history[-1][0] < cursor) or timeline is None:
+        old, cursor = {}, -math.inf
+    tracked, projected = {}, []
+    for index, start, items in windows:
+        scheduled = task_steps(source.tasks, index, start)
+        for step, item in zip(scheduled, items):
+            key = (step.key, step.start)
+            close = min(step.end + PRESS_WINDOW_S,
+                        min((s.start for s in scheduled if s.control == step.control and s.start > step.start),
+                            default=math.inf))
+            tracked[key] = (step, close, old.get(key, dict(judgment='pending', latency_s=None, reason=None)))
+            projected.append((key, item))
+    fresh = []
+    for t, signals in reversed(source.history):
+        if t <= cursor:
+            break
+        if t <= now:
+            fresh.append((t, signals))
+    for t, signals in reversed(fresh):
+        for step, close, result in tracked.values():
+            if result['judgment'] == 'pending' and step.start - FALSE_GUARD_S <= t <= close:
+                if _status_crossing(step, signals, source.controls, source.axes):
+                    result.update(judgment='hit', latency_s=float(t - step.start))
+        cursor = t
+    final = {(s['key'], s['start']): s for s in last_task['steps']} if last_task else {}
+    for key, (_, close, result) in tracked.items():
+        if key in final:
+            scored = final[key]
+            result.update(judgment='ok' if scored['success'] else 'err',
+                          latency_s=scored['latency_s'], reason=scored['reason'])
+        elif result['judgment'] == 'pending' and now > close:
+            result['judgment'] = 'miss'
+    for key, item in projected:
+        item.update(tracked[key][2])
+    source._status_judgment_cache = {key: value[2] for key, value in tracked.items()}
+    source._status_judgment_cursor = cursor
+
+
 class Timeline:
     """Sequential tasks with a gap; optionally looping. Times are simulation seconds."""
 
@@ -690,6 +763,9 @@ class IkAutopilotSource:
         all_ = summary['categories'].get('all', {})
         upcoming = self.timeline.steps()
         switch_starts = _status_switch_starts(self)
+        timeline = _timeline_status(self.timeline, self.last_t)
+        last_task = _last_task_status(self.tasks, self.timeline, self.results, self.false_events)
+        _status_judgments(self, timeline, last_task)
         return dict(set=self.tasks['name'], arms=dict(self.arm_state), task=self.timeline.current(),
                     play_pose={s: self.modes[s][self.mode[s]]['name'] for s in SIDES}, transitions=self.transitions,
                     tasks_scored=self.task_runs, steps=all_.get('steps', 0), success=all_.get('success', 0),
@@ -697,8 +773,7 @@ class IkAutopilotSource:
                     ik_ms=None if not len(times) else dict(median=float(np.median(times)), p95=float(np.percentile(times, 95)),
                                                            max=float(times.max())),
                     ik_failures=self.ik_failures, now=self.last_t,
-                    timeline=_timeline_status(self.timeline, self.last_t),
-                    last_task=_last_task_status(self.tasks, self.timeline, self.results, self.false_events),
+                    timeline=timeline, last_task=last_task,
                     arms_detail={s: dict(_arm_status(self.modes[s][self.mode[s]]['name'], self.arm_state[s],
                                                     self.path_s[s], self.path_length[s][-1], self.last_t, upcoming, s),
                                          switch_started=switch_starts[s])
