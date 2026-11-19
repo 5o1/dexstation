@@ -34,3 +34,9 @@ existing simulation implementations. `recording.real` is in the recording layer;
 its only project dependencies are contracts and the existing recording modules.
 The import-layer inventory explicitly lists it. No public module imports a
 private station package.
+
+`Services.register_backends` is an optional picklable, idempotent registration
+callback. Each controller invokes it before validating session options, including
+controllers created by `run_managed` under multiprocessing spawn. Extensions use
+the existing backend registry inside this callback; parent-process registration
+alone is insufficient for source-tree deployments without installed entry points.

@@ -91,6 +91,8 @@ class Services:
     safety_check: Callable | None = None
     code_provenance: Callable | None = None
     register_modes: Callable | None = None
+    # Picklable, idempotent registry setup; controllers call it in each process.
+    register_backends: Callable | None = None
 
 
 class DisabledCamera:
