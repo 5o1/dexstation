@@ -63,7 +63,8 @@ test('session settings bind accepted options and restore the operator draft',()=
  const elements=Object.fromEntries(ids.map(id=>[id,{value:id==='source'?'udp':`chosen-${id}`,disabled:false}]));
  const fields={task:elements.task,source:elements.source,replay:elements.replay,motion_profile:elements.motionProfile,backend:elements.backend,retarget:elements.retarget};
  const source=html.slice(html.indexOf('function showSessionSettings('),html.indexOf('function armInputCue('));
- const context={$:id=>elements[id],sessionControlState,writeSessionControl,sessionFields:fields,operatorChoices:{},settingsBound:false};
+ elements.source.options=[];
+ const context={$:id=>elements[id],sessionControlState,writeSessionControl,sessionFields:fields,operatorChoices:{},settingsBound:false,config:{sources:['udp','replay','ros2']},d:{source:'udp'}};
  const show=vm.runInNewContext(source+';showSessionSettings',context);
  const choices=Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,control.value]));
  for(const session_state of ['starting','running','stopping']){
