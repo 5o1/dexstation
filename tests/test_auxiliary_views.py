@@ -37,6 +37,19 @@ def test_fixed_tiles_do_not_overlap_and_fit_existing_mmap():
 
 @pytest.mark.parametrize('size',[(1920,1620),(2560,2160)])
 def test_closed_cameras_never_take_picture(monkeypatch,size):
+    monkeypatch.setitem(sys.modules,'cv2',None)
+    monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.examples.scene',SimpleNamespace(look_at=lambda *args:args))
+    def unexpected(*args):pytest.fail('Closed cameras must not publish or take pictures')
+    backend=SimpleNamespace(table=SimpleNamespace(per_scene_id=1),fixtures=[],
+        scene=SimpleNamespace(add_camera=unexpected,update_render=unexpected))
+    cameras=AuxiliaryCameras(backend,{'auxiliary':dict(width=size[0],height=size[1])})
+    assert not cameras.capture([]).any()
+    assert cameras.cameras=={}
+
+
+@pytest.mark.parametrize('size',[(1920,1620),(2560,2160)])
+def test_selected_cameras_submit_before_readback(monkeypatch,size):
+    pytest.importorskip('cv2')
     # Test scheduling with real pixel assembly and fake camera calls, no renderer needed.
     scene_module=SimpleNamespace(look_at=lambda *args:args)
     monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.examples.scene',scene_module)
@@ -64,6 +77,7 @@ def test_closed_cameras_never_take_picture(monkeypatch,size):
 
 @pytest.mark.parametrize('dtype',[np.uint8,np.float32])
 def test_background_composite_matches_boolean_assignment(dtype):
+    pytest.importorskip('cv2')
     from dexstation.cameras.image import color_to_rgb8
     from dexstation.render.auxiliary_views import auxiliary_rgb
     rng=np.random.default_rng(41)
