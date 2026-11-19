@@ -73,6 +73,46 @@ Python entries prefer these environment names. Deprecated aliases remain accepte
 
 Site/default fallback follows environment selection. Resolved site, workspace, and render settings propagate to children under supported spellings. Origin checks and the client header gate writes; remote clients may write unless the service runs with `--disable-remote-control`. Session stop cleans up registered processes only. Real-robot mode and device services require a separate private extension and are not included in this release.
 
+## Measuring operator stream frame rates
+
+The auxiliary atlas targets 20 fps alongside the 60 fps main camera. Auxiliary
+capture submits the selected cameras together and publishes scene changes once
+per atlas. The environmental entity mask and native camera resolutions stay the
+same. Raster auxiliary cameras apply the environmental entity mask in the GPU
+compositor, avoiding segmentation readback. Other render modes use a cached RGB
+tile for the same mask on the CPU. Native snapshots retain their default shaders.
+
+Use `scripts/measure_stream_fps.py` for an opt-in investigation. On the rendering
+station, launch `python scripts/measure_stream_fps.py serve --` followed by the
+normal collection-server arguments, then start a simulation session through the
+API. This wraps the existing mmap/NVENC pipeline with encoder-input, pipe-drain,
+encoded-frame and completed WebSocket-send probes. It writes `fps-main.jsonl`
+and `fps-aux.jsonl` inside that session's `view` directory. Normal server launches
+do not install these probes or write these per-frame journals.
+
+While the session runs, use the station's simulation environment for the stage
+counter and an environment with `aiohttp` for the client packet counter:
+
+```bash
+# Station: VIEW_DIR is this measurement session's view directory.
+python scripts/measure_stream_fps.py stages --run "$VIEW_DIR" --seconds 30
+# Client: forward a local port to the isolated collection service first.
+python scripts/measure_stream_fps.py client --url http://127.0.0.1:18880 --seconds 30
+```
+
+Both counters allow a 20-second warmup by default; `--start-at UNIX_SECONDS`
+selects a shared window when host clocks are synchronized. Elapsed intervals use
+monotonic clocks. Account for clock offsets when comparing different hosts and
+keep the server alive until both counters finish. The client selects
+`face,back,left,right,table` by default; `--views` selects other declared cameras.
+It counts packets and bytes without decoding video. Received fps therefore does
+not establish browser decode or presentation fps. The stage counter reads mmap
+generation increments (two per produced frame) and the opt-in journals.
+
+On a shared station, hold its exclusive measurement lock across the whole server
+run and client measurement, including server shutdown. Stop the measurement
+session, terminate the temporary server, and close the tunnel when finished.
+
 ## Recording and recovery
 
 Layered episodes contain `episode.json`, `workbench/`, and task-owned layers. Use `python scripts/check_collection.py integrity EPISODE --output RESULT.json` to check integrity. Stop recording normally before stopping a session. `dexstation-recover EPISODE` copies the original to `EPISODE.before-recover` and trims an interrupted recording to its valid common prefix; it does not certify completeness.

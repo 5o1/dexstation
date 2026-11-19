@@ -196,7 +196,7 @@ class OperatorView:
             raise RuntimeError(f'operator view worker failed: {statuses}; see {self.run}')
 
 
-def apply_render_state(backend, state, *, collection=True):
+def apply_render_state(backend, state, *, collection=True, update_render=True):
     """Apply one completed physical state to the existing operator scene."""
     import numpy as np
     if collection:
@@ -225,7 +225,8 @@ def apply_render_state(backend, state, *, collection=True):
                 pad = backend.objects[channel['object']].gamepad
                 pad.articulation.set_qpos(np.asarray([value['control_joint_positions'][j.name]
                     for j in pad.articulation.get_active_joints()]))
-    backend.scene.update_render()
+    if update_render:
+        backend.scene.update_render()
 
 
 def load_render_scene(run, cfg):
@@ -298,10 +299,10 @@ def render_auxiliary(run):
             if not names:
                 continue
             state = json.loads((source.read() or data)[1])
-            apply_render_state(backend, state)
+            # capture() publishes state, overlay and camera poses together.
+            apply_render_state(backend, state, update_render=False)
             from dexstation.inputs.glove_overlay import update_live_overlay
             update_live_overlay(backend, state)
-            backend.scene.update_render()
             from dexstation.render.auxiliary_views import available_views
             names = [name for name in names if name in available_views(backend, cfg)]
             rgb = cameras.capture(names)

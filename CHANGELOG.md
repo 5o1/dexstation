@@ -1,6 +1,7 @@
 # Changelog
 
 - Add backend-owned recording, action, status, and deferred-view hooks for the private real robot mode; retain the shared input/controller chain and add nullable RW-R observations, camera PNGs, and real recording integrity checks. Route the main real camera and preserve selected input when a part click starts a session.
+- Submit auxiliary camera exposures together, publish their scene once per atlas, and composite raster backgrounds on the GPU without segmentation readback; add opt-in mmap/NVENC/WebSocket frame-rate measurement without video decoding on the client.
 
 - Rename the gamepad task to `xbox_gamepad_v3_4` and follow fixture v3.4.0 with its aluminum base, lower-column flange, and base hardware; retain placement and the 13-proxy collision policy, add deterministic fixture derivation, and document frozen-episode replay limits.
 

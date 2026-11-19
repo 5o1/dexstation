@@ -55,6 +55,7 @@ def test_mesh_uses_all_vertices_scale_shape_and_current_entity_pose(monkeypatch)
 
 
 def test_background_replaces_only_empty_pixels_and_does_not_mutate_color(monkeypatch):
+    pytest.importorskip('cv2')
     from dexstation.cameras import image as collection_camera
     monkeypatch.setattr(collection_camera,'color_to_rgb8',lambda value:value[...,:3].copy())
     color=np.full((2,3,4),255,np.uint8)
@@ -89,6 +90,7 @@ def test_invalid_framing_configuration(values):
 
 def test_live_output_is_close_and_background_changes_without_touching_scene(monkeypatch):
     """Behavioral regression: old code renders white and leaves >100 px borders."""
+    pytest.importorskip('cv2')
     from dexstation.cameras import image as collection_camera
     monkeypatch.setattr(collection_camera,'color_to_rgb8',lambda value:value[...,:3].copy())
     monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.examples.scene',NS(look_at=lambda *vectors:vectors))
