@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from dexstation.model.kinematics import Chain, _rotation
+from dexstation.model.mechanics import command_limits
 from dexstation.model.spec import pose_to_matrix
 
 ASSETS = Path(__file__).with_name('assets')
@@ -100,16 +101,19 @@ def pose_error(current, target):
 
 
 class ArmModel:
-    """World pose of ``hand_base_link`` for seven arm joints; 6-D pose IK."""
+    """Seven-joint pose IK bounded by the workbench's mechanical command box."""
 
-    def __init__(self, spec, side, margin_deg=3.):
+    def __init__(self, spec, side):
         arm, hand = getattr(spec, side + '_arm'), getattr(spec, side + '_hand')
         self.side = side
         self.chain = Chain(arm.urdf, arm.tip_link)
+        if tuple(self.chain.active) != tuple(arm.joint_names):
+            raise ValueError(f'{side} arm IK joint order {self.chain.active} differs from {arm.joint_names}')
         self.base = pose_to_matrix(arm.base_pose)
         self.mount = pose_to_matrix(hand.mount)
-        margin = math.radians(margin_deg)
-        self.lower, self.upper = self.chain.lower + margin, self.chain.upper - margin
+        bounds = command_limits(spec, side)
+        self.lower = np.asarray(bounds['lower_rad'], float)
+        self.upper = np.asarray(bounds['upper_rad'], float)
         self.home = np.asarray(arm.home_q, float)
 
     def hand_pose(self, q):

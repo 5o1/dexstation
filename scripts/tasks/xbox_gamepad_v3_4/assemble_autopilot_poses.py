@@ -42,7 +42,6 @@ def main():
                                                        'home_clearance_mm')},
             checks=dict(states_covered=sum(s['ok'] for s in states.values()), states=len(states),
                         failed=sorted(k for k, s in states.items() if not s['ok']),
-                        arm_margin_deg=round(best['arm_margin_deg'], 2),
                         rest_clearance_mm=min(best['rest_clearance_mm'].values()),
                         dense_rest_clearance_mm=best.get('dense_rest_clearance_mm'),
                         source=f'{Path(path).name}#{pick or 0} (scripts/tasks/xbox_gamepad_v3_4/solve_autopilot_poses.py --controls {",".join(controls)})')))
