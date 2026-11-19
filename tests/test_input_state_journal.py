@@ -107,6 +107,6 @@ def test_concept_asset_has_four_unlabeled_parts_and_private_injection_markers_su
     assert {'left_arm', 'right_arm', 'left_hand', 'right_hand'} <= groups
     assert not any(node.tag.rsplit('}', 1)[-1] in ('text', 'title', 'desc') for node in svg.iter())
     html = (web/'index.html').read_text()
-    for marker in ('<!-- service-presentation -->', '<!-- service-modes -->', '<!-- service-dialogs -->',
+    for marker in ('<!-- service-presentation -->', '<!-- service-dialogs -->',
                    '/* service-controls */\nfunction offerCan(error){throw error;}'):
         assert marker in html

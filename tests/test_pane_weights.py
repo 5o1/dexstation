@@ -24,9 +24,9 @@ def test_default_panes_and_site_override(tmp_path, monkeypatch):
     monkeypatch.setenv('DEXSTATION_SITE_CONFIG',str(config))
     weights = site.load_site(reload=True)['web']['pane_weights']
     panes = plugins.task_panes(load_task('xbox_gamepad_v3_4'), weights)
-    assert [p['id'] for p in panes] == ['status','gamepad_signals','face','back','left','right','table','autopilot','arm_takeover']
-    assert [p['id'] for p in plugins.task_panes(load_task('empty'))] == ['table','arm_takeover','status']
-    assert [p['id'] for p in plugins.task_panes(load_task('tabletop_cube_grasp'))] == ['table','arm_takeover','status']
+    assert [p['id'] for p in panes] == ['status','gamepad_signals','face','back','left','right','table','sim_twin','autopilot','arm_takeover']
+    assert [p['id'] for p in plugins.task_panes(load_task('empty'))] == ['table','sim_twin','arm_takeover','status']
+    assert [p['id'] for p in plugins.task_panes(load_task('tabletop_cube_grasp'))] == ['table','sim_twin','arm_takeover','status']
 
 
 @pytest.mark.parametrize('weights,match', [({'unknown_pane':1},'unknown_pane'),

@@ -42,6 +42,54 @@ def defaults():
                 autopilot_tasks=task_set_files()[0] if task_set_files() else None)
 
 
+SESSION_OPTION_KEYS = (
+    'backend', 'source', 'task', 'workbench', 'scene_variant', 'seed', 'rate_hz',
+    'replay', 'loop_replay', 'autopilot_tasks', 'motion_profile', 'retarget',
+    'duration', 'arm_startup', 'ros_topic_prefix', 'diagnostics',
+)
+
+
+def describe_session_options(options, *, episode=None):
+    """JSON-safe accepted start settings, independent of worker status packets."""
+    return dict({key: str(value) if isinstance(value, Path) else deepcopy(value)
+                 for key in SESSION_OPTION_KEYS for value in (getattr(options, key),)}, episode=episode)
+
+
+def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0):
+    """Resolve accepted request fields once for simulation and mode adapters."""
+    v = dict(defaults(), **(default_values or {}))
+    v.update(values)
+    if 'duration_s' in values:
+        v['duration'] = values['duration_s']
+    replay = v.get('replay')
+    if v.get('episode'):
+        path = episode(v['episode'])
+        meta = episode_metadata(path)
+        v.update(source='replay', replay=str(path), backend=meta['backend_name'],
+            scene_variant=meta['scene_variant']['name'] if isinstance(meta['scene_variant'],dict) else meta['scene_variant'],
+            task=meta.get('identity',{}).get('task',{}).get('id','empty'),rate_hz=int(meta['fps']),
+            duration=meta['rows']/float(meta['fps']), loop_replay=False)
+        replay = v['replay']
+    tasks = v.get(source_capabilities(v['source']).task_set_option) if source_capabilities(v['source']).task_set_option else None
+    if tasks is not None and str(tasks) not in task_set_files(v['task'], v['source']):
+        raise ValueError('unknown task set; choose one listed by the station configuration')
+    options = CollectionOptions(backend=v['backend'], source=v['source'], output=output,
+        duration=None if v['duration'] is None else float(v['duration']),
+        rate_hz=int(v['rate_hz']), scene_variant=v['scene_variant'],
+        replay=Path(replay).expanduser().resolve() if replay else None,
+        ros_topic_prefix=v.get('ros_topic_prefix',''), loop_replay=bool(v.get('loop_replay')),
+        workbench=v['workbench'], task=v['task'], seed=v.get('seed'),
+        arm_startup=v.get('arm_startup') or site_value('collection.arm_startup','spec'),
+        motion_profile=v.get('motion_profile',site_value('collection.motion_profile','auto')),
+        retarget=v.get('retarget','manus_anatomical'),
+        autopilot_tasks=Path(tasks) if tasks else None,
+        resource_root=Path(site_value('collection.resource_root')) if site_value('collection.resource_root') else None,
+        view=True, realtime=True, host='127.0.0.1', port=port,
+        diagnostics=values.get('diagnostics', False),
+        udp_host=site_value('udp.bind_host','127.0.0.1'), udp_port=site_value('udp.port',50200))
+    return options
+
+
 def task_set_files(task_id=None, source=None):
     entries = task_plugins()
     selected = [entries[task_id]] if task_id in entries else entries.values()
@@ -105,6 +153,7 @@ class SessionManager:
         self.export_process = None
         self.pending_start = False
         self.active_options = {}
+        self.session_options = None
         self.default_values = dict(self.services.defaults, **(default_values or {}))
         self.input_chain_factory = input_chain_factory or self.services.input_chain_factory
         self.input_chain = None
@@ -201,9 +250,10 @@ class SessionManager:
         self.latest.update(input_chain=dict(self.input_state, timings=dict(self.timings),
             started_monotonic_s=self.started_monotonic_s))
         if self.worker and self.worker.is_alive() and self.latest.get('session_state') == 'stopped':
-            return dict(self.latest, session_state='stopping')
+            return dict(self.latest, session_state='stopping', session_options=deepcopy(self.session_options))
         if self.hardware and self.worker and not self.worker.is_alive() and (not self.input_task or self.input_task.done()):
             self.hardware.close()
+        self.latest['session_options'] = deepcopy(self.session_options) if self.latest.get('session_state') in ('starting','running','stopping') else None
         self.latest['hardware_lease']=self.hardware.status() if self.hardware else dict(held=False,owner=None)
         return self.latest
 
@@ -245,39 +295,13 @@ class SessionManager:
         async with self.lock:
             if self.worker and self.worker.is_alive():
                 raise ValueError('only one simulation session is allowed; stop it first')
-            v = dict(defaults(), **self.default_values)
-            v.update(values)
-            replay = v.get('replay')
-            if v.get('episode'):
-                path = self.episode(v['episode'])
-                meta = episode_metadata(path)
-                v.update(source='replay', replay=str(path), backend=meta['backend_name'],
-                    scene_variant=meta['scene_variant']['name'] if isinstance(meta['scene_variant'],dict) else meta['scene_variant'],
-                    task=meta.get('identity',{}).get('task',{}).get('id','empty'),rate_hz=int(meta['fps']),
-                    duration=meta['rows']/float(meta['fps']), loop_replay=False)
-                replay = v['replay']
             stamp = time.strftime('%Y%m%d-%H%M%S')
-            output = self.root/str(v.get('task','empty'))/f'session-{stamp}-{uuid4().hex[:6]}'
+            output = self.root/f'session-{stamp}-{uuid4().hex[:6]}'
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1',0))
                 port = sock.getsockname()[1]
-            tasks = v.get(source_capabilities(v['source']).task_set_option) if source_capabilities(v['source']).task_set_option else None
-            if tasks is not None and str(tasks) not in task_set_files(v['task'], v['source']):
-                raise ValueError('unknown task set; choose one listed by the station configuration')
-            options = CollectionOptions(backend=v['backend'], source=v['source'], output=output,
-                duration=None if v['duration'] is None else float(v['duration']),
-                rate_hz=int(v['rate_hz']), scene_variant=v['scene_variant'],
-                replay=Path(replay).expanduser().resolve() if replay else None,
-                ros_topic_prefix=v.get('ros_topic_prefix',''), loop_replay=bool(v.get('loop_replay')),
-                workbench=v['workbench'], task=v['task'], seed=v.get('seed'),
-                arm_startup=v.get('arm_startup') or site_value('collection.arm_startup','spec'),
-                motion_profile=v.get('motion_profile',site_value('collection.motion_profile','auto')),
-                retarget=v.get('retarget','manus_anatomical'),
-                autopilot_tasks=Path(tasks) if tasks else None,
-                resource_root=Path(site_value('collection.resource_root')) if site_value('collection.resource_root') else None,
-                view=True, realtime=True, host='127.0.0.1', port=port,
-                diagnostics=values.get('diagnostics', False),
-                udp_host=site_value('udp.bind_host','127.0.0.1'), udp_port=site_value('udp.port',50200))
+            options = resolve_start_options(values, default_values=self.default_values,
+                                            episode=self.episode, output=output, port=port)
             options.validate(self.services)
             if options.replay and options.replay.is_dir() and (options.replay/'episode.json').is_file():
                 from dexstation.recording.episode import read_episode
@@ -320,6 +344,7 @@ class SessionManager:
             self.statuses = self.ctx.Queue(maxsize=8)
             self.stop_event = self.ctx.Event()
             self.latest = dict(session_state='starting', recording_status=dict(state='idle'))
+            self.session_options = None
             self.port, self.output = port, output
             self.input_journal = InputStateJournal(output)
             # Session() owns creation of output. A sibling journal would split
@@ -338,6 +363,8 @@ class SessionManager:
                 if chain:
                     os.environ.update(ROS_DOMAIN_ID='88',ROS_LOCALHOST_ONLY='1')
                 self.worker.start()
+                self.session_options = describe_session_options(options, episode=values.get('episode'))
+                self.session_options.update(task=self.scene.task['id'], seed=self.scene.frozen['seed'])
             except BaseException:
                 if self.hardware:self.hardware.close()
                 raise
@@ -428,7 +455,8 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=True, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes
+    from dexstation.server.modes import ModeRegistry, SimulationMode
     from aiohttp import web
     from dexstation.runtime.provenance import code_provenance
     services = services or (manager.services if manager is not None else configured_services())
@@ -457,6 +485,9 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     glove_recorder = glove_recorder or services.glove_recorder_factory(
         auxiliary_root/"glove_raw")
     manager.glove_recorder = glove_recorder
+    mode_registry = ModeRegistry(SimulationMode(manager, (c.name for c in scene.cameras)))
+    if services.register_modes:
+        services.register_modes(mode_registry)
     cookie=secrets.token_urlsafe(32)
     remote_enabled=bool(enable_remote_control)
     safety={}
@@ -491,7 +522,8 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         recording_lock=recording_lock,
         idle=idle,
         managed=managed,
-        frame_provider=frame_provider)
+        frame_provider=frame_provider,
+        modes=mode_registry)
 
 
     app=web.Application(middlewares=[status.revalidate_page_code,status.presence,status.contract])
@@ -512,6 +544,11 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',tasks.task_cells)
     app.router.add_get('/tasks/{task_id}/web/{file:.+}',tasks.task_web)
     app.router.add_post(API_PREFIX + '/task/action',tasks.task_action)
+    app.router.add_post(API_PREFIX + '/mode/switch',modes.switch)
+    app.router.add_post(API_PREFIX + '/action',modes.action)
+    app.router.add_get('/console-modes.mjs',lambda request:web.FileResponse(app_state.root/'console-modes.mjs'))
+    app.router.add_get('/session-controls.mjs',lambda request:web.FileResponse(app_state.root/'session-controls.mjs'))
+    app.router.add_get('/twin-panel.mjs',lambda request:web.FileResponse(app_state.root/'twin-panel.mjs'))
     app.router.add_post(API_PREFIX + '/glove-recording',capture.glove_recording_start)
     app.router.add_post(API_PREFIX + '/glove-recording/cancel',capture.glove_recording_cancel)
     app.router.add_post(API_PREFIX + '/snapshot',capture.scene_snapshot_start)

@@ -25,10 +25,10 @@ A pane written once (for example the concept-art parts panel) therefore works in
   - A cell fills its rectangle; it never uses a fixed pixel height.
 - **Look.**
   - Theme variables only: colors `--text --muted --line --bg --ok --wait --err`, fonts `--font-ui --font-number`.
-  - One icon set (inline SVG); icon buttons carry no `title` tooltips.
+  - One icon set (inline SVG); icon buttons carry control-name-only `data-tooltip` tips above the panes, with no `title` attributes.
   - Buttons use the shared button style.
 - **Text.**
-  - Show states, values and errors only. No explanatory text, no hover text, no caveats.
+  - Show states, values and errors only. No explanatory text, no reason text on hover, no caveats. Control-name tooltips are allowed.
   - Cell titles are short nouns. Numbers use `--font-number` with units.
 - **Operator attention.**
   - Prompts are large and on the same screen, with audio.
@@ -71,7 +71,7 @@ A mode registers:
 | Lifecycle | `start()`, `stop()`. `stop()` returns only after every process and device of the mode is released. |
 
 Shared status fields every mode fills:
-- session state;
+- session state and accepted `session_options` (null when no session);
 - recording state;
 - input health per channel;
 - `parts`: for each of `left_arm`, `right_arm`, `left_hand`, `right_hand`, a state from §2 and a reason code;
@@ -88,15 +88,39 @@ Shared status fields every mode fills:
 | Table top, auxiliary simulation cameras | Yes | No (real mode shows only real cameras and the twin) |
 | Task panes | As declared by the task (`modes`) | As declared by the task (`modes`) |
 
-## 6. Current code that does not follow this yet
+## 6. Implementation status (RW-M)
 
-- `index.html` checks `state.signal_source === 'real_robot'` by name, to disable Record and the arm-input voice cue. This becomes a capability.
-- The mode tabs are an HTML placeholder (`<!-- service-modes -->`), and the private `web/modes.html` injects a disabled button. This becomes mode registration.
-- The parts panel's `canSync` / `dispatch` hooks become the `parts.sync` capability and the `part.set` action.
-- `CORE_PANES` entries gain `modes`.
+- `server/modes.py` wraps the existing Simulation session manager and provides
+  explicit registration, shared status and serialized action/switch dispatch.
+  A failed stop leaves the old mode active without starting the next one.
+- Header tabs use the registry. Private services register a Real robot mode;
+  the disabled button and HTML mode injection are removed.
+- Record, arm-input speech and feedback lamps use capabilities. Parts use
+  `parts.sync`, shared `parts` state and `part.set {part, on}`.
+- Core and task panes support `modes`; `visible_when` supports mode and capability
+  keys. `api.status()` exposes the shared mode fields and `api.action` dispatches
+  through the active mode. Table top and shipped auxiliary cameras are scoped to
+  Simulation. Native `title` attributes and explanatory hover text are removed;
+  header control-name tooltips remain above the panes.
+- Reviewer rulings RW-M fix 2 and 2b add `session_options` as the accepted
+  session configuration. One pure shell projection binds both header and
+  plugin-registered session controls, read-only while active; browser choices
+  return afterward. Plugin registration declares option keys, while cell
+  rendering and plugin progress remain independent of the binding.
+- The real mode is an interface stub. It records lifecycle/part calls and owns
+  a simulation twin through the existing Simulation session adapter. It neither
+  connects hardware nor starts writer processes. Its main camera remains
+  unavailable until a backend supplies a real stream.
+- The twin module and station-only `scripts/render_twin_still.py` are implemented.
+  The generator uses camera_3 and the composed initial pose, with no stepping.
+  Per reviewer ruling RW-M fix 1, the Real robot twin pane is registered at
+  weight 80 and gated by `sim_twin`. The real mode advertises
+  `/concept/twin-camera_3.png` and file availability; the shell serves the module
+  and still. Until the reviewer renders the file, the cell shows "No still".
+  No station rendering or visual acceptance has been performed in WSL.
 
 ## 7. Tests
 
 - Each core pane renders under a fake status for every registered mode.
 - Pane modules do not import mode, backend or device code.
-- The existing text-rule tests (cell titles, no hover text) cover every mode's cells.
+- The existing text-rule tests (cell titles, no titles or explanatory hover text) cover every mode's cells.

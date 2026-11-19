@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import {sessionControlState} from '../src/dexstation/server/web/session-controls.mjs';
+import {writeSessionControl} from '../src/dexstation/server/web/overlay/header-presentation.mjs';
 
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 // Track static element ancestry, ignoring executable text and SVG self-closing tags.
@@ -29,9 +31,7 @@ test('session settings stay inline and all action IDs and service hooks remain',
  assert(!ancestors(byId('sessionStatus')).includes(byId('sessionForm')));
  assert(html.includes("$('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed"));
  for(const id of ['startRecord','stopRecord','addNote','recording','inputChain','gloveControls','snapshotPanel','snapshotList','gloveRecordingControls','cameraPanel','recentEvents','episodes','videoStatus','metrics','disk','integrity','recordDetails','viewToolbar','auxiliaryStatus'])assert(inRow(byId(id),'tools-row'),id);
- for(const marker of ['<!-- service-presentation -->','<!-- service-modes -->','<!-- service-dialogs -->','function offerCan(error){throw error;}'])assert(html.includes(marker),marker);
- assert(html.indexOf('<!-- service-modes -->')>html.indexOf('id="modeSwitch"'));
- assert(html.indexOf('<!-- service-modes -->')<html.indexOf('</div>',html.indexOf('id="modeSwitch"')));
+ for(const marker of ['<!-- service-presentation -->','<!-- service-dialogs -->','function offerCan(error){throw error;}'])assert(html.includes(marker),marker);
  assert.equal(byId('signalSource').attrs['aria-label'],'Signal');
  assert.equal(byId('recording').parent,byId('recordingGroup'));
  assert.equal(byId('recordDetails').parent,byId('recordingGroup'));
@@ -42,7 +42,7 @@ test('session settings stay inline and all action IDs and service hooks remain',
  assert(!ancestors(byId('auxiliaryStatus')).includes(byId('viewToolbar')));
 });
 
-test('every icon action has a name, immediate tooltip, SVG and keyboard semantics',()=>{
+test('every icon action has a name tooltip, SVG and keyboard semantics',()=>{
  const icons=nodes.filter(n=>n.attrs.class?.split(' ').includes('icon-button'));
  assert.equal(icons.length,13);
  for(const icon of icons){
@@ -53,24 +53,28 @@ test('every icon action has a name, immediate tooltip, SVG and keyboard semantic
  }
  const css=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
  assert(css.includes('.icon-button:hover::after,.icon-button:focus-visible::after{visibility:visible}'));
+ assert.match(css,/#controls\{[^}]*z-index:30/);
+ assert.match(css,/\.icon-button::after\{[^}]*z-index:40/);
  assert(css.includes('.icon-button[aria-pressed=true]'));
 });
 
-test('replay visibility follows Input and start-only controls lock without losing values',()=>{
- const ids=['task','source','replay','motionProfile','backend','taskStartSettings','replayLabel','retarget','signalSource'];
+test('session settings bind accepted options and restore the operator draft',()=>{
+ const ids=['task','source','replay','motionProfile','backend','taskStartSettings','replayLabel','retarget'];
  const elements=Object.fromEntries(ids.map(id=>[id,{value:id==='source'?'udp':`chosen-${id}`,disabled:false}]));
- const source=html.slice(html.indexOf('function showSessionSettings('),html.indexOf('function show(state)'));
- const show=vm.runInNewContext(source+';showSessionSettings',{$:id=>elements[id]});
- for(const session_state of ['idle','starting','running','stopping','stopped','failed']){
-  for(const input of ['udp','replay','ros2']){
-   elements.source.value=input;const before=ids.map(id=>elements[id].value);show({session_state});
-   assert.equal(elements.replayLabel.hidden,input!=='replay');
-   for(const id of ids.slice(0,6))assert.equal(elements[id].disabled,['starting','running','stopping'].includes(session_state),id);
-   assert.equal(elements.retarget.disabled,false);assert.equal(elements.signalSource.disabled,false);
-   assert.deepEqual(ids.map(id=>elements[id].value),before);
-  }
+ const fields={task:elements.task,source:elements.source,replay:elements.replay,motion_profile:elements.motionProfile,backend:elements.backend,retarget:elements.retarget};
+ const source=html.slice(html.indexOf('function showSessionSettings('),html.indexOf('function armInputCue('));
+ const context={$:id=>elements[id],sessionControlState,writeSessionControl,sessionFields:fields,operatorChoices:{},settingsBound:false};
+ const show=vm.runInNewContext(source+';showSessionSettings',context);
+ const choices=Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,control.value]));
+ for(const session_state of ['starting','running','stopping']){
+  show({session_state,session_options:{task:'remote-task',source:'replay',replay:'/other/session',motion_profile:'station',backend:'sapien',retarget:'remote-retarget'}});
+  for(const control of Object.values(fields))assert.equal(control.disabled,true);
+  assert.equal(elements.task.value,'remote-task');assert.equal(elements.source.value,'replay');assert.equal(elements.replayLabel.hidden,false);
  }
- assert(html.includes("$('source').onchange=()=>{$('replayLabel').hidden=$('source').value!=='replay';show(lastState)}"));
+ show({session_state:'stopped',session_options:null});
+ for(const [key,control] of Object.entries(fields)){assert.equal(control.disabled,false);assert.equal(control.value,choices[key]);}
+ assert.equal(elements.replayLabel.hidden,true);
+ assert(html.includes('const settings=showSessionSettings(state)'));
 });
 
 test('glove icon toggles preserve saved layers and send the existing API payload',()=>{

@@ -20,6 +20,8 @@ async def retarget_switch(request):
         app_state.manager.input_state=dict(app_state.manager.input_state,retarget=method,state='starting',
             components=dict(app_state.manager.input_state.get('components',{}),retarget=dict(state='starting')))
         app_state.manager.active_options['retarget']=method
+        if app_state.manager.session_options is not None:
+            app_state.manager.session_options['retarget']=method
         app_state.event('retarget/switch',request['client'],dict(method=method))
         return app_state.response()
 

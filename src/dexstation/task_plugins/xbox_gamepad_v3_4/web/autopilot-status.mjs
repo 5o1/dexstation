@@ -11,7 +11,7 @@ export function mount(root, api) {
   const option = document.createElement('option');option.value = path;option.textContent = path.split('/').pop();select.append(option);
  }
  select.value = api.config.defaults?.autopilot_tasks || api.config.autopilot_tasks?.[0] || '';
- label.append(select);shadow.append(style,label);api.addSessionControl(control);
+ label.append(select);shadow.append(style,label);api.addSessionControl(control, {autopilot_tasks:select});
  api.sessionOptions(() => ({autopilot_tasks:select.value || null}));
  const status = document.createElement('pre');status.setAttribute('role','status');root.append(status);
  api.subscribe(() => {

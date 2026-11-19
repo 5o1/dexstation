@@ -352,6 +352,7 @@
                         "type": "string",
                         "minLength": 1
                       },
+                      "modes": {"type": ["array", "null"], "items": {"type": "string"}},
                       "visible_when": {
                         "type": "object"
                       },
@@ -651,6 +652,7 @@
                 "state": {
                   "type": "object",
                   "properties": {
+                    "session_options": {"$ref": "#/$defs/session_options"},
                     "session_state": {
                       "type": "string",
                       "minLength": 1
@@ -1404,6 +1406,7 @@
             "body": {
               "type": "object",
               "properties": {
+                "session_options": {"$ref": "#/$defs/session_options"},
                 "session_state": {
                   "type": "string",
                   "minLength": 1
@@ -2033,5 +2036,108 @@
       "additionalProperties": false
     }
   ],
-  "description": "Illustrative request/response envelopes for all \u00a78.4 endpoints. Paths are concrete examples, not a router schema. Existing write authentication/Origin/client header/remote switch rules still apply. A static module body is a string, not a JSON HTTP response. Status uses task.cell_state only (ruling 1)."
+  "description": "Illustrative request/response envelopes for all \u00a78.4 endpoints. Paths are concrete examples, not a router schema. Existing write authentication/Origin/client header/remote switch rules still apply. A static module body is a string, not a JSON HTTP response. Status uses task.cell_state only (ruling 1).",
+  "$defs": {
+    "session_options": {
+      "description": "Accepted effective session start options, or null when no session is active. duration_s is normalized to duration; episode replay overrides are resolved.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "backend": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "workbench": {
+          "type": "string"
+        },
+        "scene_variant": {
+          "type": "string"
+        },
+        "retarget": {
+          "type": "string"
+        },
+        "arm_startup": {
+          "type": "string"
+        },
+        "ros_topic_prefix": {
+          "type": "string"
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "rate_hz": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "replay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "loop_replay": {
+          "type": "boolean"
+        },
+        "autopilot_tasks": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "motion_profile": {
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        "duration": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "diagnostics": {
+          "type": "boolean"
+        },
+        "episode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "backend",
+        "source",
+        "task",
+        "workbench",
+        "scene_variant",
+        "retarget",
+        "arm_startup",
+        "ros_topic_prefix",
+        "seed",
+        "rate_hz",
+        "replay",
+        "loop_replay",
+        "autopilot_tasks",
+        "motion_profile",
+        "duration",
+        "diagnostics",
+        "episode"
+      ],
+      "additionalProperties": false
+    }
+  }
 }

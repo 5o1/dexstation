@@ -6,6 +6,8 @@ from dexstation.server.handlers.state import APP_STATE
 async def recording_start(request):
     app_state = request.app[APP_STATE]
     async with app_state.recording_lock:
+        if app_state.modes.status()['capabilities'].get('recording') is False:
+            raise server.ApiError(409, 'capability_unavailable', 'Recording unavailable')
         s=app_state.running()
         if app_state.manager.pending_start or s.get('recording_status',{}).get('state') in ('recording','saving','checking'):
             raise server.ApiError(409,'recording_active','Recording or saving already in progress. Check status first.')

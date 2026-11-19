@@ -18,7 +18,7 @@ test('recording group becomes active with elapsed time and returns to neutral af
  assert.equal(status.textContent,'Idle');assert(!group.classList.contains('recording'));assert.equal(details.textContent,'No episode yet · 0.00 s · 0 rows');
  showRecording(group,status,details,{state:'recording',duration_s:71.29,rows:4277,episode:'episode-000001'},labels);
  assert.equal(status.textContent,'REC 01:11.2');assert(group.classList.contains('recording'));assert(status.classList.contains('active'));
- assert.equal(details.textContent,'episode-000001 · 71.29 s · 4277 rows');assert.equal(details.title,details.textContent);
+ assert.equal(details.textContent,'episode-000001 · 71.29 s · 4277 rows');assert.equal(details.title,undefined);
  assert.deepEqual(status.children.filter(c=>c.className==='number').map(c=>c.textContent),['01:11.2']);
  showRecording(group,status,details,{state:'saved',duration_s:71.29,rows:4277,episode:'episode-000001'},labels);
  assert.equal(status.textContent,'Saved');assert(!group.classList.contains('recording'));assert(!status.classList.contains('active'));
@@ -33,12 +33,13 @@ test('session chip reflects each existing state and marks errors red without cha
  showSessionChip(chip,{});assert.equal(chip.textContent,'Session: CLI');assert.equal(chip.dataset.state,'idle');
 });
 
-test('selected-value tooltips preserve complete labels and replay paths after changes',()=>{
+test('selected-value accessible names preserve complete labels and replay paths after changes',()=>{
  const selected={value:'long-id',selectedOptions:[{textContent:'A long complete display value'}]};
  const replay={value:'examples/a-long-replay-name.jsonl',selectedOptions:[{textContent:'a-long-replay-name.jsonl'}]};
+ for(const el of [selected,replay])el.setAttribute=(key,value)=>el[key]=value;
  const root={querySelectorAll:()=>[selected,replay]};selectTitles(root);
- assert.equal(selected.title,'A long complete display value (long-id)');assert.equal(replay.title,'a-long-replay-name.jsonl (examples/a-long-replay-name.jsonl)');
- selected.value='udp';selected.selectedOptions=[{textContent:'udp'}];selectTitles(root);assert.equal(selected.title,'udp');
+ assert.equal(selected['aria-label'],'A long complete display value (long-id)');assert.equal(replay['aria-label'],'a-long-replay-name.jsonl (examples/a-long-replay-name.jsonl)');
+ selected.value='udp';selected.selectedOptions=[{textContent:'udp'}];selectTitles(root);assert.equal(selected['aria-label'],'udp');
 });
 
 test('stream strip shows duplicated video status once and retains distinct auxiliary errors',()=>{
@@ -56,7 +57,7 @@ test('only numeric parts receive monospace spans and unchanged text keeps its no
  const before=target.children;numericText(target,target.textContent);assert.equal(target.children,before);
 });
 
-test('auxiliary icon toggle has a name, tooltip and pressed state, and reports every change',async()=>{
+test('auxiliary icon toggle has a name and pressed state, and reports every change',async()=>{
  const source=readFileSync(new URL('../src/dexstation/server/web/auxiliary-panel.mjs',import.meta.url),'utf8').replace(/^import .*;\n/,'');
  const {paneToggle}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
  const changes=[],table=paneToggle({id:'table',title:'Table top'},true,value=>changes.push(value),doc);

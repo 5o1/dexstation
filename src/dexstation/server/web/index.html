@@ -6,7 +6,7 @@
 <main>
 <header id="controls">
 <div class="control-row session-row" aria-label="Session controls">
-<div id="modeSwitch" role="radiogroup" aria-label="Mode"><button type="button" id="modeSim" role="radio" aria-checked="true" class="mode-on">Simulation</button><!-- service-modes --></div><span id="safety" role="alert" hidden></span>
+<div id="modeSwitch" role="radiogroup" aria-label="Mode"></div><span id="safety" role="alert" hidden></span>
 <form id="sessionForm" class="session-settings">
 <label>Task<select id="task"><option value="empty">Empty table</option></select></label>
 <label>Input<select id="source"></select></label>
@@ -16,8 +16,8 @@
 <label>Backend<select id="backend"></select></label>
 <fieldset id="taskStartSettings"><span id="taskSessionControls"></span></fieldset>
 </form>
-<div class="session-actions"><button class="icon-button" aria-label="Start simulation" data-tooltip="Start simulation" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
-<button class="icon-button" aria-label="Stop simulation" data-tooltip="Stop simulation" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<div class="session-actions"><button class="icon-button" aria-label="Start session" data-tooltip="Start session" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
+<button class="icon-button" aria-label="Stop session" data-tooltip="Stop session" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
 </div>
@@ -78,12 +78,14 @@
 <footer><div id="health"></div><div id="clamps"></div>
 </footer>
 <script type="module">
+import {sessionControlState} from '/session-controls.mjs';
+import {modeTabs} from '/console-modes.mjs';
 import {operatorVideo} from '/web/video.mjs';
-import {numericText,showRecording,showSessionChip,selectTitles,streamStatus} from '/overlay/header-presentation.mjs';
+import {numericText,showRecording,showSessionChip,selectTitles,streamStatus,writeSessionControl} from '/overlay/header-presentation.mjs';
 import {auxiliaryPanel,installPaneZoom} from '/auxiliary-panel.mjs';
 import {teleopTable} from '/teleop-table.mjs';
 import {taskCells,configureTaskSelection,CLIENT_HEADER} from '/task-cells.mjs';
-import {inputLight} from '/concept/input-states.mjs';
+import {inputLight,PART_COLORS} from '/concept/input-states.mjs';
 import {conceptPanel,loadConcept} from '/concept/panel.mjs';
 const $=id=>document.getElementById(id), query=new URLSearchParams(location.search);
 const showTeleop=teleopTable($('teleopTables'),$('teleopSummary'));showTeleop({});
@@ -97,6 +99,8 @@ async function action(fn){try{$('message').textContent='';await fn()}catch(e){me
 const sessionRow=document.querySelector('.session-row');
 sessionRow.addEventListener('change',()=>selectTitles(sessionRow));
 const config=await api('/api/v1/config');const managed=config.managed??true;let lastState={},videoSession=null,listSignature='';
+const tabs=modeTabs($('modeSwitch'),{action:async(mode)=>{const result=await api('/api/v1/mode/switch',{mode});show(result.state);},onError:message});
+tabs.update(config);
 configureTaskSelection($('task'),config);
 $('task').onchange=()=>show(lastState);
 $('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed;$('stopHint').textContent=`Software stop: ${config.estop_hint}`;
@@ -119,7 +123,6 @@ function showMotion(state={}){
  let mode=state.session_state==='running'?state.motion_profile_resolved:null;
  if(!mode){const selected=$('motionProfile').value||d.motion_profile||'auto';mode=selected==='auto'?($('source').value==='replay'?'auto (recorded/legacy)':'station (auto)'):selected;}
  $('motionStatus').textContent=`Motion: ${mode}`;
- $('motionStatus').title=state.motion_profile_name||'Auto uses station for live input and recorded settings for saved episodes. Station applies the migrated workstation motion rules.';
 }
 $('snapshotDelay').value=config.snapshot_defaults?.delay_s??30;
 function snapshotButton(){$('snapshotStart').textContent=`Snapshot in ${$('snapshotDelay').value} s`;}
@@ -166,7 +169,7 @@ const gloveAudio=createGloveAudio(window);$('gloveSound').checked=gloveAudio.ena
 const taskBanners=new Map();
 function taskBanner(text,id){if(text)taskBanners.set(id,String(text));else taskBanners.delete(id);$('taskBanner').textContent=[...taskBanners.values()].join(' · ');$('taskBanner').hidden=!taskBanners.size;}
 const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),request:api,banner:taskBanner,speak:text=>gloveAudio.speak(text)});
-const concept=conceptPanel($('takeoverLabels'));
+const concept=conceptPanel($('takeoverLabels'),{action:(name,params)=>action(()=>api('/api/v1/action',{action:name,params}))});
 loadConcept(concept).catch(message);
 $('gloveSound').onchange=()=>gloveAudio.setEnabled($('gloveSound').checked);
 document.addEventListener('pointerdown',()=>gloveAudio.unlock(),{once:true});
@@ -208,6 +211,7 @@ let snapshotSignature='';
 async function savedSnapshots(){const rows=await api('/api/v1/snapshots');$('snapshotList').replaceChildren();for(const row of rows){const line=document.createElement('p');const title=document.createElement('strong');title.textContent=row.name;line.append(title);for(const file of row.files){const a=document.createElement('a');a.href='/api/v1/snapshots/'+row.name.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(file);a.textContent=file;a.style.marginLeft='12px';a.download=file;line.append(a);}$('snapshotList').append(line);}}
 await savedSnapshots().catch(message);
 function options(id,values=[],selected){for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=id==='retarget'?(JSON.parse(document.getElementById('service-presentation')?.textContent||'{}').retarget_labels?.[value]||value):id==='replay'?value.split('/').pop():value;$(id).append(o)}if(selected!=null&&values.includes(selected))$(id).value=selected}
+let sessionFields={},operatorChoices={},settingsBound=false;
 const retargetMethods=config.retarget_methods||['manus_anatomical'];
 const retargetStorageKey='dexstation.input.retarget';
 let savedRetarget=localStorage.getItem(retargetStorageKey);
@@ -216,9 +220,15 @@ if(!retargetMethods.includes(savedRetarget))savedRetarget=undefined;
 if(managed){options('backend',(config.backends||[]).filter(item=>item.available).map(item=>item.name),d.backend);options('source',config.sources,d.source);options('replay',config.replay_files,d.replay);options('motionProfile',config.motion_profiles,d.motion_profile);options('retarget',retargetMethods,savedRetarget||d.retarget||'manus_anatomical');
 for(const item of config.signal_sources||[]){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;$('signalSource').append(o);}
 $('signalSource').onchange=()=>{if(lastState.session_state==='running')action(()=>api('/api/v1/signal-source/switch',{source:$('signalSource').value}));};
-$('retarget').onchange=()=>{localStorage.setItem(retargetStorageKey,$('retarget').value);if(lastState.session_state==='running')action(()=>api('/api/v1/retarget/switch',{method:$('retarget').value}));};
+$('retarget').onchange=()=>localStorage.setItem(retargetStorageKey,$('retarget').value);
 $('source').onchange=()=>{$('replayLabel').hidden=$('source').value!=='replay';show(lastState)};$('replayLabel').hidden=$('source').value!=='replay';
 $('motionProfile').onchange=()=>showMotion(lastState);
+sessionFields={task:$('task'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
+const choicesKey='dexstation.session.options';
+try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const [key,control] of Object.entries(sessionFields))if(saved&&Object.hasOwn(saved,key))writeSessionControl(control,saved[key]);}catch{}
+for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
+sessionRow.addEventListener('change',()=>{if(!settingsBound){for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;localStorage.setItem(choicesKey,JSON.stringify(operatorChoices));}});
+
 /* service-controls */
 function offerCan(error){throw error;}
 $('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{gloveAudio.unlock();const values={...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};try{await api('/api/v1/session/start',values);videoSession=null;}catch(error){offerCan(error,values);}})};
@@ -228,17 +238,14 @@ document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.alt
 const labels={idle:'Idle',recording:'Recording',saving:'Saving',checking:'Checking',saved:'Saved',failed:'Failed'};
 const inputLamps=new Map();let lampMode=null;
 function showInputLamps(state){
- const active=state.input_chain?.retarget||state.retarget;
- if($('retarget'))$('retarget').disabled=['recording','saving','checking'].includes(state.recording_status?.state)||state.session_state==='starting';
- if($('retarget')&&active&&state.session_state==='running'&&document.activeElement!==$('retarget')){$('retarget').value=active;localStorage.setItem(retargetStorageKey,active);}
  const root=$('inputChain'),chain=state.input_chain||{};
- const real=state.signal_source==='real_robot',busy=['recording','saving','checking'].includes(state.recording_status?.state);
+ const real=state.capabilities?.['input.feedback']===true,busy=['recording','saving','checking'].includes(state.recording_status?.state);
  if($('signalSource')){
-  $('signalSource').disabled=busy||state.session_state!=='running'||state.source!=='ros2';
+  $('signalSource').disabled=true;
   if(document.activeElement!==$('signalSource'))$('signalSource').value=state.signal_source||'teleop';
  }
- const record=$('startRecord');if(record){record.disabled=real;const tip=real?'Record (R): Recording is off while the signal source is Real robot':'Record (R)';record.dataset.tooltip=tip;record.setAttribute('aria-label',tip);}
- const mode=!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
+ const record=$('startRecord');if(record)record.disabled=state.capabilities?.recording===false||!['running'].includes(state.session_state)||['recording','saving','checking'].includes(state.recording_status?.state);
+ const mode=state.capabilities?.['parts.sync']?'parts':!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
  if(lampMode!==mode){
   for(const entry of inputLamps.values())entry.animation?.cancel();
   inputLamps.clear();root.replaceChildren();lampMode=mode;
@@ -256,26 +263,28 @@ function showInputLamps(state){
   }
   const previous=entry.lamp.dataset.state;
   if(previous!==status){
-   entry.lamp.dataset.state=status;
+   entry.lamp.dataset.state=status;entry.dot.style.background=`var(${PART_COLORS[status]})`;
    if(previous!==undefined){entry.animation?.cancel();entry.animation=entry.dot.animate([{opacity:.25},{opacity:1}],{duration:140});}
   }
  }
 }
 function showSessionSettings(state){
- const busy=['starting','running','stopping'].includes(state.session_state);
- for(const id of ['task','source','replay','motionProfile','backend','taskStartSettings'])$(id).disabled=busy;
- $('replayLabel').hidden=$('source').value!=='replay';
+ if(!settingsBound)for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
+ const binding=sessionControlState(state,operatorChoices);
+ for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);control.disabled=binding.disabled;}
+ $('taskStartSettings').disabled=binding.disabled;
+ $('replayLabel').hidden=binding.values.source!=='replay';settingsBound=binding.active;
+ return binding;
 }
 function armInputCue(state){
  // Spoken only (owner, 2026-11-19): nothing is drawn over CAM 3; the ARM lights show the state.
- if(state.source!=='ros2'||state.signal_source==='real_robot'||!['starting','running'].includes(state.session_state))return '';
+ if(state.source!=='ros2'||state.capabilities?.arm_input_cue===false||!['starting','running'].includes(state.session_state))return '';
  return ['left','right'].filter(side=>state.arm_input?.[side]?.available===false).map(side=>`${side.toUpperCase()} ARM INPUT: no CAN data (${state.arm_input[side].reason||'no reply'})`).join(' · ').replace(/ for [0-9.]+ s/g,'');
 }
 let lastArmInputCue='';
 function speakArmInput(state){const cue=armInputCue(state);if(cue&&cue!==lastArmInputCue)gloveAudio.speak(cue);lastArmInputCue=cue;}
-function show(state){lastState=state;speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
-if(state.task?.id&&['starting','running','stopping'].includes(state.session_state))$('task').value=state.task.id;
-showSessionSettings(state);selectTitles(sessionRow);
+function show(state){lastState=state;const settings=showSessionSettings(state);tabs.update(state);speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
 $('gridRecording').textContent=recording.state==='recording'?'':labels[recording.state]||'—';
@@ -288,7 +297,7 @@ $('snapshotStatus').classList.toggle('countdown',snap.state==='countdown');
 $('snapshotStatus').textContent=snap.state==='countdown'?`Snapshot in ${Math.ceil(snap.remaining_s||0)} s${snap.label?' · '+snap.label:''}`:snap.state==='capturing'?'Capturing all views…':snap.state==='saved'?`Snapshot saved: ${snap.name}`:snap.state==='failed'?`Snapshot failed: ${snap.error}`:snap.state==='cancelled'?'Snapshot cancelled':'Snapshot idle';
 const snapKey=JSON.stringify([snap.id,snap.state]);if(snap.state==='saved'&&snapKey!==snapshotSignature){snapshotSignature=snapKey;savedSnapshots().catch(message);}
 showSessionChip($('sessionStatus'),state);$('launch').disabled=managed&&['starting','running','stopping'].includes(state.session_state);$('endSession').disabled=!managed||!['starting','running','stopping'].includes(state.session_state);
-$('startRecord').disabled=!active||['recording','saving','checking'].includes(recording.state);$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
+$('startRecord').disabled=state.capabilities?.recording===false||!active||['recording','saving','checking'].includes(recording.state);$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
 const check=state.integrity||recording.integrity;
 $('integrity').dataset.episodeId=check?.episode_id||'';$('integrity').dataset.state=check?.state||'pending';
 const checkLabels={pending:recording.state==='recording'?'pending (recording)':'pending (saving)',running:'checking',passed:'passed',failed:'failed'};
@@ -300,8 +309,10 @@ $('health').replaceChildren();for(const [channel,c] of Object.entries(state.inpu
 const flags=[];for(const [side,masks] of Object.entries(state.arm_clamps||{}))if(masks)for(const [kind,mask] of Object.entries(masks))mask.forEach((hit,i)=>{if(hit)flags.push(`${side} joint_${i+1} ${kind==='startup'?'Startup clamp':'Absolute limit'}`)});$('clamps').textContent=flags.length?`Arm clamps: ${flags.join(', ')}`:Object.values(state.arm_clamps||{}).some(v=>v)?'Clamps clear':'Clamps —';$('clamps').classList.toggle('warn',flags.length>0);
 const stream=state.stream;numericText($('metrics'),stream?`${stream.fps.toFixed(1)} fps · Apply → encode P50 ${stream.apply_to_encode_p50_ms?.toFixed(1)??'—'} ms / P95 ${stream.apply_to_encode_p95_ms?.toFixed(1)??'—'} ms`:'Stream idle');$('metrics').classList.toggle('warn',!!stream?.warning||(active&&!stream));
 
-const id=state.session_id||'cli';if(active&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
-if(!active&&videoSession){video.stop();auxiliary.stop();videoSession=null;}
+const simCamera=state.capabilities?.['camera.simulation']!==false;
+const id=state.session_id||'cli';if(active&&simCamera&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
+if((!active||!simCamera)&&videoSession){video.stop();auxiliary.stop();videoSession=null;const canvas=$('video');canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
+if(!simCamera)showStreamStatus('main','Stream unavailable');
 if(state.error)message(state.error);
 }
 async function episodes(){if(!managed)return;const list=await api('/api/v1/episodes');const signature=JSON.stringify(list);if(signature===listSignature)return;listSignature=signature;$('episodes').replaceChildren();for(const ep of list){const tr=document.createElement('tr');for(const text of [new Date(ep.created_wall_time_ns/1e6).toLocaleString('en-US')+' / '+ep.id,`${ep.duration_s==null?'Unknown':Number(ep.duration_s).toFixed(2)+' s'} / ${ep.rows??'Unknown'} rows${ep.stopped_by==='duration_limit'?' · ended by session time limit':''}`,(ep.notes||[]).map(n=>n.text).join('; '),`${ep.integrity?({pending:'Pending',running:'Checking',passed:'Passed',failed:'Failed'}[ep.integrity.state]||'Unknown'):'Not checked'}${ep.discarded?' · Void':''}`]){const td=document.createElement('td');td.textContent=text;tr.append(td)}const actions=document.createElement('td');for(const [label,fn] of [['Replay',()=>api('/api/v1/session/start',{episode:ep.id})],['Void',()=>api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/void',{reason:'Marked as void via web page'})],['Export LeRobot',async()=>{message('Exporting…');const result=await api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/export',{});message(`Exported: ${result.output}`)}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(async()=>{await fn();await episodes()});actions.append(b)}tr.append(actions);$('episodes').append(tr)}}

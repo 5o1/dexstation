@@ -73,7 +73,15 @@
   ],
   [
     "GET",
+    "/console-modes.mjs"
+  ],
+  [
+    "GET",
     "/overlay"
+  ],
+  [
+    "GET",
+    "/session-controls.mjs"
   ],
   [
     "GET",
@@ -86,6 +94,10 @@
   [
     "GET",
     "/teleop-table.mjs"
+  ],
+  [
+    "GET",
+    "/twin-panel.mjs"
   ],
   [
     "GET",
@@ -169,7 +181,15 @@
   ],
   [
     "HEAD",
+    "/console-modes.mjs"
+  ],
+  [
+    "HEAD",
     "/overlay"
+  ],
+  [
+    "HEAD",
+    "/session-controls.mjs"
   ],
   [
     "HEAD",
@@ -185,11 +205,19 @@
   ],
   [
     "HEAD",
+    "/twin-panel.mjs"
+  ],
+  [
+    "HEAD",
     "/video"
   ],
   [
     "HEAD",
     "/web"
+  ],
+  [
+    "POST",
+    "/api/v1/action"
   ],
   [
     "POST",
@@ -218,6 +246,10 @@
   [
     "POST",
     "/api/v1/glove-recording/cancel"
+  ],
+  [
+    "POST",
+    "/api/v1/mode/switch"
   ],
   [
     "POST",

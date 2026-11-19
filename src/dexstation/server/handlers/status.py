@@ -29,6 +29,7 @@ async def config(request):
     profiles=['auto','station','legacy']
     if default['motion_profile'] not in profiles:profiles.append(default['motion_profile'])
     return app_state.response(dict(managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
+        **{key: app_state.modes.status()[key] for key in ('mode', 'modes', 'capabilities')},
         retarget_methods=list(app_state.services.retarget_methods),
         signal_sources=list(app_state.services.signal_sources),
         workbench=dict(app_state.scene.identity['workbench'],cameras=[server.asdict(c) for c in app_state.scene.cameras]),
@@ -205,7 +206,7 @@ async def lifecycle(app):
         await server.asyncio.to_thread(app_state.camera.stop)
     finally:
         try:
-            if app_state.managed:await app_state.manager.stop()
+            if app_state.managed:await app_state.modes.active.stop()
             if app_state.manager.export_process and app_state.manager.export_process.returncode is None:
                 await app_state.manager.export_process.wait()
         finally:

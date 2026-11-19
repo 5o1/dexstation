@@ -1,6 +1,12 @@
+import {sessionControlState} from './session-controls.mjs';
+import {writeSessionControl} from './overlay/header-presentation.mjs';
 export const CLIENT_HEADER = 'X-Dexstation-Client';
 // Task UI protocol: modules receive status.task; builtins receive cell_state[their own id].
-const at = (value, path) => path ? String(path).replace(/\[(\d+)\]/g, '.$1').split('.').reduce((v, key) => v?.[key], value) : value;
+const at = (value, path) => Object.hasOwn(value||{},path) ? value[path] : path ? String(path).replace(/\[(\d+)\]/g, '.$1').split('.').reduce((v, key) => v?.[key], value) : value;
+export function cellVisible(cell, state) {
+ return (!cell.modes || cell.modes.includes(state.mode)) && Object.entries(cell.visible_when || {}).every(([key,value]) =>
+  (Object.hasOwn(state.capabilities||{},key) ? state.capabilities[key] : key.startsWith('capabilities.') ? at(state.capabilities,key.slice(13)) : at(state,key)) === value);
+}
 const display = value => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 const styles = `
 :host{display:block;color:var(--text);font:14px var(--font-ui)}
@@ -66,12 +72,15 @@ function builtin(cell, root, api, document) {
 }
 
 export function taskCells(root, {request, config = {}, sessionControls = null, grid = null, banner = () => {}, speak = () => {}, importModule = url => import(url), document = root.ownerDocument} = {}) {
+ const choicesKey='dexstation.session.controls', choices=new Map();
+ try{for(const [key,value] of Object.entries(JSON.parse(globalThis.localStorage?.getItem(choicesKey)) || {}))choices.set(key,value);}catch{}
+ function saveChoice(binding){if(choices.get(binding.id)===binding.element.value)return;choices.set(binding.id,binding.element.value);try{globalThis.localStorage?.setItem(choicesKey,JSON.stringify(Object.fromEntries(choices)));}catch{}}
  let latest = {}, taskId = null, generation = 0, records = [], pending = Promise.resolve();
  const current = record => !record.disposed && !record.failed;
  function fail(record, error) {
   if (!current(record)) return;
   record.failed = true;record.callbacks.clear();banner(null, record.cell.id);
-  const line = document.createElement('p');line.className = 'cell-error';line.textContent = `Cell error: ${String(error?.message || error).replace(/\s+/g, ' ')}`;line.title = line.textContent;
+  const line = document.createElement('p');line.className = 'cell-error';line.textContent = `Cell error: ${String(error?.message || error).replace(/\s+/g, ' ')}`;
   record.content.replaceChildren(line);
  }
  function call(record, fn, ...args) {
@@ -79,12 +88,18 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
   try {const result = fn(...args);if (result?.then) result.catch(error => fail(record, error));} catch (error) {fail(record, error);}
  }
  function cleanup(record) {
+  for(const binding of record.bindings){if(!binding.active)saveChoice(binding);binding.element.removeEventListener?.('change',binding.change);}
   record.disposed = true;record.callbacks.clear();banner(null, record.cell.id);
   record.controls.forEach(node => node.remove());
   try {const result = record.unmount?.();result?.catch?.(() => {});} catch {} // Detached cells cannot affect the active page.
  }
  function notify(record) {
-  const visible = Object.entries(record.cell.visible_when || {}).every(([key, value]) => at(latest, key) === value);
+  for(const binding of record.bindings){
+   if(!binding.active)saveChoice(binding);
+   const state=sessionControlState(latest,{[binding.key]:choices.get(binding.id)});
+   writeSessionControl(binding.element,state.values[binding.key]);binding.element.disabled=state.disabled;binding.active=state.active;
+  }
+  const visible = cellVisible(record.cell, latest);
   if (!record.grid) record.host.hidden = !visible;
   record.controls.forEach(node => {node.hidden = !visible;});
   for (const fn of record.callbacks) call(record, fn, (record.cell.module ? latest.task : latest.task?.cell_state?.[record.cell.id]));
@@ -96,18 +111,29 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
   style.textContent = styles;title.textContent = cell.title;shadow.append(style, title, content);if (!inGrid) root.append(host);
   if (inGrid) style.textContent += ':host{height:100%;overflow:hidden}h3{position:absolute;left:0;top:0;z-index:1;margin:0;padding:3px 5px;font:12px/1.2 var(--font-number);text-transform:uppercase;color:var(--text);background:#000b;pointer-events:none}.content{height:100%;min-height:0;overflow:auto;padding:26px 8px 6px}';
   content.className = 'content';
-  const record = {grid:inGrid, cell, host, content, callbacks:new Set(), controls:[], options:null, disposed:false, failed:false};records.push(record);
+  const record = {grid:inGrid, cell, host, content, callbacks:new Set(), controls:[], bindings:[], options:null, disposed:false, failed:false};records.push(record);
   if (loadError) {fail(record, loadError);return;}
   const api = {
    config,
-   addSessionControl(node) {
-    if (sessionControls && current(record)) {sessionControls.append(node);record.controls.push(node);node.hidden=record.host.hidden;}
+   addSessionControl(node, fields = {}) {
+    if (sessionControls && current(record)) {
+     sessionControls.append(node);record.controls.push(node);node.hidden=record.host.hidden;
+     for(const [key,element] of Object.entries(fields)){
+      const id=`${taskId}/${cell.id}/${key}`;
+      if(!choices.has(id))choices.set(id,element.value);else writeSessionControl(element,choices.get(id));
+      const binding={id,key,element,active:false};
+      binding.change=()=>{if(!binding.active)saveChoice(binding);};element.addEventListener?.('change',binding.change);
+      record.bindings.push(binding);
+     }
+     notify(record);
+    }
    },
    sessionOptions(read) {record.options = read;},
    subscribe(fn) {if (current(record)) {record.callbacks.add(fn);call(record, fn, (cell.module ? latest.task : latest.task?.cell_state?.[cell.id]));}},
    async action(name, params = {}) {
+    if (!cellVisible(cell, latest)) return {accepted:false, error:'Pane unavailable'};
     let reply;
-    try {reply = await request('/api/v1/task/action', {action:name, params});}
+    try {reply = await request('/api/v1/action', {action:name, params});}
     catch (error) {reply = {accepted:false, error:String(error.message || error)};}
     if (current(record) && (reply.accepted === false || reply.success === false)) {
      const text = String(reply.error ?? '');banner(text, cell.id);
@@ -153,7 +179,9 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
    return Object.assign({}, ...records.filter(current).map(record => record.options?.() || {}));
   },
   update(status) {
-   latest = {...status,source_capabilities:config.pane_source_capabilities?.[status.source] || {}};grid?.update(latest);const id = status.task?.id ?? null;
+   const binding=sessionControlState(status,{source:status.source,task:status.task?.id});
+   const source=binding.values.source??status.source, id=binding.values.task??status.task?.id??null;
+   latest = {...status,source,task:{...status.task,id},source_capabilities:config.pane_source_capabilities?.[source] || {}};grid?.update(latest);
    if (id !== taskId) pending = select(id);
    else records.forEach(notify);
    return pending;

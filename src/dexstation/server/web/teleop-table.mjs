@@ -71,7 +71,6 @@ export function teleopTable(root,summary){
   if(signature!==summarySignature){
    summarySignature=signature;
    summary.dataset.state=issues.length?'bad':'ok';
-   summary.title=issues.map(i=>i.label).join(' · ')||'OK';
    summary.replaceChildren(...(issues.length?issues:[{label:'OK',cells:[]}]).map(issue=>{
     const span=document.createElement('span');span.textContent=issue.label;span.dataset.cells=issue.cells.join(' ');return span;
    }));
@@ -82,7 +81,7 @@ export function teleopTable(root,summary){
     let cells=entry.rows[i];
     if(!cells){const tr=entry.body.insertRow(),th=document.createElement('th');th.scope='row';th.textContent=row.label;tr.append(th);
      cells=row.cells.map(c=>{const td=tr.insertCell();td.colSpan=c.span||1;return td;});entry.rows[i]=cells;}
-    row.cells.forEach((c,j)=>{cells[j].textContent=c.text;cells[j].dataset.state=c.state;cells[j].dataset.cellId=c.id;cells[j].title=c.title;});
+    row.cells.forEach((c,j)=>{cells[j].textContent=c.text;cells[j].dataset.state=c.state;cells[j].dataset.cellId=c.id;});
    });
   }
  };

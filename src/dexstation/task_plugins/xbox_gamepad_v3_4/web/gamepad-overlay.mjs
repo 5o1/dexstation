@@ -3,7 +3,7 @@ export const GAMEPAD_CHANNEL = 'gamepad';
 export function mount(root, api) {
  root.style.cssText = 'height:100%;padding:0;display:flex;align-items:center;justify-content:center';
  const frame = root.ownerDocument.createElement('iframe');
- frame.title = 'Gamepad signals';frame.src = new URL('gamepad-overlay.html?source=canonical&theme=research', import.meta.url).href;
+ frame.setAttribute('aria-label','Gamepad signals');frame.src = new URL('gamepad-overlay.html?source=canonical&theme=research', import.meta.url).href;
  frame.style.cssText = 'display:block;border:0;width:100%;height:100%';root.append(frame);
  const update = task => {
   // The task declares one gamepad_sdl3_core_v1 observation named GAMEPAD_CHANNEL (data/task.json); the backend

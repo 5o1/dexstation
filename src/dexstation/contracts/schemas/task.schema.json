@@ -669,6 +669,7 @@
             "type": "string",
             "minLength": 1
           },
+          "modes": {"type": ["array", "null"], "items": {"type": "string"}},
           "visible_when": {
             "type": "object"
           }
@@ -735,6 +736,7 @@
           "type": "string",
           "minLength": 1
         },
+        "modes": {"type": ["array", "null"], "items": {"type": "string"}},
         "visible_when": {
           "type": "object"
         },

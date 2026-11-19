@@ -45,7 +45,6 @@ small{font-size:12px}[hidden]{display:none!important}
 #gloveControls,#inputChain{display:inline-flex;align-items:center;gap:8px;font-size:12px}
 .signal-lamp{display:inline-flex;align-items:center;gap:4px;font:12px var(--font-ui);color:var(--muted);white-space:nowrap}
 .signal-dot{display:block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--muted)}
-.signal-lamp[data-state=ready] .signal-dot{background:var(--ok)}.signal-lamp[data-state=starting] .signal-dot{background:var(--wait)}.signal-lamp[data-state=waiting] .signal-dot{background:var(--wait)}.signal-lamp[data-state=failed] .signal-dot{background:var(--err)}.signal-lamp[data-state=busy] .signal-dot{background:var(--wait)}
 #videoWorkspace,#auxiliaryViews,.video-pane,.video-pane canvas,.info-pane{margin:0;gap:0;padding:0;border:0;border-radius:0;box-shadow:none}
 #videoWorkspace{position:relative;flex:1;min-height:0;min-width:0;overflow:hidden;background:var(--bg)}
 #auxiliaryViews{display:contents}.video-pane,.info-pane,.web-pane{position:absolute;outline:1px solid var(--line);outline-offset:-1px}

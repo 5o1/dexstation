@@ -2,13 +2,14 @@ import {operatorVideo} from '/web/video.mjs';
 
 const storageKey='collection.auxiliaryViews';
 const versionKey='collection.paneSelectionVersion';
-const at=(value,path)=>path.split('.').reduce((v,key)=>v?.[key],value);
+const at=(value,path)=>Object.hasOwn(value||{},path)?value[path]:path.split('.').reduce((v,key)=>v?.[key],value);
 export function orderedPanes(panes){
   return [...panes].sort((a,b)=>(Number.isInteger(a.weight)?0:1)-(Number.isInteger(b.weight)?0:1)||
     ((a.weight??0)-(b.weight??0))||(a.id<b.id?-1:a.id>b.id?1:0));
 }
 export function paneVisible(pane,state){
-  return Object.entries(pane.visible_when||{}).every(([key,value])=>at(state,key)===value);
+  return (!pane.modes || pane.modes.includes(state.mode)) && Object.entries(pane.visible_when||{}).every(([key,value])=>
+    (Object.hasOwn(state.capabilities||{},key)?state.capabilities[key]:key.startsWith('capabilities.')?at(state.capabilities,key.slice(13)):at(state,key))===value);
 }
 
 // Main camera occupies a fixed 2x2 block. The final ordered pane absorbs the
@@ -143,7 +144,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
 export function installPaneZoom(root){
   const panes=()=>root.querySelectorAll('.video-pane');
   function toggle(pane){const expand=!pane.classList.contains('enlarged');for(const p of panes()){p.classList.remove('enlarged');p.setAttribute('aria-expanded','false');}if(expand){pane.classList.add('enlarged');pane.setAttribute('aria-expanded','true');}}
-  function prepare(pane){pane.tabIndex=0;pane.setAttribute('role','button');pane.setAttribute('aria-expanded','false');pane.title='Click to enlarge; click again to restore';}
+  function prepare(pane){pane.tabIndex=0;pane.setAttribute('role','button');pane.setAttribute('aria-expanded','false');}
   for(const pane of panes())prepare(pane);
   new MutationObserver(()=>{for(const pane of panes())if(!pane.hasAttribute('tabindex'))prepare(pane);}).observe(root,{childList:true,subtree:true});
   root.addEventListener('click',event=>{const pane=event.target.closest('.video-pane');if(pane)toggle(pane);});

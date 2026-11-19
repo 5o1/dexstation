@@ -1,4 +1,12 @@
 // Presentation only: the page retains ownership of session and recording actions.
+export function writeSessionControl(control, value) {
+ const text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+ if (control.tagName === 'SELECT' && ![...control.options || control.children].some(option => option.value === text)) {
+  const option = control.ownerDocument.createElement('option');option.value = text;option.textContent = text;control.append(option);
+ }
+ control.value = text;
+}
+
 export function numericText(element,value){
  const text=String(value);
  if(element.textContent===text)return;
@@ -13,7 +21,6 @@ export function showRecording(group,status,details,recording,labels){
  numericText(status,active?'REC '+String(Math.floor(tenths/600)).padStart(2,'0')+':'+((tenths%600)/10).toFixed(1).padStart(4,'0'):labels[recording.state]||'Unknown');
  status.classList.toggle('active',active);group.classList.toggle('recording',active);
  numericText(details,`${recording.episode||'No episode yet'} · ${duration.toFixed(2)} s · ${recording.rows??0} rows`);
- details.title=details.textContent;
 }
 
 export function showSessionChip(element,state){
@@ -24,7 +31,7 @@ export function showSessionChip(element,state){
 export function selectTitles(root){
  for(const select of root.querySelectorAll('select')){
   const option=select.selectedOptions[0],label=option?.textContent||select.value;
-  select.title=label===select.value?label:`${label} (${select.value})`;
+  select.setAttribute('aria-label',label===select.value?label:`${label} (${select.value})`);
  }
 }
 

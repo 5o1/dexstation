@@ -33,7 +33,7 @@ await cells.update(status);
 assert.equal(calls[0][0],'/api/v1/tasks/tabletop_cube_grasp/cells');
 assert.equal(container.children.length,3);assert.match(content(container,'cube').textContent,/Height: 0.792 m/);
 const reset=find(content(container,'controls'),e=>e.tagName==='BUTTON')[0];await reset.click();
-assert.deepEqual(calls.at(-1),['/api/v1/task/action',{action:'reset',params:{}}]);
+assert.deepEqual(calls.at(-1),['/api/v1/action',{action:'reset',params:{}}]);
 assert.match(content(container,'controls').textContent,/Recording active/);assert.equal(banners.at(-1)[0],'Recording active');
 assert.doesNotMatch(content(container,'cube').textContent,/channels|cell_state/); // Builtin sees only its own payload.
 const revised=structuredClone(status);revised.task.channels={cube_pose:[0,0,999]};revised.task.cell_state.result={text:'SUCCESS',level:'ok'};
@@ -111,7 +111,7 @@ const pluginState={source:'ik_autopilot',autopilot:{set:'Fixture',success:3},tas
 await actual.update(pluginState);
 assert.equal(sessionControls.children.length,1);
 assert.equal(pluginRoot.children.length,0,'Gamepad task has no below-grid cells');
-const taskSelect=find(sessionControls.children[0].shadowRoot,e=>e.tagName==='SELECT')[0];
+let taskSelect=find(sessionControls.children[0].shadowRoot,e=>e.tagName==='SELECT')[0];
 assert.deepEqual(taskSelect.children.map(option=>option.textContent),['first.json','second.json']);
 assert.equal(taskSelect.value,'/lab/first.json');
 assert.match(content(gridRoot,'autopilot').textContent,/"success": 3/);
@@ -120,6 +120,19 @@ const frames=[];frame.contentWindow={postMessage:(value,origin)=>frames.push({va
 assert.deepEqual(frames[0].value.values,pluginState.task.channels.gamepad.values);
 taskSelect.value='/lab/second.json';
 assert.deepEqual(await actual.sessionOptions(),{autopilot_tasks:'/lab/second.json'});
+const remoteProgress={set:'External',success:17};
+await actual.update({...pluginState,source:'ros2',session_state:'running',autopilot:remoteProgress,session_options:{task:'xbox_gamepad_v3_4',source:'ik_autopilot',autopilot_tasks:'/remote/unlisted.json'}});
+assert.equal(taskSelect.value,'/remote/unlisted.json');assert.equal(taskSelect.disabled,true);
+assert.equal(sessionControls.children[0].hidden,false);assert.match(content(gridRoot,'autopilot').textContent,/External/);
+await actual.update({...pluginState,session_state:'stopped',session_options:null});
+assert.equal(taskSelect.value,'/lab/second.json');assert.equal(taskSelect.disabled,false);
+// A different task can replace the pane during an external session without losing its draft.
+await actual.update({...pluginState,session_state:'running',session_options:{task:'empty',source:'replay'},task:{id:'empty'}});
+await actual.update({...pluginState,session_state:'stopped',session_options:null});
+taskSelect=find(sessionControls.children[0].shadowRoot,e=>e.tagName==='SELECT')[0];
+assert.equal(taskSelect.value,'/lab/second.json');assert.equal(taskSelect.disabled,false);
+
+
 await actual.update({...pluginState,source:'udp'});
 assert.equal(gridRoot.children.find(host=>host.dataset.cellId==='autopilot').hidden,true);
 assert.equal(sessionControls.children[0].hidden,true);
