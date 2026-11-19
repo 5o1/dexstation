@@ -499,13 +499,14 @@ def candidate(job):
     collision = min(v for v, _ in rest.values()) if rest else 1.
     states, _ = coverage(hand, pad, side, palm, seeds, w['points'], w['body'], exact=w['exact'])
     covered = sum(s['ok'] for s in states.values())
-    arm_margin = float(np.degrees(np.minimum(q - arm.lower, arm.upper - q).min()))
+    command_headroom = float(np.degrees(np.minimum(q - arm.lower, arm.upper - q).min()))
     finger_margin = min(s['margin_deg'] for s in states.values())
     travel = float(np.degrees(np.abs(q - arm.home).max()))
-    return dict(k=k, score=(covered, collision >= 0., arm_margin >= 10., -travel, collision, arm_margin),
+    # Preserve the existing ranking preference; this does not inset or reject command bounds.
+    return dict(k=k, score=(covered, collision >= 0., command_headroom >= 10., -travel, collision, command_headroom),
                 arm_q=q.tolist(), finger_seed={f: v.tolist() for f, v in seeds.items()},
                 hand_in_gamepad=(np.linalg.inv(pad.pose) @ palm).tolist(), states=states,
-                arm_margin_deg=arm_margin, finger_margin_deg=finger_margin, max_travel_from_home_deg=travel,
+                command_headroom_deg=command_headroom, finger_margin_deg=finger_margin, max_travel_from_home_deg=travel,
                 grip={f: v.tolist() for f, v in grip.items()},
                 rest_clearance_mm={link: round(v * 1e3, 2) for link, (v, _) in rest.items()})
 
@@ -562,7 +563,7 @@ def main():
                 if result is None:
                     continue
                 found.append(result)
-                print(side, result['k'], 'covered', result['score'][0], 'arm margin %.1f' % result['arm_margin_deg'],
+                print(side, result['k'], 'covered', result['score'][0], 'command headroom %.1f' % result['command_headroom_deg'],
                       'travel %.0f deg' % result['max_travel_from_home_deg'], 'clearance %.1f mm' % (result['score'][4] * 1e3),
                       'q', np.degrees(result['arm_q']).round(0).tolist(), flush=True)
         found.sort(key=lambda r: r['score'], reverse=True)
@@ -590,7 +591,7 @@ def main():
             continue
         best = candidates[0] if candidates else dict(found[0], approach=None)
         best = dict(best, candidates=candidates[1:], searched=dict(seeds=args.seeds, converged=len(found), families=args.families,
-                                                                     contact_mm=args.contact_mm))
+                                                                     contact_mm=args.contact_mm, wall_seconds=time.time() - started))
         print(side, 'best', best['score'], 'from', len(found), 'in %.0f s' % (time.time() - started), flush=True)
         output['sides'][side] = best
         Path(args.output).write_text(json.dumps(output, indent=1) + '\n')

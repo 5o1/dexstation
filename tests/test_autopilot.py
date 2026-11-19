@@ -17,6 +17,48 @@ TASKS = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/gam
 CONTROLS = load_asset('xbox_one_s_controls.json')['controls']
 AXES = load_asset('xbox_one_s_controls.json')['signal_axes']
 
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_arm_bounds_are_exactly_the_upstream_command_limits(tmp_path, side):
+    from dataclasses import replace
+    from mechanics_helpers import physical_spec
+    from dexstation.model.mechanics import command_limits, mechanical_parameters
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel
+
+    spec = physical_spec(tmp_path / 'robot')
+    # Also exercise a different upstream snapshot: the autopilot must read it,
+    # rather than copy today's station constants or apply another inset.
+    for inset in (13., 17.):
+        parameters = mechanical_parameters(spec)
+        parameters['soft_limit_margin_deg'] = inset
+        spec = replace(spec, mechanics=parameters)
+        arm = ArmModel(spec, side)
+        bounds = command_limits(spec, side)
+        np.testing.assert_array_equal(arm.lower, bounds['lower_rad'])
+        np.testing.assert_array_equal(arm.upper, bounds['upper_rad'])
+    arm_spec = getattr(spec, side + '_arm')
+    spec = replace(spec, **{side + '_arm': replace(arm_spec, joint_names=arm_spec.joint_names[::-1])})
+    with pytest.raises(ValueError, match='IK joint order'):
+        ArmModel(spec, side)
+
+
+def test_all_play_and_micro_poses_are_inside_upstream_command_limits():
+    from helpers import bench_spec
+    from dexstation.model.mechanics import command_limits
+
+    spec = bench_spec()
+    asset = load_asset('play_poses.json')
+    assert asset['scene'] == spec.name
+    assert 'arm_margin_deg' not in json.dumps(asset)
+    for side, value in asset['sides'].items():
+        bounds = command_limits(spec, side)
+        for mode in value['modes']:
+            for pose in [mode, *mode.get('micro', {}).values()]:
+                q = np.asarray(pose['arm_q'])
+                assert q.shape == (7,)
+                assert np.all(q >= np.asarray(bounds['lower_rad']) - 1e-12), (side, mode['name'], q)
+                assert np.all(q <= np.asarray(bounds['upper_rad']) + 1e-12), (side, mode['name'], q)
+
 ARM = """<robot name="arm">
   <link name="base"/><link name="l1"/><link name="l2"/><link name="l3"/><link name="tip"/>
   <joint name="j1" type="revolute"><parent link="base"/><child link="l1"/>
