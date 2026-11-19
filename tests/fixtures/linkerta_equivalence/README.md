@@ -54,10 +54,3 @@ To regenerate reviewed baseline data, append
 `--freeze tests/fixtures/linkerta_equivalence/4dbb537.json.gz` to the research
 command. The tool asserts old/new equality before writing. Tests themselves never
 read `/tmp/rw2/old` or invoke the oracle loader or exhaustive sweep.
-
-Two isolated temporary pytest mutations were required to fail: signed decoding
-changed to unsigned (all four signed-boundary cases failed), and freshness `>`
-changed to `>=` (the exact-boundary case failed). Both were applied only to the
-imported module in separate Python processes, leaving source files unchanged.
-Their invocation and output are recorded in `/tmp/rw2_report.md` and the temporary
-evidence files; they are not installed runtime behavior or permanent tests.

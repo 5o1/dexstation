@@ -1,5 +1,6 @@
 # Changelog
 
+- Remove committed mutation hooks; keep ordinary pane tests loading unmodified source and reserve deliberate-break checks for temporary acceptance work with results in reports.
 - Add shell-owned Enlarge/Restore controls to every grid pane, preserve module interactions and mounted state, and expose optional layout state subscriptions to pane modules.
 - Admit replay/autopilot and live arm goals before the shared speed ramp and client filter; freeze submitted references during gate holds, retain exact accepted live goals, and attribute joint-bound violations to the affected side. Expose accepted goals, submitted commands, and filtered drive references separately in existing motion diagnostics.
 

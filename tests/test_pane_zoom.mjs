@@ -1,27 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {registerHooks} from 'node:module';
 import test from 'node:test';
+import {taskCells} from '../src/dexstation/server/web/task-cells.mjs';
 
-// Mutations run only against imported source strings, never working-tree files.
-const mutation=process.env.PANE_ZOOM_MUTATION;
-function mutate(source,name,before,after){
- if(mutation!==name)return source;
- assert.ok(source.includes(before),`missing mutation anchor: ${name}`);
- return source.replace(before,after);
-}
-let zoomSource=readFileSync(new URL('../src/dexstation/server/web/auxiliary-panel.mjs',import.meta.url),'utf8')
- .replace("import {operatorVideo} from '/web/video.mjs';",'const operatorVideo=()=>({send(){},connect(){},stop(){},stats:{}});');
-zoomSource=mutate(zoomSource,'controls','if(records.has(pane))return;','if(false)return;');
-zoomSource=mutate(zoomSource,'behavior',"if(event.key==='Escape')restore();","if(event.key==='NeverEscape')restore();");
-zoomSource=mutate(zoomSource,'content',"event.target.closest('.video-pane');if(pane&&records.has(pane))", "event.target.closest('.video-pane, .info-pane, .web-pane');if(pane&&records.has(pane))");
-zoomSource=mutate(zoomSource,'lifecycle',"pane.classList.toggle('enlarged',value);", "const content=pane.shadowRoot?.querySelector('.content');if(content)content.replaceWith(doc.createElement('div'));pane.classList.toggle('enlarged',value);");
-zoomSource=mutate(zoomSource,'accessibility',"record.button.setAttribute('aria-label',name);", "record.button.setAttribute('title',name);record.button.setAttribute('aria-label',name);");
-const {auxiliaryPanel}=await import('data:text/javascript;base64,'+Buffer.from(zoomSource).toString('base64'));
-let cellsSource=readFileSync(new URL('../src/dexstation/server/web/task-cells.mjs',import.meta.url),'utf8')
- .replaceAll("'./session-controls.mjs'",JSON.stringify(new URL('../src/dexstation/server/web/session-controls.mjs',import.meta.url).href))
- .replaceAll("'./overlay/header-presentation.mjs'",JSON.stringify(new URL('../src/dexstation/server/web/overlay/header-presentation.mjs',import.meta.url).href));
-cellsSource=mutate(cellsSource,'api','return paneLayout?.enlarged ?? false;','return false;');
-const {taskCells}=await import('data:text/javascript;base64,'+Buffer.from(cellsSource).toString('base64'));
+// Resolve the browser route to its real module without rewriting either source.
+const routes=registerHooks({resolve(specifier,context,nextResolve){
+ return nextResolve(specifier==='/web/video.mjs'?new URL('../src/dexstation/render/web/video.mjs',import.meta.url).href:specifier,context);
+}});
+const {auxiliaryPanel}=await import('../src/dexstation/server/web/auxiliary-panel.mjs');
+routes.deregister();
 const css=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
 
 class Element {
@@ -57,6 +45,7 @@ class Element {
 function setup(){
  const doc=new Element('document');doc.ownerDocument=doc;doc.createElement=tag=>new Element(tag,doc);doc.createElementNS=(_,tag)=>doc.createElement(tag);
  globalThis.document=doc;globalThis.localStorage={getItem:()=>null};globalThis.ResizeObserver=class{observe(){}};
+ globalThis.requestAnimationFrame=()=>{};globalThis.WebSocket=class{static OPEN=1;};
  const make=(tag,cls)=>{const e=doc.createElement(tag);e.className=cls||'';return e;};
  const container=make('div'),workspace=make('div'),main=make('section','view video-pane'),host=make('div'),toolbar=make('div');
  doc.append(container);container.append(workspace);workspace.append(main,host);
