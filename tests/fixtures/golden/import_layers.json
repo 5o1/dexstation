@@ -123,7 +123,8 @@
     "dexstation.task_plugins.xbox_gamepad_v3_4.evaluate": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.gamepad_types": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.operations": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks"
+    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks",
+    "dexstation.recording.real": "recording"
   },
   "reverse_allowlist": [
     [

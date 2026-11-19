@@ -20,6 +20,7 @@ class BackendEntry:
     supports_workers: bool = False
     timestep: Callable = lambda backend: float(backend.scene.get_timestep())
     motion_adapter: str | None = None
+    profile_backend: str | None = None
 
     def self_check(self):
         result = dict(name=self.name, available=False, reason=None, check='import+version')

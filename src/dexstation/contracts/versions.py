@@ -6,6 +6,7 @@ new compatibility policy or change the versions serialized by any producer.
 
 EPISODE_FORMAT = "dexhand-episode-v1"
 WORKBENCH_FORMAT = "dexhand-workbench-rec-v1"
+REAL_RECORDING_FORMAT = "dexstation-real-v1"
 TASK_SCHEMA = "dexhand-task-v1"
 WORKBENCH_SCHEMA = "dexhand-workbench-v1"
 SCENE_FORMAT = "dexhand-scene-v1"
@@ -48,6 +49,7 @@ API_PREFIX = "/api/v1"
 VERSIONS = {
     "episode": EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
+    "real_recording": REAL_RECORDING_FORMAT,
     "task": TASK_SCHEMA,
     "workbench": WORKBENCH_SCHEMA,
     "scene": SCENE_FORMAT,

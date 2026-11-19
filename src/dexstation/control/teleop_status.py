@@ -42,7 +42,10 @@ class TeleopMonitor:
                 command, target = commands.get(channel), applied_reference.get(channel)
                 if command is None or target is None:
                     continue
-                actual = getattr(observation, kind+'_q')[si]
+                measurements = getattr(observation, kind+'_q')
+                if measurements is None or measurements[si] is None or any(q is None for q in measurements[si]):
+                    continue
+                actual = measurements[si]
                 errors = [math.degrees(float(q)-float(t)) for q, t in zip(actual, target)]
                 if kind == 'arm':
                     durations = []

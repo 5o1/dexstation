@@ -10,6 +10,10 @@ def check_integrity(path):
     path = Path(path)
     result = dict(episode_id=episode_id(path), state='running', passed=False, checked_wall_time_ns=time.time_ns(), checks={}, errors=[])
     try:
+        from dexstation.contracts.versions import REAL_RECORDING_FORMAT
+        if json.loads((path/'episode.json').read_text()).get('format') == REAL_RECORDING_FORMAT:
+            from dexstation.recording.real import check_real_integrity
+            return check_real_integrity(path)
         episode = read_episode(path)
         meta = dict(episode.workbench.meta, **episode.meta)
         rows, events = episode.workbench.rows, episode.inputs

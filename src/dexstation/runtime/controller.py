@@ -745,6 +745,8 @@ class CollectionController:
                     output=str(self.options.output))
         if hasattr(self.source, 'status_fields'):
             result.update(self.source.status_fields())
+        if hasattr(self.backend, 'status_fields'):
+            result.update(self.backend.status_fields())
         result['realtime_metrics'] = self.realtime_metrics()
         result.update(task=self.task_runtime.status() if self.task_runtime else dict(id=self.options.task, channels={}, actions={}, cell_state={}, plugin_error=None),
             workbench=None if self.scene is None else self.scene.identity['workbench'],
@@ -847,6 +849,13 @@ class CollectionController:
         action = event.get('action')
         request_id = event.get('request_id')
         self.control_result = dict(request_id=request_id, accepted=True, changed_wall_time_ns=time.time_ns())
+        if action == 'backend-action':
+            try:
+                self.control_result.update(self.backend.handle_control(event['name'], event.get('params', {})))
+            except Exception as exc:
+                self.control_result.update(accepted=False, error=str(exc))
+            self.emit(True)
+            return
         if action == 'task-action':
             name, params = event.get('name'), event.get('params', {})
             recording = self.session.writer is not None
@@ -1048,7 +1057,7 @@ class CollectionController:
         hand_bounds = getattr(self.backend, 'teleop_hand_bounds', {})
         if get_backend(a.backend).supports_workers and a.mujoco_workers > 1:
             self.backend.mj.mju_threadpool(self.backend.data, a.mujoco_workers)
-        self.session = Session(a.output, self.scene or spec, self.backend,
+        self.session = getattr(self.backend, 'session_factory', Session)(a.output, self.scene or spec, self.backend,
             input_source_meta(a.source, a.replay, a.loop_replay),
             mapper=mapper, fps=a.rate_hz, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
                 workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
@@ -1065,6 +1074,7 @@ class CollectionController:
                                             self.takeover, source=self.source)
             else:
                 self.gate=ControlGate(self.scene,self.backend,self.session,self.limits,self.takeover)
+            self.backend.control_gate = self.gate
             if initial and initial.get('released_targets'):self.gate.last=copy.deepcopy(initial['released_targets'])
             target_method='_apply_targets' if hasattr(self.backend,'_apply_targets') else 'apply'
             apply_targets=getattr(self.backend,target_method)
@@ -1089,7 +1099,7 @@ class CollectionController:
             self.control(dict(action='note', text=a.note))
         if a.view:
             from dexstation.render.operator_view import OperatorView
-            self.view = OperatorView(self.backend, Path(__file__).parents[1]/'render/data/operator_view.yaml',
+            self.view = getattr(self.backend, 'view_factory', OperatorView)(self.backend, Path(__file__).parents[1]/'render/data/operator_view.yaml',
                 a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
                 geometry_provider=self.services.geometry_provider, retarget=a.retarget)
             self.emit(True)

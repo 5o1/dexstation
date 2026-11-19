@@ -317,7 +317,10 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
     name = workbench['manifest']['name']
     if '*' not in task['workbenches'] and name not in task['workbenches']:
         raise ValueError(f'Task {task["id"]} does not support workbench {name}')
-    if backend not in backend_names(online=True) or backend not in workbench['physics'] or backend not in task['backends']:
+    if backend not in backend_names(online=True):
+        raise ValueError(f'Unsupported online backend: {backend}')
+    profile_backend = get_backend(backend).profile_backend or backend
+    if profile_backend not in workbench['physics'] or profile_backend not in task['backends']:
         raise ValueError(f'Unsupported online backend: {backend}')
     workbench_base, task_base = _base(workbench, 'workbenches'), _base(task, 'tasks')
     if profile_digest(workbench, workbench_base) != workbench['manifest']['sha256']:
