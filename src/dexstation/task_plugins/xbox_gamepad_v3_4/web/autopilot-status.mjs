@@ -45,7 +45,7 @@ export function mount(root, api) {
  .note[data-state=ok]{--note:var(--ok);--body:var(--ok);--ink:var(--bg)}
  .note[data-state=err]{--note:var(--err);--body:var(--err);--ink:var(--bg)}
  .note[data-state=err][data-failure=miss],.note[data-state=err][data-failure=under_actuated]{--body:var(--panel);--ink:var(--err)}
- .failure-overrun{stroke:var(--err);stroke-width:3}.false-arm{fill:var(--err);stroke:var(--panel);stroke-width:1}
+ .failure-overrun{stroke:var(--err);stroke-width:3}
  .false-glyph{--note:var(--err);--body:var(--panel);--ink:var(--err)}
  .glyph-body{stroke:var(--note);stroke-linejoin:round}.glyph-marker,.glyph-letter{fill:var(--ink)}.glyph-letter{font-weight:700}
  .hold-tail,.note-pip{fill:var(--note)}.latency{fill:var(--ok);font-family:var(--font-number)}
@@ -83,6 +83,7 @@ export function mount(root, api) {
  const scoreCore=svgElement('tspan',score), rate=svgElement('tspan',score,{class:'score-rate'}), falseCount=svgElement('tspan',score,{class:'false-count'}), extras=svgElement('tspan',score,{class:'score-extras'});
  // Mirrors autopilot_plan.ASSIGNMENT / CONTROL_SIDE; tested against Python.
  const controlLanes = {"dpad_up":0,"dpad_down":0,"dpad_left":0,"dpad_right":0,"ls":0,"l3":0,"lb":1,"lt":1,"a":2,"b":2,"x":2,"y":2,"rs":2,"r3":2,"rb":3,"rt":3};
+ const controlLabel=c=>({dpad_up:'↑',dpad_down:'↓',dpad_left:'←',dpad_right:'→'})[c] || c.toUpperCase();
  const directions={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0],up_left:[-.707,-.707],up_right:[.707,-.707],down_left:[-.707,.707],down_right:[.707,.707]};
  const notePool=[], falsePool=[];
  let glyphSerial=0;
@@ -100,7 +101,7 @@ export function mount(root, api) {
    ring:svgElement('circle',glyph,{fill:'none'}),letter:svgElement('text',glyph,{class:'glyph-letter','text-anchor':'middle'})};
  };
  const createNote=()=>{
-  const host=svgElement('g',noteLayer,{class:'note'}),tail=svgElement('rect',host,{class:'hold-tail'}),tailAfter=svgElement('rect',host,{class:'hold-tail tail-after'});
+  const host=svgElement('g',noteLayer,{class:'note'}),tail=svgElement('rect',host,{class:'hold-tail'}),tailAfter=svgElement('line',host,{class:'lost-hold',stroke:'var(--err)','stroke-dasharray':'3 2','stroke-linecap':'butt'});
   return {host,tail,tailAfter,...createGlyph(host),falseGlyphs:[],falseArms:[],
    overrun:svgElement('line',host,{class:'failure-overrun'}),
    armStrip:svgElement('rect',host,{class:'arm-not-ready',fill:`url(#${uid}-hatch)`}),
@@ -153,7 +154,7 @@ export function mount(root, api) {
    set(node.dot,{cx,cy,r:r*.22});hide(node.dot,false);
   }
   const hasLetter=['button','bumper','trigger'].includes(kind) && r>=6;
-  hide(node.letter,!hasLetter);set(node.letter,{x:cx,y:letterY,'font-size':letterSize});node.letter.textContent=c.toUpperCase();
+  hide(node.letter,!hasLetter);set(node.letter,{x:cx,y:letterY,'font-size':letterSize});node.letter.textContent=controlLabel(c);
  };
  let progress=null,width=0,height=0,active=true;
  const render=()=>{
@@ -222,11 +223,10 @@ export function mount(root, api) {
    hide(node.tailAfter,true);
    if(failure==='not_held'){
     const end=X(step.end),lost=step.held_until_s==null ? (cx+end)/2 : X(step.held_until_s);
-    // Remove two pixels around the first lost-hold sample; keep both tail pieces red.
-    const gap=Math.max(cx,Math.min(end-2,lost-1));
-    set(node.tail,{width:Math.max(0,gap-cx)});
-    set(node.tailAfter,{x:gap+2,y:cy-r*.30,width:Math.max(0,end-gap-2),height:r*.6,rx:r*.3,opacity:.85});
-    hide(node.tailAfter,step.end-step.start<=.3);
+    const loss=Math.max(cx,Math.min(end,lost));
+    set(node.tail,{width:Math.max(0,loss-cx),rx:0});
+    set(node.tailAfter,{x1:loss,y1:cy,x2:end,y2:cy,'stroke-width':r*.6,opacity:.85});
+    hide(node.tailAfter,loss>=end);
    }
    hide(node.overrun,failure!=='not_released');
    const windowEnd=Math.min(step.end+.35,...all.filter(s=>s.control===step.control && s.start>step.start).map(s=>s.start));
@@ -235,15 +235,19 @@ export function mount(root, api) {
    set(node.armStrip,{x:cx-r,y:cy+r+2,width:r*2,height:4});
    drawGlyph(node,step,cx,cy,r,state);
    const falseControls=failure==='same_group_false' ? step.false_controls || [] : [];
-   sync(node.falseGlyphs,falseControls,()=>{
-    const host=svgElement('g',node.host,{class:'false-glyph'});return {host,...createGlyph(host)};
+   sync(node.falseGlyphs,step.control.startsWith('dpad_') ? [] : falseControls,()=>{
+    const host=svgElement('g',node.host,{class:'false-glyph'});return {host,connector:svgElement('line',host,{class:'false-connector',stroke:'var(--err)','stroke-width':1}),...createGlyph(host)};
    },(small,control,i)=>{
     const time=step.false_times?.[i] ?? step.start;
     set(small.host,{'data-control':control,'data-false-time':time});
-    drawGlyph(small,{control,amount:1},X(time),cy,r*.55,'upcoming');
+    const smallR=r*.55,half=c=>['lb','rb'].includes(c) ? 1.15 : ['lt','rt'].includes(c) ? .85 : 1;
+    const mainHalf=r*half(step.control),smallHalf=smallR*half(control);
+    const x=Math.max(X(time),cx+mainHalf+smallHalf+2),y=cy-1.1*r;
+    set(small.connector,{x1:cx+mainHalf,y1:cy,x2:x-smallHalf,y2:y});
+    drawGlyph(small,{control,amount:1},x,y,smallR,'upcoming');
     hide(small.level,true); // False-control markers use an outline, including triggers.
    });
-   sync(node.falseArms,step.control.startsWith('dpad_') ? falseControls.filter(c=>c.startsWith('dpad_')) : [],()=>({host:svgElement('rect',node.glyph,{class:'false-arm'})}),(mark,control)=>{
+   sync(node.falseArms,step.control.startsWith('dpad_') ? falseControls.filter(c=>c.startsWith('dpad_')) : [],()=>({host:svgElement('rect',node.glyph,{class:'false-arm',fill:'var(--bg)',stroke:'var(--err)','stroke-width':1.5})}),(mark,control)=>{
     const a=r*.36,length=r-a,d=control.slice(5),vertical=d==='up' || d==='down';
     set(mark.host,{x:vertical ? cx-a : d==='left' ? cx-r : cx+a,y:vertical ? d==='up' ? cy-r : cy+a : cy-a,width:vertical ? 2*a : length,height:vertical ? length : 2*a});
    });
@@ -269,7 +273,7 @@ export function mount(root, api) {
   const xn=X(now);set(nowLine,{x1:xn,x2:xn,y1:tlY-4,y2:tlY+tlH});attr(nowMarker,'d',`M${xn-4.5},${tlY-9}h9l-4.5,5.5z`);
   set(score,{x:6,y:H-9,'font-size':W>=380 ? 11 : 10});
   const steps=progress.steps || 0,success=progress.success || 0;scoreCore.textContent=`${success}/${steps} `;rate.textContent=steps ? `${Math.round(success/steps*100)}%` : '—';falseCount.textContent=`   false ${progress.false_triggers || 0}`;
-  const top=Object.entries(progress.false_by_control || {}).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,3).map(([c,n])=>`${c.toUpperCase()} ${n}`).join('  ');
+  const top=Object.entries(progress.false_by_control || {}).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,3).map(([c,n])=>`${controlLabel(c)} ${n}`).join('  ');
   const median=progress.categories?.all?.latency_s?.median,medianText=`median ${median==null ? '—' : Math.round(median*1000)} ms`;
   extras.textContent=W>=460 ? `  ${top}${top ? '   ' : ''}${medianText}` : W>=360 ? `  ${medianText}` : '';
  };
