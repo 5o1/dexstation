@@ -172,6 +172,8 @@ def load_workbench(path: str | Path) -> dict:
     _schema(data, 'workbench')
     if profile_digest(data, path.parent) != data['manifest']['sha256']:
         raise ValueError('Workbench manifest sha256 mismatch')
+    from dexstation.model.mechanics import validate_mechanics
+    validate_mechanics(data['mechanics'])
     for filename in data['calibration'].values():
         _schema(_read(_reference(filename, path.parent)), 'calibration')
     return _Profile(data, path.absolute())
@@ -344,6 +346,8 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         data[f'{side}_arm'].update(base_pose=[*arm['base_position'], *facts['measured_base_orientation_wxyz'][side]],
                                    home_q=list(robots['home']['q_at_teleop_reference_mount'][side]))
         data[f'{side}_hand'] = {key: hand[key] for key in ('urdf', 'root_link', 'mount', 'mount_status')}
+    data['mechanics'] = deepcopy(workbench['mechanics'])
+    data['mechanics_source'] = 'workbench.json#/mechanics'
     reference_spec = spec_from_dict(data)
     teleop_offsets = load_teleop_calibration(teleop_path, reference_spec)
     real_offsets = load_calibration(real_path, reference_spec)

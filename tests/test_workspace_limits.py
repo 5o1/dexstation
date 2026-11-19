@@ -162,7 +162,7 @@ def reference_check(self, arm_q, hand_q):
         q = wl._vector(arm_q[side], 7)
         parts, frames = robot.world(q, hand_q[side])
         bodies[side] = parts
-        bounds = self.parameters['joint']['controller_soft_limits'][side]
+        bounds = self.command_limits[side]
         joint[side] = ([True]*7 if self._has_null(bounds) else
                        ((q >= np.radians(bounds['lower_deg'])) & (q <= np.radians(bounds['upper_deg']))).tolist())
         angular.extend(self._angular(side, frames))

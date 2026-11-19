@@ -35,16 +35,19 @@ def load_profile(value):
     if profile.get('version') != MOTION_PROFILE_VERSION:
         raise ValueError('Profile v1 is unverified; use legacy target replay or the corrected station profile')
     arm, hand = profile['arm'], profile['hand']
+    if any(k in arm for k in ('stiffness_nm_rad','damping_nm_s_rad')):
+        raise ValueError('arm stiffness and damping moved to workbench mechanics; remove motion overrides')
     for key in ('max_speed_deg_s', 'ramp_update_s'):
         if not math.isfinite(arm[key]) or arm[key] <= 0:
             raise ValueError(key+' must be positive')
-    for key in ('speed_ramp_s', 'deadband_deg', 'joint_limit_margin_deg'):
+    for key in ('speed_ramp_s', 'deadband_deg'):
         if not math.isfinite(arm[key]) or arm[key] < 0:
             raise ValueError(key+' must be nonnegative')
-    if arm['joint_limit_margin_deg'] >= 60:
-        raise ValueError('invalid joint limit margin')
+    if 'joint_limit_margin_deg' in arm:
+        raise ValueError('joint_limit_margin_deg moved to workbench mechanics; remove the motion override')
     for section, count in ((arm,7),(hand,21)):
-        for key in ('stiffness_nm_rad','damping_nm_s_rad','armature_kg_m2'):
+        keys = ('armature_kg_m2',) if section is arm else ('stiffness_nm_rad','damping_nm_s_rad','armature_kg_m2')
+        for key in keys:
             if section.get(key) is None or np.any(vector(section[key],count,key)<0):
                 raise ValueError(key+' requires explicit nonnegative values with a recorded source')
         cap=section.get('effort_limit_nm')
@@ -91,6 +94,9 @@ class JointMotion:
         self.math=StationMath(cache)
         self.spec=spec
         self.limits=copy.deepcopy(limits) if limits is not None else None
+        self._arm_drives={}
+        from dexstation.model.mechanics import command_limits
+        self.command_limits={s:command_limits(spec,s) for s in ('left','right')}
         self.admission=None
         self.reset()
 
@@ -108,11 +114,13 @@ class JointMotion:
 
     def bounds(self,key):
         if key.endswith('_arm'):
-            margin=math.radians(self.profile['arm']['joint_limit_margin_deg'])
-            low,high=np.deg2rad(LOW_DEG),np.deg2rad(HIGH_DEG)
+            bounds = self.command_limits[key.split('_')[0]]
+            low, high = np.asarray(bounds['lower_rad']), np.asarray(bounds['upper_rad'])
             if self.limits is not None:
                 low=np.maximum(low,self.limits[key][0]);high=np.minimum(high,self.limits[key][1])
-            return low+margin,high-margin
+            if np.any(low > high):
+                raise ValueError('articulation and mechanics command limits do not intersect')
+            return low,high
         if self.limits is not None:return np.asarray(self.limits[key][0]),np.asarray(self.limits[key][1])
         from dexstation.examples.ar5_g20.mapping import G20_JOINT_LIMITS
         side=key.split('_')[0]
@@ -228,7 +236,15 @@ class JointMotion:
         result={}
         for kind,count in (('arm',7),('hand',21)):
             p=self.profile[kind];cap=p.get('effort_limit_nm')
-            result[kind]=dict(stiffness=vector(p['stiffness_nm_rad'],count,'stiffness'),damping=vector(p['damping_nm_s_rad'],count,'damping'),force_limit=None if cap is None else vector(cap,count,'effort'),armature=vector(p['armature_kg_m2'],count,'armature'))
+            if kind == 'arm':
+                from dexstation.model.mechanics import arm_drive
+                if side not in self._arm_drives:
+                    self._arm_drives[side] = arm_drive(self.spec,side,armature=p['armature_kg_m2'])
+                drive = self._arm_drives[side]
+                stiffness, damping = drive['stiffness']['values'], drive['damping']['values']
+            else:
+                stiffness, damping = p['stiffness_nm_rad'], p['damping_nm_s_rad']
+            result[kind]=dict(stiffness=vector(stiffness,count,'stiffness'),damping=vector(damping,count,'damping'),force_limit=None if cap is None else vector(cap,count,'effort'),armature=vector(p['armature_kg_m2'],count,'armature'))
         adapter=get_backend(backend).motion_adapter if backend in backend_names() else None
         if adapter:
             floor=self.profile.get('numerical_adapters',{}).get(adapter,{}).get('hand_armature_floor_kg_m2',0.)

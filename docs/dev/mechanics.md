@@ -1,0 +1,78 @@
+# Mechanical parameters and downstream reads
+
+The workbench owns mechanical parameters in
+`src/dexstation/examples/ar5_g20/data/workbench.json#/mechanics`.
+`contracts/schemas/workbench.schema.json` validates this section. Shared scalars
+apply to each side: a 13-degree controller-soft-limit inset and a 1.2 kg hand
+subtree. Each side has seven controller soft limits in degrees. The shared arm
+stiffness vector is `[220,220,220,220,30,30,30]` Nm/rad. Command bounds and damping
+are derived; neither belongs in a motion algorithm's settings.
+
+```python
+from dexstation.model.mechanics import command_limits, hand_mass, arm_drive
+
+bounds = command_limits(scene.spec, 'left')
+# lower_deg/upper_deg, lower_rad/upper_rad, margin_deg, controller_soft_limits,
+# source and derivation. Array order is scene.spec.left_arm.joint_names.
+mass = hand_mass(scene.spec, 'left')  # mass_kg, source
+impedance = arm_drive(scene.spec, 'left')  # stiffness, damping, armature, M diagonal, q_home
+```
+
+`GET /api/v1/config` exposes the same snapshot in `mechanics.arms.left/right`
+(`command_limits`, `drive`) and `mechanics.hands.left/right`. It requires no
+running session. K has source `original workstation jointImpedance stiffness`.
+D has source `derived: fixed-home diagonal critical damping estimate, not a manufacturer value`.
+A machine without model assets returns `damping.values: null` and an explicit
+`unavailable` reason; it never substitutes a damping guess. Python `arm_drive`
+raises the missing-asset error. Limit, hand-mass, and stiffness reads need no
+physics engine or model assets. Composed specs carry the mechanics snapshot;
+legacy standalone specs use the packaged workbench. Reads return detached data.
+
+At model build, every hand link's mass and six inertia components are multiplied
+by `target_total / original_total`. Inertial origins, rotations, geometry, joint
+axes and limits are unchanged. Thus each link CoM and the subtree CoM at any
+fixed configuration are unchanged. The common URDF builder supplies SAPIEN and
+MuJoCo; MuJoCo retains its existing invalid-inertia projection.
+
+`initial_joint_positions(spec, side)` supplies q_home: the composed arm's
+`home_q` and hand's `home_q`, including the task's initial hand state and the
+workbench's installation calibration. `urdf_mass_matrix` computes the full
+fixed-base rigid-body matrix from the composed, scaled URDF, using link CoM
+Jacobians and rotated inertia tensors. It excludes numerical armature. D is
+`2*sqrt(K_j*(M_jj(q_home)+armature_j))`, with all other joints locked for this
+one-joint approximation. `arm_drive` reads the station motion profile's actual
+armature (currently 0.01 kg*m^2 per joint); `JointMotion` passes its effective
+profile armature explicitly. This is a fixed-home diagonal estimate, not a
+claim of critical damping for the coupled robot at other poses or in contact.
+The estimate is computed at build, never on every control tick.
+
+SAPIEN and MuJoCo station drives consume the derived K/D. The legacy no-motion
+paths also read mechanics K/D while preserving their existing caps and other
+legacy settings. Portable SAPIEN bundles include the derived drive snapshot;
+MJCF exports carry the same gains. Hand gains, velocity target zero, force-cap
+policy, compensation, mapping, collision policy, and speed/ramp/deadband stay
+in their existing paths.
+
+## Migration
+
+- Remove `arm.joint_limit_margin_deg`, `arm.stiffness_nm_rad` and
+  `arm.damping_nm_s_rad` from motion profiles. Those overrides are rejected.
+  Hand stiffness/damping and armature remain motion-profile settings.
+- Replace limits profiles' `joint.controller_soft_limits` with
+  `joint.mechanics: "workbench"`. Workspace checks always use command limits.
+- Use `command_limits(spec, side)` for downstream algorithms, pose generation,
+  validation, and reference clipping. `JointMotion` intersects these bounds
+  with loaded articulation bounds without applying the inset again.
+- Autopilot owners must replace private `arm_margin_deg` standards and regenerate
+  poses against this API. The existing task-owned assets were deliberately left
+  unchanged in this change. Until migration, newly invalid poses can be held by
+  admission or clipped by the reference generator.
+- Private backends merge per-side command limits, hand payload mass and K into
+  native writer configuration. Writer defaults are offline guard values checked
+  against the API, not a second editable parameter source. SDK payload CoG and
+  inertia retain their calibrated/private configuration. No SDK damping setter
+  is introduced; estimated D applies to simulation.
+
+Refresh the workbench manifest with `scripts/rehash_workbench.py`, and scene and
+episode goldens through `DEXSTATION_UPDATE_GOLDEN=1` as described in testing.md.
+Golden snapshots and payload archives are evidence, not parameter authorities.

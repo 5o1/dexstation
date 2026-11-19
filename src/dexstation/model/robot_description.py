@@ -49,6 +49,8 @@ def compose_robot_urdf(spec, path, side="left"):
     for joint in chain:
         robot.append(joint)
     hand_root = ET.parse(hand_urdf).getroot()
+    from dexstation.model.mechanics import hand_mass, scale_hand_inertials
+    scale_hand_inertials(hand_root, hand_mass(spec, side)["mass_kg"])
     if side == "right":
         # Keep station hand names internally consistent, distinct from the left
         # articulation for segmentation and contact evidence.

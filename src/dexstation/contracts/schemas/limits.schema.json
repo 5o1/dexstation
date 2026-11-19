@@ -235,107 +235,16 @@
     "joint": {
       "type": "object",
       "properties": {
-        "controller_soft_limits": {
-          "type": "object",
-          "properties": {
-            "left": {
-              "type": "object",
-              "properties": {
-                "lower_deg": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "number"
-                      },
-                      "minItems": 7,
-                      "maxItems": 7
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "null = not configured; loader must refuse to enable"
-                },
-                "upper_deg": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "number"
-                      },
-                      "minItems": 7,
-                      "maxItems": 7
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "null = not configured; loader must refuse to enable"
-                }
-              },
-              "required": [
-                "lower_deg",
-                "upper_deg"
-              ],
-              "additionalProperties": false
-            },
-            "right": {
-              "type": "object",
-              "properties": {
-                "lower_deg": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "number"
-                      },
-                      "minItems": 7,
-                      "maxItems": 7
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "null = not configured; loader must refuse to enable"
-                },
-                "upper_deg": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "number"
-                      },
-                      "minItems": 7,
-                      "maxItems": 7
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "null = not configured; loader must refuse to enable"
-                }
-              },
-              "required": [
-                "lower_deg",
-                "upper_deg"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "left",
-            "right"
-          ],
-          "additionalProperties": false
-        },
         "ik_branch": {
           "type": "null",
           "description": "Q1 pending. null means no IK-branch constraint; this is not a missing enable parameter."
+        },
+        "mechanics": {
+          "const": "workbench"
         }
       },
       "required": [
-        "controller_soft_limits",
+        "mechanics",
         "ik_branch"
       ],
       "additionalProperties": false

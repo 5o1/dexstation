@@ -1,5 +1,6 @@
 """Source-oracle, timing, limits and stateful replay tests; no hardware nodes."""
 from helpers import spec
+from mechanics_helpers import physical_spec
 import copy
 import json
 import math
@@ -38,9 +39,13 @@ def test_filter_matches_frozen_actual_sdk_outputs(native):
         assert native.lowpass(x['dt'],x['input'],x['previous'],x['cutoff'])==pytest.approx(x['output'],abs=1e-14)
     assert native.lowpass(.001,1,0,100)==pytest.approx(.3858695450950375)
 
-def test_configured_gains_reach_drives_and_effort_caps_remain_unmodeled(native):
-    m=model(native);values=m.drive_parameters('left');profile=load_profile('station')
-    for kind,count in (('arm',7),('hand',21)):
+def test_configured_gains_reach_drives_and_effort_caps_remain_unmodeled(native,tmp_path):
+    m=JointMotion(physical_spec(tmp_path),'station');values=m.drive_parameters('left');profile=load_profile('station')
+    from dexstation.model.mechanics import arm_drive
+    drive=arm_drive(m.spec,'left')
+    for field in ('stiffness','damping'):
+        np.testing.assert_allclose(values['arm'][field],drive[field]['values'])
+    for kind,count in (('hand',21),):
         for field,key in (('stiffness','stiffness_nm_rad'),('damping','damping_nm_s_rad')):
             np.testing.assert_array_equal(values[kind][field],[profile[kind][key]]*count)
     assert values['arm']['force_limit'] is values['hand']['force_limit'] is None
@@ -58,8 +63,8 @@ def test_per_axis_speed_ramp_and_deadband(native):
     assert 19<math.degrees(q[-1])<21
     assert math.degrees(m.advance_to(1.999)[0].positions[0]-q[-1])==pytest.approx(40.)
 
-def test_numerical_adapter_is_explicit_engine_specific_and_frozen(native):
-    m=model(native)
+def test_numerical_adapter_is_explicit_engine_specific_and_frozen(native,tmp_path):
+    m=JointMotion(physical_spec(tmp_path),'station')
     raw=m.drive_parameters('left');mj=m.drive_parameters('left',backend='mujoco');sp=m.drive_parameters('left',backend='sapien')
     np.testing.assert_array_equal(raw['hand']['armature'],[3.4707e-8]*21)
     np.testing.assert_array_equal(mj['hand']['armature'],raw['hand']['armature'])
@@ -68,7 +73,7 @@ def test_numerical_adapter_is_explicit_engine_specific_and_frozen(native):
         for key in ('stiffness','damping'):
             np.testing.assert_array_equal(sp[kind][key],raw[kind][key])
     frozen=m.metadata()['profile'];frozen['numerical_adapters']['sapien']['hand_armature_floor_kg_m2']=3e-5
-    restored=JointMotion(spec(),frozen,cache=None)
+    restored=JointMotion(m.spec,frozen,cache=None)
     np.testing.assert_array_equal(restored.drive_parameters('left',backend='sapien')['hand']['armature'],[3e-5]*21)
     assert m.profile['numerical_adapters']['sapien']['hand_armature_floor_kg_m2']==1e-4
     frozen['numerical_adapters']['sapien']['hand_armature_floor_kg_m2']=float('nan')
@@ -79,12 +84,13 @@ def test_model_limits_intersect_mapping_config_and_margin(native):
     # A narrower loaded model is a controlled input to the runtime's limit intersection.
     ranges=np.deg2rad([LOW_DEG,HIGH_DEG])*.9
     m.limits={s+'_arm':ranges.tolist() for s in ('left','right')}
-    upper=ranges[1,5];margin=math.radians(m.profile['arm']['joint_limit_margin_deg'])
+    from dexstation.model.mechanics import command_limits
+    upper=ranges[1,5]; expected=min(upper,command_limits(m.spec,'left')['upper_rad'][5])
     m.accept([ArmCommand('left',(100.,)*7,0)])
-    assert m.requested['left_arm'][5]==pytest.approx(upper-margin)
+    assert m.requested['left_arm'][5]==pytest.approx(expected)
     assert m.requested['left_arm'][5]<upper
     m.advance_to(10.)
-    assert m.filtered['left_arm'][5]<=upper-margin+1e-12
+    assert m.filtered['left_arm'][5]<=expected+1e-12
 
 def test_hand_quantization_and_coupled_speed_bound(native):
     m=model(native);packet=HandCommandPacket('right','motor',[],[100.9]*20,[],[],0)

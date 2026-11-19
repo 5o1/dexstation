@@ -146,3 +146,16 @@ The private mode correlates each part's request and outcome independently, so
 rapid clicks do not depend on the manager's single latest control acknowledgement.
 Camera startup runs independently of the part action; camera failures appear in
 status. Session/mode stop waits for owned startup work and releases its devices.
+
+## Mechanical parameters
+
+`GET /api/v1/config` includes `mechanics.arms.left/right.command_limits`,
+`mechanics.arms.left/right.drive`, and `mechanics.hands.left/right`.
+Command limits include degrees, radians, the controller soft limits, margin,
+and source. Hand entries include mass in kg and source. Drive entries expose
+per-joint stiffness and derived damping with units and provenance:
+`original workstation jointImpedance stiffness` and
+`derived: fixed-home diagonal critical damping estimate, not a manufacturer value`.
+Without local model assets, damping values are null with an `unavailable` reason.
+The snapshot uses the server's composed workbench/task initial pose and does not
+require a running session. See [the downstream interface](../dev/mechanics.md).

@@ -33,16 +33,7 @@
     }
   },
   "joint": {
-    "controller_soft_limits": {
-      "left": {
-        "lower_deg": null,
-        "upper_deg": null
-      },
-      "right": {
-        "lower_deg": null,
-        "upper_deg": null
-      }
-    },
-    "ik_branch": null
+    "ik_branch": null,
+    "mechanics": "workbench"
   }
 }

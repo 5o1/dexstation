@@ -28,7 +28,7 @@ from dexstation.model.fixture_collision import add_mujoco_fixture, CONTACT_OFFSE
 # Same unmeasured drive placeholders as the existing SAPIEN workcell. These
 # settings are local to collection and never alter the direction-key task.
 HAND_GAINS = dict(kp=240., kv=8., force_limit=60., armature=1e-4)
-ARM_GAINS = dict(kp=2e4, kv=2e3, force_limit=500., armature=1e-2)
+ARM_GAINS = dict(force_limit=500., armature=1e-2)
 
 
 def _mujoco_visuals(root):
@@ -172,8 +172,11 @@ class CollectionMujocoBackend:
                     joint1=side + '_' + local + child, joint2=side + '_' + local + source,
                     polycoef=f'0 {multiplier} 0 0 0')
             independent = [n for n in G20_JOINT_NAMES if n not in G20_MIMIC_JOINTS[side]]
-            for name, gain in ([(side + '_' + local + n, HAND_GAINS) for n in independent] +
-                               [(n, ARM_GAINS) for n in arm_names]):
+            from dexstation.model.mechanics import arm_drive
+            drive = arm_drive(spec, side, armature=ARM_GAINS['armature'])
+            arm_gains = [(n, dict(ARM_GAINS, kp=drive['stiffness']['values'][i],
+                                 kv=drive['damping']['values'][i])) for i,n in enumerate(arm_names)]
+            for name, gain in ([(side + '_' + local + n, HAND_GAINS) for n in independent] + arm_gains):
                 ET.SubElement(actuator, 'position', name='drive_' + name, joint=name,
                     kp=str(gain['kp']), kv=str(gain['kv']), forcelimited='true',
                     forcerange=f"{-gain['force_limit']} {gain['force_limit']}")

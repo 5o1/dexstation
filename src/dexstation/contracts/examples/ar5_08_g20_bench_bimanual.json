@@ -213,5 +213,62 @@
     "impedance": null
   },
   "estop_script_key": "station.estop_script",
-  "appearance": "src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json"
+  "appearance": "src/dexstation/examples/ar5_g20/appearance/station_v3_4_fixture.json",
+  "mechanics": {
+    "soft_limit_margin_deg": 0,
+    "hand_mass_kg": 1,
+    "controller_soft_limits": {
+      "left": {
+        "lower_deg": [
+          -178,
+          -120,
+          -178,
+          -60,
+          -178,
+          -60,
+          -60
+        ],
+        "upper_deg": [
+          178,
+          120,
+          178,
+          145,
+          178,
+          60,
+          60
+        ]
+      },
+      "right": {
+        "lower_deg": [
+          -178,
+          -120,
+          -178,
+          -60,
+          -178,
+          -60,
+          -60
+        ],
+        "upper_deg": [
+          178,
+          120,
+          178,
+          145,
+          178,
+          60,
+          60
+        ]
+      }
+    },
+    "drive": {
+      "stiffness_nm_per_rad": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  }
 }

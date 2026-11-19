@@ -34,3 +34,9 @@
 - Simulation collection runtime, local web console, layered recording, recovery, and stable plugin interfaces.
 - LinkerTA + Manus anatomical input and simulated AR5 0.8 + G20 reference bench examples.
 - Empty, cube, and gamepad tasks with separately acquired external assets. Real-robot mode is not included.
+
+- Centralize mechanical command limits, hand payload mass, and arm impedance in
+  the workbench, with Python reads and a `/api/v1/config` mechanics snapshot.
+  Scale hand masses/inertias proportionally and derive simulation arm damping
+  from the scaled model at its composed initial pose. Downstream algorithms must
+  migrate their own limit margins to the mechanics interface.

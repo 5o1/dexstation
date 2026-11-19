@@ -30,7 +30,7 @@ from dexstation.profiles.task_objects import load_task_object, collision_options
 
 PHYSICS_DT = 0.001
 HAND_GAINS = dict(stiffness=240., damping=8., force_limit=60., armature=1e-4)
-ARM_GAINS = dict(stiffness=2e4, damping=2e3, force_limit=500., armature=1e-2)
+ARM_GAINS = dict(force_limit=500., armature=1e-2)
 
 
 def _physics_urdf(source, destination):
@@ -222,8 +222,11 @@ class CollectionSapienBackend:
             self.joint_order[side] = list(self.joints[side])
             self.links[side] = {link.name: link for link in robot.get_links()}
             prefix = "right_" if side == "right" else ""
-            for name in arm.joint_names:
-                self._configure(self.joints[side][name], ARM_GAINS)
+            from dexstation.model.mechanics import arm_drive
+            drive = arm_drive(spec, side, armature=ARM_GAINS['armature'])
+            for i, name in enumerate(arm.joint_names):
+                self._configure(self.joints[side][name], dict(ARM_GAINS,
+                    stiffness=drive['stiffness']['values'][i], damping=drive['damping']['values'][i]))
             for name in G20_JOINT_NAMES:
                 self._configure(self.joints[side][prefix + name], HAND_GAINS)
             if self.motion is not None:
