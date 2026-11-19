@@ -825,6 +825,19 @@
       "type": "object",
       "description": "real robot settings.",
       "properties": {
+        "arm_writer": {
+          "type": "string",
+          "description": "Native dexstation-arm-writer executable path for the real backend."
+        },
+        "arm_writer_config": {
+          "type": "string",
+          "description": "Optional native arm-writer JSON configuration path."
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["shadow", "active"],
+          "description": "Real backend rollout stage; omission uses shadow. Active requires separate owner authorization."
+        },
         "left_arm_ip": {
           "type": "string",
           "default": "",

@@ -169,3 +169,22 @@ def test_site_accepts_fractional_timing_and_reader_rates(tmp_path, monkeypatch, 
     path.write_text(json.dumps({section: {field: 1.5}}))
     monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
     assert site.reload_site()[section][field] == 1.5
+
+
+@pytest.mark.parametrize('stage', ['shadow', 'active'])
+def test_real_writer_keys_are_known(tmp_path, monkeypatch, caplog, stage):
+    path = tmp_path/'real-site.json'
+    path.write_text(json.dumps({'real_robot': {'arm_writer': '/fixture/writer',
+        'arm_writer_config': '/fixture/writer.json', 'stage': stage}}))
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
+    with caplog.at_level('WARNING', logger=site.__name__):
+        assert site.reload_site()['real_robot']['stage'] == stage
+    assert not any('Unknown site configuration keys' in r.message for r in caplog.records)
+
+
+def test_real_writer_stage_rejects_unknown_value(tmp_path, monkeypatch):
+    path = tmp_path/'bad-stage.json'
+    path.write_text(json.dumps({'real_robot': {'stage': 'enabled'}}))
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
+    with pytest.raises(ValueError, match='real_robot.stage'):
+        site.reload_site()

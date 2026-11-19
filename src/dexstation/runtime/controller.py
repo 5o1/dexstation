@@ -684,6 +684,8 @@ class _RunProgress:
 class CollectionController:
     def __init__(self, options, *, controls=None, stop=None, publish=None, limits=None, takeover=None, services=None):
         self.services = services or configured_services()
+        if self.services.register_backends is not None:
+            self.services.register_backends()
         options.validate(self.services)
         self.options = options
         self.controls = controls if controls is not None else queue.Queue()
