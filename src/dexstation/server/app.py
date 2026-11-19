@@ -550,6 +550,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get('/console-modes.mjs',lambda request:web.FileResponse(app_state.root/'console-modes.mjs'))
     app.router.add_get('/session-controls.mjs',lambda request:web.FileResponse(app_state.root/'session-controls.mjs'))
     app.router.add_get('/twin-panel.mjs',lambda request:web.FileResponse(app_state.root/'twin-panel.mjs'))
+    app.router.add_get('/real-camera.mjs',lambda request:web.FileResponse(app_state.root/'real-camera.mjs'))
     app.router.add_post(API_PREFIX + '/glove-recording',capture.glove_recording_start)
     app.router.add_post(API_PREFIX + '/glove-recording/cancel',capture.glove_recording_cancel)
     app.router.add_post(API_PREFIX + '/snapshot',capture.scene_snapshot_start)
