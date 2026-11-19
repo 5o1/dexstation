@@ -1,6 +1,7 @@
 # Changelog
 
 - Add shell-owned Enlarge/Restore controls to every grid pane, preserve module interactions and mounted state, and expose optional layout state subscriptions to pane modules.
+- Admit replay/autopilot and live arm goals before the shared speed ramp and client filter; freeze submitted references during gate holds, retain exact accepted live goals, and attribute joint-bound violations to the affected side. Expose accepted goals, submitted commands, and filtered drive references separately in existing motion diagnostics.
 
 - Add backend-owned recording, action, status, and deferred-view hooks for the private real robot mode; retain the shared input/controller chain and add nullable RW-R observations, camera PNGs, and real recording integrity checks. Route the main real camera and preserve selected input when a part click starts a session.
 - Submit auxiliary camera exposures together, publish their scene once per atlas, and composite raster backgrounds on the GPU without segmentation readback; add opt-in mmap/NVENC/WebSocket frame-rate measurement without video decoding on the client.

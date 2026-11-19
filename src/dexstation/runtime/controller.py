@@ -229,8 +229,8 @@ class TaskRuntime:
 class LiveControlGate:
     """Input intents never reach a backend; only released, checked targets do.
 
-    filter() supplies WP12 outputs. filter_targets() keeps live arm outputs
-    exact, checks freshness/bench limits, and freezes the arm motion state.
+    filter() supplies WP12 outputs. filter_targets() admits those exact goals
+    after freshness/bench checks, before the actuator reference generator.
     Both boundaries use reject/hold, never clipping. Replay uses ControlGate.
     """
     def __init__(self, scene, backend, session, limits, takeover, *, source=None, mappers=None,
@@ -490,11 +490,7 @@ class LiveControlGate:
         return changed
 
     def filter_targets(self, commands):
-        """Native apply sends a WP12 output or holds the last accepted target.
-
-        Motion-model intermediate arm positions have no WP12 acceptance and
-        cannot be substituted for its output. Hands keep their native model.
-        """
+        """Admit exact WP12 goals; JointMotion generates actuator references later."""
         t = self._time()
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         commands = list(commands)
@@ -545,9 +541,6 @@ class LiveControlGate:
             if isinstance(command, ArmCommand):
                 # Before first release there is no arm target at all.
                 if self.accepted[command.side] is None:
-                    motion = getattr(self.backend, 'motion', None)
-                    if motion is not None and self.last[command.side] is not None:
-                        motion.hold(command.side+'_arm', self.last[command.side])
                     continue
                 command = replace(command, positions=tuple(arms[command.side]))
             else:
@@ -560,17 +553,24 @@ class LiveControlGate:
                 (release is not None and not release.hand_release[command.side]))
             if isinstance(command, ArmCommand) or held_hand:
                 self.input_commands[channel] = command
-                motion = getattr(self.backend, 'motion', None)
-                if motion is not None:
-                    motion.hold(channel, arms[command.side] if isinstance(command, ArmCommand) else hands[command.side])
         for side in self.mappers:
             if self.decisions[side]['state'] in ('waiting', 'hold'):
                 self._log(side, native=True)
+        self.held = {s+'_arm' for s in self.mappers if not self.decisions[s]['release']}
+        self.held.update(s+'_hand' for s in self.mappers if
+            s+'_hand' not in self.latest or
+            (self.clock()-self.received[s+'_hand'])/1e9 > LIVE_INPUT_MAX_DELAY_S or
+            not release.hand_release[s])
         return output
+
+    def admit_targets(self, commands):
+        """Return accepted goals and channels whose submitted state must freeze."""
+        output = self.filter_targets(commands)
+        return output, self.held
 
 
 class ControlGate:
-    """Arm-only protocol hold after candidate generation; hands always pass."""
+    """Arm-only goal admission before reference generation; hands always pass."""
     def __init__(self, scene, backend, session, limits, takeover):
         from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
         self.scene, self.backend, self.session = scene, backend, session
@@ -598,7 +598,7 @@ class ControlGate:
         for side in ('left', 'right'):
             violated = report is not None and not report.ok and (
                 any(v.side == side for v in [*report.spatial, *report.angular]) or
-                any(report.joint.get(side, [])) or not (report.spatial or report.angular or report.joint))
+                not all(report.joint.get(side, [])) or not (report.spatial or report.angular or report.joint))
             current = getattr(self.backend, 'applied_reference', {}).get(side+'_arm', self.last[side])
             time_s = self.backend._ticks*self.backend.timestep_s if hasattr(self.backend,'_ticks') and hasattr(self.backend,'timestep_s') else getattr(self.session,'last_sim_time_s',0.)
             decision = self.takeover.update(time_s, side, arm[side], current, not violated)
@@ -617,6 +617,10 @@ class ControlGate:
                 self.previous_events[side] = signature
             result[side] = tuple(self.last[side])
         return [replace(c, positions=result[c.side]) if isinstance(c, ArmCommand) else c for c in commands]
+
+    def admit_targets(self, commands):
+        output = self.filter(commands)
+        return output, {s+'_arm' for s in self.decisions if not self.decisions[s]['release']}
 
 
 @dataclass
@@ -1080,7 +1084,12 @@ class CollectionController:
             if initial and initial.get('released_targets'):self.gate.last=copy.deepcopy(initial['released_targets'])
             target_method='_apply_targets' if hasattr(self.backend,'_apply_targets') else 'apply'
             apply_targets=getattr(self.backend,target_method)
-            if capabilities.teleop_calibration:
+            motion = getattr(self.backend, 'motion', None)
+            if motion is not None:
+                # Gate goals once, then slew/filter once. Native writers receive
+                # only the generated reference and cannot substitute a goal.
+                motion.admission = self.gate.admit_targets
+            elif capabilities.teleop_calibration:
                 setattr(self.backend, target_method,
                         lambda commands: apply_targets(self.gate.filter_targets(commands)))
             else:
@@ -1181,7 +1190,9 @@ class CollectionController:
                 applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                     self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
                 motion_reference=None if motion_state is None else
-                    dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference)))
+                    dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference),
+                         **{key:motion_state[key] for key in ('accepted_goal','submitted_command','filtered_drive_reference')
+                            if key in motion_state}))
             if isinstance(observation,StepObservation):
                 self.last_row.update(_json_value(asdict(observation.robot)))
                 self.last_row.update(_json_value(observation.task))

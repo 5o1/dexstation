@@ -354,15 +354,17 @@ def test_hold_freezes_motion_model_without_resuming_from_hidden_target(rig):
     from dexstation.control.joint_motion import JointMotion
     motion=JointMotion(rig.scene.spec,cache=rig.scene.spec.left_arm.urdf.parent/'native')
     rig.backend.motion=motion
-    for t in (0.,.51,.52):
-        feed(rig,[0.]*7,t=t);rig.gate.filter()
-    motion.accept([ArmCommand('left',(.5,0,0,0,0,0,0),.52)])
-    motion.advance_to(.5)
+    motion.admission=rig.gate.admit_targets
+    feed(rig,[.5,0,0,0,0,0,0],t=0.)
+    motion.accept(rig.gate.filter())
+    motion.advance_to(.05)
     assert motion.reference['left_arm'][0]>0
-    # Waiting must freeze both the actual output and the hidden ramp/filter.
+    before={name:getattr(motion,name)['left_arm'].copy()
+            for name in ('requested','accepted_goal','reference','filtered')}
+    # Waiting freezes command and filter without replacing the accepted goal.
     rig.clock[0]+=110_000_000
-    rig.gate.filter_targets(motion.commands())
-    for name in ('requested','reference','filtered','velocity'):
-        assert getattr(motion,name)['left_arm']==pytest.approx([0.]*7)
-    assert motion.input_commands['left_arm'].positions==(0.,)*7
+    motion.advance_to(.06)
+    for name,expected in before.items():
+        np.testing.assert_array_equal(getattr(motion,name)['left_arm'],expected)
+    assert motion.velocity['left_arm']==pytest.approx([0.]*7)
     assert rig.gate.decisions['left']['state']=='waiting'

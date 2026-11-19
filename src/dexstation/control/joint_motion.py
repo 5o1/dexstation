@@ -91,19 +91,20 @@ class JointMotion:
         self.math=StationMath(cache)
         self.spec=spec
         self.limits=copy.deepcopy(limits) if limits is not None else None
+        self.admission=None
         self.reset()
 
     def reset(self):
         self.ticks=0  # index of NEXT control update
         self.ramp_start=None
         self.active=set()
-        self.requested,self.reference,self.filtered,self.velocity={},{},{},{}
+        self.requested,self.accepted_goal,self.reference,self.filtered,self.velocity={},{},{},{},{}
         self.pending=[];self._serial=0;self._last_advance=-1.
         self.input_commands={};self.input_sequences={}
         for side in ('left','right'):
             for kind,count in (('arm',7),('hand',21)):
                 key=side+'_'+kind;home=vector(getattr(self.spec,key).home_q,count,key)
-                self.requested[key]=home.copy();self.reference[key]=home.copy();self.filtered[key]=home.copy();self.velocity[key]=np.zeros(count)
+                self.requested[key]=home.copy();self.accepted_goal[key]=home.copy();self.reference[key]=home.copy();self.filtered[key]=home.copy();self.velocity[key]=np.zeros(count)
 
     def bounds(self,key):
         if key.endswith('_arm'):
@@ -151,17 +152,17 @@ class JointMotion:
             self.requested[key]=target;self.active.add(key)
 
     def hold(self, channel, positions):
-        """Freeze an active live part at its last accepted native reference.
+        """Set an explicit held reference for an active channel.
 
-        Leaving an unreleased request advancing internally would make recovery
-        jump from a reference that the backend never received. Other channels,
-        the shared ramp clock, and replay/autopilot behavior are unaffected.
+        Gate holds use advance_to's held-channel path instead: they retain the
+        accepted goal and freeze the existing command and filter independently.
+        This explicit state reset leaves other channels and the ramp clock alone.
         """
         if channel not in self.active:
             return
         arm = channel.endswith('_arm')
         value = vector(positions, 7 if arm else 21, channel)
-        for name in ('requested', 'reference', 'filtered'):
+        for name in ('requested', 'accepted_goal', 'reference', 'filtered'):
             getattr(self, name)[channel] = value.copy()
         self.velocity[channel] = np.zeros_like(value)
         command = self.input_commands[channel]
@@ -178,8 +179,19 @@ class JointMotion:
                 self.accept([command])
                 if sequence is not None:self.input_sequences[command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')]=sequence
             arm,hand=self.profile['arm'],self.profile['hand']
+            # Admission sees goals, never an unsent intermediate reference.
+            goals=self.commands(values=self.requested)
+            goals,held=(goals,set()) if self.admission is None else self.admission(goals)
+            for command in goals:
+                key=command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')
+                if key not in held:
+                    self.accepted_goal[key]=vector(command.positions if isinstance(command,ArmCommand) else
+                        [command.joint_positions[n] for n in G20_JOINT_NAMES],7 if key.endswith('_arm') else 21,key)
             for key in sorted(self.active):
-                target,old=self.requested[key],self.reference[key]
+                if key in held:
+                    self.velocity[key]=np.zeros_like(self.reference[key])
+                    continue
+                target,old=self.accepted_goal[key],self.reference[key]
                 if key.endswith('_arm'):
                     elapsed=max(0.,now-self.ramp_start)
                     elapsed=math.floor(elapsed/arm['ramp_update_s']+1e-8)*arm['ramp_update_s']
@@ -202,10 +214,10 @@ class JointMotion:
             self.ticks+=1
         return self.commands()
 
-    def commands(self):
+    def commands(self, *, values=None):
         result=[]
         for key in sorted(self.active):
-            side,kind=key.split('_');value=self.filtered[key]
+            side,kind=key.split('_');value=(self.filtered if values is None else values)[key]
             result.append(ArmCommand(side,tuple(value),self.control_time) if kind=='arm' else HandCommand(side,dict(zip(G20_JOINT_NAMES,value)),self.control_time))
         return result
 
@@ -225,7 +237,7 @@ class JointMotion:
 
     def snapshot(self):
         return dict(version=MOTION_SNAPSHOT_VERSION,ticks=self.ticks,ramp_start=self.ramp_start,active=sorted(self.active),last_advance=self._last_advance,serial=self._serial,
-                    **{name:{k:v.tolist() for k,v in getattr(self,name).items()} for name in ('requested','reference','filtered','velocity')},
+                    **{name:{k:v.tolist() for k,v in getattr(self,name).items()} for name in ('requested','accepted_goal','reference','filtered','velocity')},
                     input_sequences=dict(self.input_sequences),
                     input_commands={k:asdict(c) for k,c in self.input_commands.items()},
                     pending=[dict(time=t,serial=s,sequence=seq,channel=c.side+('_arm' if isinstance(c,ArmCommand) else '_hand'),converted_command=asdict(c)) for t,s,c,seq in sorted(self.pending)])
@@ -234,6 +246,7 @@ class JointMotion:
         if state['version']!=MOTION_SNAPSHOT_VERSION:raise ValueError('unsupported motion snapshot')
         self.ticks=state['ticks'];self.ramp_start=state['ramp_start'];self.active=set(state['active']);self._last_advance=state['last_advance'];self._serial=state['serial']
         for name in ('requested','reference','filtered','velocity'):setattr(self,name,{k:np.array(v,float) for k,v in state[name].items()})
+        self.accepted_goal={k:np.array(v,float) for k,v in state.get('accepted_goal',state['requested']).items()}
         self.input_sequences=dict(state['input_sequences'])
         self.input_commands={k:command_from_event(dict(channel=k,converted_command=c)) for k,c in state['input_commands'].items()}
         self.pending=[(p['time'],p['serial'],command_from_event(p),p['sequence']) for p in state['pending']];heapq.heapify(self.pending)
@@ -242,4 +255,7 @@ class JointMotion:
         return dict(version=MOTION_PROFILE_VERSION,profile=copy.deepcopy(self.profile),provenance=self.math.provenance(),limits=self.limits,calibration='Vendor simulation baseline; not verified hardware equivalence')
 
     def status(self):
-        return dict(name=self.profile['name'],control_time_s=self.control_time,requested={k:self.requested[k].tolist() for k in sorted(self.active)},reference={k:self.filtered[k].tolist() for k in sorted(self.active)})
+        values=lambda state:{k:state[k].tolist() for k in sorted(self.active)}
+        return dict(name=self.profile['name'],control_time_s=self.control_time,requested=values(self.requested),
+                    accepted_goal=values(self.accepted_goal),submitted_command=values(self.reference),
+                    filtered_drive_reference=values(self.filtered),reference=values(self.filtered))
