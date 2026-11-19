@@ -45,7 +45,8 @@ export function mount(root, api) {
  .note[data-state=ok]{--note:var(--ok);--body:var(--ok);--ink:var(--bg)}
  .note[data-state=err]{--note:var(--err);--body:var(--err);--ink:var(--bg)}
  .glyph-body{stroke:var(--note);stroke-linejoin:round}.glyph-marker,.glyph-letter{fill:var(--ink)}.glyph-letter{font-weight:700}
- .hold-tail{fill:var(--note)}.latency{fill:var(--ok);font-family:var(--font-number)}
+ .hold-tail,.note-pip{fill:var(--note)}.latency{fill:var(--ok);font-family:var(--font-number)}
+ .run-count{fill:var(--muted);font-family:var(--font-number)}.run-count[data-active=true]{fill:var(--text)}
  .false-notch{fill:var(--err)}.false-line{stroke:var(--err);stroke-width:1;opacity:.5}
  .now-line{stroke:var(--text);stroke-width:1.5}.now-marker{fill:var(--text)}
  .score-line{fill:var(--text);font-family:var(--font-number)}.score-rate,.score-extras{fill:var(--muted)}.false-count{fill:var(--err)}
@@ -90,6 +91,7 @@ export function mount(root, api) {
    outline:svgElement('path',glyph,{class:'glyph-body',fill:'none'}),arm:svgElement('rect',glyph,{class:'glyph-marker'}),
    stem:svgElement('line',glyph,{'stroke-linecap':'round',opacity:.6}),dot:svgElement('circle',glyph,{class:'glyph-marker'}),
    ring:svgElement('circle',glyph,{fill:'none'}),letter:svgElement('text',glyph,{class:'glyph-letter','text-anchor':'middle'}),
+   pip:svgElement('circle',host,{class:'note-pip'}),count:svgElement('text',host,{class:'run-count'}),
    latency:svgElement('text',host,{class:'latency'})};
  };
  const stateFor=(s,now)=>{
@@ -157,6 +159,26 @@ export function mount(root, api) {
    const key=`${s.key}@${s.start}`;if(!seen.has(key)){seen.add(key);all.push({...s,scored});}
   }
   all.sort((a,b)=>a.start-b.start);
+  // Cluster by consecutive note gaps, including pips, so a mash stays one run.
+  // Only glyph envelopes intersecting the plot participate: scrolling promotes
+  // the next visible note rather than leaving an offscreen glyph as the head.
+  const layout=new Map(),byLane=Array.from({length:4},()=>[]);
+  for(const step of all){
+   const x=X(step.start);
+   if(tlW && tlH && x+r>=tlX && x-r<=tlX+tlW)byLane[controlLanes[step.control]].push({step,x});
+  }
+  for(const entries of byLane){
+   const runs=[];let run,previousX=-Infinity;
+   for(const entry of entries){
+    if(!run || entry.x-previousX+1e-9>=2*r+2){run={notes:[],active:false};runs.push(run);}
+    run.notes.push(entry);run.active ||= now>=entry.step.start && now<=entry.step.end;previousX=entry.x;
+   }
+   runs.forEach((group,i)=>{
+    const next=runs[i+1]?.notes[0],nextHalf=next && (['lb','rb'].includes(next.step.control) ? r*1.15 : ['lt','rt'].includes(next.step.control) ? r*.85 : r);
+    group.limit=Math.min(tlX+tlW,next ? next.x-nextHalf : Infinity);
+    group.notes.forEach((entry,j)=>layout.set(entry.step,{pip:j>0,run:group}));
+   });
+  }
   const times=[...new Set([previous,timeline?.task,timeline?.next_task].filter(Boolean).flatMap(t=>[t.start,t.end]).filter(Number.isFinite))];
   attr(boundaries,'d',times.filter(t=>t>low && t<high).map(t=>`M${X(t)},${tlY}V${tlY+tlH}`).join(''));
   const movingSides=['left','right'].filter(side=>progress.arms_detail?.[side] && progress.arms_detail[side].state!=='ready');
@@ -179,6 +201,13 @@ export function mount(root, api) {
    set(node.host,{'data-step':step.key,'data-control':step.control,'data-state':state,class:`note state-${state}`});
    hide(node.tail,step.end-step.start<=.3);set(node.tail,{x:cx,y:cy-r*.30,width:Math.max(0,(step.end-step.start)*40),height:r*.6,rx:r*.3,opacity:['active','ok','err'].includes(state) ? .85 : .35});
    drawGlyph(node,step,cx,cy,r,state);
+   const clustered=layout.get(step),pip=!!clustered?.pip;
+   hide(node.glyph,pip);hide(node.pip,!pip);attr(node.host,'data-form',pip ? 'pip' : 'glyph');
+   set(node.pip,{cx,cy,r:Math.max(2,r*.32),opacity:state==='done' ? .45 : 1});
+   const group=clustered?.run,label=group ? `×${group.notes.length}` : '',fontSize=Math.max(7,r*.75),badgeX=cx+r+2;
+   const badgeFits=group && !pip && group.notes.length>=3 && badgeX>=tlX && badgeX+label.length*fontSize*.7+2<=group.limit;
+   hide(node.count,!badgeFits);node.count.textContent=label;
+   set(node.count,{x:badgeX,y:cy+r+2,'font-size':fontSize,'data-active':!!group?.active});
    const next=all.find(s=>controlLanes[s.control]===lane && s.start>step.start),spaced=!next || X(next.start)-cx>2*r+26;
    const latency=step.latency_s,show=state==='ok' && latency!=null && r>=7 && spaced;
    hide(node.latency,!show);set(node.latency,{x:cx+r+2,y:cy-r*.35,'font-size':Math.max(8,r*.75)});

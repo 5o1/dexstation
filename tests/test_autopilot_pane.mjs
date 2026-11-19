@@ -118,7 +118,7 @@ test('all glyph kinds port the reference shapes and D-pad arms remain consistent
  }
  const level=byClass(noteFor(root,'g.11'),'trigger-level')[0];approx(level.attributes.height,12*2.1*.6);
  assert.match(level.attributes['clip-path'],/^url\(#autopilot-\d+-trigger-\d+\)$/);
- const ring=noteFor(root,'g.15');assert.equal(walk(ring).filter(n=>n.tagName==='circle').length,3);
+ const ring=glyphFor(root,'g.15');assert.equal(walk(ring).filter(n=>n.tagName==='circle').length,3);
  assert.equal(byClass(noteFor(root,'g.12'),'glyph-letter')[0].hidden,true,'sticks use position markers instead of letters');
 });
 
@@ -201,4 +201,66 @@ test('state-only theme aliases, clipping and immutable DOM updates use no JSON, 
  assert.match(body,/data-state=ok\]\{--note:var\(--ok\);--body:var\(--ok\);--ink:var\(--bg\)/);
  assert.match(body,/patternTransform:'rotate\(45\)'/);
  unmount();
+});
+
+
+function denseFixture({count=6,spacing=.18,nextGap=null}={}) {
+ const progress=fixture();progress.now=12;progress.last_task=null;
+ progress.arms_detail.left.state='ready';progress.success=count-1;progress.steps=count;progress.false_triggers=0;progress.false_by_control={};
+ progress.timeline.task={index:1,id:'dense',title:'Hidden dense title',start:10,end:17};
+ progress.timeline.steps=Array.from({length:count},(_,i)=>step(`d.${i}`,'right','thumb','a',11+i*spacing,11+i*spacing+.08,{judgment:i===2 ? 'miss' : 'hit',latency_s:i===2 ? null : .03}));
+ if(nextGap!=null){const start=11+(count-1)*spacing+nextGap;progress.timeline.steps.push(step('after','right','thumb','y',start,start+.08));}
+ return progress;
+}
+const shown=nodes=>nodes.filter(isShown);
+
+test('A mash uses one glyph, five independently colored pips and a count; pips keep tails and dimming',()=>{
+ const progress=denseFixture(),pane=mounted({autopilot:progress});
+ assert.deepEqual(progress.timeline.steps.map(s=>noteFor(pane.root,s.key).attributes['data-form']),['glyph','pip','pip','pip','pip','pip']);
+ assert.equal(shown(byClass(pane.root,'glyph')).length,1);
+ assert.equal(shown(byClass(pane.root,'note-pip')).length,5);
+ const badge=shown(byClass(pane.root,'run-count'))[0];assert.equal(badge.textContent,'×6');assert.equal(badge.attributes['data-active'],'false');
+ const miss=noteFor(pane.root,'d.2');assert.equal(miss.attributes['data-state'],'err');assert(isShown(byClass(miss,'note-pip')[0]));
+ approx(byClass(miss,'note-pip')[0].attributes.r,3.84);
+ const firstPip=byClass(noteFor(pane.root,'d.1'),'note-pip')[0],head=noteCircle(pane.root,'d.0');
+ approx(Number(firstPip.attributes.cx)-Number(head.attributes.cx),7.2);
+ progress.timeline.steps[5].end=12.4;progress.timeline.steps[5].action='hold';
+ progress.timeline.steps[4].judgment='pending';pane.update({autopilot:progress});
+ assert(isShown(byClass(noteFor(pane.root,'d.5'),'hold-tail')[0]));
+ approx(byClass(noteFor(pane.root,'d.5'),'hold-tail')[0].attributes.width,.5*40);
+ assert.equal(byClass(noteFor(pane.root,'d.4'),'note-pip')[0].attributes.opacity,'0.45');
+ assert.equal(badge.attributes['data-active'],'true','a currently held hit still activates its run badge');
+ assert(byClass(noteFor(pane.root,'d.0'),'latency')[0].hidden,'a following pip suppresses latency just like a glyph');
+ pane.resize(240,100);approx(byClass(noteFor(pane.root,'d.1'),'note-pip')[0].attributes.r,2);
+});
+
+test('threshold-separated notes remain full glyphs and a crowded-run badge cannot collide with the next glyph',()=>{
+ const spaced=denseFixture({spacing:.65}),pane=mounted({autopilot:spaced});
+ assert(spaced.timeline.steps.every(s=>noteFor(pane.root,s.key).attributes['data-form']==='glyph'),'26px at r=12 is not crowded');
+ assert.equal(shown(byClass(pane.root,'note-pip')).length,0);assert.equal(shown(byClass(pane.root,'run-count')).length,0);
+ const crowded=denseFixture({count:3,nextGap:.65});pane.update({autopilot:crowded});
+ assert.equal(noteFor(pane.root,'after').attributes['data-form'],'glyph');
+ assert(byClass(noteFor(pane.root,'d.0'),'run-count')[0].hidden,'the badge would cross into the next glyph');
+ crowded.timeline.steps.at(-1).start+=.01;crowded.timeline.steps.at(-1).end+=.01;pane.update({autopilot:crowded});
+ assert.equal(shown(byClass(pane.root,'run-count'))[0].textContent,'×3');
+ const pair=denseFixture({count:2});pane.update({autopilot:pair});assert.equal(shown(byClass(pane.root,'run-count')).length,0);
+});
+
+test('menu repeats regroup after resize and scrolling promotes the first visible note without rebuilding nodes',()=>{
+ const progress=denseFixture({count:3,spacing:.45});
+ for(const step of progress.timeline.steps){step.control='dpad_down';step.hand='left';}
+ const pane=mounted({autopilot:progress}),nodes=walk(pane.root),creates=pane.creations();
+ assert.deepEqual(progress.timeline.steps.map(s=>noteFor(pane.root,s.key).attributes['data-form']),['glyph','pip','pip']);
+ assert.equal(shown(byClass(pane.root,'run-count'))[0].textContent,'×3');
+ pane.resize(240,130);
+ assert(progress.timeline.steps.every(s=>noteFor(pane.root,s.key).attributes['data-form']==='glyph'),'18px gaps fit 13.12px glyphs at this lane height');
+ assert.equal(shown(byClass(pane.root,'run-count')).length,0);
+ assert.deepEqual(walk(pane.root),nodes);assert.equal(pane.creations(),creates);
+ pane.resize(560,210);assert.equal(shown(byClass(pane.root,'run-count'))[0].textContent,'×3');
+ const mash=denseFixture();pane.update({autopilot:mash});const mashNodes=walk(pane.root),mashCreates=pane.creations();
+ mash.now=16.82;pane.update({autopilot:mash});
+ assert(noteFor(pane.root,'d.0').hidden);
+ assert.equal(noteFor(pane.root,'d.2').attributes['data-form'],'glyph');
+ assert.equal(shown(byClass(pane.root,'run-count'))[0].textContent,'×4');
+ assert.deepEqual(walk(pane.root),mashNodes);assert.equal(pane.creations(),mashCreates);
 });
