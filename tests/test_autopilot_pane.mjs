@@ -118,7 +118,7 @@ test('all glyph kinds port the reference shapes and D-pad arms remain consistent
  }
  const level=byClass(noteFor(root,'g.11'),'trigger-level')[0];approx(level.attributes.height,12*2.1*.6);
  assert.match(level.attributes['clip-path'],/^url\(#autopilot-\d+-trigger-\d+\)$/);
- const ring=glyphFor(root,'g.15');assert.equal(walk(ring).filter(n=>n.tagName==='circle').length,3);
+ const ring=glyphFor(root,'g.15');assert.equal(walk(ring).filter(n=>n.tagName==='circle').length,4);
  assert.equal(byClass(noteFor(root,'g.12'),'glyph-letter')[0].hidden,true,'sticks use position markers instead of letters');
 });
 
@@ -263,4 +263,68 @@ test('menu repeats regroup after resize and scrolling promotes the first visible
  assert.equal(noteFor(pane.root,'d.2').attributes['data-form'],'glyph');
  assert.equal(shown(byClass(pane.root,'run-count'))[0].textContent,'×4');
  assert.deepEqual(walk(pane.root),mashNodes);assert.equal(pane.creations(),mashCreates);
+});
+
+function failureFixture() {
+ const progress=fixture();progress.now=46.3;progress.last_task=null;
+ progress.arms_detail.left.state='ready';
+ progress.timeline.steps=[
+  step('fail.miss','right','thumb','a',44,44.12,{failure:'miss'}),
+  step('fail.under','left','index','lt',44.5,45,{failure:'under_actuated'}),
+  step('fail.hold','right','thumb','x',45,46,{failure:'not_held',held_until_s:45.4}),
+  step('fail.release','right','index','rt',45,45.5,{failure:'not_released',release_s:.6}),
+  step('fail.false','left','thumb','dpad_down',46,46.12,{failure:'same_group_false',false_controls:['dpad_right','dpad_up'],false_times:[46.4,46.7]}),
+  step('fail.direction','left','thumb','ls',48,49,{failure:'wrong_direction',direction:'up',measured_direction:[1,0]}),
+  step('fail.arm','right','thumb','b',49,49.12,{failure:'miss',arm_not_ready:true}),
+ ].map(s=>({...s,judgment:'err',success:false}));
+ return progress;
+}
+
+test('six failure codes have distinct pooled marks and the arm annotation shares the switch hatch',()=>{
+ const progress=failureFixture(),pane=mounted({autopilot:progress});
+ for(const s of progress.timeline.steps){
+  const note=noteFor(pane.root,s.key);assert.equal(note.attributes['data-failure'],s.failure);
+  assert.equal(note.attributes['data-state'],'err');assert.equal(note.attributes['data-form'],'glyph');
+ }
+ assert.equal(noteCircle(pane.root,'fail.miss').attributes.fill,'var(--body)');
+ const under=noteFor(pane.root,'fail.under'),half=byClass(under,'half-fill')[0];
+ assert(isShown(half));assert.equal(half.attributes.fill,'var(--err)');assert.match(half.attributes['clip-path'],/^url\(#autopilot-\d+-half-\d+\)$/);
+ const clipId=half.attributes['clip-path'].slice(5,-1),halfClip=walk(pane.root).find(n=>n.attributes.id===clipId);
+ approx(halfClip.children[0].attributes.y,82.75);
+ assert(byClass(under,'trigger-level')[0].hidden);
+ const hold=noteFor(pane.root,'fail.hold'),tails=byClass(hold,'hold-tail');assert(isShown(tails[1]));
+ approx(Number(tails[1].attributes.x)-(Number(tails[0].attributes.x)+Number(tails[0].attributes.width)),2);
+ approx(tails[0].attributes.width,.4*40-1);
+ const overrun=byClass(noteFor(pane.root,'fail.release'),'failure-overrun')[0];assert(isShown(overrun));
+ approx(Number(overrun.attributes.x2)-Number(overrun.attributes.x1),.6*40);
+ const wrong=noteFor(pane.root,'fail.false');assert.equal(byClass(wrong,'false-glyph').length,2);assert.equal(byClass(wrong,'false-arm').length,2);
+ const small=byClass(wrong,'false-glyph')[0];approx(byClass(small,'glyph')[0].attributes['data-radius'],12*.55);
+ assert.equal(small.attributes['data-false-time'],'46.4');
+ const direction=noteFor(pane.root,'fail.direction'),dot=byClass(direction,'glyph-marker').find(n=>n.tagName==='circle');
+ approx(dot.attributes.cy,42.25);assert(Number(dot.attributes.cx)>Number(noteCircle(pane.root,'fail.direction').attributes.cx));
+ const strip=byClass(noteFor(pane.root,'fail.arm'),'arm-not-ready')[0];assert(isShown(strip));
+ assert.equal(strip.attributes.fill,byClass(pane.root,'switch-band')[0].attributes.fill);
+ assert(walk(pane.root).every(n=>!('title' in n.attributes)));
+ const nodes=walk(pane.root),count=pane.creations();progress.now+=.1;pane.update({autopilot:progress});pane.resize(400,250);
+ assert.equal(pane.creations(),count);assert.deepEqual(walk(pane.root),nodes);
+ progress.timeline.steps[4].control='lb';progress.timeline.steps[4].false_controls=['lt'];
+ pane.update({autopilot:progress});
+ assert(byClass(byClass(noteFor(pane.root,'fail.false'),'false-glyph')[0],'trigger-level')[0].hidden);
+ assert.equal(pane.creations(),count);
+ // Reusing the same notes clears all stale marks and half clipping.
+ for(const s of progress.timeline.steps){s.judgment='ok';s.success=true;s.failure=null;}
+ pane.update({autopilot:progress});
+ assert(byClass(pane.root,'half-fill').every(n=>n.hidden));
+ assert(byClass(pane.root,'failure-overrun').every(n=>n.hidden));
+ assert(byClass(pane.root,'false-glyph').every(n=>n.hidden));
+ assert(byClass(pane.root,'arm-not-ready').every(n=>n.hidden));
+ assert.equal(pane.creations(),count);
+});
+
+test('hold gaps fall back to midpoint and missing release uses the bounded release window',()=>{
+ const progress=failureFixture();delete progress.timeline.steps[2].held_until_s;delete progress.timeline.steps[3].release_s;
+ const pane=mounted({autopilot:progress}),tails=byClass(noteFor(pane.root,'fail.hold'),'hold-tail');
+ approx(tails[0].attributes.width,19);
+ const overrun=byClass(noteFor(pane.root,'fail.release'),'failure-overrun')[0];
+ approx(Number(overrun.attributes.x2)-Number(overrun.attributes.x1),.35*40);
 });
