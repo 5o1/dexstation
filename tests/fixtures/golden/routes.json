@@ -81,6 +81,10 @@
   ],
   [
     "GET",
+    "/real-camera.mjs"
+  ],
+  [
+    "GET",
     "/session-controls.mjs"
   ],
   [
@@ -186,6 +190,10 @@
   [
     "HEAD",
     "/overlay"
+  ],
+  [
+    "HEAD",
+    "/real-camera.mjs"
   ],
   [
     "HEAD",

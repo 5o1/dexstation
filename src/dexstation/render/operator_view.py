@@ -26,9 +26,17 @@ def load_config(path):
     return cfg
 
 
+def child_environment(overrides=None):
+    """Copy the selected environment and resolve paths before child cwd changes."""
+    env = dict(os.environ if overrides is None else overrides)
+    env['PYTHONPATH'] = os.pathsep.join(str(Path(p or '.').resolve())
+        for p in env.get('PYTHONPATH', '').split(os.pathsep))
+    return env
+
+
 class OperatorView:
     """Backend proxy; adds completed-state publication, never render/encode IO."""
-    def __init__(self, backend, config, run, spec, port=8780, *, collection=False, host="127.0.0.1", resources=None, diagnostics=False, geometry_provider=None, retarget='manus_anatomical'):
+    def __init__(self, backend, config, run, spec, port=8780, *, collection=False, host="127.0.0.1", resources=None, diagnostics=False, geometry_provider=None, retarget='manus_anatomical', child_env=None):
         from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY
         from dexstation.runtime.health import require_loopback
         require_loopback(host)
@@ -81,9 +89,7 @@ class OperatorView:
         self.step_id = 0
         self.last_tick_ns = None
         self.timing = diagnostic_file(self.run, 'physics_timing.jsonl', cfg)
-        env = dict(os.environ)
-        env['PYTHONPATH'] = os.pathsep.join(str(Path(p or '.').resolve())
-            for p in env.get('PYTHONPATH', '').split(os.pathsep))
+        env = child_environment(child_env)
         for role in self.roles:
             log = CappedProcessLog(self.run/f'{role}.log')
             self.logs.append(log)
