@@ -311,10 +311,12 @@ def render_auxiliary(run):
             update_live_overlay(backend, state)
             from dexstation.render.auxiliary_views import available_views
             names = [name for name in names if name in available_views(backend, cfg)]
+            if not names:
+                continue
             rgb = cameras.capture(names)
             end = time.monotonic_ns()
-            meta = dict(frame_id=frame_id, width=options['width'], height=options['height'], fps=options['fps'],
-                        views=names, tiles={k: v for k, v in atlas_tiles(cfg, backend).items() if k in available_views(backend, cfg)}, capture_ns=end, render_ns=end-start,
+            meta = dict(frame_id=frame_id, width=rgb.shape[1], height=rgb.shape[0], fps=options['fps'],
+                        views=names, tiles=atlas_tiles(cfg, backend, names), capture_ns=end, render_ns=end-start,
                         applied_ns=state['applied_ns'], step=state.get('step'), stream='auxiliary')
             output.write(packet(meta, rgb.tobytes()))
             frame_id += 1

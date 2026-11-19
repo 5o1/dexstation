@@ -13,8 +13,8 @@ auxiliary:
   fps: 20
   framing_margin: 1.12
   background_color: '#3a4048'
-  # 2x3 slots, 960x540 (16:9) each; task-declared cameras plus Table top.
-  # The removed camera slot stays black; Table top uses `overview` below.
+  # Full-atlas mmap capacity; subscribed views pack into 960x540 (16:9) tiles.
+  # Table top uses `overview` below.
   # Task camera vectors/fitting: task.json; camera_3 stays calibrated.
 camera:
   position_gamepad: [-0.16, -0.15, 0.105]

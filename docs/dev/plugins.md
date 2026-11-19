@@ -305,13 +305,27 @@ is generic and needs no gamepad hook. `fit_render_meshes: false` retains the
 specified vectors. A configured auxiliary `framing_margin` overrides the task's
 margin, preserving existing render settings.
 
-The atlas stays 2×3 at 1920×1620 by default, with the same mmap/NVENC and
-WebSocket protocol. Task camera slots are integers 0–4; Table top reserves slot
-5. Missing slots remain black. The gamepad task uses slots 0–3; slot 4 is now
-unused. Slots are independent of pane weights. Auxiliary images are operator
-outputs, outside the calibrated collection-camera list. Task declarations are
-stored with the task profile as recording provenance; observation/camera/action
-formats are unchanged.
+The auxiliary atlas packs only the union of views subscribed by connected
+pages, in task slot order followed by Table top. For `n` views it uses
+`min(n, 2)` columns and `ceil(n/2)` rows: one default-size view is 960×540,
+two are 1920×540, three are 1920×1080, and five are 1920×1620. Only the last
+row's spare cell can be black. Each view keeps its original pixels, framing,
+and tile size (960×540 by default); existing larger auxiliary configuration
+dimensions still scale tiles as before and reserve mmap capacity. Task slots
+0–4 specify stable order, independent of pane weights, rather than wire
+coordinates. `meta.tiles` contains only the packed views and their coordinates.
+No subscribed views means no frames.
+
+Changing the subscription union restarts NVENC at the packed dimensions with
+the same configured bitrate and quality settings. The first delivered frame
+is a key frame with current dimensions and codec. The shared browser decoder
+reconfigures on changed key-frame dimensions or codec and drops intervening
+deltas until a key frame. The constant-size main camera uses that same client
+path. Operator diagnostic H.264 output can contain successive SPS/key-frame
+sequences with different sizes; it has no fixed-atlas consumer. Auxiliary
+images remain outside the calibrated collection-camera list. Task declarations
+are stored with the task profile as recording provenance; episode
+observation/camera/action formats are unchanged.
 
 `plugins.CORE_PANES` owns Table top (60), Simulation twin (80), Arm takeover (90),
 and Status (100). The twin declares `modes: ["real_robot"]` and

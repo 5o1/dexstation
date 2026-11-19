@@ -2,8 +2,8 @@
 export function operatorVideo(canvas, {onFrame=()=>{},onStatus=()=>{},path='/video',drawFrame=null}={}) {
   const ctx=canvas.getContext('2d',{alpha:false});
   const stats={received:0,presented:0,errors:[],last:null};
-  let ws=null,decoder=null,latest=null,metadata=new Map(),timer=null,wanted=null,configured=false,subscription=null;
-  function dispose(){if(timer)clearTimeout(timer);timer=null;if(ws){ws.onclose=null;ws.close();ws=null;}if(latest){latest.close();latest=null;}if(decoder&&decoder.state!=='closed')decoder.close();decoder=null;metadata.clear();configured=false;}
+  let ws=null,decoder=null,latest=null,metadata=new Map(),timer=null,wanted=null,configured=null,waitingForKey=true,subscription=null;
+  function dispose(){if(timer)clearTimeout(timer);timer=null;if(ws){ws.onclose=null;ws.close();ws=null;}if(latest){latest.close();latest=null;}if(decoder&&decoder.state!=='closed')decoder.close();decoder=null;metadata.clear();configured=null;waitingForKey=true;}
   function open(){
     dispose();if(!wanted)return;
     if(!window.VideoDecoder){onStatus('H.264 WebCodecs unavailable. Use Chrome or Edge.');return;}
@@ -11,7 +11,16 @@ export function operatorVideo(canvas, {onFrame=()=>{},onStatus=()=>{},path='/vid
     ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}${path}?session=${encodeURIComponent(wanted)}`);ws.binaryType='arraybuffer';
     ws.onopen=()=>{if(subscription!==null)ws.send(JSON.stringify(subscription));};
     ws.onmessage=e=>{try{const bytes=new Uint8Array(e.data),length=new DataView(e.data).getUint32(0),m=JSON.parse(new TextDecoder().decode(bytes.subarray(4,4+length))),data=bytes.subarray(4+length);stats.received++;
-      if(!configured){if(!m.key||!m.codec)return;decoder.configure({codec:m.codec,optimizeForLatency:true});configured=true;onStatus('Live');}
+      const format=JSON.stringify([m.codec,m.width,m.height]);
+      if(format!==configured)waitingForKey=true;
+      if(waitingForKey){
+        if(!m.key||!m.codec)return;
+        if(format!==configured){
+          if(configured){decoder.reset();if(latest){latest.close();latest=null;}metadata.clear();}
+          decoder.configure({codec:m.codec,optimizeForLatency:true});configured=format;onStatus('Live');
+        }
+        waitingForKey=false;
+      }
       const timestamp=m.frame_id*16667;metadata.set(timestamp,m);decoder.decode(new EncodedVideoChunk({type:m.key?'key':'delta',timestamp,data}));
     }catch(e){stats.errors.push(String(e));onStatus(String(e));}};
     ws.onclose=()=>{onStatus('Video reconnecting');if(wanted)timer=setTimeout(open,500);};
