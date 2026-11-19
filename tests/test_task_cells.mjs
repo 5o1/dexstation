@@ -107,14 +107,14 @@ const pluginPanes=[
 const actualModules={};
 for(const name of ['gamepad-overlay.mjs','autopilot-status.mjs'])actualModules[name]=await import(`../src/dexstation/task_plugins/xbox_gamepad_v3_4/web/${name}`);
 const actual=taskCells(pluginRoot,{config:taskConfig,grid,sessionControls,request:async()=>({cells:[],panes:pluginPanes}),importModule:async name=>actualModules[name]});
-const pluginState={source:'ik_autopilot',autopilot:{set:'Fixture',success:3},task:{id:'xbox_gamepad_v3_4',channels:{gamepad:{values:Array(32).fill(0),available_mask:Array(32).fill(true),control_joint_positions:{}}}}};
+const pluginState={source:'ik_autopilot',autopilot:{set:'Fixture',success:3,steps:5},task:{id:'xbox_gamepad_v3_4',channels:{gamepad:{values:Array(32).fill(0),available_mask:Array(32).fill(true),control_joint_positions:{}}}}};
 await actual.update(pluginState);
 assert.equal(sessionControls.children.length,1);
 assert.equal(pluginRoot.children.length,0,'Gamepad task has no below-grid cells');
 let taskSelect=find(sessionControls.children[0].shadowRoot,e=>e.tagName==='SELECT')[0];
 assert.deepEqual(taskSelect.children.map(option=>option.textContent),['first.json','second.json']);
 assert.equal(taskSelect.value,'/lab/first.json');
-assert.match(content(gridRoot,'autopilot').textContent,/"success": 3/);
+assert.match(content(gridRoot,'autopilot').textContent,/3\/5/);
 const frame=find(content(gridRoot,'gamepad_signals'),e=>e.tagName==='IFRAME')[0];assert.ok(frame.src.includes('gamepad-overlay.html?source=canonical'));
 const frames=[];frame.contentWindow={postMessage:(value,origin)=>frames.push({value,origin})};frame.onload();
 assert.deepEqual(frames[0].value.values,pluginState.task.channels.gamepad.values);
