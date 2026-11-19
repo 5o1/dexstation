@@ -14,6 +14,14 @@ Open the local URL, select the workbench `ar5_08_g20_bench_bimanual`, task `empt
 
 The header tabs come from the installed mode registry. Selecting a tab stops the current mode and waits for its resources to be released before activating the next mode. A failed stop leaves the current tab selected and reports the error. Session Start and Stop apply to the selected mode; choosing Simulation alone does not start a session. The private Real robot extension currently supplies a backend stub, with no hardware connection. In that mode, clicking an arm or hand requests `part.set` immediately; enabled parts show matching until a real backend supplies following state.
 
+Every grid pane has an Enlarge icon button in its title overlay. Click it to
+fill the workspace, then use Restore or Escape to return to the grid. Enlarging
+another pane restores the first. Enter or Space activates the focused button.
+Camera panes also keep their click-to-enlarge behavior. Clicks inside module
+panes, including the Arms and hands parts and Simulation twin controls, keep
+their own actions; use the title button to enlarge those panes. Pane content
+stays mounted, preserving its state during enlargement and restoration.
+
 In Real robot mode, the **Simulation twin** cell shows the pre-rendered initial
 camera_3 still. Click the cell to start the simulation twin; its running state is
 “Live.” Click again to stop it and return to the still. A pending start shows

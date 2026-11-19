@@ -79,7 +79,7 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
  const current = record => !record.disposed && !record.failed;
  function fail(record, error) {
   if (!current(record)) return;
-  record.failed = true;record.callbacks.clear();banner(null, record.cell.id);
+  record.failed = true;record.callbacks.clear();record.layoutStops.forEach(stop=>stop());record.layoutStops.clear();banner(null, record.cell.id);
   const line = document.createElement('p');line.className = 'cell-error';line.textContent = `Cell error: ${String(error?.message || error).replace(/\s+/g, ' ')}`;
   record.content.replaceChildren(line);
  }
@@ -89,7 +89,7 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
  }
  function cleanup(record) {
   for(const binding of record.bindings){if(!binding.active)saveChoice(binding);binding.element.removeEventListener?.('change',binding.change);}
-  record.disposed = true;record.callbacks.clear();banner(null, record.cell.id);
+  record.disposed = true;record.callbacks.clear();record.layoutStops.forEach(stop=>stop());record.layoutStops.clear();banner(null, record.cell.id);
   record.controls.forEach(node => node.remove());
   try {const result = record.unmount?.();result?.catch?.(() => {});} catch {} // Detached cells cannot affect the active page.
  }
@@ -108,13 +108,25 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
   const host = inGrid ? grid.host(cell.id) : document.createElement('section');
   if (!inGrid) host.className = 'task-cell';host.dataset.cellId = cell.id;host.dataset.size = cell.size || '';
   const shadow = host.attachShadow({mode:'open'}), style = document.createElement('style'), title = document.createElement('h3'), content = document.createElement('div');
-  style.textContent = styles;title.textContent = cell.title;shadow.append(style, title, content);if (!inGrid) root.append(host);
-  if (inGrid) style.textContent += ':host{height:100%;overflow:hidden}h3{position:absolute;left:0;top:0;z-index:1;margin:0;padding:3px 5px;font:12px/1.2 var(--font-number);text-transform:uppercase;color:var(--text);background:#000b;pointer-events:none}.content{height:100%;min-height:0;overflow:auto;padding:26px 8px 6px}';
+  style.textContent = styles;title.textContent = cell.title;shadow.append(style, ...(inGrid ? [] : [title]), content);if (!inGrid) root.append(host);
+  // Project the shell-owned title and zoom button above the module's content.
+  if (inGrid) shadow.append(document.createElement('slot'));
+  if (inGrid) style.textContent += ':host{height:100%;overflow:hidden}.content{height:100%;min-height:0;overflow:auto;padding:26px 8px 6px}';
   content.className = 'content';
-  const record = {grid:inGrid, cell, host, content, callbacks:new Set(), controls:[], bindings:[], options:null, disposed:false, failed:false};records.push(record);
+  const record = {grid:inGrid, cell, host, content, callbacks:new Set(), layoutStops:new Set(), controls:[], bindings:[], options:null, disposed:false, failed:false};records.push(record);
   if (loadError) {fail(record, loadError);return;}
+  const paneLayout=inGrid ? grid.layout?.(cell.id) : null;
   const api = {
    config,
+   ...(inGrid ? {layout:{
+    get enlarged(){return paneLayout?.enlarged ?? false;},
+    subscribe(fn){
+     if(!current(record))return ()=>{};
+     const stop=paneLayout?.subscribe(value=>call(record,fn,value)) || (()=>{});
+     if(!current(record)){stop();return ()=>{};}
+     record.layoutStops.add(stop);return ()=>{stop();record.layoutStops.delete(stop);};
+    }
+   }} : {}),
    addSessionControl(node, fields = {}) {
     if (sessionControls && current(record)) {
      sessionControls.append(node);record.controls.push(node);node.hidden=record.host.hidden;

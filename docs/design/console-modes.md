@@ -57,6 +57,21 @@ Added for modes:
 - **`api.action(name, params)`.** Routed to the active mode's handler. A pane never calls a device or a mode-specific endpoint directly.
 - **`visible_when`.** May test `mode` and capability keys, in addition to the existing source rules.
 
+The shell overlays one Enlarge/Restore icon button on every grid pane, including
+core information panes and the main camera. Only one pane can be enlarged;
+Escape restores it. Enter or Space activates the focused button. Camera panes
+also keep their whole-area zoom click. Module and concept-part clicks remain
+owned by their content. Zoom changes the pane rectangle without remounting it.
+Buttons use the shared inline SVG style, `aria-label`, `aria-pressed`, and
+control-name-only `data-tooltip="Enlarge"` / `"Restore"`; no `title` attributes.
+
+Grid modules may read the optional **`api.layout.enlarged`** boolean and call
+**`api.layout.subscribe(callback)`**. The callback receives the current boolean
+immediately and again when it changes, including restore on hiding. It returns
+an unsubscribe function; subscriptions are also removed on module failure or
+teardown. Layout notifications are separate from `api.subscribe` status payloads.
+Modules can ignore this API and fill their available rectangle as before.
+
 ## 4. Mode contract
 
 A mode registers:
