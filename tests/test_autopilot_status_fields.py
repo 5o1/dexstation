@@ -31,6 +31,7 @@ def source():
     src.arm_state = dict(left='moving', right='ready')
     src.modes = {side: [dict(name=side+' play')] for side in ('left', 'right')}
     src.mode = dict(left=0, right=0)
+    src.path = {side: object() for side in ('left', 'right')}
     src.path_s = dict(left=15., right=60.)
     src.path_length = {side: np.array([0., 30., 60.]) for side in ('left', 'right')}
     src.last_t = 10.25
@@ -53,7 +54,7 @@ def test_status_before_start_preserves_existing_fields(source):
     assert status['play_pose'] == dict(left='left play', right='right play')
     assert status['steps'] == status['success'] == status['tasks_scored'] == 0
     assert status['arms_detail']['left'] == dict(pose='left play', state='moving', progress=.25,
-                                               remaining_s=1.5, next_step_in_s=None, late_s=None)
+                                               remaining_s=1.5, next_step_in_s=None, late_s=None, switch_started=9.75)
     json.dumps(status, allow_nan=False)
 
 
@@ -65,7 +66,7 @@ def test_step_states_include_both_endpoints(source, now, state):
     timeline = _timeline_status(source.timeline, now)
     assert timeline['task'] == dict(index=0, id='first', title='First task', cycle=0, start=10., end=12.)
     assert timeline['gap_s'] == 1.
-    assert timeline['next_task'] == dict(id='second', title='second', start=13.)
+    assert timeline['next_task'] == dict(id='second', title='second', start=13., end=14.)
     assert timeline['steps'][0]['state'] == state
     assert timeline['steps'][0]['direction'] is None
     assert timeline['steps'][1]['direction'] == 'up_right'
@@ -77,7 +78,7 @@ def test_arm_path_distance_and_deadlines(source):
     status = source.autopilot_status()
     left = status['arms_detail']['left']
     assert left == dict(pose='left play', state='moving', progress=.25, remaining_s=1.5,
-                        next_step_in_s=.25, late_s=1.25)
+                        next_step_in_s=.25, late_s=1.25, switch_started=9.75)
     # An active step keeps its scheduled start, so lateness includes time already lost.
     source.last_t = 10.75
     left = source.autopilot_status()['arms_detail']['left']
@@ -105,7 +106,7 @@ def test_last_task_uses_actual_score_results_and_only_last_window(source):
     assert (last['id'], last['title'], last['cycle'], last['start'], last['end']) == ('first', 'First task', 0, 10., 12.)
     assert len(last['steps']) == 2
     for step, result in zip(last['steps'], source.results):
-        assert step == dict(key=result['step'], **{k: result[k] for k in
+        assert {k: v for k, v in step.items() if k not in ('direction', 'amount')} == dict(key=result['step'], **{k: result[k] for k in
                            ('hand', 'finger', 'control', 'action', 'start', 'end', 'success', 'reason', 'latency_s')})
     assert last['steps'][0]['reason'] == 'signal never crossed the threshold'
     assert last['false_triggers'] == [dict(control='b', time=10.3)]
@@ -128,7 +129,7 @@ def test_final_task_and_loop_next_task(source):
     source.timeline.start(10.)
     source.timeline.advance(13.)
     projected = _timeline_status(source.timeline, 13.)
-    assert projected['next_task'] == dict(id='first', title='First task', start=15.)
+    assert projected['next_task'] == dict(id='first', title='First task', start=15., end=17.)
     source.timeline.loop = False
     source.timeline.advance(15.)
     final = _timeline_status(source.timeline, 15.)
@@ -154,3 +155,43 @@ def test_last_task_retains_success_latency_and_survives_unscored_window(source):
     source._score_task(1, 13., 14.)
     source.timeline.advance(15.)
     assert source.autopilot_status()['last_task'] == last
+
+
+def test_next_steps_and_scored_step_labels(source):
+    source.timeline.start(10.)
+    status = source.autopilot_status()
+    step = status['timeline']['next_steps'][0]
+    assert (step['control'], step['amount']) == ('lt', .5)
+    assert (step['start'], step['end']) == pytest.approx((13.1, 13.3))
+    assert step['state'] == 'upcoming'
+    source.history = deque((t, np.zeros(len(SDL3_NAMES))) for t in (10., 10.5, 11., 12.4))
+    source._score_task(0, 10., 12.)
+    scored = source.autopilot_status()['last_task']['steps'][1]
+    assert scored['direction'] == 'up_right' and scored['amount'] == .8
+
+
+def test_switch_start_estimate_survives_settle_and_changes_with_path(source):
+    source._last_arm_t = 10.5
+    assert source.autopilot_status()['arms_detail']['left']['switch_started'] == 10.
+    source.last_t = 12.
+    source._last_arm_t = 12.5
+    source.path_s['left'] = 60.
+    source.arm_state['left'] = 'settle'
+    assert source.autopilot_status()['arms_detail']['left']['switch_started'] == 10.
+    source.arm_state['left'] = 'ready'
+    assert source.autopilot_status()['arms_detail']['left']['switch_started'] is None
+    source.path['left'] = object()
+    source.path_s['left'] = 3.
+    source.arm_state['left'] = 'moving'
+    assert source.autopilot_status()['arms_detail']['left']['switch_started'] == pytest.approx(12.4)
+
+
+def test_client_false_trigger_lanes_match_plugin_assignment():
+    import re
+    from pathlib import Path
+    from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT
+    web = (Path(__file__).parents[1] / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/web/autopilot-status.mjs').read_text()
+    mapping = json.loads(re.search(r'const controlLanes = (\{[^;]+\});', web).group(1))
+    expected = {control: (0 if side == 'left' else 2) + (finger == 'index')
+                for side, controls in ASSIGNMENT.items() for control, finger in controls.items()}
+    assert mapping == expected

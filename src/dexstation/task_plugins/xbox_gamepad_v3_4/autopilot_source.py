@@ -72,6 +72,13 @@ def _arc_length(path):
     return np.concatenate([[0.], np.cumsum(np.degrees(np.abs(np.diff(path, axis=0)).max(1)))])
 
 
+def _status_steps(doc, index, start, now):
+    return [dict(key=s.key, hand=s.hand, finger=s.finger, control=s.control, action=s.action,
+                 start=s.start, end=s.end, direction=None if s.direction is None else _direction_name(s.direction),
+                 amount=s.amount, state='upcoming' if now < s.start else 'active' if now <= s.end else 'done')
+            for s in task_steps(doc, index, start)]
+
+
 def _timeline_status(timeline, now):
     """Read-only projection; retain the final window after a non-looping run."""
     if timeline.origin is None:
@@ -90,13 +97,11 @@ def _timeline_status(timeline, now):
     if not timeline.done and (nxt < len(tasks) or timeline.loop):
         following = tasks[nxt % len(tasks)]
         next_task = dict(id=following['id'], title=following.get('title', following['id']),
-                         start=current['end'] + timeline.gap)
-    steps = [dict(key=s.key, hand=s.hand, finger=s.finger, control=s.control, action=s.action,
-                  start=s.start, end=s.end, direction=None if s.direction is None else _direction_name(s.direction),
-                  amount=s.amount, state='upcoming' if now < s.start else 'active' if now <= s.end else 'done')
-             for s in task_steps(timeline.doc, index, current['start'])]
+                         start=current['end'] + timeline.gap, end=current['end'] + timeline.gap + following['duration'])
+    steps = _status_steps(timeline.doc, index, current['start'], now)
     return dict(task=dict(current, title=task.get('title', task['id'])), gap_s=timeline.gap,
-                next_task=next_task, steps=steps)
+                next_task=next_task, steps=steps,
+                next_steps=[] if next_task is None else _status_steps(timeline.doc, nxt % len(tasks), next_task['start'], now))
 
 
 def _arm_status(pose, state, path_s, total, now, steps, side):
@@ -108,6 +113,29 @@ def _arm_status(pose, state, path_s, total, now, steps, side):
     progress = min(1., max(0., float(path_s / total))) if moving and total > 0 else 1.
     return dict(pose=pose, state=state, progress=progress, remaining_s=remaining, next_step_in_s=next_in,
                 late_s=None if next_in is None else max(0., remaining - next_in) if moving else 0.)
+
+
+def _status_switch_starts(source):
+    """Estimate switch starts from streamed path distance; retain them through settle.
+
+    This cache belongs only to status. No control decision reads it. If first seen
+    after path completion, the exact start is unavailable and the sample-time
+    reconstruction is best-effort.
+    """
+    previous = getattr(source, '_status_switches', {})
+    current = {}
+    sampled = getattr(source, '_last_arm_t', source.last_t)
+    for side in SIDES:
+        path = source.path[side]
+        old_path, started = previous.get(side, (None, None))
+        state = source.arm_state[side]
+        if state == 'ready':
+            started = None
+        elif path is not old_path or started is None:
+            started = float(sampled - source.path_s[side] / APPROACH_SPEED_DEG_S)
+        current[side] = (path, started)
+    source._status_switches = current
+    return {side: started for side, (_, started) in current.items()}
 
 
 def _last_task_status(tasks, timeline, results, false_events):
@@ -125,8 +153,11 @@ def _last_task_status(tasks, timeline, results, false_events):
         offsets.append(offsets[-1] + item['duration'] + timeline.gap)
     cycle = timeline.cycle + round((start - timeline.origin + offsets[timeline.index] - offsets[index]) / offsets[-1])
     fields = ('hand', 'finger', 'control', 'action', 'start', 'end', 'success', 'reason', 'latency_s')
+    scheduled = task_steps(tasks, index, start)
     return dict(id=task['id'], title=task.get('title', task['id']), cycle=cycle, start=start, end=end,
-                steps=[dict(key=r['step'], **{k: r[k] for k in fields}) for r in batch],
+                steps=[dict(key=r['step'], **{k: r[k] for k in fields},
+                            direction=None if s.direction is None else _direction_name(s.direction), amount=s.amount)
+                       for r, s in zip(batch, scheduled)],
                 false_triggers=[dict(control=e['control'], time=e['time']) for e in false_events
                                 if e['task'] == task['id'] and start <= e['time'] <= end + .5])
 
@@ -658,6 +689,7 @@ class IkAutopilotSource:
         times = np.asarray(self.ik_times) * 1e3
         all_ = summary['categories'].get('all', {})
         upcoming = self.timeline.steps()
+        switch_starts = _status_switch_starts(self)
         return dict(set=self.tasks['name'], arms=dict(self.arm_state), task=self.timeline.current(),
                     play_pose={s: self.modes[s][self.mode[s]]['name'] for s in SIDES}, transitions=self.transitions,
                     tasks_scored=self.task_runs, steps=all_.get('steps', 0), success=all_.get('success', 0),
@@ -667,8 +699,9 @@ class IkAutopilotSource:
                     ik_failures=self.ik_failures, now=self.last_t,
                     timeline=_timeline_status(self.timeline, self.last_t),
                     last_task=_last_task_status(self.tasks, self.timeline, self.results, self.false_events),
-                    arms_detail={s: _arm_status(self.modes[s][self.mode[s]]['name'], self.arm_state[s],
-                                               self.path_s[s], self.path_length[s][-1], self.last_t, upcoming, s)
+                    arms_detail={s: dict(_arm_status(self.modes[s][self.mode[s]]['name'], self.arm_state[s],
+                                                    self.path_s[s], self.path_length[s][-1], self.last_t, upcoming, s),
+                                         switch_started=switch_starts[s])
                                  for s in SIDES}, false_by_control=summary['false_by_control'])
 
     def _emit(self, command, t, frame_id):

@@ -14,177 +14,192 @@ export function mount(root, api) {
  label.append(select);shadow.append(style,label);api.addSessionControl(control, {autopilot_tasks:select});
  api.sessionOptions(() => ({autopilot_tasks:select.value || null}));
  // Pane body. Session controls above are owned by the shell contract.
+ unmount();
  const element = (tag, parent, className = '', value = '') => {
-  const node = document.createElement(tag);
-  node.className = className;node.textContent = value;parent.append(node);return node;
+  const node = document.createElement(tag);node.className = className;node.textContent = value;parent.append(node);return node;
  };
- const attr = (node, name, value) => node.setAttribute(name, String(value));
+ const attr = (node, key, value) => node.setAttribute(key, String(value));
  const svgElement = (tag, parent, attributes = {}) => {
   const node = document.createElementNS ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) attr(node, name, value);
+  for (const [key, value] of Object.entries(attributes)) attr(node, key, value);
   parent.append(node);return node;
+ };
+ const hide = (node, hidden) => {node.hidden = hidden;node.style.display = hidden ? 'none' : '';};
+ const sync = (pool, values, create, update) => {
+  values.forEach((value, index) => {const node = pool[index] || (pool[index] = create());hide(node.host, false);update(node, value);});
+  for (let i=values.length;i<pool.length;i++) hide(pool[i].host, true);
  };
  const css = element('style', root);
  css.textContent = `
- .autopilot-pane{box-sizing:border-box;width:100%;height:100%;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:.6em;padding:.7em;color:var(--text);background:var(--bg);font: .85rem var(--font-ui)}
- .autopilot-pane [hidden]{display:none!important}
- .task-line,.arm-head,.totals-line{display:flex;flex-wrap:wrap;align-items:center;gap:.4em .8em}
- .task-name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
- .number,.autopilot-pane svg{font-family:var(--font-number);font-variant-numeric:tabular-nums}
- .muted{color:var(--muted)}.error{color:var(--err)}
- .track{height:.25em;overflow:hidden;background:var(--line);border-radius:.15em}
- .fill{height:100%;background:var(--wait);transform-origin:left;transform:scaleX(0)}
- .arms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6em}
- .arm{min-width:0;border:1px solid var(--line);padding:.45em;display:flex;flex-direction:column;gap:.3em}
- .pose{overflow-wrap:anywhere;color:var(--muted)}.arm-head{justify-content:space-between}
- .arm-state{display:inline-flex;align-items:center;gap:.3em;color:var(--wait)}
- .arm-state[data-state=ready]{color:var(--ok)}.dot{width:.5em;height:.5em;border-radius:50%;background:currentColor}
- .timeline{width:100%;height:auto;display:block;overflow:visible}
- .current-chart{flex:1 0 auto;min-height:0}.last-strip{border-top:1px solid var(--line);padding-top:.45em}
- .chart-label{fill:var(--text);font-size:13px}.axis-label{fill:var(--muted);font-size:11px}
- .lane-line{stroke:var(--line);stroke-width:1}.step-bar{fill:var(--line)}
- .step-bar[data-state=active]{fill:var(--wait)}.step-bar[data-state=done]{fill:var(--muted)}
+ .autopilot-pane{box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;overflow:auto;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:.25em;padding:.35em;color:var(--text);background:var(--bg);font:.75rem var(--font-ui)}
+ .autopilot-pane [hidden]{display:none!important}.pane-body{display:contents}
+ .key-line{display:flex;align-items:center;gap:.4em;min-width:0;white-space:nowrap;overflow-x:auto}
+ .key-sequence{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-number)}
+ .key-sequence[data-gap=true],.key-step[data-state=done]{color:var(--muted)}
+ .key-step[data-state=active]{font-weight:700;color:var(--text)}
+ .countdown{flex:none;color:var(--muted);font-family:var(--font-number)}
+ .arm-notices{display:flex;flex:0 0 auto;min-width:0;max-width:100%;gap:.5em;justify-content:flex-end;margin-left:auto}
+ .arm-notice{display:flex;align-items:center;min-width:0;white-space:nowrap;font-size:.65rem;color:var(--wait)}
+ .arm-text{min-width:0;overflow:hidden;text-overflow:ellipsis}.late{flex:none;color:var(--err);font-family:var(--font-number)}
+ .timeline-box{min-width:0;min-height:0;overflow:hidden}.timeline{display:block;width:100%;height:100%;font-family:var(--font-number)}
+ .lane-line,.task-boundary{stroke:var(--line);stroke-width:1}.task-boundary{stroke-dasharray:2 3}
+ .lane-label{fill:var(--muted);font:.65rem var(--font-ui)}.lane-marker{fill:var(--muted)}
+ .step-bar{fill:var(--line)}.step-bar[data-state=active]{fill:var(--wait)}.step-bar[data-state=done]{fill:var(--muted)}
  .step-bar[data-state=success]{fill:var(--ok)}.step-bar[data-state=failed]{fill:var(--err)}
- .step-label{fill:var(--text);font-size:12px;paint-order:stroke;stroke:var(--bg);stroke-width:2px;stroke-linejoin:round}
- .now-line{stroke:var(--text);stroke-width:1.5}.failures{display:flex;flex-wrap:wrap;gap:.2em .8em;margin-top:.25em}
- .chip{border:1px solid var(--line);border-radius:.2em;padding:0 .3em}
- .categories{display:flex;flex-direction:column;gap:.35em}.category{display:grid;grid-template-columns:minmax(5em,1fr) 2fr auto;align-items:center;gap:.5em}
- .category .fill{background:var(--ok)}.category-name{overflow-wrap:anywhere}
+ .step-label{fill:var(--text);font-size:.7rem}.switch-band{fill:var(--wait);fill-opacity:.2}
+ .false-tick{stroke:var(--err);stroke-width:2}.now-line{stroke:var(--text);stroke-width:1}
+ .axis-label{fill:var(--muted);font-size:.6rem}
+ .score-line{display:flex;min-width:0;white-space:nowrap;overflow:hidden;font:.65rem var(--font-number)}
+ .score-core,.false-core{flex:none}.score-rate{flex:none}.score-extras{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
  `;
  const pane = element('div', root, 'autopilot-pane');
- const waiting = element('div', pane, 'muted', 'Waiting for autopilot');
- const body = element('div', pane);body.style.display = 'contents';body.hidden = true;
- const taskBlock = element('div', body);
- const taskLine = element('div', taskBlock, 'task-line');
- const taskName = element('span', taskLine, 'task-name');
- const cycle = element('span', taskLine, 'number muted');
- const countdown = element('span', taskLine, 'number');
- const meter = parent => {
-  const track = element('div', parent, 'track');
-  return {track, fill:element('div', track, 'fill')};
- };
- const taskMeter = meter(taskBlock);
- const setMeter = (bar, fraction) => {bar.fill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction))})`;};
- const armsRow = element('div', body, 'arms');
- const arms = Object.fromEntries(['left', 'right'].map(side => {
-  const card = element('div', armsRow, 'arm');
-  const head = element('div', card, 'arm-head');
-  element('span', head, '', side === 'left' ? 'Left' : 'Right');
-  const state = element('span', head, 'arm-state');element('span', state, 'dot');
-  const word = element('span', state);
-  const pose = element('div', card, 'pose');
-  return [side, {state, word, pose, meter:meter(card), remaining:element('span', card, 'number'), late:element('span', card, 'number error')}];
+ const waiting = element('div', pane, '', 'Waiting for autopilot');
+ const body = element('div', pane, 'pane-body');hide(body, true);
+ const keyLine = element('div', body, 'key-line');
+ const sequence = element('span', keyLine, 'key-sequence');
+ const countdown = element('span', keyLine, 'countdown');
+ const notices = element('span', keyLine, 'arm-notices');
+ const armNotices = Object.fromEntries(['left','right'].map(side => {
+  const host = element('span', notices, 'arm-notice');
+  return [side, {host, text:element('span', host, 'arm-text'), late:element('span', host, 'late')}];
  }));
- const lanes = [['left','thumb','L thumb'],['left','index','L index'],['right','thumb','R thumb'],['right','index','R index']];
- const chart = (parent, compact) => {
-  const svg = svgElement('svg', parent, {viewBox:`0 0 640 ${compact ? 130 : 190}`, class:'timeline', role:'img', 'aria-label':compact ? 'Last task results' : 'Current task steps'});
-  const y = i => (compact ? 18 : 28) + i * (compact ? 26 : 38);
-  lanes.forEach(([, , label], i) => {
-   const text = svgElement('text', svg, {x:0, y:y(i)+12, class:'chart-label'});text.textContent = label;
-   svgElement('line', svg, {x1:74,x2:634,y1:y(i)+18,y2:y(i)+18,class:'lane-line'});
-  });
-  const start = svgElement('text', svg, {x:74,y:compact ? 126 : 186,class:'axis-label'});
-  const end = svgElement('text', svg, {x:634,y:compact ? 126 : 186,'text-anchor':'end',class:'axis-label'});
-  const bars = svgElement('g', svg);
-  const now = compact ? null : svgElement('line', svg, {y1:8,y2:166,class:'now-line'});
-  return {svg, start, end, bars, now, pool:[], y};
- };
- const main = element('div', body, 'current-chart');
- const currentChart = chart(main, false);
- const last = element('div', body, 'last-strip');
- const lastName = element('div', last, 'muted');
- const lastChart = chart(last, true);
- const failures = element('div', last, 'failures error');
- const totals = element('div', body, 'totals-line number');
- const score = element('span', totals), falseCount = element('span', totals);
- const chips = element('span', totals), latency = element('span', totals);
- const categories = element('div', body, 'categories');
- const chipPool = [], categoryPool = [], failurePool = [];
- // Pools grow only when data gains entries. Status ticks reuse every existing node.
- const sync = (pool, values, create, update) => {
-  values.forEach((value, i) => {const node = pool[i] || (pool[i] = create());node.host.hidden = false;node.host.style.display = '';update(node, value);});
-  for (let i=values.length;i<pool.length;i++) {pool[i].host.hidden = true;pool[i].host.style.display = 'none';}
- };
+ const viewport = element('div', body, 'timeline-box');
+ const svg = svgElement('svg', viewport, {class:'timeline', role:'img', 'aria-label':'Autopilot timeline'});
+ const lanes = ['Left thumb','Left index','Right thumb','Right index'];
+ // Mirrors autopilot_plan.ASSIGNMENT / CONTROL_SIDE; tested against Python.
+ const controlLanes = {"dpad_up":0,"dpad_down":0,"dpad_left":0,"dpad_right":0,"ls":0,"l3":0,"lb":1,"lt":1,"a":2,"b":2,"x":2,"y":2,"rs":2,"r3":2,"rb":3,"rt":3};
+ const laneNodes = lanes.map(label => ({
+  line:svgElement('line', svg, {class:'lane-line'}),
+  text:svgElement('text', svg, {class:'lane-label'}),
+  marker:svgElement('rect', svg, {class:'lane-marker',width:2}),label,
+ }));
+ const bands = Object.fromEntries(['left','right'].map(side=>[side, svgElement('rect', svg, {class:'switch-band','data-hand':side})]));
+ const boundaryLayer = svgElement('g', svg), barLayer = svgElement('g', svg), tickLayer = svgElement('g', svg);
+ const nowLine = svgElement('line', svg, {class:'now-line'});
+ const axisStart = svgElement('text', svg, {class:'axis-label',x:2});
+ const axisEnd = svgElement('text', svg, {class:'axis-label','text-anchor':'end'});
+ const scoreLine = element('div', body, 'score-line');
+ const scoreCore = element('span', scoreLine, 'score-core'), rate = element('span', scoreLine, 'score-rate');
+ const falseCore = element('span', scoreLine, 'false-core'), extras = element('span', scoreLine, 'score-extras');
+ const keyPool = [], barPool = [], boundaryPool = [], tickPool = [];
+ const PX_PER_SECOND = 40, NOW_FRACTION = .4;
  const seconds = value => `${value.toFixed(1)}s`;
  const amount = value => String(Number(value.toFixed(2))).replace(/^0\./, '.');
  const arrows = {up:'↑',down:'↓',left:'←',right:'→',up_left:'↖',up_right:'↗',down_left:'↙',down_right:'↘'};
  const labelFor = step => {
-  if (step.control.startsWith('dpad_')) return arrows[step.control.slice(5)] || step.control;
-  let label = step.control.toUpperCase();
-  if ((step.control === 'ls' || step.control === 'rs') && step.direction) label += ` ${arrows[step.direction] || ''} ${amount(step.amount ?? 1)}`;
-  if ((step.control === 'lt' || step.control === 'rt') && step.amount < 1) label += ` ${amount(step.amount)}`;
+  let label = step.control.startsWith('dpad_') ? arrows[step.control.slice(5)] : step.control.toUpperCase();
+  if ((step.control === 'ls' || step.control === 'rs') && step.direction) label += `${arrows[step.direction] || ''}${amount(step.amount ?? 1)}`;
+  if ((step.control === 'lt' || step.control === 'rt') && step.amount < 1) label += amount(step.amount);
+  if (step.action === 'hold' || (step.action === 'press' && step.end-step.start >= .5)) label += '⋯';
   return label;
  };
- const updateChart = (view, task, steps, now) => {
-  const low = task.start - .5, span = task.end - task.start + 1;
-  const x = time => 74 + (time - low) / span * 560;
-  view.start.textContent = seconds(low);view.end.textContent = seconds(task.end + .5);
-  sync(view.pool, steps, () => {
-   const host = svgElement('g', view.bars);
-   return {host, bar:svgElement('rect', host, {class:'step-bar',rx:2}), label:svgElement('text', host, {class:'step-label'})};
-  }, (node, step) => {
-   const lane = lanes.findIndex(([hand,finger]) => step.hand === hand && step.finger === finger);
-   const y = view.y(lane);
-   attr(node.host, 'data-step', step.key);
-   attr(node.bar, 'x', x(step.start));attr(node.bar, 'y', y);
-   attr(node.bar, 'width', Math.max(5, x(step.end)-x(step.start)));attr(node.bar, 'height', 18);
-   attr(node.bar, 'data-state', view.now ? step.state : step.success ? 'success' : 'failed');
-   attr(node.label, 'x', x(step.start)+2);attr(node.label, 'y', y+13);node.label.textContent = labelFor(step);
-  });
-  if (view.now) {attr(view.now, 'x1', x(now));attr(view.now, 'x2', x(now));view.now.style.display = now < low || now > low+span ? 'none' : '';}
- };
- const reasons = {
-  'signal never crossed the threshold':'never pressed',
-  'stick never reached half of the requested tilt in direction':'tilt not reached',
-  'stick tilt not held':'tilt not held', 'not released in time':'not released',
-  'requested pull not reached':'pull not reached', 'released before the end of the hold':'released early',
- };
- api.subscribe(() => {
-  const progress = api.status().autopilot;
-  waiting.hidden = !!progress;body.hidden = !progress;
+ const stateAt = (step, now) => now < step.start ? 'upcoming' : now <= step.end ? 'active' : step.scored ? step.success ? 'success' : 'failed' : 'done';
+ let progress = null, width = 0, height = 0, active = true;
+ const render = () => {
+  if (!active) return;
+  hide(waiting, !!progress);hide(body, !progress);
   if (!progress) return;
-  const timeline = progress.timeline, now = progress.now ?? 0, task = timeline?.task;
-  const next = task && now < task.start ? task : task && now > task.end ? timeline.next_task : null;
-  taskName.textContent = next?.title || task?.title || progress.set || '—';
-  cycle.textContent = task ? `cycle ${task.cycle}` : '';
-  const armStates = Object.values(progress.arms_detail || {}).map(arm=>arm.state);
-  const preparation = armStates.includes('moving') ? 'moving' : armStates.includes('settle') ? 'settle' : armStates.length ? 'ready' : '—';
-  countdown.textContent = next ? seconds(Math.max(0, next.start-now)) : task && now > task.end ? 'done' : task ? '' : preparation;
-  taskMeter.track.hidden = !task || !!next;
-  if (task) setMeter(taskMeter, (now-task.start)/(task.end-task.start));
-  for (const side of ['left','right']) {
-   const arm = arms[side], detail = progress.arms_detail?.[side];
-   arm.pose.textContent = detail?.pose || progress.play_pose?.[side] || '—';
-   const state = detail?.state || progress.arms?.[side] || '—';
-   arm.word.textContent = state;attr(arm.state, 'data-state', state);
-   arm.meter.track.hidden = arm.remaining.hidden = state !== 'moving' || !detail;
-   if (detail) {setMeter(arm.meter, detail.progress);arm.remaining.textContent = seconds(detail.remaining_s);}
-   arm.late.hidden = !(detail?.late_s > 0);arm.late.textContent = detail?.late_s > 0 ? `late +${seconds(detail.late_s)}` : '';
-  }
-  main.hidden = !task;
-  if (task) updateChart(currentChart, task, timeline.steps, now);
-  const previous = progress.last_task;
-  last.hidden = !previous;
-  if (previous) {
-   lastName.textContent = `${previous.title} · cycle ${previous.cycle}`;
-   updateChart(lastChart, previous, previous.steps, null);
-   const errors = previous.steps.filter(s=>!s.success).map(s=>`${s.control.toUpperCase()} @ ${seconds(s.start)}: ${reasons[s.reason] || s.reason || 'failed'}`);
-   errors.push(...previous.false_triggers.map(e=>`${e.control.toUpperCase()} @ ${seconds(e.time)}`));
-   sync(failurePool, errors, () => ({host:element('span', failures, 'number')}), (node, text) => {node.host.textContent = text;});
-  }
-  const total = progress.steps || 0, success = progress.success || 0;
-  score.textContent = `${success}/${total} (${total ? Math.round(success/total*100)+'%' : '—'})`;
-  falseCount.textContent = `false ${progress.false_triggers || 0}`;
-  sync(chipPool, Object.entries(progress.false_by_control || {}), () => ({host:element('span', chips, 'chip')}),
-   (node, [control, count]) => {node.host.textContent = `${control.toUpperCase()} ${count}`;});
-  const median = progress.categories?.all?.latency_s?.median;
-  latency.textContent = `median ${median == null ? '—' : Math.round(median*1000)} ms`;
-  sync(categoryPool, Object.entries(progress.categories || {}).filter(([name])=>name !== 'all'), () => {
-   const host = element('div', categories, 'category');
-   return {host, name:element('span', host, 'category-name'), meter:meter(host), value:element('span', host, 'number')};
-  }, (node, [name, data]) => {
-   node.name.textContent = name.replaceAll('_', ' ');node.value.textContent = `${data.success}/${data.steps}`;
-   setMeter(node.meter, data.steps ? data.success/data.steps : 0);
+  const now = progress.now ?? 0, timeline = progress.timeline, task = timeline?.task;
+  const inGap = !!(task && now > task.end && timeline.next_task);
+  const keySteps = [...(inGap ? timeline.next_steps || [] : timeline?.steps || [])].sort((a,b)=>a.start-b.start);
+  attr(sequence, 'data-gap', inGap || !!(task && now < task.start));
+  let groupEnd = -Infinity;
+  sync(keyPool, keySteps, () => {
+   const host = element('span', sequence), join = element('span', host), label = element('span', host, 'key-step');
+   return {host,join,label};
+  }, (node, step) => {
+   node.join.textContent = groupEnd === -Infinity ? '' : step.start < groupEnd ? '+' : ' ';
+   groupEnd = Math.max(groupEnd, step.end);
+   node.label.textContent = labelFor(step);attr(node.label, 'data-state', inGap ? 'upcoming' : stateAt(step, now));
   });
+  const nextStart = inGap ? timeline.next_task.start : task && now < task.start ? task.start : null;
+  hide(countdown, nextStart == null);countdown.textContent = nextStart == null ? '' : `in ${seconds(Math.max(0,nextStart-now))}`;
+  for (const side of ['left','right']) {
+   const arm = progress.arms_detail?.[side], node = armNotices[side];
+   hide(node.host, !arm || arm.state === 'ready');
+   node.text.textContent = arm ? `${side === 'left' ? 'Left' : 'Right'} arm ${arm.state === 'settle' ? 'settling' : `moving ${seconds(arm.remaining_s)}`}` : '';
+   hide(node.late, !(arm?.late_s > 0));node.late.textContent = arm?.late_s > 0 ? ` · late +${seconds(arm.late_s)}` : '';
+  }
+  const duration = width/PX_PER_SECOND, low = now-duration*NOW_FRACTION, high = low+duration;
+  const x = time => (time-low)*PX_PER_SECOND;
+  attr(svg, 'viewBox', `0 0 ${Math.max(1,width)} ${Math.max(1,height)}`);
+  attr(svg, 'data-window-start', low);attr(svg, 'data-window-end', high);attr(svg, 'data-duration', duration);
+  const axisHeight = height >= 64 ? 14 : 0, plotHeight = Math.max(0,height-axisHeight), laneHeight = plotHeight/4;
+  const showWords = width >= 240 && laneHeight >= 24, showBarLabels = width >= 320 && laneHeight >= 24;
+  laneNodes.forEach((node,i) => {
+   const top = i*laneHeight;
+   for (const [name,value] of Object.entries({x1:0,x2:width,y1:top+laneHeight,y2:top+laneHeight})) attr(node.line,name,value);
+   attr(node.text,'x',4);attr(node.text,'y',top+11);node.text.textContent = node.label;hide(node.text,!showWords);
+   attr(node.marker,'x',1);attr(node.marker,'y',top+2);attr(node.marker,'height',Math.max(1,laneHeight-4));hide(node.marker,showWords);
+  });
+  for (const [side, band] of Object.entries(bands)) {
+   const arm = progress.arms_detail?.[side], start = arm?.switch_started ?? now;
+   const end = now+(arm?.state === 'moving' ? arm.remaining_s : 0);
+   const visible = arm && arm.state !== 'ready' && start <= high && end >= low;
+   hide(band,!visible);attr(band,'x',Math.max(0,x(start)));attr(band,'width',Math.max(0,Math.min(width,x(end))-Math.max(0,x(start))));
+   attr(band,'y',side === 'left' ? 0 : 2*laneHeight);attr(band,'height',2*laneHeight);
+  }
+  const scored = progress.last_task, allSteps = [], seen = new Set();
+  for (const [steps, isScored] of [[scored?.steps || [],true],[timeline?.steps || [],false],[timeline?.next_steps || [],false]]) {
+   for (const step of steps) {
+    const key = `${step.key}@${step.start}`;
+    if (!seen.has(key)) {seen.add(key);allSteps.push({...step,scored:isScored});}
+   }
+  }
+  allSteps.sort((a,b)=>a.start-b.start);
+  const occupied = [-Infinity,-Infinity,-Infinity,-Infinity];
+  sync(barPool, allSteps, () => {
+   const host = svgElement('g',barLayer);
+   return {host,bar:svgElement('rect',host,{class:'step-bar',rx:1}),label:svgElement('text',host,{class:'step-label'})};
+  }, (node, step) => {
+   const lane = controlLanes[step.control], intersects = width > 0 && height > 0 && step.end >= low && step.start <= high;
+   hide(node.host,!intersects);attr(node.host,'data-step',step.key);attr(node.host,'data-scored',step.scored);
+   const left = Math.max(0,x(step.start)), right = Math.min(width,x(step.end));
+   const barWidth = Math.min(Math.max(3,right-left),Math.max(0,width-left));
+   const thickness = Math.max(3,Math.min(12,laneHeight*.35)), y = (lane+(showWords ? .7 : .5))*laneHeight-thickness/2;
+   attr(node.bar,'x',left);attr(node.bar,'y',y);attr(node.bar,'width',barWidth);attr(node.bar,'height',thickness);
+   attr(node.bar,'data-state',stateAt(step,now));
+   const label = labelFor(step), labelWidth = [...label].length*12+4;
+   const fits = intersects && showBarLabels && labelWidth <= barWidth && left >= occupied[lane];
+   hide(node.label,!fits);node.label.textContent = label;attr(node.label,'x',left+2);attr(node.label,'y',y+thickness/2+4);
+   if (fits) occupied[lane] = left+labelWidth;
+  });
+  const boundaries = [...new Set([scored,task,timeline?.next_task].filter(Boolean).flatMap(t=>[t.start,t.end]).filter(Number.isFinite))];
+  sync(boundaryPool,boundaries,()=>({host:svgElement('line',boundaryLayer,{class:'task-boundary'})}), (node,time)=>{
+   hide(node.host,time < low || time > high);attr(node.host,'x1',x(time));attr(node.host,'x2',x(time));attr(node.host,'y1',0);attr(node.host,'y2',plotHeight);
+  });
+  sync(tickPool,scored?.false_triggers || [],()=>({host:svgElement('line',tickLayer,{class:'false-tick'})}), (node,event)=>{
+   const lane = controlLanes[event.control];hide(node.host,event.time < low || event.time > high);
+   attr(node.host,'data-control',event.control);attr(node.host,'data-lane',lane);
+   attr(node.host,'x1',x(event.time));attr(node.host,'x2',x(event.time));attr(node.host,'y1',(lane+(showWords ? .7 : .5))*laneHeight-5);attr(node.host,'y2',(lane+(showWords ? .7 : .5))*laneHeight+5);
+  });
+  attr(nowLine,'x1',width*NOW_FRACTION);attr(nowLine,'x2',width*NOW_FRACTION);attr(nowLine,'y1',0);attr(nowLine,'y2',plotHeight);
+  hide(axisStart,!axisHeight);hide(axisEnd,!axisHeight);axisStart.textContent = seconds(low);axisEnd.textContent = seconds(high);
+  attr(axisStart,'y',height-2);attr(axisEnd,'y',height-2);attr(axisEnd,'x',Math.max(0,width-2));
+  const steps = progress.steps || 0, success = progress.success || 0;
+  scoreCore.textContent = `${success}/${steps}`;rate.textContent = ` (${steps ? Math.round(success/steps*100)+'%' : '—'})`;
+  falseCore.textContent = ` · false ${progress.false_triggers || 0}`;
+  const top = Object.entries(progress.false_by_control || {}).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,3).map(([control,count])=>`${control.toUpperCase()} ${count}`).join(' ');
+  const median = progress.categories?.all?.latency_s?.median;
+  extras.textContent = `${top ? ' '+top : ''} · median latency ${median == null ? '—' : Math.round(median*1000)} ms`;
+  hide(rate,width < 200);hide(extras,width < 200);
+ };
+ const resize = (nextWidth,nextHeight) => {width=Math.max(0,nextWidth || 0);height=Math.max(0,nextHeight || 0);render();};
+ const view = document.defaultView, Observer = view?.ResizeObserver || globalThis.ResizeObserver;
+ const measure = () => resize(viewport.clientWidth,viewport.clientHeight);
+ let observer;
+ if (Observer) {
+  observer = new Observer(entries=>{const entry=entries.find(e=>e.target === viewport);if(entry) resize(entry.contentRect.width,entry.contentRect.height);});
+  observer.observe(viewport);
+ } else view?.addEventListener?.('resize',measure);
+ measure();
+ disposePane = () => {active=false;observer?.disconnect();view?.removeEventListener?.('resize',measure);};
+ api.subscribe(() => {
+  const wasVisible=!!progress;progress=api.status().autopilot;
+  if (!Observer && wasVisible) {width=viewport.clientWidth || 0;height=viewport.clientHeight || 0;}
+  render();
+  if (progress && !wasVisible) measure();
  });
 }
+let disposePane = () => {};
+export function unmount() {disposePane();}

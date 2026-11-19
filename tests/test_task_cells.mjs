@@ -120,10 +120,10 @@ const frames=[];frame.contentWindow={postMessage:(value,origin)=>frames.push({va
 assert.deepEqual(frames[0].value.values,pluginState.task.channels.gamepad.values);
 taskSelect.value='/lab/second.json';
 assert.deepEqual(await actual.sessionOptions(),{autopilot_tasks:'/lab/second.json'});
-const remoteProgress={set:'External',success:17};
+const remoteProgress={set:'External',success:17,steps:20};
 await actual.update({...pluginState,source:'ros2',session_state:'running',autopilot:remoteProgress,session_options:{task:'xbox_gamepad_v3_4',source:'ik_autopilot',autopilot_tasks:'/remote/unlisted.json'}});
 assert.equal(taskSelect.value,'/remote/unlisted.json');assert.equal(taskSelect.disabled,true);
-assert.equal(sessionControls.children[0].hidden,false);assert.match(content(gridRoot,'autopilot').textContent,/External/);
+assert.equal(sessionControls.children[0].hidden,false);assert.match(content(gridRoot,'autopilot').textContent,/17\/20/);
 await actual.update({...pluginState,session_state:'stopped',session_options:null});
 assert.equal(taskSelect.value,'/lab/second.json');assert.equal(taskSelect.disabled,false);
 // A different task can replace the pane during an external session without losing its draft.
