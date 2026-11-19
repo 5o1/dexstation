@@ -134,3 +134,15 @@ information under `takeover.left/right`. The live mapping configuration disables
 sweep certification; no path/travel check or alignment guidance is displayed.
 Removed alignment fields and exact units are listed in
 [Simulation arm takeover](../design/takeover.md).
+
+### Real part requests and startup
+
+`POST /api/v1/action {"action":"part.set","params":{"part":"left_arm","on":true}}`
+acknowledges admission to the session control queue. `accepted: true` means the
+request was queued, not that device startup has completed. Read the shared
+`parts` status: `matching` while starting/awaiting fresh input, `following` after
+accepted input is delivered, and `error` with the reason if startup fails.
+The private mode correlates each part's request and outcome independently, so
+rapid clicks do not depend on the manager's single latest control acknowledgement.
+Camera startup runs independently of the part action; camera failures appear in
+status. Session/mode stop waits for owned startup work and releases its devices.
