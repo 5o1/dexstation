@@ -88,12 +88,28 @@ Shared status fields every mode fills:
 | Table top, auxiliary simulation cameras | Yes | No (real mode shows only real cameras and the twin) |
 | Task panes | As declared by the task (`modes`) | As declared by the task (`modes`) |
 
-## 6. Current code that does not follow this yet
+## 6. Implementation status (RW-M)
 
-- `index.html` checks `state.signal_source === 'real_robot'` by name, to disable Record and the arm-input voice cue. This becomes a capability.
-- The mode tabs are an HTML placeholder (`<!-- service-modes -->`), and the private `web/modes.html` injects a disabled button. This becomes mode registration.
-- The parts panel's `canSync` / `dispatch` hooks become the `parts.sync` capability and the `part.set` action.
-- `CORE_PANES` entries gain `modes`.
+- `server/modes.py` wraps the existing Simulation session manager and provides
+  explicit registration, shared status and serialized action/switch dispatch.
+  A failed stop leaves the old mode active without starting the next one.
+- Header tabs use the registry. Private services register a Real robot mode;
+  the disabled button and HTML mode injection are removed.
+- Record, arm-input speech and feedback lamps use capabilities. Parts use
+  `parts.sync`, shared `parts` state and `part.set {part, on}`.
+- Core and task panes support `modes`; `visible_when` supports mode and capability
+  keys. `api.status()` exposes the shared mode fields and `api.action` dispatches
+  through the active mode. Table top and shipped auxiliary cameras are scoped to
+  Simulation. Native and custom hover text are removed.
+- The real mode is an interface stub. It records lifecycle/part calls and owns
+  a simulation twin through the existing Simulation session adapter. It neither
+  connects hardware nor starts writer processes. Its main camera remains
+  unavailable until a backend supplies a real stream.
+- The twin module and station-only `scripts/render_twin_still.py` are implemented.
+  The generator uses camera_3 and the composed initial pose, with no stepping.
+  Twin pane registration and still-file serving await the owner's decision on
+  the cell weight and still path; the component is tested in isolation meanwhile.
+  No station rendering or visual acceptance has been performed in WSL.
 
 ## 7. Tests
 

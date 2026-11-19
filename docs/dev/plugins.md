@@ -290,13 +290,45 @@ weight, then ID; missing weights sort last, by ID. Private `web.pane_weights`
 (default `{}`) overrides known IDs across installed and declarative tasks;
 unknown IDs fail startup without importing task implementation packages.
 
+Pane `modes` is a list of registered mode IDs; omitted or `null` means all modes.
+The same rule applies to task cells. Core panes declare their scope explicitly;
+Table top and the shipped task's auxiliary cameras belong to Simulation.
+
 `visible_when` is an exact-match map over effective UI status. In addition to
 `source`, it can use `source_capabilities.teleop_calibration`. The console obtains
 that capability from the source registry, so new live master-arm sources need no
 name-based special case. Before session start, the selected source is effective;
 starting/running/stopping sessions use their own source. Autopilot is a grid pane
-with `visible_when: {"source": "ik_autopilot"}`. Arm takeover uses the capability
-rule. The gamepad task has no below-grid cells; other tasks may retain them.
+with `visible_when: {"source": "ik_autopilot"}`. It may also test `mode`,
+`parts.sync`, or `capabilities.parts.sync` (capability names may contain dots).
+The parts and Status panes exist in every mode. The gamepad task has no
+below-grid cells; other tasks may retain them.
+
+`api.status()` returns the shared status, including `mode`, `capabilities`,
+`parts`, and `mode_status`. `api.action(name, params)` posts to `/api/v1/action`
+and dispatches through the active mode. The legacy `/api/v1/task/action` route
+uses the same dispatcher. Modules consume capabilities, never mode IDs or device
+implementations. A hidden pane must not issue actions.
+
+### Console mode registration
+
+An explicit `Services.register_modes(registry)` callback registers mode objects
+from `dexstation.server.modes`. The server supplies `SimulationMode` around its
+existing session manager before calling the callback. A `Mode` declares `id`,
+`label`, `enabled`, `capabilities`, `cameras`, a status provider and async action
+handlers `(params, client)`. Override async `start()` and `stop()` for ownership;
+`stop()` must await release of every owned resource. Mode activation and Session
+Start are separate: selecting Simulation does not launch a session.
+
+Config and status include `mode`, `modes: [{id, label, enabled}]` and
+`capabilities`. Tabs follow registry order. `POST /api/v1/mode/switch` with
+`{"mode":"…"}` waits for the previous stop before starting the next mode.
+Failed stop leaves the previous registry entry active and returns the standard
+API error. Writes and switches serialize through the registry. `part.set` needs
+`parts.sync`; `twin.set` needs `sim_twin`. The shell uses `recording`,
+`arm_input_cue`, `input.feedback`, and `camera.simulation` for presentation.
+Mode-specific details live under `mode_status`. Modes register through services;
+there is no mode HTML fragment injection.
 
 The toolbar persists camera/web-pane choices in `collection.auxiliaryViews`.
 Unknown saved IDs are ignored. On first migration, new web panes default to

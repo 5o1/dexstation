@@ -432,6 +432,9 @@
           {
             "camera": null,
             "id": null,
+            "modes": [
+              null
+            ],
             "title": null,
             "weight": null
           },

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "table",
+    "title": "Table top",
+    "weight": 60,
+    "camera": "table",
+    "modes": [
+      "simulation"
+    ]
+  },
+  {
+    "id": "arm_takeover",
+    "title": "Arm takeover",
+    "weight": 90,
+    "modes": null
+  },
+  {
+    "id": "status",
+    "title": "Status",
+    "weight": 100,
+    "modes": null
+  }
+]

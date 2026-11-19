@@ -23,14 +23,14 @@ state.takeover.left.hand_release=false;assert.equal(partStates(state).left_hand,
 state.input_health.left_hand={age_s:null};assert.equal(partStates(state).left_hand,'disconnected');
 // A failed retarget process affects only the two hand command lights.
 const failed=status();failed.input_chain={state:'degraded',components:{retarget:{state:'failed',error:'exited 2'},linkerta:{state:'ready'}}};
-assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['ready','ready','failed','failed']);
+assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['following','following','error','error']);
 failed.input_chain.components.retarget.state='ready';failed.input_health.right_hand={age_s:.5};
-assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['ready','ready','ready','starting']);
-failed.input_chain.components.linkerta.state='exited';assert.equal(inputLight(failed,'left_arm'),'failed');
+assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['following','following','following','matching']);
+failed.input_chain.components.linkerta.state='exited';assert.equal(inputLight(failed,'left_arm'),'error');
 
 function group(id){return {id,dataset:{},style:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this.listeners[k]=v;}};}
 const groups=Object.fromEntries(PARTS.map(p=>[p,group(p)])),root={replaceChildren(svg){this.svg=svg;}},svg={querySelector:id=>groups[id.slice(1)]};
-const calls=[],panel=conceptPanel(root,{dispatch:value=>calls.push(value)});
+const calls=[],panel=conceptPanel(root,{action:(name,value)=>calls.push([name,value])});
 panel.update(status());
 await loadConcept(panel,{fetchFile:async url=>{assert.equal(url,'/concept/bench.svg');return {ok:true,text:async()=>'<svg/>'};},parse:()=>svg});
 assert.equal(root.svg,svg);
@@ -45,9 +45,10 @@ for(const part of PARTS){
 // A future real-robot host must explicitly enable the dispatch hook; feedback
 // signal_source=real_robot alone cannot enable it in simulation.
 panel.update({...status(),signal_source:'real_robot'});groups.left_arm.listeners.click();assert.equal(calls.length,0);
-const future=conceptPanel(root,{canSync:s=>s.mode==='real_robot',dispatch:value=>calls.push(value)});
-future.mount(svg);future.update({...status(),mode:'real_robot'});groups.right_hand.listeners.click();
-assert.deepEqual(calls,[{part:'right_hand',pressed:true}]);assert.equal(groups.right_hand.attrs['aria-pressed'],'true');
+const future=conceptPanel(root,{action:(name,value)=>calls.push([name,value])});
+future.mount(svg);future.update({...status(),mode:'real_robot',capabilities:{'parts.sync':true}});groups.right_hand.listeners.click();
+assert.deepEqual(calls,[['part.set',{part:'right_hand',on:true}]]);
+future.update({...status(),capabilities:{'parts.sync':true},parts:{right_hand:{state:'matching'}}});assert.equal(groups.right_hand.attrs['aria-pressed'],'true');
 future.update(status());groups.right_hand.listeners.click();assert.equal(calls.length,1);
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 assert.doesNotMatch(html,/takeoverBanner|armInputBanner|showArmInput|showTakeover|takeoverView/);

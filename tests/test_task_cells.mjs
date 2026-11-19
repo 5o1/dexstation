@@ -33,7 +33,7 @@ await cells.update(status);
 assert.equal(calls[0][0],'/api/v1/tasks/tabletop_cube_grasp/cells');
 assert.equal(container.children.length,3);assert.match(content(container,'cube').textContent,/Height: 0.792 m/);
 const reset=find(content(container,'controls'),e=>e.tagName==='BUTTON')[0];await reset.click();
-assert.deepEqual(calls.at(-1),['/api/v1/task/action',{action:'reset',params:{}}]);
+assert.deepEqual(calls.at(-1),['/api/v1/action',{action:'reset',params:{}}]);
 assert.match(content(container,'controls').textContent,/Recording active/);assert.equal(banners.at(-1)[0],'Recording active');
 assert.doesNotMatch(content(container,'cube').textContent,/channels|cell_state/); // Builtin sees only its own payload.
 const revised=structuredClone(status);revised.task.channels={cube_pose:[0,0,999]};revised.task.cell_state.result={text:'SUCCESS',level:'ok'};

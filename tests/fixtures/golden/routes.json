@@ -73,6 +73,10 @@
   ],
   [
     "GET",
+    "/console-modes.mjs"
+  ],
+  [
+    "GET",
     "/overlay"
   ],
   [
@@ -169,6 +173,10 @@
   ],
   [
     "HEAD",
+    "/console-modes.mjs"
+  ],
+  [
+    "HEAD",
     "/overlay"
   ],
   [
@@ -190,6 +198,10 @@
   [
     "HEAD",
     "/web"
+  ],
+  [
+    "POST",
+    "/api/v1/action"
   ],
   [
     "POST",
@@ -218,6 +230,10 @@
   [
     "POST",
     "/api/v1/glove-recording/cancel"
+  ],
+  [
+    "POST",
+    "/api/v1/mode/switch"
   ],
   [
     "POST",

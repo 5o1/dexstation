@@ -45,7 +45,6 @@ small{font-size:12px}[hidden]{display:none!important}
 #gloveControls,#inputChain{display:inline-flex;align-items:center;gap:8px;font-size:12px}
 .signal-lamp{display:inline-flex;align-items:center;gap:4px;font:12px var(--font-ui);color:var(--muted);white-space:nowrap}
 .signal-dot{display:block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--muted)}
-.signal-lamp[data-state=ready] .signal-dot{background:var(--ok)}.signal-lamp[data-state=starting] .signal-dot{background:var(--wait)}.signal-lamp[data-state=waiting] .signal-dot{background:var(--wait)}.signal-lamp[data-state=failed] .signal-dot{background:var(--err)}.signal-lamp[data-state=busy] .signal-dot{background:var(--wait)}
 #videoWorkspace,#auxiliaryViews,.video-pane,.video-pane canvas,.info-pane{margin:0;gap:0;padding:0;border:0;border-radius:0;box-shadow:none}
 #videoWorkspace{position:relative;flex:1;min-height:0;min-width:0;overflow:hidden;background:var(--bg)}
 #auxiliaryViews{display:contents}.video-pane,.info-pane,.web-pane{position:absolute;outline:1px solid var(--line);outline-offset:-1px}
@@ -123,8 +122,6 @@ select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cu
 .icon-button:disabled{opacity:1}.icon-button:disabled svg{opacity:.4}
 .icon-button[aria-pressed=true],.tool-popover[open]>.icon-button{color:var(--focus);background:#163747;border-color:var(--focus)}
 .icon-button:active{background:var(--line)}
-.icon-button::after{content:attr(data-tooltip);position:absolute;z-index:40;top:calc(100% + 5px);left:0;width:max-content;max-width:280px;padding:5px 7px;border:1px solid var(--muted);border-radius:2px;background:#080b0e;color:var(--text);font:13px/1.3 var(--font-ui);white-space:normal;text-align:left;pointer-events:none;visibility:hidden}
-.icon-button:hover::after,.icon-button:focus-visible::after{visibility:visible}
 .drawer>summary.icon-button{text-decoration:none;list-style:none}
 .drawer>summary.icon-button::-webkit-details-marker{display:none}
 .tool-popover{flex:none}

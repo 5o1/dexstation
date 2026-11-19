@@ -1,6 +1,10 @@
 export const CLIENT_HEADER = 'X-Dexstation-Client';
 // Task UI protocol: modules receive status.task; builtins receive cell_state[their own id].
-const at = (value, path) => path ? String(path).replace(/\[(\d+)\]/g, '.$1').split('.').reduce((v, key) => v?.[key], value) : value;
+const at = (value, path) => Object.hasOwn(value||{},path) ? value[path] : path ? String(path).replace(/\[(\d+)\]/g, '.$1').split('.').reduce((v, key) => v?.[key], value) : value;
+export function cellVisible(cell, state) {
+ return (!cell.modes || cell.modes.includes(state.mode)) && Object.entries(cell.visible_when || {}).every(([key,value]) =>
+  (Object.hasOwn(state.capabilities||{},key) ? state.capabilities[key] : key.startsWith('capabilities.') ? at(state.capabilities,key.slice(13)) : at(state,key)) === value);
+}
 const display = value => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 const styles = `
 :host{display:block;color:var(--text);font:14px var(--font-ui)}
@@ -71,7 +75,7 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
  function fail(record, error) {
   if (!current(record)) return;
   record.failed = true;record.callbacks.clear();banner(null, record.cell.id);
-  const line = document.createElement('p');line.className = 'cell-error';line.textContent = `Cell error: ${String(error?.message || error).replace(/\s+/g, ' ')}`;line.title = line.textContent;
+  const line = document.createElement('p');line.className = 'cell-error';line.textContent = `Cell error: ${String(error?.message || error).replace(/\s+/g, ' ')}`;
   record.content.replaceChildren(line);
  }
  function call(record, fn, ...args) {
@@ -84,7 +88,7 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
   try {const result = record.unmount?.();result?.catch?.(() => {});} catch {} // Detached cells cannot affect the active page.
  }
  function notify(record) {
-  const visible = Object.entries(record.cell.visible_when || {}).every(([key, value]) => at(latest, key) === value);
+  const visible = cellVisible(record.cell, latest);
   if (!record.grid) record.host.hidden = !visible;
   record.controls.forEach(node => {node.hidden = !visible;});
   for (const fn of record.callbacks) call(record, fn, (record.cell.module ? latest.task : latest.task?.cell_state?.[record.cell.id]));
@@ -106,8 +110,9 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
    sessionOptions(read) {record.options = read;},
    subscribe(fn) {if (current(record)) {record.callbacks.add(fn);call(record, fn, (cell.module ? latest.task : latest.task?.cell_state?.[cell.id]));}},
    async action(name, params = {}) {
+    if (!cellVisible(cell, latest)) return {accepted:false, error:'Pane unavailable'};
     let reply;
-    try {reply = await request('/api/v1/task/action', {action:name, params});}
+    try {reply = await request('/api/v1/action', {action:name, params});}
     catch (error) {reply = {accepted:false, error:String(error.message || error)};}
     if (current(record) && (reply.accepted === false || reply.success === false)) {
      const text = String(reply.error ?? '');banner(text, cell.id);

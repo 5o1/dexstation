@@ -14,7 +14,7 @@ assert.ok(savedViews(['face','overview'],all,true).includes('gamepad_signals'),'
 assert.ok(!savedViews(['face'],all).includes('gamepad_signals'),'A current saved unchecked module stays unchecked');
 let checked=0;
 for(const source of ['udp','ik_autopilot','replay']){
- const state={source,source_capabilities:{teleop_calibration:source==='udp'}};
+ const state={mode:'simulation',source,source_capabilities:{teleop_calibration:source==='udp'}};
  const available=all.filter(p=>paneVisible(p,state));
  const optional=available.filter(p=>p.camera||p.module),fixed=available.filter(p=>!p.camera&&!p.module);
  for(const [width,height] of [[1440,700],[1920,917],[1536,701],[864,1341],[1048,500]])for(let mask=0;mask<(1<<optional.length);mask++){

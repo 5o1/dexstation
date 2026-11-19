@@ -90,6 +90,7 @@ class Services:
     camera_presentation: str = ''
     safety_check: Callable | None = None
     code_provenance: Callable | None = None
+    register_modes: Callable | None = None
 
 
 class DisabledCamera:

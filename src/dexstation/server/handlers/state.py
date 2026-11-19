@@ -43,9 +43,10 @@ class AppState:
     idle: server.IdleSession
     managed: bool
     frame_provider: Callable | None
+    modes: object
 
     def snapshot(self):
-        current=dict(self.manager.refresh(), **self.manager.active_options)
+        current=self.modes.status()
         current.setdefault('task',dict(id=self.scene.task['id'],version=self.scene.task['version'],title=self.scene.task['title'],channels={},actions={},cell_state={},plugin_error=None))
         current.setdefault('workbench',self.scene.identity['workbench'])
         current.setdefault('takeover',{})
@@ -54,7 +55,7 @@ class AppState:
         current.setdefault('scene_check',dict(checked=False,reason='initial-state geometry check pending WP5'))
         if self.frame_provider:
             current.update(self.frame_provider())
-        if self.frame_row:
+        if self.frame_row and self.modes.active.id == 'simulation':
             for key in ('overlay','gamepad_signal','gamepad_mask','sim_time_s','arm_clamps','view'):
                 if key in self.frame_row:current[key]=self.frame_row[key]
         current['arm_input'] = arm_input_status(current.get('input_health', {}))

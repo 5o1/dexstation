@@ -6,7 +6,7 @@
 <main>
 <header id="controls">
 <div class="control-row session-row" aria-label="Session controls">
-<div id="modeSwitch" role="radiogroup" aria-label="Mode"><button type="button" id="modeSim" role="radio" aria-checked="true" class="mode-on">Simulation</button><!-- service-modes --></div><span id="safety" role="alert" hidden></span>
+<div id="modeSwitch" role="radiogroup" aria-label="Mode"></div><span id="safety" role="alert" hidden></span>
 <form id="sessionForm" class="session-settings">
 <label>Task<select id="task"><option value="empty">Empty table</option></select></label>
 <label>Input<select id="source"></select></label>
@@ -16,34 +16,34 @@
 <label>Backend<select id="backend"></select></label>
 <fieldset id="taskStartSettings"><span id="taskSessionControls"></span></fieldset>
 </form>
-<div class="session-actions"><button class="icon-button" aria-label="Start simulation" data-tooltip="Start simulation" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
-<button class="icon-button" aria-label="Stop simulation" data-tooltip="Stop simulation" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<div class="session-actions"><button class="icon-button" aria-label="Start session" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
+<button class="icon-button" aria-label="Stop session" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
 </div>
 <div class="control-row tools-row" aria-label="Recording and tools">
 <div id="recordingGroup" role="group" aria-label="Recording"><div id="recording" role="status">Idle</div>
-<button class="icon-button" aria-label="Record (R)" data-tooltip="Record (R)" id="startRecord" data-action="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg></button><button class="icon-button" aria-label="Stop recording (S)" data-tooltip="Stop recording (S)" id="stopRecord" data-action="stop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<button class="icon-button" aria-label="Record (R)" id="startRecord" data-action="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg></button><button class="icon-button" aria-label="Stop recording (S)" id="stopRecord" data-action="stop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
 <div id="recordDetails"></div></div>
-<input id="note" placeholder="Note (N)" aria-label="Note"><button class="icon-button" aria-label="Add note (N focuses note)" data-tooltip="Add note (N focuses note)" id="addNote" data-action="note" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
+<input id="note" placeholder="Note (N)" aria-label="Note"><button class="icon-button" aria-label="Add note (N focuses note)" id="addNote" data-action="note" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
 <div id="inputChain" role="status" aria-live="polite"></div>
-<span id="gloveControls" role="group" aria-label="Glove overlay layers"><button class="icon-button" aria-label="Glove overlay" data-tooltip="Glove overlay" type="button" data-layer="enabled" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></button><button class="icon-button" aria-label="Glove skeleton · tubes" data-tooltip="Glove skeleton · tubes" type="button" data-layer="A" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 20 4-8 3 3 4-9M9 12 6 5M12 15l7 2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="6" r="2"/></svg></button><button class="icon-button" aria-label="Dexhand · joint rings" data-tooltip="Dexhand · joint rings" type="button" data-layer="C" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="17" r="3"/><circle cx="12" cy="10" r="3"/><circle cx="19" cy="5" r="3"/><path d="m8 15 2-3m4-4 3-2"/></svg></button></span>
-<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Snapshot" data-tooltip="Snapshot" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="14" r="8"/><path d="M9 2h6M12 6v3m0 5 3-3m4-6 2 2"/><circle cx="12" cy="14" r="2"/></svg></summary><div class="drawer-body"><h2>Snapshot</h2>
+<span id="gloveControls" role="group" aria-label="Glove overlay layers"><button class="icon-button" aria-label="Glove overlay" type="button" data-layer="enabled" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></button><button class="icon-button" aria-label="Glove skeleton · tubes" type="button" data-layer="A" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 20 4-8 3 3 4-9M9 12 6 5M12 15l7 2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="6" r="2"/></svg></button><button class="icon-button" aria-label="Dexhand · joint rings" type="button" data-layer="C" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="17" r="3"/><circle cx="12" cy="10" r="3"/><circle cx="19" cy="5" r="3"/><path d="m8 15 2-3m4-4 3-2"/></svg></button></span>
+<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Snapshot" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="14" r="8"/><path d="M9 2h6M12 6v3m0 5 3-3m4-6 2 2"/><circle cx="12" cy="14" r="2"/></svg></summary><div class="drawer-body"><h2>Snapshot</h2>
 <div class="control-row" id="snapshotPanel">
 <label>Delay (s)<input id="snapshotDelay" type="number" min="0" max="3600" step="1" value="30" style="width:60px"></label>
 <label>Label<input id="snapshotLabel" maxlength="120" placeholder="Snapshot label"></label>
 <button id="snapshotStart" type="button">Snapshot in 30 s</button><button id="snapshotCancel" type="button" hidden>Cancel snapshot</button>
 <div id="snapshotStatus" role="status" aria-live="polite">Snapshot idle</div>
 </div></div></details>
-<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Saved snapshots" data-tooltip="Saved snapshots" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h16v16M3 7h14v14H3Z"/><path d="m5 18 4-5 3 3 3-4"/></svg></summary><div class="drawer-body"><h2>Saved snapshots</h2><div id="snapshotList"></div></div></details>
-<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Glove recording" data-tooltip="Glove recording" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v7l1-3a2 2 0 0 1 3 2l-3 8H9l-6-7a2 2 0 0 1 3-2Z"/></svg></summary><div class="drawer-body"><h2>Glove recording</h2>
+<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Saved snapshots" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h16v16M3 7h14v14H3Z"/><path d="m5 18 4-5 3 3 3-4"/></svg></summary><div class="drawer-body"><h2>Saved snapshots</h2><div id="snapshotList"></div></div></details>
+<details class="drawer tool-popover" name="collection-tools"><summary class="icon-button" aria-label="Glove recording" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v7l1-3a2 2 0 0 1 3 2l-3 8H9l-6-7a2 2 0 0 1 3-2Z"/></svg></summary><div class="drawer-body"><h2>Glove recording</h2>
 <span id="gloveRecordingControls">
 <select id="gloveHand" aria-label="Hand to record"><option value="right">Right hand</option><option value="left">Left hand</option></select>
 <label>Label<input id="gloveLabel" value="subject01" maxlength="94"></label>
 <label><input id="gloveSound" type="checkbox" checked>Sound</label>
 <button id="gloveStart" type="button" disabled>Record right hand 108 s</button><button id="gloveCancel" type="button" hidden>Cancel recording</button></span>
 </div></details>
-<details id="cameraPanel" class="drawer tool-popover camera-popover" name="collection-tools"><summary class="icon-button" aria-label="Camera" data-tooltip="Camera" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="m15 10 7-4v12l-7-4Z"/></svg></summary><div class="drawer-body" id="cameraPanelBody"><h2>Camera</h2>
+<details id="cameraPanel" class="drawer tool-popover camera-popover" name="collection-tools"><summary class="icon-button" aria-label="Camera" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="m15 10 7-4v12l-7-4Z"/></svg></summary><div class="drawer-body" id="cameraPanelBody"><h2>Camera</h2>
 <style>
 #cameraMode{font-size:22px}#cameraMessage{color:#ffd591;white-space:pre-wrap}.cameraPreview{position:relative;background:#090d10;max-width:100%;aspect-ratio:16/9}.cameraPreview img{display:block;width:100%;height:100%;object-fit:contain}.cameraGuide{position:absolute;inset:0;pointer-events:none}.cameraGuide.grid{background-image:linear-gradient(to right,transparent calc(100% - 1px),#ffffff80 0),linear-gradient(to bottom,transparent calc(100% - 1px),#ffffff80 0);background-size:33.333% 33.333%}.cameraGuide.cross:before,.cameraGuide.cross:after{content:"";position:absolute;background:#ffde59}.cameraGuide.cross:before{left:50%;top:0;width:1px;height:100%}.cameraGuide.cross:after{top:50%;left:0;height:1px;width:100%}#cameraPhotos{display:flex;gap:12px;flex-wrap:wrap}#cameraPhotos figure{margin:0;width:220px;overflow-wrap:anywhere}#cameraPhotos img{width:220px}#cameraLastPhoto{max-width:240px}#cameraInfo,#cameraReport{white-space:pre-wrap;overflow-wrap:anywhere}#cameraReport{max-height:300px;overflow:auto}
 </style>
@@ -60,7 +60,7 @@
 <button type="button" id="cameraRecordStart">Start RGB-D recording</button><button type="button" id="cameraRecordStop">Stop and save recording</button><pre id="cameraReport"></pre>
 </fieldset></div></details>
 <script type="module" src="/camera-panel.mjs"></script>
-<details class="drawer tool-popover events-popover" name="collection-tools"><summary class="icon-button" aria-label="Events / episodes" data-tooltip="Events / episodes" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg></summary><div class="drawer-body"><h2>Events / episodes</h2>
+<details class="drawer tool-popover events-popover" name="collection-tools"><summary class="icon-button" aria-label="Events / episodes" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg></summary><div class="drawer-body"><h2>Events / episodes</h2>
 <p id="notesState"></p><details open><summary>Recent control events</summary><ol id="recentEvents"></ol></details><section id="library"><h2>Episodes</h2><table><thead><tr><th>Time / ID</th><th>Duration / Rows</th><th>Notes</th><th>Integrity / Void</th><th>Actions</th></tr></thead><tbody id="episodes"></tbody></table></section>
 <p id="stopHint"></p>
 </div></details>
@@ -78,12 +78,13 @@
 <footer><div id="health"></div><div id="clamps"></div>
 </footer>
 <script type="module">
+import {modeTabs} from '/console-modes.mjs';
 import {operatorVideo} from '/web/video.mjs';
 import {numericText,showRecording,showSessionChip,selectTitles,streamStatus} from '/overlay/header-presentation.mjs';
 import {auxiliaryPanel,installPaneZoom} from '/auxiliary-panel.mjs';
 import {teleopTable} from '/teleop-table.mjs';
 import {taskCells,configureTaskSelection,CLIENT_HEADER} from '/task-cells.mjs';
-import {inputLight} from '/concept/input-states.mjs';
+import {inputLight,PART_COLORS} from '/concept/input-states.mjs';
 import {conceptPanel,loadConcept} from '/concept/panel.mjs';
 const $=id=>document.getElementById(id), query=new URLSearchParams(location.search);
 const showTeleop=teleopTable($('teleopTables'),$('teleopSummary'));showTeleop({});
@@ -97,6 +98,8 @@ async function action(fn){try{$('message').textContent='';await fn()}catch(e){me
 const sessionRow=document.querySelector('.session-row');
 sessionRow.addEventListener('change',()=>selectTitles(sessionRow));
 const config=await api('/api/v1/config');const managed=config.managed??true;let lastState={},videoSession=null,listSignature='';
+const tabs=modeTabs($('modeSwitch'),{action:async(mode)=>{const result=await api('/api/v1/mode/switch',{mode});show(result.state);},onError:message});
+tabs.update(config);
 configureTaskSelection($('task'),config);
 $('task').onchange=()=>show(lastState);
 $('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed;$('stopHint').textContent=`Software stop: ${config.estop_hint}`;
@@ -119,7 +122,6 @@ function showMotion(state={}){
  let mode=state.session_state==='running'?state.motion_profile_resolved:null;
  if(!mode){const selected=$('motionProfile').value||d.motion_profile||'auto';mode=selected==='auto'?($('source').value==='replay'?'auto (recorded/legacy)':'station (auto)'):selected;}
  $('motionStatus').textContent=`Motion: ${mode}`;
- $('motionStatus').title=state.motion_profile_name||'Auto uses station for live input and recorded settings for saved episodes. Station applies the migrated workstation motion rules.';
 }
 $('snapshotDelay').value=config.snapshot_defaults?.delay_s??30;
 function snapshotButton(){$('snapshotStart').textContent=`Snapshot in ${$('snapshotDelay').value} s`;}
@@ -166,7 +168,7 @@ const gloveAudio=createGloveAudio(window);$('gloveSound').checked=gloveAudio.ena
 const taskBanners=new Map();
 function taskBanner(text,id){if(text)taskBanners.set(id,String(text));else taskBanners.delete(id);$('taskBanner').textContent=[...taskBanners.values()].join(' · ');$('taskBanner').hidden=!taskBanners.size;}
 const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),request:api,banner:taskBanner,speak:text=>gloveAudio.speak(text)});
-const concept=conceptPanel($('takeoverLabels'));
+const concept=conceptPanel($('takeoverLabels'),{action:(name,params)=>action(()=>api('/api/v1/action',{action:name,params}))});
 loadConcept(concept).catch(message);
 $('gloveSound').onchange=()=>gloveAudio.setEnabled($('gloveSound').checked);
 document.addEventListener('pointerdown',()=>gloveAudio.unlock(),{once:true});
@@ -232,13 +234,13 @@ function showInputLamps(state){
  if($('retarget'))$('retarget').disabled=['recording','saving','checking'].includes(state.recording_status?.state)||state.session_state==='starting';
  if($('retarget')&&active&&state.session_state==='running'&&document.activeElement!==$('retarget')){$('retarget').value=active;localStorage.setItem(retargetStorageKey,active);}
  const root=$('inputChain'),chain=state.input_chain||{};
- const real=state.signal_source==='real_robot',busy=['recording','saving','checking'].includes(state.recording_status?.state);
+ const real=state.capabilities?.['input.feedback']===true,busy=['recording','saving','checking'].includes(state.recording_status?.state);
  if($('signalSource')){
   $('signalSource').disabled=busy||state.session_state!=='running'||state.source!=='ros2';
   if(document.activeElement!==$('signalSource'))$('signalSource').value=state.signal_source||'teleop';
  }
- const record=$('startRecord');if(record){record.disabled=real;const tip=real?'Record (R): Recording is off while the signal source is Real robot':'Record (R)';record.dataset.tooltip=tip;record.setAttribute('aria-label',tip);}
- const mode=!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
+ const record=$('startRecord');if(record)record.disabled=state.capabilities?.recording===false||!['running'].includes(state.session_state)||['recording','saving','checking'].includes(state.recording_status?.state);
+ const mode=state.capabilities?.['parts.sync']?'parts':!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
  if(lampMode!==mode){
   for(const entry of inputLamps.values())entry.animation?.cancel();
   inputLamps.clear();root.replaceChildren();lampMode=mode;
@@ -256,7 +258,7 @@ function showInputLamps(state){
   }
   const previous=entry.lamp.dataset.state;
   if(previous!==status){
-   entry.lamp.dataset.state=status;
+   entry.lamp.dataset.state=status;entry.dot.style.background=`var(${PART_COLORS[status]})`;
    if(previous!==undefined){entry.animation?.cancel();entry.animation=entry.dot.animate([{opacity:.25},{opacity:1}],{duration:140});}
   }
  }
@@ -268,12 +270,12 @@ function showSessionSettings(state){
 }
 function armInputCue(state){
  // Spoken only (owner, 2026-11-19): nothing is drawn over CAM 3; the ARM lights show the state.
- if(state.source!=='ros2'||state.signal_source==='real_robot'||!['starting','running'].includes(state.session_state))return '';
+ if(state.source!=='ros2'||state.capabilities?.arm_input_cue===false||!['starting','running'].includes(state.session_state))return '';
  return ['left','right'].filter(side=>state.arm_input?.[side]?.available===false).map(side=>`${side.toUpperCase()} ARM INPUT: no CAN data (${state.arm_input[side].reason||'no reply'})`).join(' · ').replace(/ for [0-9.]+ s/g,'');
 }
 let lastArmInputCue='';
 function speakArmInput(state){const cue=armInputCue(state);if(cue&&cue!==lastArmInputCue)gloveAudio.speak(cue);lastArmInputCue=cue;}
-function show(state){lastState=state;speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+function show(state){lastState=state;tabs.update(state);speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:['starting','running','stopping'].includes(state.session_state)?state.source:$('source').value,task:{...state.task,id:['starting','running','stopping'].includes(state.session_state)?state.task?.id:$('task').value}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 if(state.task?.id&&['starting','running','stopping'].includes(state.session_state))$('task').value=state.task.id;
 showSessionSettings(state);selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
@@ -288,7 +290,7 @@ $('snapshotStatus').classList.toggle('countdown',snap.state==='countdown');
 $('snapshotStatus').textContent=snap.state==='countdown'?`Snapshot in ${Math.ceil(snap.remaining_s||0)} s${snap.label?' · '+snap.label:''}`:snap.state==='capturing'?'Capturing all views…':snap.state==='saved'?`Snapshot saved: ${snap.name}`:snap.state==='failed'?`Snapshot failed: ${snap.error}`:snap.state==='cancelled'?'Snapshot cancelled':'Snapshot idle';
 const snapKey=JSON.stringify([snap.id,snap.state]);if(snap.state==='saved'&&snapKey!==snapshotSignature){snapshotSignature=snapKey;savedSnapshots().catch(message);}
 showSessionChip($('sessionStatus'),state);$('launch').disabled=managed&&['starting','running','stopping'].includes(state.session_state);$('endSession').disabled=!managed||!['starting','running','stopping'].includes(state.session_state);
-$('startRecord').disabled=!active||['recording','saving','checking'].includes(recording.state);$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
+$('startRecord').disabled=state.capabilities?.recording===false||!active||['recording','saving','checking'].includes(recording.state);$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
 const check=state.integrity||recording.integrity;
 $('integrity').dataset.episodeId=check?.episode_id||'';$('integrity').dataset.state=check?.state||'pending';
 const checkLabels={pending:recording.state==='recording'?'pending (recording)':'pending (saving)',running:'checking',passed:'passed',failed:'failed'};
@@ -300,8 +302,10 @@ $('health').replaceChildren();for(const [channel,c] of Object.entries(state.inpu
 const flags=[];for(const [side,masks] of Object.entries(state.arm_clamps||{}))if(masks)for(const [kind,mask] of Object.entries(masks))mask.forEach((hit,i)=>{if(hit)flags.push(`${side} joint_${i+1} ${kind==='startup'?'Startup clamp':'Absolute limit'}`)});$('clamps').textContent=flags.length?`Arm clamps: ${flags.join(', ')}`:Object.values(state.arm_clamps||{}).some(v=>v)?'Clamps clear':'Clamps —';$('clamps').classList.toggle('warn',flags.length>0);
 const stream=state.stream;numericText($('metrics'),stream?`${stream.fps.toFixed(1)} fps · Apply → encode P50 ${stream.apply_to_encode_p50_ms?.toFixed(1)??'—'} ms / P95 ${stream.apply_to_encode_p95_ms?.toFixed(1)??'—'} ms`:'Stream idle');$('metrics').classList.toggle('warn',!!stream?.warning||(active&&!stream));
 
-const id=state.session_id||'cli';if(active&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
-if(!active&&videoSession){video.stop();auxiliary.stop();videoSession=null;}
+const simCamera=state.capabilities?.['camera.simulation']!==false;
+const id=state.session_id||'cli';if(active&&simCamera&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
+if((!active||!simCamera)&&videoSession){video.stop();auxiliary.stop();videoSession=null;const canvas=$('video');canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
+if(!simCamera)showStreamStatus('main','Stream unavailable');
 if(state.error)message(state.error);
 }
 async function episodes(){if(!managed)return;const list=await api('/api/v1/episodes');const signature=JSON.stringify(list);if(signature===listSignature)return;listSignature=signature;$('episodes').replaceChildren();for(const ep of list){const tr=document.createElement('tr');for(const text of [new Date(ep.created_wall_time_ns/1e6).toLocaleString('en-US')+' / '+ep.id,`${ep.duration_s==null?'Unknown':Number(ep.duration_s).toFixed(2)+' s'} / ${ep.rows??'Unknown'} rows${ep.stopped_by==='duration_limit'?' · ended by session time limit':''}`,(ep.notes||[]).map(n=>n.text).join('; '),`${ep.integrity?({pending:'Pending',running:'Checking',passed:'Passed',failed:'Failed'}[ep.integrity.state]||'Unknown'):'Not checked'}${ep.discarded?' · Void':''}`]){const td=document.createElement('td');td.textContent=text;tr.append(td)}const actions=document.createElement('td');for(const [label,fn] of [['Replay',()=>api('/api/v1/session/start',{episode:ep.id})],['Void',()=>api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/void',{reason:'Marked as void via web page'})],['Export LeRobot',async()=>{message('Exporting…');const result=await api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/export',{});message(`Exported: ${result.output}`)}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(async()=>{await fn();await episodes()});actions.append(b)}tr.append(actions);$('episodes').append(tr)}}

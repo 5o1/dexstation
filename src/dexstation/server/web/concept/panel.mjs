@@ -1,9 +1,8 @@
 import {PARTS,PART_COLORS,partStates} from './input-states.mjs';
 
-// Sync is opt-in for a future real-robot host. The simulation caller supplies
-// neither permission nor a dispatch handler. This module never calls an API.
-export function conceptPanel(root, {canSync = () => false, dispatch = () => {}} = {}) {
- let latest = {}, groups = [], pressed = Object.fromEntries(PARTS.map(part => [part,false]));
+export function conceptPanel(root, {action = () => {}} = {}) {
+ const canSync = state => state.capabilities?.['parts.sync'] === true;
+ let latest = {}, groups = [];
  function update(state = latest) {
   latest = state;
   const values = partStates(state), enabled = canSync(state);
@@ -12,7 +11,7 @@ export function conceptPanel(root, {canSync = () => false, dispatch = () => {}} 
    group.style.fill = `var(${PART_COLORS[values[group.id]]})`;
    group.style.cursor = enabled ? 'pointer' : 'default';
    group.setAttribute('aria-disabled',String(!enabled));
-   group.setAttribute('aria-pressed',String(pressed[group.id]));
+   group.setAttribute('aria-pressed',String(enabled && values[group.id] !== 'off'));
    group.setAttribute('tabindex',enabled ? '0' : '-1');
   }
  }
@@ -26,9 +25,8 @@ export function conceptPanel(root, {canSync = () => false, dispatch = () => {}} 
     group.setAttribute('aria-label',group.id.replace('_',' '));
     const toggle = () => {
      if (!canSync(latest)) return;
-     pressed[group.id] = !pressed[group.id];
-     dispatch({part:group.id,pressed:pressed[group.id]});
-     update();
+     const on = latest.parts?.[group.id]?.state === 'off' || !latest.parts?.[group.id];
+     action('part.set', {part:group.id,on});
     };
     group.addEventListener('click',toggle);
     group.addEventListener('keydown',event => {if (event.key === 'Enter' || event.key === ' ') {event.preventDefault();toggle();}});

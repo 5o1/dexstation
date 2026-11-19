@@ -13,7 +13,8 @@ async def task_cells(request):
     for cell in [*cells,*panes]:
         for key in ('module','css'):
             if key in cell:
-                cell[key]='/tasks/'+task['id']+'/'+cell[key]
+                if not cell[key].startswith('/'):
+                    cell[key]='/tasks/'+task['id']+'/'+cell[key]
     return web.json_response(dict(cells=cells,panes=panes,actions=task['actions']))
 
 async def task_web(request):
@@ -28,11 +29,10 @@ async def task_web(request):
 
 async def task_action(request):
     app_state = request.app[APP_STATE]
-    app_state.running()
     values=request['values']
     if not isinstance(values.get('action'),str) or not isinstance(values.get('params',{}),dict):
         raise server.ApiError(400,'invalid_request','Task action needs an action string and params object.')
-    reply=await app_state.manager.command(dict(action='task-action',name=values['action'],params=values.get('params',{}),client=request['client']))
+    reply=await app_state.modes.action(values['action'], values.get('params',{}), request['client'])
     app_state.event('task/action',request['client'],values)
     if reply.get('error_code')=='recording_active':
         return web.json_response(reply,status=409)

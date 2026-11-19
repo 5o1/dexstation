@@ -428,7 +428,8 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=True, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes
+    from dexstation.server.modes import ModeRegistry, SimulationMode
     from aiohttp import web
     from dexstation.runtime.provenance import code_provenance
     services = services or (manager.services if manager is not None else configured_services())
@@ -457,6 +458,9 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     glove_recorder = glove_recorder or services.glove_recorder_factory(
         auxiliary_root/"glove_raw")
     manager.glove_recorder = glove_recorder
+    mode_registry = ModeRegistry(SimulationMode(manager, (c.name for c in scene.cameras)))
+    if services.register_modes:
+        services.register_modes(mode_registry)
     cookie=secrets.token_urlsafe(32)
     remote_enabled=bool(enable_remote_control)
     safety={}
@@ -491,7 +495,8 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         recording_lock=recording_lock,
         idle=idle,
         managed=managed,
-        frame_provider=frame_provider)
+        frame_provider=frame_provider,
+        modes=mode_registry)
 
 
     app=web.Application(middlewares=[status.revalidate_page_code,status.presence,status.contract])
@@ -512,6 +517,9 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',tasks.task_cells)
     app.router.add_get('/tasks/{task_id}/web/{file:.+}',tasks.task_web)
     app.router.add_post(API_PREFIX + '/task/action',tasks.task_action)
+    app.router.add_post(API_PREFIX + '/mode/switch',modes.switch)
+    app.router.add_post(API_PREFIX + '/action',modes.action)
+    app.router.add_get('/console-modes.mjs',lambda request:web.FileResponse(app_state.root/'console-modes.mjs'))
     app.router.add_post(API_PREFIX + '/glove-recording',capture.glove_recording_start)
     app.router.add_post(API_PREFIX + '/glove-recording/cancel',capture.glove_recording_cancel)
     app.router.add_post(API_PREFIX + '/snapshot',capture.scene_snapshot_start)

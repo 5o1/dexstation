@@ -208,10 +208,9 @@ def activate_task_type(name, category):
 
 # Core pane defaults live here; task-owned panes live exclusively in task.json.
 CORE_PANES = (
-    dict(id='table', title='Table top', weight=60, camera='table'),
-    dict(id='arm_takeover', title='Arm takeover', weight=90,
-         visible_when={'source_capabilities.teleop_calibration': True}),
-    dict(id='status', title='Status', weight=100),
+    dict(id='table', title='Table top', weight=60, camera='table', modes=['simulation']),
+    dict(id='arm_takeover', title='Arm takeover', weight=90, modes=None),
+    dict(id='status', title='Status', weight=100, modes=None),
 )
 
 
