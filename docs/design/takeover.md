@@ -104,3 +104,51 @@ input status and age, and residuals for unreachable/limit holds. Existing
 transition audio remains. Measured-versus-commanded information stays small and
 neutral. There is no sweep pass/fail bar, intended-pose gap/orientation guidance,
 alignment highlighting, travel marker, or advisory prose.
+
+## Accepted goals and actuator references
+
+Goal admission and actuator reference generation are separate. Live mapping still
+produces the exact WP12 target and rejects unacceptable targets without clipping;
+replay/autopilot retain their existing input normalization. On each 1 ms control
+update, the controller-installed admission callback checks those goals before
+`JointMotion` advances any command. Backend writers receive only its output:
+
+```mermaid
+flowchart LR
+    I[Replay / autopilot or live WP12 target] --> A[Per-side gate admission]
+    A --> G[Latest accepted goal]
+    G --> S[Step previous submitted command toward goal]
+    S --> F[Existing client RC filter]
+    F --> W[Native drive reference]
+    A --> H[Held side: freeze command and filter]
+    H --> W
+```
+
+The existing arm profile remains 40 degrees/s, a 5% initial speed, a 1 s ramp,
+20 ms ramp updates, and a 0.5 degree input deadband. The existing shared ramp
+clock, bounds, gains, and filter coefficients are unchanged. A hold retains the
+last accepted goal and freezes both the submitted command and filter state.
+Release resumes from that command; there is no hidden advancing reference to
+replay. Measured joints remain diagnostic inputs and never re-anchor this step.
+An in-bounds joint flag is `True`; only a `False` flag rejects that side.
+
+`LiveControlGate.filter_targets` is a goal-admission boundary when a motion model
+is present. It must never wrap the native writer after `JointMotion.advance_to`.
+The controller instead installs `gate.admit_targets` on `motion.admission`; that
+callback also reports held channels. Explicit legacy sessions without a motion
+model retain their direct gate application and do not claim a speed-limited
+actuator model.
+
+Existing motion status and recording fields now distinguish `accepted_goal`,
+`submitted_command` (before the client filter), and `filtered_drive_reference`.
+The existing `reference` status field remains the filtered reference; recorded
+`motion_reference.reference` remains the backend's actual applied reference.
+Snapshots include accepted goals and restore older snapshots using their
+requested goals until the next admission update. No new per-frame log is enabled.
+
+Synthetic controller/native-writer tests exercise the DRIVE event magnitudes at
+4.727 s and 124.398 s (autopilot), and 1.806 s (August replay), with shortened
+holds. They check every emitted step against the ramp, exact accepted targets,
+mid-motion holds, 1 ms and 0.5 ms physics calls, and one-side angular, spatial,
+and joint-bound rejection. Station dynamics, contact transients, and task scores
+still require the reviewer's unchanged-gain autopilot and replay probes.
