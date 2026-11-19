@@ -22,6 +22,7 @@ async def index(request):
 
 async def config(request):
     app_state = request.app[APP_STATE]
+    from dexstation.model.mechanics import mechanics_snapshot
     discovery = server.plugin_status()
     files=server.site_value('collection.replay_files',[])
     default=dict(server.defaults(),**getattr(app_state.manager,"default_values",{}))
@@ -30,6 +31,7 @@ async def config(request):
     if default['motion_profile'] not in profiles:profiles.append(default['motion_profile'])
     return app_state.response(dict(managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
         **{key: app_state.modes.status()[key] for key in ('mode', 'modes', 'capabilities')},
+        mechanics=mechanics_snapshot(app_state.scene.spec),
         retarget_methods=list(app_state.services.retarget_methods),
         signal_sources=list(app_state.services.signal_sources),
         workbench=dict(app_state.scene.identity['workbench'],cameras=[server.asdict(c) for c in app_state.scene.cameras]),

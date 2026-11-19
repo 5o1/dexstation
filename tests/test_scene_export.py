@@ -55,7 +55,7 @@ def scene_fixture(tmp_path, task='empty'):
     left = HandSpec(str(tmp_path/'left.urdf'), 'palm', (.05,0,0,1,0,0,0), 'unverified')
     right = replace(left, urdf=str(tmp_path/'right.urdf'))
     spec = WorkcellSpec('contract-bench', 'world', TableSpec((0.,0.,0.,1.,0.,0.,0.), (.5,.5,.01)),
-        arm_spec, left, None, (), right_arm=replace(arm_spec, base_pose=(0.,1.,2.,1.,0.,0.,0.)), right_hand=right)
+        arm_spec, left, (), right_arm=replace(arm_spec, base_pose=(0.,1.,2.,1.,0.,0.,0.)), right_hand=right)
     limits = json.loads((ROOT/'src/dexstation/contracts/examples/limits.json').read_text())
     (tmp_path/'limits.json').write_text(json.dumps(limits))
     task_dict = dict(EMPTY_TASK)
@@ -146,7 +146,7 @@ def test_sapien_bundle_and_independent_fk(tmp_path, task):
             for finger,name in robot['tip_links'].items():
                 expected = export.tip_pose(poses[name], bundle['fingertip_offsets'][side][finger])
                 np.testing.assert_allclose(expected, sample['fingertip_pose_world'][side][finger], atol=1e-12)
-    assert export._limit_check(output, bundle, home)['status'] == dict(spatial='disabled', angular='disabled', joint='disabled')
+    assert export._limit_check(output, bundle, home)['status'] == dict(spatial='disabled', angular='disabled', joint='enabled')
 
 
 def test_fk_reference_detects_q_and_quaternion_sign(tmp_path):

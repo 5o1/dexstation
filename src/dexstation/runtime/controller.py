@@ -236,6 +236,8 @@ class LiveControlGate:
     def __init__(self, scene, backend, session, limits, takeover, *, source=None, mappers=None,
                  clock=None):
         self.scene, self.backend, self.session = scene, backend, session
+        from dexstation.model.mechanics import command_limits
+        self.mechanical_bounds={s:command_limits(scene.spec,s) for s in ('left','right')}
         self.limits, self.takeover, self.source, self.clock = limits, takeover, source, clock or time.monotonic_ns
         self.mappers = mappers or dict.fromkeys(('left', 'right'))
         self.last = {s: copy.deepcopy(getattr(backend, 'applied_reference', {}).get(s+'_arm',
@@ -360,7 +362,12 @@ class LiveControlGate:
             lower, upper = getattr(self.backend, 'teleop_hand_bounds', {}).get(side,
                 tuple(np.array([G20_JOINT_LIMITS[side][n][i] for n in G20_JOINT_NAMES]) for i in (0, 1)))
         else:
-            lower, upper = self.mappers[side].lower, self.mappers[side].upper
+            bounds = self.mechanical_bounds[side]
+            lower, upper = bounds['lower_rad'], bounds['upper_rad']
+        if kind == 'arm':
+            bounds = self.mechanical_bounds[side]
+            lower = np.maximum(lower, bounds['lower_rad'])
+            upper = np.minimum(upper, bounds['upper_rad'])
         return np.asarray(lower), np.asarray(upper)
 
     def _inside_motion_bounds(self, side, kind, values):
@@ -574,6 +581,8 @@ class ControlGate:
     def __init__(self, scene, backend, session, limits, takeover):
         from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
         self.scene, self.backend, self.session = scene, backend, session
+        from dexstation.model.mechanics import command_limits
+        self.mechanical_bounds={s:command_limits(scene.spec,s) for s in ('left','right')}
         self.limits, self.takeover = limits, takeover
         self.last = {s: list(getattr(backend,'applied_reference',{}).get(s+'_arm',getattr(scene.spec,s+'_arm').home_q)) for s in ('left','right')}
         self.hands = {s: list(getattr(scene.spec, s+'_hand').home_q) for s in ('left', 'right')}
@@ -599,6 +608,10 @@ class ControlGate:
             violated = report is not None and not report.ok and (
                 any(v.side == side for v in [*report.spatial, *report.angular]) or
                 not all(report.joint.get(side, [])) or not (report.spatial or report.angular or report.joint))
+            bounds = self.mechanical_bounds[side]
+            q = np.asarray(arm[side])
+            violated = violated or not (np.isfinite(q).all() and
+                np.all(q >= bounds['lower_rad']) and np.all(q <= bounds['upper_rad']))
             current = getattr(self.backend, 'applied_reference', {}).get(side+'_arm', self.last[side])
             time_s = self.backend._ticks*self.backend.timestep_s if hasattr(self.backend,'_ticks') and hasattr(self.backend,'timestep_s') else getattr(self.session,'last_sim_time_s',0.)
             decision = self.takeover.update(time_s, side, arm[side], current, not violated)
@@ -1027,10 +1040,11 @@ class CollectionController:
                 self.limits_status=dict(enabled=True,reason=None)
             spec=self.scene.spec
         from dexstation.model.station_math import StationMath
+        from dexstation.model.mechanics import mechanical_parameters
         if capabilities.teleop_calibration:
             from dexstation.control.takeover import load_takeover
             mapper = MasterIntentMapper(self.scene, startup=a.arm_startup,
-                margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
+                margin_deg=mechanical_parameters(spec)['soft_limit_margin_deg'])
             if not self.takeover_supplied:
                 self.takeover = load_takeover(self.scene.takeover_path)
         else:
@@ -1038,7 +1052,7 @@ class CollectionController:
             # replay and task autopilots retain their existing target paths.
             mapper = ArmMapper({s: getattr(spec, s+'_arm').home_q for s in ('left', 'right')},
                 startup=a.arm_startup, station_math=StationMath() if profile else None,
-                margin_deg=profile['arm']['joint_limit_margin_deg'] if profile else 3.)
+                margin_deg=mechanical_parameters(spec)['soft_limit_margin_deg'])
         if capabilities.hardware_lease and not a.hardware_lease:
             self.hardware=HardwareLease()
             self.hardware.acquire(port=a.port,task=self.scene.task['id'] if self.scene else a.task)

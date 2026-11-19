@@ -260,13 +260,429 @@
                     "task"
                   ],
                   "additionalProperties": true
+                },
+                "mechanics": {
+                  "type": "object",
+                  "properties": {
+                    "arms": {
+                      "type": "object",
+                      "properties": {
+                        "left": {
+                          "type": "object",
+                          "properties": {
+                            "command_limits": {
+                              "type": "object",
+                              "properties": {
+                                "lower_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "upper_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "lower_rad": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "upper_rad": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "controller_soft_limits": {
+                                  "type": "object",
+                                  "properties": {
+                                    "lower_deg": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      },
+                                      "minItems": 7,
+                                      "maxItems": 7
+                                    },
+                                    "upper_deg": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      },
+                                      "minItems": 7,
+                                      "maxItems": 7
+                                    }
+                                  },
+                                  "required": [
+                                    "lower_deg",
+                                    "upper_deg"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "margin_deg": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "source": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "derivation": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "lower_deg",
+                                "upper_deg",
+                                "lower_rad",
+                                "upper_rad",
+                                "controller_soft_limits",
+                                "margin_deg",
+                                "source",
+                                "derivation"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "drive": {
+                              "type": "object",
+                              "properties": {
+                                "stiffness": {
+                                  "type": "object",
+                                  "properties": {
+                                    "values": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      },
+                                      "minItems": 7,
+                                      "maxItems": 7
+                                    },
+                                    "units": {
+                                      "const": "Nm/rad"
+                                    },
+                                    "source": {
+                                      "const": "original workstation jointImpedance stiffness"
+                                    },
+                                    "parameter_source": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "values",
+                                    "units",
+                                    "source",
+                                    "parameter_source"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "damping": {
+                                  "type": "object",
+                                  "properties": {
+                                    "values": {
+                                      "anyOf": [
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "number"
+                                          },
+                                          "minItems": 7,
+                                          "maxItems": 7
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "units": {
+                                      "const": "Nm*s/rad"
+                                    },
+                                    "source": {
+                                      "const": "derived: fixed-home diagonal critical damping estimate, not a manufacturer value"
+                                    },
+                                    "unavailable": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "values",
+                                    "units",
+                                    "source"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "stiffness",
+                                "damping"
+                              ],
+                              "additionalProperties": true
+                            }
+                          },
+                          "required": [
+                            "command_limits",
+                            "drive"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "right": {
+                          "type": "object",
+                          "properties": {
+                            "command_limits": {
+                              "type": "object",
+                              "properties": {
+                                "lower_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "upper_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "lower_rad": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "upper_rad": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 7,
+                                  "maxItems": 7
+                                },
+                                "controller_soft_limits": {
+                                  "type": "object",
+                                  "properties": {
+                                    "lower_deg": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      },
+                                      "minItems": 7,
+                                      "maxItems": 7
+                                    },
+                                    "upper_deg": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      },
+                                      "minItems": 7,
+                                      "maxItems": 7
+                                    }
+                                  },
+                                  "required": [
+                                    "lower_deg",
+                                    "upper_deg"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "margin_deg": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "source": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "derivation": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "lower_deg",
+                                "upper_deg",
+                                "lower_rad",
+                                "upper_rad",
+                                "controller_soft_limits",
+                                "margin_deg",
+                                "source",
+                                "derivation"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "drive": {
+                              "type": "object",
+                              "properties": {
+                                "stiffness": {
+                                  "type": "object",
+                                  "properties": {
+                                    "values": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      },
+                                      "minItems": 7,
+                                      "maxItems": 7
+                                    },
+                                    "units": {
+                                      "const": "Nm/rad"
+                                    },
+                                    "source": {
+                                      "const": "original workstation jointImpedance stiffness"
+                                    },
+                                    "parameter_source": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "values",
+                                    "units",
+                                    "source",
+                                    "parameter_source"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "damping": {
+                                  "type": "object",
+                                  "properties": {
+                                    "values": {
+                                      "anyOf": [
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "number"
+                                          },
+                                          "minItems": 7,
+                                          "maxItems": 7
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "units": {
+                                      "const": "Nm*s/rad"
+                                    },
+                                    "source": {
+                                      "const": "derived: fixed-home diagonal critical damping estimate, not a manufacturer value"
+                                    },
+                                    "unavailable": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "values",
+                                    "units",
+                                    "source"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "stiffness",
+                                "damping"
+                              ],
+                              "additionalProperties": true
+                            }
+                          },
+                          "required": [
+                            "command_limits",
+                            "drive"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "left",
+                        "right"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "hands": {
+                      "type": "object",
+                      "properties": {
+                        "left": {
+                          "type": "object",
+                          "properties": {
+                            "mass_kg": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            "source": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "mass_kg",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "right": {
+                          "type": "object",
+                          "properties": {
+                            "mass_kg": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            "source": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "mass_kg",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "left",
+                        "right"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "arms",
+                    "hands",
+                    "source"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
                 "workbench",
                 "tasks",
                 "backends",
-                "defaults"
+                "defaults",
+                "mechanics"
               ],
               "additionalProperties": true
             }
@@ -352,7 +768,15 @@
                         "type": "string",
                         "minLength": 1
                       },
-                      "modes": {"type": ["array", "null"], "items": {"type": "string"}},
+                      "modes": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      },
                       "visible_when": {
                         "type": "object"
                       },
@@ -652,7 +1076,9 @@
                 "state": {
                   "type": "object",
                   "properties": {
-                    "session_options": {"$ref": "#/$defs/session_options"},
+                    "session_options": {
+                      "$ref": "#/$defs/session_options"
+                    },
                     "session_state": {
                       "type": "string",
                       "minLength": 1
@@ -1406,7 +1832,9 @@
             "body": {
               "type": "object",
               "properties": {
-                "session_options": {"$ref": "#/$defs/session_options"},
+                "session_options": {
+                  "$ref": "#/$defs/session_options"
+                },
                 "session_state": {
                   "type": "string",
                   "minLength": 1

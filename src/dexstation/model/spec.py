@@ -101,6 +101,8 @@ class WorkcellSpec:
     right_hand: HandSpec | None = None
     fixtures: tuple[FixtureSpec, ...] = ()
     appearance: str | None = None
+    mechanics: dict | None = None
+    mechanics_source: str | None = None
     source_dir: Path | None = field(default=None, compare=False, repr=False)
 
 
@@ -319,7 +321,7 @@ def _fixtures(values):
 def spec_from_dict(data):
     """Validate and construct a workcell spec from JSON-compatible data."""
     root_keys = ("name", "world_frame", "table", "left_arm", "left_hand", "notes")
-    data = _mapping(data, root_keys, "spec", ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance"))
+    data = _mapping(data, root_keys, "spec", ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance", "mechanics", "mechanics_source"))
     if ("right_arm" in data) != ("right_hand" in data):
         raise ValueError("right_arm and right_hand must be supplied together")
     for camera in data.get("cameras", []):
@@ -350,6 +352,8 @@ def spec_from_dict(data):
     if np.any(half_extents <= 0):
         raise ValueError("table.half_extents must be positive")
     return WorkcellSpec(
+        mechanics=data.get("mechanics"),
+        mechanics_source=data.get("mechanics_source"),
         name=_string(data["name"], "name"),
         world_frame=_string(data["world_frame"], "world_frame"),
         table=TableSpec(_pose(table["pose"], "table.pose"), tuple(float(value) for value in half_extents)),
@@ -386,7 +390,7 @@ def spec_to_dict(spec):
     """Return a JSON-compatible representation of ``spec``."""
     data = asdict(spec)
     data.pop("source_dir")
-    for key in ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance"):
+    for key in ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance", "mechanics", "mechanics_source"):
         if not data[key]:
             data.pop(key)
     for side in ("left", "right"):

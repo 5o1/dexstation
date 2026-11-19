@@ -32,7 +32,7 @@
         "sha256": "0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67"
       }
     },
-    "sha256": "57d149d37bad3c4e3e4827a209d944ca17b3df56de531e08e89821d01f2258d4"
+    "sha256": "24b45d6b3365fa14c15798b77055913ec1f30ce4ccbde8866317768e5aaade7d"
   },
   "world_frame": "world",
   "geometry": {
@@ -1185,5 +1185,62 @@
     "impedance": null
   },
   "estop_script_key": "station.estop_script",
-  "appearance": "configs/appearance/station_v3_4_fixture.json"
+  "appearance": "configs/appearance/station_v3_4_fixture.json",
+  "mechanics": {
+    "soft_limit_margin_deg": 13.0,
+    "hand_mass_kg": 1.2,
+    "controller_soft_limits": {
+      "left": {
+        "lower_deg": [
+          -178,
+          -120,
+          -178,
+          -60,
+          -178,
+          -60,
+          -60
+        ],
+        "upper_deg": [
+          178,
+          120,
+          178,
+          145,
+          178,
+          60,
+          60
+        ]
+      },
+      "right": {
+        "lower_deg": [
+          -178,
+          -120,
+          -178,
+          -60,
+          -178,
+          -60,
+          -60
+        ],
+        "upper_deg": [
+          178,
+          120,
+          178,
+          145,
+          178,
+          60,
+          60
+        ]
+      }
+    },
+    "drive": {
+      "stiffness_nm_per_rad": [
+        220,
+        220,
+        220,
+        220,
+        30,
+        30,
+        30
+      ]
+    }
+  }
 }

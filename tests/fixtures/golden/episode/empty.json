@@ -289,6 +289,34 @@
           "root_link": null,
           "urdf": null
         },
+        "mechanics": {
+          "controller_soft_limits": {
+            "left": {
+              "lower_deg": [
+                null
+              ],
+              "upper_deg": [
+                null
+              ]
+            },
+            "right": {
+              "lower_deg": [
+                null
+              ],
+              "upper_deg": [
+                null
+              ]
+            }
+          },
+          "drive": {
+            "stiffness_nm_per_rad": [
+              null
+            ]
+          },
+          "hand_mass_kg": null,
+          "soft_limit_margin_deg": null
+        },
+        "mechanics_source": null,
         "name": null,
         "notes": [],
         "right_arm": {

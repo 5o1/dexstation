@@ -566,6 +566,8 @@ class WorkspaceLimits:
     def __init__(self, parameters, scene, *, cache_dir=None):
         self.parameters = copy.deepcopy(parameters)
         self.scene = scene
+        from dexstation.model.mechanics import command_limits
+        self.command_limits = {s: command_limits(scene.spec, s) for s in ('left', 'right')}
         self.margin = parameters['spatial']['margin_m']
         angular = parameters['angular']
         for layer in ('spatial', 'angular'):
@@ -672,9 +674,8 @@ class WorkspaceLimits:
             if profile:
                 metrics['fk_s'] += clock()-t
                 t = clock()
-            bounds = self.parameters['joint']['controller_soft_limits'][side]
-            joint[side] = ([True]*7 if self._has_null(bounds) else
-                           ((q >= np.radians(bounds['lower_deg'])) & (q <= np.radians(bounds['upper_deg']))).tolist())
+            bounds = self.command_limits[side]
+            joint[side] = ((q >= bounds['lower_rad']) & (q <= bounds['upper_rad'])).tolist()
             angular.extend(self._angular(side, frames))
             if profile:
                 metrics['angular_joint_s'] += clock()-t

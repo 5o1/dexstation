@@ -56,13 +56,20 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
     """
     block_gamepad_import(monkeypatch)
     runtime = compose(load_workbench(bench_directory()), load_task(task_id), 'sapien', seed=7)
+    from dataclasses import replace
+    from mechanics_helpers import physical_spec
+    physical=physical_spec(tmp_path/'physical')
+    runtime=replace(runtime,spec=replace(runtime.spec,**{s+'_'+k:getattr(physical,s+'_'+k) for s in ('left','right') for k in ('arm','hand')}))
     robots = []
     for side in ('left', 'right'):
         names = list(getattr(runtime.spec, side + '_arm').joint_names)
         names += [('right_' if side == 'right' else '') + name for name in native.G20_JOINT_NAMES]
-        joints = [NS(name=name, set_drive_property=lambda **kw: None,
-            set_armature=lambda values: None, get_limits=lambda: [[-1., 1.]],
-            set_drive_target=lambda value: None) for name in names]
+        joints = []
+        for name in names:
+            joint=NS(name=name,drive={},armature=None,get_limits=lambda:[[-3.,3.]],set_drive_target=lambda value:None)
+            joint.set_drive_property=lambda joint=joint,**kw:joint.drive.update(kw)
+            joint.set_armature=lambda values,joint=joint:setattr(joint,'armature',values)
+            joints.append(joint)
         robots.append(NS(get_active_joints=lambda joints=joints: joints, get_links=lambda: [],
             get_qpos=lambda names=names: np.zeros(len(names)),
             set_qpos=lambda values: None, set_qvel=lambda values: None,
@@ -84,12 +91,24 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
     monkeypatch.setattr(native, 'add_sapien_fixture_collision', lambda *args: None)
     monkeypatch.setattr(native, 'configure_sapien_shapes', lambda *args, **kwargs: None)
     monkeypatch.setattr(native, 'configure_category_shapes', lambda *args, **kwargs: None)
-    backend = native.CollectionSapienBackend(runtime, work_dir=tmp_path)
+    backend = native.CollectionSapienBackend(runtime, work_dir=tmp_path,motion_profile='station')
     try:
         backend.step(.002)
         assert backend._ticks == 2 and len(ticks) == 2
         assert set(backend.objects) == {obj.name for obj in runtime.objects}
         assert backend.gamepad is None
+        from dexstation.model.mechanics import arm_drive
+        for side in ('left','right'):
+            expected=arm_drive(runtime.spec,side)
+            for i,name in enumerate(getattr(runtime.spec,side+'_arm').joint_names):
+                joint=backend.joints[side][name]
+                assert joint.drive['stiffness']==expected['stiffness']['values'][i]
+                assert joint.drive['damping']==expected['damping']['values'][i]
+                assert joint.drive['force_limit']==float(np.finfo(np.float32).max)
+                assert joint.armature==[.01]
+            for name in native.G20_JOINT_NAMES:
+                joint=backend.joints[side][('right_' if side=='right' else '')+name]
+                assert joint.drive['stiffness']==200 and joint.drive['damping']==4
     finally:
         backend.close()
 

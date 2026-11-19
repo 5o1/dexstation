@@ -676,6 +676,9 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
         robots[side] = dict(path=str(target), urdf=target.relative_to(output).as_posix(), base_pose=list(arm.base_pose),
             home_q=home, palm_link=prefix + hand.root_link, tip_links={f: prefix + f + '_distal' for f in FINGERS},
             arm_joint_names=list(arm.joint_names), hand_mount=list(hand.mount), mount_status=hand.mount_status)
+    from dexstation.model.mechanics import arm_drive
+    for side in robots:
+        robots[side]['drive'] = arm_drive(scene.spec, side)
     offsets = _tip_offsets(scene.spec)
     fk = _fk_reference(scene, robots, offsets)
     _write(output / 'fk_check.json', fk)
@@ -815,20 +818,34 @@ def _limit_check(root, bundle, reference):
     status = {}
     for layer in ('spatial', 'angular'):
         status[layer] = 'disabled' if not limits[layer]['enabled'] else 'enabled'
-    status['joint'] = 'disabled' if any(v is None for side in limits['joint']['controller_soft_limits'].values() for v in side.values()) else 'enabled'
-    if all(value == 'disabled' for value in status.values()):
-        return dict(ok=True, status=status, evaluation='disabled by supplied limits; no computed safety clearance', parameters=limits)
+    status['joint'] = 'enabled'  # Mechanical command bounds are always enforced.
+    if status['spatial'] == status['angular'] == 'disabled':
+        # Joint checks do not require collision meshes or optional geometry packages.
+        from types import SimpleNamespace
+        from dexstation.model.mechanics import command_limits
+        parameters = bundle['spec']
+        spec = SimpleNamespace(mechanics=parameters.get('mechanics'),
+                               mechanics_source=parameters.get('mechanics_source'))
+        joints = {}
+        for side in SIDES:
+            q = np.array([reference['q'][side][n] for n in parameters[side+'_arm']['joint_names']])
+            bounds = command_limits(spec, side)
+            joints[side] = ((q >= bounds['lower_rad']) & (q <= bounds['upper_rad'])).tolist()
+        return dict(ok=all(all(v) for v in joints.values()), status=status,
+                    evaluation='mechanics command limits; spatial and angular checks disabled',
+                    joint=joints, parameters=limits)
     # A configured layer must use the shared evaluator. Never silently substitute
     # a fake or introduce a second limit algorithm with different semantics.
     from dexstation.control.workspace_limits import load_limits
     from dexstation.model.spec import spec_from_dict
     description = json.loads((root / 'scene.json').read_text())
-    spec_data = copy.deepcopy(bundle['spec'])
+    spec_data = {k:copy.deepcopy(v) for k,v in bundle['spec'].items() if v is not None}
     for side in SIDES:
         for kind in ('arm', 'hand'):
             spec_data[side + '_' + kind]['urdf'] = str(root / spec_data[side + '_' + kind]['urdf'])
     spec = spec_from_dict(spec_data)
-    evaluator = load_limits(root / 'limits.json', spec)
+    from types import SimpleNamespace
+    evaluator = load_limits(root / 'limits.json', SimpleNamespace(spec=spec,workbench=dict(world_frame=spec.world_frame,frames={})))
     evaluator = evaluator.with_task_keep_out(bundle['task_keep_out'])
     arm_q, hand_q = {}, {}
     for side in SIDES:
@@ -927,7 +944,12 @@ def load_sapien_scene(root, *, work_dir):
         robot = loader.load(str(physics))
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():
-            gains = ARM_GAINS if joint.name in definition['arm_joint_names'] else HAND_GAINS
+            if joint.name in definition['arm_joint_names']:
+                index = definition['arm_joint_names'].index(joint.name)
+                gains = dict(ARM_GAINS, stiffness=definition['drive']['stiffness']['values'][index],
+                             damping=definition['drive']['damping']['values'][index])
+            else:
+                gains = HAND_GAINS
             CollectionSapienBackend._configure(joint, gains)
             joint.set_drive_target(definition['home_q'][joint.name])
         robot.set_qpos([definition['home_q'][joint.name] for joint in robot.get_active_joints()])

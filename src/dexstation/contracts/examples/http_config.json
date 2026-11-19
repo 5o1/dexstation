@@ -59,6 +59,191 @@
       ],
       "defaults": {
         "task": "empty"
+      },
+      "mechanics": {
+        "arms": {
+          "left": {
+            "command_limits": {
+              "lower_deg": [
+                -178,
+                -120,
+                -178,
+                -60,
+                -178,
+                -60,
+                -60
+              ],
+              "upper_deg": [
+                178,
+                120,
+                178,
+                145,
+                178,
+                60,
+                60
+              ],
+              "lower_rad": [
+                -3.1066860685499065,
+                -2.0943951023931953,
+                -3.1066860685499065,
+                -1.0471975511965976,
+                -3.1066860685499065,
+                -1.0471975511965976,
+                -1.0471975511965976
+              ],
+              "upper_rad": [
+                3.1066860685499065,
+                2.0943951023931953,
+                3.1066860685499065,
+                2.530727415391778,
+                3.1066860685499065,
+                1.0471975511965976,
+                1.0471975511965976
+              ],
+              "controller_soft_limits": {
+                "lower_deg": [
+                  -178,
+                  -120,
+                  -178,
+                  -60,
+                  -178,
+                  -60,
+                  -60
+                ],
+                "upper_deg": [
+                  178,
+                  120,
+                  178,
+                  145,
+                  178,
+                  60,
+                  60
+                ]
+              },
+              "margin_deg": 0,
+              "source": "example workbench#/mechanics",
+              "derivation": "controller soft limits inset by soft_limit_margin_deg"
+            },
+            "drive": {
+              "stiffness": {
+                "values": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "units": "Nm/rad",
+                "source": "original workstation jointImpedance stiffness",
+                "parameter_source": "example workbench#/mechanics"
+              },
+              "damping": {
+                "values": null,
+                "units": "Nm*s/rad",
+                "source": "derived: fixed-home diagonal critical damping estimate, not a manufacturer value",
+                "unavailable": "model assets are not installed"
+              }
+            }
+          },
+          "right": {
+            "command_limits": {
+              "lower_deg": [
+                -178,
+                -120,
+                -178,
+                -60,
+                -178,
+                -60,
+                -60
+              ],
+              "upper_deg": [
+                178,
+                120,
+                178,
+                145,
+                178,
+                60,
+                60
+              ],
+              "lower_rad": [
+                -3.1066860685499065,
+                -2.0943951023931953,
+                -3.1066860685499065,
+                -1.0471975511965976,
+                -3.1066860685499065,
+                -1.0471975511965976,
+                -1.0471975511965976
+              ],
+              "upper_rad": [
+                3.1066860685499065,
+                2.0943951023931953,
+                3.1066860685499065,
+                2.530727415391778,
+                3.1066860685499065,
+                1.0471975511965976,
+                1.0471975511965976
+              ],
+              "controller_soft_limits": {
+                "lower_deg": [
+                  -178,
+                  -120,
+                  -178,
+                  -60,
+                  -178,
+                  -60,
+                  -60
+                ],
+                "upper_deg": [
+                  178,
+                  120,
+                  178,
+                  145,
+                  178,
+                  60,
+                  60
+                ]
+              },
+              "margin_deg": 0,
+              "source": "example workbench#/mechanics",
+              "derivation": "controller soft limits inset by soft_limit_margin_deg"
+            },
+            "drive": {
+              "stiffness": {
+                "values": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "units": "Nm/rad",
+                "source": "original workstation jointImpedance stiffness",
+                "parameter_source": "example workbench#/mechanics"
+              },
+              "damping": {
+                "values": null,
+                "units": "Nm*s/rad",
+                "source": "derived: fixed-home diagonal critical damping estimate, not a manufacturer value",
+                "unavailable": "model assets are not installed"
+              }
+            }
+          }
+        },
+        "hands": {
+          "left": {
+            "mass_kg": 1,
+            "source": "example workbench#/mechanics"
+          },
+          "right": {
+            "mass_kg": 1,
+            "source": "example workbench#/mechanics"
+          }
+        },
+        "source": "example workbench#/mechanics"
       }
     }
   }

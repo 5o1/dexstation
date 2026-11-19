@@ -6,11 +6,8 @@
     "speed_ramp_s": 1.0,
     "ramp_update_s": 0.02,
     "deadband_deg": 0.5,
-    "joint_limit_margin_deg": 3.0,
     "filter_hz": 100.0,
     "filter_model": "rokae-sdk-rc",
-    "stiffness_nm_rad": 1000.0,
-    "damping_nm_s_rad": 4.0,
     "effort_limit_nm": null,
     "armature_kg_m2": 0.01
   },
@@ -28,7 +25,7 @@
     "host_math": "Maintained station_math.hpp clone; GUI launch values for speed/ramp/deadband",
     "client_filter": "Actual station xCoreSDK 0.5.1 lowpassFilter; backward-Euler RC recursion and 100Hz default verified offline",
     "controller_filter": "Separate setFilterFrequency controller-side setting; implementation unresolved and NOT approximated by an added filter",
-    "drive_baseline": "Owned fixed linker-sim-assets ar5_08 and linkerhand_l25 presets, K/D kept as pairs; simulation baseline, not measured hardware impedance",
+    "drive_baseline": "Arm stiffness and derived damping read workbench mechanics; hand gains retain the vendor simulation baseline.",
     "hand_geometry_scope": "L25 geometry correspondence only; does not establish firmware equivalence",
     "unresolved": [
       "hardware equivalent damping and torque caps",
@@ -37,7 +34,7 @@
       "friction/backlash and real contact compliance",
       "vendor hand Coulomb frictionloss0.5Nm cannot be copied as PhysX friction coefficient"
     ],
-    "limits": "intersection of station mapping envelope and loaded model bounds; 3 degree margin on effective arm bounds",
+    "limits": "Workbench mechanics command limits intersect loaded articulation bounds.",
     "effort_caps": "null follows vendor uncapped position actuators; not a claim of unlimited real motor torque",
     "hand_passive_damping": "Manifest D4 used as zero-velocity-reference PD damping; coupled passive dynamics are not claimed identical across engines"
   },
@@ -50,15 +47,6 @@
     }
   },
   "observed_hardware_settings": {
-    "arm_stiffness_nm_rad": [
-      220,
-      220,
-      220,
-      220,
-      30,
-      30,
-      30
-    ],
     "controller_filter_hz": [
       100,
       100,

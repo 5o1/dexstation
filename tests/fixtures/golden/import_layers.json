@@ -67,6 +67,7 @@
     "dexstation.model.contact": "model",
     "dexstation.model.fixture_collision": "model",
     "dexstation.model.kinematics": "model",
+    "dexstation.model.mechanics": "model",
     "dexstation.model.mount_geometry": "model",
     "dexstation.model.physics_utils": "backends",
     "dexstation.model.robot_description": "model",
@@ -81,6 +82,7 @@
     "dexstation.recording.episode": "recording",
     "dexstation.recording.integrity": "recording",
     "dexstation.recording.lerobot_export": "recording",
+    "dexstation.recording.real": "recording",
     "dexstation.recording.session": "recording",
     "dexstation.render": "render",
     "dexstation.render.auxiliary_views": "render",
@@ -123,8 +125,7 @@
     "dexstation.task_plugins.xbox_gamepad_v3_4.evaluate": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.gamepad_types": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.operations": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks",
-    "dexstation.recording.real": "recording"
+    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks"
   },
   "reverse_allowlist": [
     [

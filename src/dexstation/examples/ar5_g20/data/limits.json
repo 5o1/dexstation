@@ -48,49 +48,8 @@
     }
   },
   "joint": {
-    "controller_soft_limits": {
-      "left": {
-        "lower_deg": [
-          -178,
-          -120,
-          -178,
-          -60,
-          -178,
-          -60,
-          -60
-        ],
-        "upper_deg": [
-          178,
-          120,
-          178,
-          145,
-          178,
-          60,
-          60
-        ]
-      },
-      "right": {
-        "lower_deg": [
-          -178,
-          -120,
-          -178,
-          -60,
-          -178,
-          -60,
-          -60
-        ],
-        "upper_deg": [
-          178,
-          120,
-          178,
-          145,
-          178,
-          60,
-          60
-        ]
-      }
-    },
-    "ik_branch": null
+    "ik_branch": null,
+    "mechanics": "workbench"
   },
   "workbench": "ar5_08_g20_bench_bimanual"
 }

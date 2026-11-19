@@ -751,6 +751,106 @@
     "appearance": {
       "type": "string",
       "minLength": 1
+    },
+    "mechanics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "soft_limit_margin_deg",
+        "hand_mass_kg",
+        "controller_soft_limits",
+        "drive"
+      ],
+      "properties": {
+        "soft_limit_margin_deg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "hand_mass_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "controller_soft_limits": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "object",
+              "properties": {
+                "lower_deg": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 7,
+                  "maxItems": 7
+                },
+                "upper_deg": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 7,
+                  "maxItems": 7
+                }
+              },
+              "required": [
+                "lower_deg",
+                "upper_deg"
+              ],
+              "additionalProperties": false
+            },
+            "right": {
+              "type": "object",
+              "properties": {
+                "lower_deg": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 7,
+                  "maxItems": 7
+                },
+                "upper_deg": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 7,
+                  "maxItems": 7
+                }
+              },
+              "required": [
+                "lower_deg",
+                "upper_deg"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "left",
+            "right"
+          ],
+          "additionalProperties": false
+        },
+        "drive": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stiffness_nm_per_rad"
+          ],
+          "properties": {
+            "stiffness_nm_per_rad": {
+              "type": "array",
+              "minItems": 7,
+              "maxItems": 7,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -767,8 +867,9 @@
     "physics",
     "real_robot",
     "estop_script_key",
-    "appearance"
+    "appearance",
+    "mechanics"
   ],
   "additionalProperties": false,
-  "description": "Design §§4.2, 5.5. Structural validation only; checksums, geometry, side completeness and calibration derivation belong to WP2."
+  "description": "Design \u00a7\u00a74.2, 5.5. Structural validation only; checksums, geometry, side completeness and calibration derivation belong to WP2."
 }

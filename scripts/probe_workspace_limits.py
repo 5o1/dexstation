@@ -52,7 +52,7 @@ def main(argv=None):
     rng = np.random.default_rng(17)
     for index in range(args.max_candidates):
         for side, robot in limits.robots.items():
-            bounds = limits.parameters['joint']['controller_soft_limits'][side]
+            bounds = limits.command_limits[side]
             q = rng.uniform(np.radians(bounds['lower_deg']), np.radians(bounds['upper_deg']))
             parts, frames = robot.world(q, hands[side])
             candidate = dict(arms, **{side: q.tolist()})
