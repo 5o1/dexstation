@@ -25,10 +25,10 @@ A pane written once (for example the concept-art parts panel) therefore works in
   - A cell fills its rectangle; it never uses a fixed pixel height.
 - **Look.**
   - Theme variables only: colors `--text --muted --line --bg --ok --wait --err`, fonts `--font-ui --font-number`.
-  - One icon set (inline SVG); icon buttons carry no `title` tooltips.
+  - One icon set (inline SVG); icon buttons carry control-name-only `data-tooltip` tips above the panes, with no `title` attributes.
   - Buttons use the shared button style.
 - **Text.**
-  - Show states, values and errors only. No explanatory text, no hover text, no caveats.
+  - Show states, values and errors only. No explanatory text, no reason text on hover, no caveats. Control-name tooltips are allowed.
   - Cell titles are short nouns. Numbers use `--font-number` with units.
 - **Operator attention.**
   - Prompts are large and on the same screen, with audio.
@@ -100,19 +100,22 @@ Shared status fields every mode fills:
 - Core and task panes support `modes`; `visible_when` supports mode and capability
   keys. `api.status()` exposes the shared mode fields and `api.action` dispatches
   through the active mode. Table top and shipped auxiliary cameras are scoped to
-  Simulation. Native and custom hover text are removed.
+  Simulation. Native `title` attributes and explanatory hover text are removed;
+  header control-name tooltips remain above the panes.
 - The real mode is an interface stub. It records lifecycle/part calls and owns
   a simulation twin through the existing Simulation session adapter. It neither
   connects hardware nor starts writer processes. Its main camera remains
   unavailable until a backend supplies a real stream.
 - The twin module and station-only `scripts/render_twin_still.py` are implemented.
   The generator uses camera_3 and the composed initial pose, with no stepping.
-  Twin pane registration and still-file serving await the owner's decision on
-  the cell weight and still path; the component is tested in isolation meanwhile.
+  Per reviewer ruling RW-M fix 1, the Real robot twin pane is registered at
+  weight 80 and gated by `sim_twin`. The real mode advertises
+  `/concept/twin-camera_3.png` and file availability; the shell serves the module
+  and still. Until the reviewer renders the file, the cell shows "No still".
   No station rendering or visual acceptance has been performed in WSL.
 
 ## 7. Tests
 
 - Each core pane renders under a fake status for every registered mode.
 - Pane modules do not import mode, backend or device code.
-- The existing text-rule tests (cell titles, no hover text) cover every mode's cells.
+- The existing text-rule tests (cell titles, no titles or explanatory hover text) cover every mode's cells.

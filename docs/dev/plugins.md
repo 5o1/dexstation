@@ -283,7 +283,9 @@ outputs, outside the calibrated collection-camera list. Task declarations are
 stored with the task profile as recording provenance; observation/camera/action
 formats are unchanged.
 
-`plugins.CORE_PANES` owns Table top (60), Arm takeover (90), and Status (100).
+`plugins.CORE_PANES` owns Table top (60), Simulation twin (80), Arm takeover (90),
+and Status (100). The twin declares `modes: ["real_robot"]` and
+`visible_when: {"sim_twin": true}`; its module is served at `/twin-panel.mjs`.
 Task weights belong in `task.json`: the gamepad task owns its four videos
 (10/20/30/40), Gamepad signals (50), and Autopilot (85). Order is ascending
 weight, then ID; missing weights sort last, by ID. Private `web.pane_weights`

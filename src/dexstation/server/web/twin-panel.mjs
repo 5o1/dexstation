@@ -13,8 +13,9 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
  const video = videoFactory(canvas,{onStatus(value){if (value) {label.textContent=value;}}});
  function update() {
   const twin = latest.mode_status?.twin || {}, capable = latest.capabilities?.sim_twin === true;
-  if (still !== twin.still) {
-   still = twin.still;imageFailed = false;
+  const availableStill = twin.still_available === false ? null : twin.still;
+  if (still !== availableStill) {
+   still = availableStill;imageFailed = false;
    if (still) image.src = still;else image.removeAttribute('src');
   }
   const live = capable && twin.on && twin.session_state === 'running';

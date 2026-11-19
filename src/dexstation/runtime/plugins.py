@@ -209,6 +209,8 @@ def activate_task_type(name, category):
 # Core pane defaults live here; task-owned panes live exclusively in task.json.
 CORE_PANES = (
     dict(id='table', title='Table top', weight=60, camera='table', modes=['simulation']),
+    dict(id='sim_twin', title='Simulation twin', weight=80, module='/twin-panel.mjs',
+         modes=['real_robot'], visible_when={'sim_twin': True}),
     dict(id='arm_takeover', title='Arm takeover', weight=90, modes=None),
     dict(id='status', title='Status', weight=100, modes=None),
 )

@@ -61,7 +61,9 @@ test('twin cell shows no still, file still, starting, live, off and action error
   {videoFactory:()=>({connect:id=>streams.push(['connect',id]),stop:()=>streams.push(['stop'])})});
  const [image,canvas,label,button]=host.children;
  assert.equal(host.dataset.state,'no-still');assert.equal(label.textContent,'No still');assert.equal(image.src,undefined);assert(canvas.hidden);
- state.mode_status.twin.still='/test.png';notify();assert.equal(host.dataset.state,'still');assert.equal(image.src,'/test.png');assert.equal(image.hidden,false);
+ state.mode_status.twin.still='/test.png';state.mode_status.twin.still_available=false;notify();
+ assert.equal(host.dataset.state,'no-still');assert.equal(image.src,undefined);
+ state.mode_status.twin.still_available=true;notify();assert.equal(host.dataset.state,'still');assert.equal(image.src,'/test.png');assert.equal(image.hidden,false);
  image.onerror();assert.equal(host.dataset.state,'no-still');
  const pending=button.onclick();assert.equal(host.dataset.state,'starting');await pending;assert.deepEqual(calls,[['twin.set',{on:true}]]);
  state.mode_status.twin={on:true,session_state:'starting'};notify();assert.equal(host.dataset.state,'starting');assert(image.hidden&&canvas.hidden);
@@ -75,19 +77,21 @@ test('twin cell shows no still, file still, starting, live, off and action error
  await failureHost.children[3].onclick();assert.equal(failureHost.dataset.state,'error');assert.equal(failureHost.children[2].textContent,'start rejected');
 });
 
-test('page and served modules never create title attributes or hover text',()=>{
+test('page and served modules ban titles and allow only control-name tooltips',()=>{
  function files(url){return readdirSync(url,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(new URL(entry.name+'/',url)):[new URL(entry.name,url)]);}
  const targets=['../src/dexstation/server/web/','../src/dexstation/render/web/','../src/dexstation/task_plugins/'].flatMap(path=>files(new URL(path,import.meta.url)));
  for(const file of targets.filter(x=>/\.(?:html|mjs|js|css)$/.test(x.pathname))){
   const source=readFileSync(file,'utf8');
   const markup=source.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g,'');
   assert.doesNotMatch(markup,/<[A-Za-z][^<>]*\stitle\s*=/,file.pathname);
-  assert.doesNotMatch(source,/\.title\s*=|setAttribute\(\s*['"]title['"]|data-tooltip/,file.pathname);
+  assert.doesNotMatch(source,/\.title\s*=|setAttribute\(\s*['"]title['"]/,file.pathname);
+  if (!/server\/web\/(index\.html|auxiliary-panel\.mjs|overlay\/collection\.css)$/.test(file.pathname)) assert.doesNotMatch(source,/data-tooltip|\.dataset\.tooltip/,file.pathname);
  }
 });
 
 test('every core pane renders under fake status in both modes and respects mode/capability visibility',async()=>{
  const panes=JSON.parse(readFileSync(new URL('./fixtures/core_panes.json',import.meta.url)));
+ const twin=panes.find(p=>p.id==='sim_twin');assert.equal(twin.weight,80);assert.deepEqual(twin.modes,['real_robot']);assert.deepEqual(twin.visible_when,{sim_twin:true});
  globalThis.document=doc;globalThis.localStorage={getItem(){return null;}};globalThis.ResizeObserver=class{observe(){}};
  for(const mode of ['simulation','real_robot']){
   const container=root(),workspace=root(),main=root(),host=root(),toolbar=root();main.className='view';container.append(workspace);workspace.append(main,host);
@@ -100,7 +104,9 @@ test('every core pane renders under fake status in both modes and respects mode/
   const cells=taskCells(root(),{grid,config:{panes},request:async()=>({cells:[],panes}),importModule:async name=>{
    assert.equal(name,'/twin-panel.mjs');return {mount:(root,api)=>twinPanel(root,api)};
   }});await cells.update(state);
-  for(const pane of panes){const element=grid.host(pane.id);assert(element);assert.equal(element.hidden,!paneVisible(pane,state));if(pane.module)assert(element.shadowRoot);}
+  for(const pane of panes){const element=grid.host(pane.id);assert(element);assert.equal(element.hidden,!paneVisible(pane,state));if(pane.module){assert(element.shadowRoot);assert.doesNotMatch(element.shadowRoot.textContent,/Cell error/);}
+   if(pane.id==='sim_twin'){assert.equal(element.hidden,mode!=='real_robot');assert.match(element.shadowRoot.textContent,/No still/);}}
+  assert.equal(paneVisible(twin,{...state,capabilities:{}}),false);
   assert.equal(paneVisible({visible_when:{'parts.sync':true}},state),mode==='real_robot');
   assert.equal(paneVisible({visible_when:{'capabilities.parts.sync':true}},state),mode==='real_robot');
   assert.equal(paneVisible({modes:['simulation']},state),mode==='simulation');

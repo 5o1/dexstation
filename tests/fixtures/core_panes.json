@@ -9,6 +9,14 @@
     ]
   },
   {
+    "id": "sim_twin",
+    "title": "Simulation twin",
+    "weight": 80,
+    "module": "/twin-panel.mjs",
+    "modes": ["real_robot"],
+    "visible_when": {"sim_twin": true}
+  },
+  {
     "id": "arm_takeover",
     "title": "Arm takeover",
     "weight": 90,

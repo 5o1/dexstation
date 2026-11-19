@@ -131,6 +131,11 @@ def test_http_mode_contract_switch_errors_and_actions(tmp_path):
             assert config['mode'] == config['state']['mode'] == 'simulation'
             assert [mode['id'] for mode in config['modes']] == ['simulation', 'other']
             assert config['capabilities']['parts.sync'] is False
+            response = await client.get('/api/v1/tasks/empty/cells')
+            pane = next(p for p in (await response.json())['panes'] if p['id'] == 'sim_twin')
+            assert pane['module'] == '/twin-panel.mjs' and pane['weight'] == 80
+            response = await client.get(pane['module'])
+            assert response.status == 200 and 'export function mount' in await response.text()
             response = await client.post('/api/v1/mode/switch', json={'mode': 'other'})
             assert response.status == 403 and calls == []
             response = await client.post('/api/v1/mode/switch', json={'mode': 'other'}, headers=headers)

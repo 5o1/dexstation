@@ -93,6 +93,10 @@
   ],
   [
     "GET",
+    "/twin-panel.mjs"
+  ],
+  [
+    "GET",
     "/video"
   ],
   [
@@ -190,6 +194,10 @@
   [
     "HEAD",
     "/teleop-table.mjs"
+  ],
+  [
+    "HEAD",
+    "/twin-panel.mjs"
   ],
   [
     "HEAD",

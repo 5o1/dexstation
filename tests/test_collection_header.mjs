@@ -40,17 +40,19 @@ test('session settings stay inline and all action IDs and service hooks remain',
  assert(!ancestors(byId('auxiliaryStatus')).includes(byId('viewToolbar')));
 });
 
-test('every icon action has a name, SVG and keyboard semantics',()=>{
+test('every icon action has a name tooltip, SVG and keyboard semantics',()=>{
  const icons=nodes.filter(n=>n.attrs.class?.split(' ').includes('icon-button'));
  assert.equal(icons.length,13);
  for(const icon of icons){
   const name=icon.attrs['aria-label'];assert(name?.trim());
-  assert.equal(icon.attrs.title,undefined,'no native title: it would show a second, delayed tooltip');assert.equal(icon.attrs['data-tooltip'],undefined);
+  assert.equal(icon.attrs.title,undefined,'no native title: it would show a second, delayed tooltip');assert.equal(icon.attrs['data-tooltip'],name);
   assert(['button','summary'].includes(icon.tag));assert.notEqual(icon.attrs.tabindex,'-1');
   assert(nodes.some(n=>n.tag==='svg'&&n.parent===icon&&n.attrs['aria-hidden']==='true'));
  }
  const css=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
- assert(!css.includes('attr(data-tooltip)'));
+ assert(css.includes('.icon-button:hover::after,.icon-button:focus-visible::after{visibility:visible}'));
+ assert.match(css,/#controls\{[^}]*z-index:30/);
+ assert.match(css,/\.icon-button::after\{[^}]*z-index:40/);
  assert(css.includes('.icon-button[aria-pressed=true]'));
 });
 
