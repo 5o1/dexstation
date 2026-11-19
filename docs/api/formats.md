@@ -15,6 +15,7 @@ means the identifier exists in code/assets but has no separate schema file in
 | Constant | Current value | Schema / current use |
 | --- | --- | --- |
 | `EPISODE_FORMAT` | `dexhand-episode-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Episode index; layer entries also carry recording format IDs. |
+| `REAL_RECORDING_FORMAT` | `dexstation-real-v1` | Real measurements, commands, errors, and camera PNGs; see RW-R below. |
 | `WORKBENCH_FORMAT` | `dexhand-workbench-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Workbench layer format, referenced by the episode layer descriptor. |
 | `TASK_SCHEMA` | `dexhand-task-v1` | [task.schema.json](../../src/dexstation/contracts/schemas/task.schema.json): Task profile. |
 | `WORKBENCH_SCHEMA` | `dexhand-workbench-v1` | [workbench.schema.json](../../src/dexstation/contracts/schemas/workbench.schema.json): Workbench profile. |
@@ -62,3 +63,32 @@ a public compatibility commitment remains an owner question. Neither this
 inventory nor that reference changes HTTP headers, routes, payloads, or behavior.
 See [Python exports](python.md) for the extension import surface and
 [Add a task](../dev/add-a-task.md) for static validation boundaries.
+
+## Real robot episodes (RW-R)
+
+`REAL_RECORDING_FORMAT = dexstation-real-v1` is a separate real-observation format.
+It does not relax the finite measurements required by simulation recordings.
+`episode.json` and `workbench/meta.json` identify the format, input source, backend,
+rollout stage, row count, session identity, start/end times, and receiver boundaries.
+`inputs.jsonl` retains received commands; `events.jsonl` retains control events.
+
+`workbench/steps.jsonl` contains one JSON object per collection sample:
+
+| Field | Meaning |
+| --- | --- |
+| `step`, `sim_time_s`, `wall_time_ns` | Sequential sample, elapsed session seconds, Unix nanoseconds. The elapsed clock does not imply simulated measurements. |
+| **`command`** | Last accepted command per part, or `null` before any command. Arms: seven radians. Hands: twenty G20 motor values (0–255), before protocol integer truncation. |
+| **`measured`** | Measured seven-radian arm vector or twenty-slot hand state per part. Missing sides, stale arm state, and all shadow measurements are `null`; individual unknown hand slots are `null`. |
+| **`command_minus_measured`** | Elementwise command minus measurement in the same units, or `null` wherever either side is unknown. |
+| **`input_sequences`** | Source delivery sequence identifiers. |
+| **`cameras`** | Camera name → relative PNG path plus the camera service's same-frame metadata, including source image stamp and calibration. Several cameras are supported. |
+
+Images are stored in `images/<camera>/<step>.png`. The station camera service
+supplies original PNGs and paired metadata; no rendering supplies these images.
+Shadow recording without a started camera has an empty camera map. Camera errors
+interrupt a recording instead of substituting an image. The real mode starts the
+configured default camera (camera_3); the replay-only S0 command starts no camera.
+Readback checks row order, nullable errors, camera-file existence, and independent
+input counts. The saved `integrity.json` records this check. Physics replay,
+physics recovery, and LeRobot export do not consume this real-observation format.
+The private station documentation specifies the separate bounded S0 command log.

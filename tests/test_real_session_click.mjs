@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
+const code=source.slice(source.indexOf('async function api('),source.indexOf('function message('));
+const calls=[],state={session_state:'stopped'},options={source:'replay',replay:'/fixture/recorded.npz',task:'empty'};
+const fetch=async(path,request)=>{calls.push([path,JSON.parse(request.body)]);return {ok:true,json:async()=>({state:{session_state:'running'}})}};
+const api=Function('fetch','CLIENT_HEADER','lastState','selectedSessionOptions','show',`${code};return api;`)(fetch,'X-Dexstation-Client',state,async()=>options,next=>Object.assign(state,next));
+await api('/api/v1/action',{action:'part.set',params:{part:'left_arm',on:true}});
+assert.deepEqual(calls.map(c=>c[0]),['/api/v1/session/start','/api/v1/action']);
+assert.deepEqual(calls[0][1],options);
+await api('/api/v1/action',{action:'twin.set',params:{on:true}});
+assert.equal(calls.length,3);
+console.log('part click uses selected replay input and one session');

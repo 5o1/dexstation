@@ -21,3 +21,16 @@ The rendering twin consumes physics snapshots through the existing shared-memory
 Recordings retain the layered episode, workbench, task, raw glove, and signal format identifiers. Integrity checks validate the recorded common prefix; recovery first retains the original episode. Export never invents missing master targets or raw motor inputs.
 
 Packaged examples include reference configuration and file-level provenance. Vendor payloads remain external and are acquired by the user from pinned manifests. Paths resolve through the configured workspace or packaged resources. Calibration values are reference values; release assembly does not claim physical calibration or measured rendering acceptance.
+
+
+## Real backend extension boundary
+
+`BackendEntry.profile_backend` lets an extension reuse an existing geometry
+profile while retaining its own backend identity. The private `real` entry uses
+`sapien` geometry; it owns no public device implementation. The controller forwards
+`backend-action`, merges backend status, binds the existing release/freshness gate,
+and allows backend-owned session/view factories. Default factories remain the
+existing simulation implementations. `recording.real` is in the recording layer;
+its only project dependencies are contracts and the existing recording modules.
+The import-layer inventory explicitly lists it. No public module imports a
+private station package.

@@ -80,7 +80,7 @@ assert.equal(raceRoot.children.length,0);assert.equal(raceRoot.hidden,true);
 
 // Execute the actual session submit handler, including authenticated request path.
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
-const handler=html.slice(html.indexOf("$('sessionForm').onsubmit="),html.indexOf("$('endSession').onclick="));
+const handler=html.slice(html.indexOf('async function selectedSessionOptions()'),html.indexOf("$('endSession').onclick="));
 const elements=Object.fromEntries(['sessionForm','task','backend','source','motionProfile','retarget','replay','autopilotTasks'].map(id=>[id,{value:{task:'tabletop_cube_grasp',backend:'sapien',source:'udp',motionProfile:'station'}[id]||''}]));
 let start;
 vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),gloveAudio:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:{sessionOptions:async()=>({})}});

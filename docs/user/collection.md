@@ -78,3 +78,24 @@ Site/default fallback follows environment selection. Resolved site, workspace, a
 Layered episodes contain `episode.json`, `workbench/`, and task-owned layers. Use `python scripts/check_collection.py integrity EPISODE --output RESULT.json` to check integrity. Stop recording normally before stopping a session. `dexstation-recover EPISODE` copies the original to `EPISODE.before-recover` and trims an interrupted recording to its valid common prefix; it does not certify completeness.
 
 LeRobot export uses the existing numeric v3 interface. The 54-dimensional action requires known master-arm targets and raw motor messages for both hands. Unknown values are never fabricated. Per-frame diagnostics are off by default. Snapshots preserve the completed physics state rather than capturing a browser composite. See the [API](../api/http.md) and [plugin guide](../dev/plugins.md).
+
+
+## Real robot mode (S0 shadow)
+
+A station extension can register **Real robot** beside **Simulation**. Choose the
+input in the same header, then start the session or click a part to enable it.
+Clicking a part is the request to start following; disabling it stops that path.
+Switching back to Simulation waits for the real session to stop.
+
+The default rollout stage is **shadow**: arm commands go to a shadow writer;
+hand commands are encoded and logged without opening a CAN socket. Unknown
+measurements stay `null`. The session's `would_send.jsonl` holds up to 16 MiB,
+including a final truncation marker. No initial, parking, or default command is
+sent. S1 and later require separate owner authorization and station configuration.
+
+Click the Simulation twin cell to send the same accepted input to SAPIEN as well.
+The main view remains the real camera_3; the twin displays SAPIEN camera_3. Record
+uses camera PNGs, measured joints/hand state, and command minus measured. See the
+[real recording format](../api/formats.md#real-robot-episodes-rw-r). The station
+extension documents writer paths and the replay-only S0 command. Native drivers,
+camera operation, rendering, and physical behavior require station verification.

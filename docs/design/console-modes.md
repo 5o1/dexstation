@@ -88,7 +88,7 @@ Shared status fields every mode fills:
 | Table top, auxiliary simulation cameras | Yes | No (real mode shows only real cameras and the twin) |
 | Task panes | As declared by the task (`modes`) | As declared by the task (`modes`) |
 
-## 6. Implementation status (RW-M)
+## 6. Implementation status (RW-M and RW-B)
 
 - `server/modes.py` wraps the existing Simulation session manager and provides
   explicit registration, shared status and serialized action/switch dispatch.
@@ -107,10 +107,20 @@ Shared status fields every mode fills:
   plugin-registered session controls, read-only while active; browser choices
   return afterward. Plugin registration declares option keys, while cell
   rendering and plugin progress remain independent of the binding.
-- The real mode is an interface stub. It records lifecycle/part calls and owns
-  a simulation twin through the existing Simulation session adapter. It neither
-  connects hardware nor starts writer processes. Its main camera remains
-  unavailable until a backend supplies a real stream.
+- The private real mode starts the existing SessionManager with backend `real`
+  and the selected input. A part click starts that same session when needed.
+  `backend.apply()` receives the shared chain's checked outputs; a composite
+  destination also sends that batch to SAPIEN when the twin is enabled. It does
+  not start another input session. The deferred existing renderer supplies
+  camera_3 to the twin cell; the real camera service supplies the main view.
+- Shadow is the default. Its arm process uses `--mode shadow`, and hands use
+  encoding only, with no hand-writer construction or CAN sockets. All shadow
+  measurements are null. Active code requires explicit station configuration
+  and separate rollout authorization. Part actions, status, custom recording,
+  and deferred view ownership use small backend hooks in the controller.
+- Real episodes use `dexstation-real-v1`, documented in
+  [formats](../api/formats.md#real-robot-episodes-rw-r). Mode stop waits for the
+  session to release its writer and twin children, then stops its camera service.
 - The twin module and station-only `scripts/render_twin_still.py` are implemented.
   The generator uses camera_3 and the composed initial pose, with no stepping.
   Per reviewer ruling RW-M fix 1, the Real robot twin pane is registered at

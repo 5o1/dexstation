@@ -422,7 +422,7 @@ class SessionManager:
         raise RuntimeError('Command acknowledgement timed out. Check status before retrying.')
 
     def control(self, event):
-        if event.get('action') not in ('start','stop','note','view','glove-overlay','retarget','signal-source','task-action'):
+        if event.get('action') not in ('start','stop','note','view','glove-overlay','retarget','signal-source','task-action','backend-action'):
             raise ValueError('expected start/stop/note/view/glove-overlay/retarget/signal-source')
         if not self.worker or not self.worker.is_alive():
             raise ValueError('start a simulation session first')
@@ -486,6 +486,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         auxiliary_root/"glove_raw")
     manager.glove_recorder = glove_recorder
     mode_registry = ModeRegistry(SimulationMode(manager, (c.name for c in scene.cameras)))
+    mode_registry.camera = camera
     if services.register_modes:
         services.register_modes(mode_registry)
     cookie=secrets.token_urlsafe(32)
