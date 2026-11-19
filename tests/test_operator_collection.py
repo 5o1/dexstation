@@ -51,6 +51,10 @@ def test_render_state_transports_free_bodies_and_articulations_without_gamepad()
     apply_render_state(backend, state)
     assert ('cube', state['object_poses']['cube']) in calls
     assert [.4] in calls and calls[-1] == 'render'
+    calls.clear()
+    apply_render_state(backend, state, update_render=False)
+    assert ('cube', state['object_poses']['cube']) in calls
+    assert [.4] in calls and 'render' not in calls
 
 
 

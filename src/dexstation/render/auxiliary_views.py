@@ -166,20 +166,51 @@ def background_entity_ids(backend):
         or f.name.endswith('table_apron')))
 
 
-def auxiliary_rgb(camera, cfg=None, background_ids=()):
+def auxiliary_rgb(camera, cfg=None, background_ids=(), *, background=None):
     """Composite auxiliary background surfaces; never mutate the render scene.
 
     SAPIEN Segmentation channel 1 is entity ID; zero denotes no surface.
     Working fixtures, robots, task objects and overlays retain their rendered pixels.
     This function is used only for auxiliary output, never camera_3/recording.
     """
+    import cv2
     import numpy as np
     from dexstation.cameras.image import color_to_rgb8
     rgb = color_to_rgb8(camera.get_picture('Color'))
     empty = np.isin(np.asarray(camera.get_picture('Segmentation'))[..., 1], (0, *background_ids))
-    color = auxiliary_options(cfg)['background_color']
-    rgb[empty] = [int(color[i:i+2], 16) for i in (1, 3, 5)]
+    if background is None:
+        color = auxiliary_options(cfg)['background_color']
+        background = np.empty_like(rgb)
+        background[:] = [int(color[i:i+2], 16) for i in (1, 3, 5)]
+    # Boolean RGB assignment walks each selected pixel in NumPy. copyTo uses
+    # the same entity mask with a contiguous byte mask and RGB source.
+    cv2.copyTo(background, empty.view(np.uint8), rgb)
     return rgb
+
+
+def auxiliary_shader(directory, background_ids, color):
+    """Apply the same entity mask in the raster compositor before RGB8 output.
+
+    Copy the installed SAPIEN default shaders, retaining their license notices
+    and every lighting/overlay operation. Only the final auxiliary Color output
+    changes; snapshot and main cameras continue to use the default shaders.
+    """
+    from pathlib import Path
+    import shutil
+    import sapien
+    directory = Path(directory)
+    source = Path(sapien.__file__).resolve().parent/'vulkan_shader'/'default'
+    shutil.copytree(source, directory/'default', dirs_exist_ok=True)
+    # Default shader includes refer to ../common as well as local files.
+    shutil.copytree(source.parent/'common', directory/'common', dirs_exist_ok=True)
+    shader = directory/'default'/'composite0.frag'
+    text = shader.read_text()
+    condition = ' || '.join(f'seg.y == {int(value)}u' for value in (0, *background_ids))
+    rgb = ', '.join(str(int(color[i:i+2], 16)) + '.0' for i in (1, 3, 5))
+    end = text.rindex('}')
+    shader.write_text(text[:end] + f'\n  if ({condition}) {{\n'
+        f'    outColor = vec4(vec3({rgb}) / 255.0, 1.0);\n  }}\n' + text[end:])
+    return directory/'default'
 
 
 class AuxiliaryFraming:
@@ -236,11 +267,17 @@ def atlas_tiles(cfg=None, backend=None):
 class AuxiliaryCameras:
     """Lazy camera creation; disabled cameras never take a picture."""
     def __init__(self, backend, cfg=None):
+        import numpy as np
         self.backend = backend
         self.cfg = cfg or {}
         self.options = auxiliary_options(self.cfg)
         self.framing = AuxiliaryFraming(backend, cfg)
         self.background_ids = background_entity_ids(backend)
+        self.background = np.empty((self.options['height']//3, self.options['width']//2, 3), dtype=np.uint8)
+        color = self.options['background_color']
+        self.background[:] = [int(color[i:i+2], 16) for i in (1, 3, 5)]
+        self.gpu_background = self.cfg.get('collection') and self.cfg.get('candidate') == 'raster'
+        self.shader_dir = None
         self.cameras = {}
 
     def capture(self, names):
@@ -252,8 +289,20 @@ class AuxiliaryCameras:
         for name in selected:
             tile = tiles[name]
             if name not in self.cameras:
-                camera = self.backend.scene.add_camera('aux_' + name, tile['width'], tile['height'],
-                                                       FOVY, NEAR, 20.)
+                if self.gpu_background:
+                    import sapien
+                    if self.shader_dir is None:
+                        self.shader_dir = auxiliary_shader(self.backend._work_dir/'auxiliary-shader',
+                            self.background_ids, self.options['background_color'])
+                    # The auxiliary worker also serves snapshots. Restore the
+                    # default immediately so their native cameras stay unchanged.
+                    sapien.render.set_camera_shader_dir(str(self.shader_dir))
+                try:
+                    camera = self.backend.scene.add_camera('aux_' + name, tile['width'], tile['height'],
+                                                           FOVY, NEAR, 20.)
+                finally:
+                    if self.gpu_background:
+                        sapien.render.set_camera_shader_dir('default')
                 self.cameras[name] = camera
             camera = self.cameras[name]
             camera.entity.set_pose(look_at(*self.framing.vectors(name, tile['width'], tile['height'])))
@@ -261,8 +310,16 @@ class AuxiliaryCameras:
             # Publish all camera creations/poses once before taking pictures.
             self.backend.scene.update_render()
         for name in selected:
+            # Submit every exposure before the first synchronous readback so
+            # the GPU can render the other views while the CPU downloads one.
+            self.cameras[name].take_picture()
+        for name in selected:
             camera = self.cameras[name]
-            camera.take_picture()
             tile = tiles[name]
-            atlas[tile['y']:tile['y'] + tile['height'], tile['x']:tile['x'] + tile['width']] = auxiliary_rgb(camera, self.cfg, self.background_ids)
+            if self.gpu_background:
+                from dexstation.cameras.image import color_to_rgb8
+                rgb = color_to_rgb8(camera.get_picture('Color'))
+            else:
+                rgb = auxiliary_rgb(camera, self.cfg, self.background_ids, background=self.background)
+            atlas[tile['y']:tile['y'] + tile['height'], tile['x']:tile['x'] + tile['width']] = rgb
         return atlas
