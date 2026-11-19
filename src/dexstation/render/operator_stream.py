@@ -27,7 +27,10 @@ class OperatorStream:
         self.recent = deque(maxlen=600)
         self.latest = {}
         self.encoder = None
-        self.encoder_ready = asyncio.Event()
+        self.reader = None
+        self.encoder_subscription = None
+        self.requested_views = []
+        self.subscription_revision = 0
         self.encoder_log = CappedProcessLog(run/('aux-encoder.log' if auxiliary else 'encoder.log'))
         self.timing = diagnostic_file(run, 'aux_stream_timing.jsonl' if auxiliary else 'stream_timing.jsonl', cfg)
         self.recording = diagnostic_file(run, 'auxiliary.h264' if auxiliary else 'operator.h264', cfg)
@@ -39,11 +42,17 @@ class OperatorStream:
         from dexstation.render.auxiliary_views import selected_views
         names = selected_views(list({v for p in self.peers.values() for v in p['views']}),
             (getattr(self, 'cfg', None) or {}).get('auxiliary_views', ('table',)))
+        if names != getattr(self, 'requested_views', []):
+            self.subscription_revision = getattr(self, 'subscription_revision', 0) + 1
+        self.requested_views = names
         self.demand.write(json.dumps(names).encode())
 
     def encoder_args(self):
         size = self.cfg.get('auxiliary' if self.auxiliary else 'collection_main', {})
-        bitrate = size.get('bitrate', '16M' if self.width*self.height > 1920*1080 else '8M' if self.auxiliary else '12M' if self.width>=1920 else '6M')
+        # Packing removes unused pixels without changing the configured quality.
+        from dexstation.render.auxiliary_views import auxiliary_options
+        capacity = auxiliary_options(self.cfg) if self.auxiliary else dict(width=self.width, height=self.height)
+        bitrate = size.get('bitrate', '16M' if capacity['width']*capacity['height'] > 1920*1080 else '8M' if self.auxiliary else '12M' if self.width>=1920 else '6M')
         level = '5.1' if self.width*self.height > 1920*1080 else '4.2'
         return ['ffmpeg','-hide_banner','-loglevel','warning','-threads','2','-filter_threads','2',
             '-f','rawvideo','-pixel_format','rgb24','-video_size',f'{self.width}x{self.height}',
@@ -98,10 +107,25 @@ class OperatorStream:
             if data and data[0] != generation:
                 generation = data[0]
                 metadata, rgb = unpack(data[1])
+                if self.auxiliary and metadata['views'] != self.requested_views:
+                    # The mmap can still contain an atlas from the old demand.
+                    continue
+                subscription = self.subscription_revision if self.auxiliary else None
+                if self.encoder is not None and self.auxiliary and (
+                        self.encoder_subscription != subscription or
+                        (self.width, self.height) != (metadata['width'], metadata['height'])):
+                    await self._stop_encoder()
                 if self.encoder is None:
+                    if self.auxiliary:
+                        self.width, self.height = metadata['width'], metadata['height']
+                    self.codec = None
+                    self.encoder_subscription = subscription
                     self.encoder = await asyncio.create_subprocess_exec(*self.encoder_args(),
                         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self.encoder_log)
-                    self.encoder_ready.set()
+                    for peer in self.peers.values():
+                        peer['key'] = True
+                    self.reader = asyncio.create_task(self.encoded_reader())
+                    self.tasks.append(self.reader)
                 metadata['encoder_input_ns'] = time.monotonic_ns()
                 await self.fifo.put(metadata)
                 self.encoder.stdin.write(rgb)
@@ -113,11 +137,14 @@ class OperatorStream:
         from xbox_gamepad_physics.teleop.stream.gateway import client_operation
         from xbox_gamepad_physics.teleop.stream.h264 import AccessUnits, info
         from xbox_gamepad_physics.teleop.stream.ipc import packet
-        await self.encoder_ready.wait()
+        encoder = self.encoder
+        subscription = self.encoder_subscription
         parser = AccessUnits()
-        while data := await self.encoder.stdout.read(65536):
+        while data := await encoder.stdout.read(65536):
             for unit in parser.feed(data):
                 metadata = await self.fifo.get()
+                if self.auxiliary and subscription != self.subscription_revision:
+                    continue
                 key, new_codec = info(unit)
                 self.codec = new_codec or self.codec
                 end = time.monotonic_ns()
@@ -148,6 +175,26 @@ class OperatorStream:
                     (self.run/'first_frame').write_text(str(end / 1e9))
         raise RuntimeError(f'{self.name} encoder stopped; see {self.run / ("aux-encoder.log" if self.auxiliary else "encoder.log")}')
 
+    async def _stop_encoder(self):
+        if self.reader:
+            reader = self.reader
+            self.reader = None
+            self.tasks.remove(reader)
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+        if self.encoder:
+            self.encoder.stdin.close()
+            try:
+                # Discard the old encoder's buffered output at the boundary.
+                await asyncio.wait_for(self.encoder.communicate(), 3)
+            except asyncio.TimeoutError:
+                if self.encoder.returncode is None:
+                    self.encoder.kill()
+                await asyncio.wait_for(self.encoder.communicate(), 3)
+            self.encoder = None
+        while not self.fifo.empty():
+            self.fifo.get_nowait()
+
     def state(self):
         import numpy as np
         now = time.monotonic_ns()
@@ -159,7 +206,7 @@ class OperatorStream:
             warning=fps < (15 if self.auxiliary else 55) or p95 is None or p95>50))
 
     def start(self):
-        self.tasks = [asyncio.create_task(self.raw_writer()), asyncio.create_task(self.encoded_reader())]
+        self.tasks = [asyncio.create_task(self.raw_writer())]
 
     async def close(self):
         # Browser clients reconnect automatically; reject new peers before
@@ -170,15 +217,7 @@ class OperatorStream:
         await asyncio.gather(*self.tasks, return_exceptions=True)
         for ws in list(self.peers):
             await ws.close()
-        if self.encoder:
-            self.encoder.stdin.close()
-            try:
-                # The reader task is already cancelled. Drain buffered output
-                # so the encoder can exit rather than stall until forced kill.
-                await asyncio.wait_for(self.encoder.communicate(),3)
-            except asyncio.TimeoutError:
-                if self.encoder.returncode is None:self.encoder.kill()
-                await asyncio.wait_for(self.encoder.communicate(),3)
+        await self._stop_encoder()
         if self.demand:
             self.demand.write(b'[]')
             self.demand.close()

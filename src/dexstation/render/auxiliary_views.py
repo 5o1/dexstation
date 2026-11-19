@@ -11,6 +11,7 @@ AUXILIARY_FPS = 20
 # Only the core camera is fixed here. Task camera IDs/slots come from data.
 AUXILIARY_VIEWS = ('table',)
 ATLAS_WIDTH, ATLAS_HEIGHT = TILE_WIDTH * 2, TILE_HEIGHT * 3
+# Full-atlas capacity; actual frame dimensions follow the subscribed views.
 FOVY = math.radians(50)
 NEAR = .001
 
@@ -64,7 +65,7 @@ def auxiliary_options(cfg=None):
         if type(values[key]) is not int:
             raise ValueError('auxiliary dimensions and fps must be integers')
     if values['width'] < ATLAS_WIDTH or values['height'] < ATLAS_HEIGHT or values['width'] % 64 or values['height'] * 32 != values['width'] * 27 or not 1 <= values['fps'] <= 60:
-        raise ValueError('auxiliary stream requires an even 32:27 atlas >=1920x1620, width divisible by 64, and 1..60 fps')
+        raise ValueError('auxiliary capacity requires an even 32:27 size >=1920x1620, width divisible by 64, and 1..60 fps')
     margin = values['framing_margin']
     if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not math.isfinite(margin) or margin <= 1:
         raise ValueError('auxiliary framing_margin must be finite and greater than 1')
@@ -253,15 +254,15 @@ def scaled_camera_definition(definition, width, height):
         fx=intr.fx*sx, fy=intr.fy*sy, cx=intr.cx*sx, cy=intr.cy*sy))
 
 
-def atlas_tiles(cfg=None, backend=None):
+def atlas_tiles(cfg=None, backend=None, names=None):
     options = auxiliary_options(cfg)
-    width, height = options['width'], options['height']
-    # Keep the 2x3 wire format and Table top's slot 5. Undeclared slots stay
-    # black; pane weights never move camera pixels within the atlas.
-    slots = [(c['id'], c['atlas_slot']) for c in camera_declarations(backend, cfg)] + [('table', 5)]
-    return {name: dict(x=(slot % 2)*width//2, y=(slot // 2)*height//3,
-                       width=width//2, height=height//3)
-            for name, slot in slots}
+    available = available_views(backend, cfg)
+    selected = selected_views(list(available) if names is None else names, available)
+    width, height = options['width']//2, options['height']//3
+    cols = min(len(selected), 2)
+    return {name: dict(x=(index % cols)*width, y=(index // cols)*height,
+                       width=width, height=height)
+            for index, name in enumerate(selected)}
 
 
 class AuxiliaryCameras:
@@ -283,9 +284,11 @@ class AuxiliaryCameras:
     def capture(self, names):
         import numpy as np
         from xbox_gamepad_physics.examples.scene import look_at
-        atlas = np.zeros((self.options['height'], self.options['width'], 3), dtype=np.uint8)
-        tiles = atlas_tiles(self.cfg, self.backend)
         selected = selected_views(names, available_views(self.backend, self.cfg))
+        tiles = atlas_tiles(self.cfg, self.backend, selected)
+        width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
+        height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
+        atlas = np.zeros((height, width, 3), dtype=np.uint8)
         for name in selected:
             tile = tiles[name]
             if name not in self.cameras:

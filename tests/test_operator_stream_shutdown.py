@@ -13,6 +13,7 @@ def test_close_drains_backpressured_encoder_stdout_without_hanging():
             stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE)
         stream=OperatorStream.__new__(OperatorStream)
         stream.tasks=[];stream.peers={};stream.encoder=encoder;stream.demand=None
+        stream.reader=None;stream.fifo=asyncio.Queue()
         closed=[]
         for key in ('frames','encoder_log','timing','recording'):
             setattr(stream,key,SimpleNamespace(close=lambda k=key:closed.append(k)))
@@ -39,6 +40,7 @@ def test_closing_stream_rejects_browser_reconnects():
     async def scenario():
         stream=OperatorStream.__new__(OperatorStream)
         stream.tasks=[];stream.peers={};stream.encoder=None;stream.demand=None
+        stream.reader=None;stream.fifo=asyncio.Queue()
         stream.closing=False;stream.auxiliary=False
         for key in ('frames','encoder_log','timing','recording'):
             setattr(stream,key,SimpleNamespace(close=lambda:None))

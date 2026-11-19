@@ -16,12 +16,12 @@ def test_gamepad_relative_views_follow_full_scene_pose():
         assert np.allclose(new[2],moved[:3,:3]@old[2])
 
 
-def test_fixed_tiles_do_not_overlap_and_fit_existing_mmap():
+def test_packed_tiles_do_not_overlap_and_fit_existing_mmap():
     cfg={'runtime_scene':{'task':gamepad_camera_task()}}
     tiles=atlas_tiles(cfg);coverage=np.zeros((ATLAS_HEIGHT,ATLAS_WIDTH),np.uint8)
     for t in tiles.values():coverage[t['y']:t['y']+t['height'],t['x']:t['x']+t['width']]+=1
     assert len(tiles)==5 and coverage.max()==1
-    assert not coverage[1080:1620,:960].any()  # Removed camera's slot remains black.
+    assert not coverage[1080:1620,960:].any()  # Only the last row's spare cell is empty.
     assert np.count_nonzero(coverage)==ATLAS_WIDTH*ATLAS_HEIGHT*5//6
     assert frame_capacity(ATLAS_WIDTH,ATLAS_HEIGHT)==ATLAS_WIDTH*ATLAS_HEIGHT*3+65536
     for width,height in ((1920,1620),(2560,2160)):
