@@ -57,3 +57,14 @@ def test_closing_stream_rejects_browser_reconnects():
                 assert not stream.peers
         finally:await server.close()
     asyncio.run(scenario())
+
+
+def test_view_child_environment_preserves_explicit_paths(tmp_path, monkeypatch):
+    from dexstation.render.operator_view import child_environment
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('PYTHONPATH', 'parent-only')
+    supplied = {'PYTHONPATH': 'public-src:private-src', 'PATH': '/usr/bin'}
+    env = child_environment(supplied)
+    assert env['PYTHONPATH'].split(':') == [str(tmp_path/'public-src'), str(tmp_path/'private-src')]
+    assert supplied['PYTHONPATH'] == 'public-src:private-src'
+    assert child_environment()['PYTHONPATH'] == str(tmp_path/'parent-only')
