@@ -1,0 +1,329 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dexstation:benchmark:score-report:draft-b0",
+  "title": "Gamepad score report — draft for owner review; not frozen",
+  "description": "Structural draft. Register all three sibling schemas by their URN IDs. Section 9 of gamepad-benchmark.md defines mandatory semantic content, counts, traceability, complete schedule coverage and units. Schema validity cannot establish scoring correctness or physical validity. This evaluator report must not be exposed to a controller during hidden evaluation.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "status", "run_id", "versions", "protocol", "numerical_validity", "evidence_status", "clock_status", "coverage", "event_counts", "onset_counts", "offset_counts", "expected_events", "actual_events", "matches", "step_results", "group_results", "task_results", "summary", "strata", "physical_diagnostics", "sim_to_real", "timing", "legacy", "artifacts", "attempts"],
+  "properties": {
+    "schema_version": {"const": "gamepad-score-report-draft-b0"},
+    "status": {"const": "draft for owner review; not frozen"},
+    "run_id": {"type": "string", "minLength": 1},
+    "versions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["specification", "scorer", "interpretation", "scoring_profile", "task_file", "generator_split", "physics", "assets", "mechanics", "signal_adapter", "observation", "cue_clock", "controller"],
+      "properties": {
+        "specification": {"$ref": "#/$defs/version"},
+        "scorer": {"$ref": "#/$defs/version"},
+        "interpretation": {"$ref": "#/$defs/version"},
+        "scoring_profile": {"$ref": "#/$defs/version"},
+        "task_file": {"$ref": "#/$defs/version"},
+        "generator_split": {"$ref": "#/$defs/version"},
+        "physics": {"$ref": "#/$defs/version"},
+        "assets": {"$ref": "#/$defs/version"},
+        "mechanics": {"$ref": "#/$defs/version"},
+        "signal_adapter": {"$ref": "#/$defs/version"},
+        "observation": {"$ref": "#/$defs/version"},
+        "cue_clock": {"$ref": "#/$defs/version"},
+        "controller": {"$ref": "#/$defs/version"}
+      }
+    },
+    "protocol": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "condition", "task_rate_hz", "game_rate_hz", "physics_rate_hz", "observation_track", "controller_horizons", "pi_reference"],
+      "properties": {
+        "mode": {"enum": ["lockstep", "realtime"]},
+        "condition": {"$ref": "urn:dexstation:benchmark:revelation:draft-b0#/$defs/condition"},
+        "task_rate_hz": {"type": "number", "exclusiveMinimum": 0},
+        "game_rate_hz": {"type": "number", "exclusiveMinimum": 0},
+        "physics_rate_hz": {"type": "number", "exclusiveMinimum": 0},
+        "observation_track": {"enum": ["vision_proprioception", "instrumented_gamepad", "privileged_simulation", "human_teleoperation"]},
+        "controller_horizons": {
+          "type": "object", "additionalProperties": false,
+          "required": ["prediction_actions", "execution_prefix_actions", "command_rate_hz", "replan_rate_hz", "observation_history_s", "inference_delay_s"],
+          "properties": {
+            "prediction_actions": {"type": ["integer", "null"], "minimum": 1},
+            "execution_prefix_actions": {"type": ["integer", "null"], "minimum": 1},
+            "command_rate_hz": {"type": ["number", "null"], "exclusiveMinimum": 0},
+            "replan_rate_hz": {"type": ["number", "null"], "exclusiveMinimum": 0},
+            "observation_history_s": {"type": ["number", "null"], "minimum": 0},
+            "inference_delay_s": {"$ref": "#/$defs/metric"}
+          }
+        },
+        "pi_reference": {"const": "RTC arXiv:2506.07339v2 Section 4.2: 50 actions, 20 ms/action, nominal 1 s"}
+      }
+    },
+    "numerical_validity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "criteria_version", "reasons"],
+      "properties": {
+        "status": {"enum": ["valid", "invalid", "unknown"]},
+        "criteria_version": {"type": "string", "minLength": 1},
+        "reasons": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "time_s", "entity", "measured", "threshold", "details"],
+            "properties": {
+              "kind": {"enum": ["engine_velocity_clamp", "non_finite", "gross_penetration", "missing_diagnostic"]},
+              "time_s": {"type": ["number", "null"]},
+              "entity": {"type": "string"},
+              "measured": {"$ref": "#/$defs/metric"},
+              "threshold": {"$ref": "#/$defs/metric"},
+              "details": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "evidence_status": {"enum": ["complete", "incomplete"]},
+    "clock_status": {"enum": ["lockstep", "realtime_verified", "realtime_unverified"]},
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scheduled_steps", "observed_steps", "unverified_steps", "unsupported_asset_steps", "unsupported_controller_steps", "aborted", "required_capabilities_complete"],
+      "properties": {
+        "scheduled_steps": {"$ref": "#/$defs/count"},
+        "observed_steps": {"$ref": "#/$defs/count"},
+        "unverified_steps": {"$ref": "#/$defs/count"},
+        "unsupported_asset_steps": {"$ref": "#/$defs/count"},
+        "unsupported_controller_steps": {"$ref": "#/$defs/count"},
+        "aborted": {"type": "boolean"},
+        "required_capabilities_complete": {"type": "boolean"}
+      }
+    },
+    "event_counts": {"$ref": "#/$defs/counts"},
+    "onset_counts": {"$ref": "#/$defs/counts"},
+    "offset_counts": {"$ref": "#/$defs/counts"},
+    "expected_events": {"type": "array", "items": {"$ref": "#/$defs/reference_event"}},
+    "actual_events": {"type": "array", "items": {"$ref": "#/$defs/actual_event"}},
+    "matches": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["reference_id", "actual_id", "error_s"],
+        "properties": {
+          "reference_id": {"type": "string"},
+          "actual_id": {"type": "string"},
+          "error_s": {"type": "number"}
+        }
+      }
+    },
+    "step_results": {"type": "array", "items": {"$ref": "#/$defs/step_result"}},
+    "group_results": {"type": "array", "items": {"$ref": "#/$defs/group_result"}},
+    "task_results": {"type": "array", "items": {"$ref": "#/$defs/task_result"}},
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["official_step_success", "valid_only_step_success", "macro_step_success", "group_success", "task_success", "clean_episode_success", "false_activations", "target_extra_edges", "target_extra_cycles", "idle_extra_events"],
+      "properties": {
+        "official_step_success": {"$ref": "#/$defs/rate"},
+        "valid_only_step_success": {"$ref": "#/$defs/rate"},
+        "macro_step_success": {"$ref": "#/$defs/rate"},
+        "group_success": {"$ref": "#/$defs/rate"},
+        "task_success": {"$ref": "#/$defs/rate"},
+        "clean_episode_success": {"type": ["boolean", "null"]},
+        "false_activations": {"$ref": "#/$defs/count"},
+        "target_extra_edges": {"$ref": "#/$defs/count"},
+        "target_extra_cycles": {"$ref": "#/$defs/count"},
+        "idle_extra_events": {"$ref": "#/$defs/count"}
+      }
+    },
+    "strata": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["dimension", "key", "scheduled_steps", "successful_steps", "event_counts", "multi_tag", "availability_reason"],
+        "properties": {
+          "dimension": {"enum": ["zone", "control_action", "combo_primary", "combo_tag", "abxy_adjacency", "transition_pair_gap", "tempo", "observation", "information_condition", "split", "idle"]},
+          "key": {"type": "string"},
+          "scheduled_steps": {"$ref": "#/$defs/count"},
+          "successful_steps": {"$ref": "#/$defs/count"},
+          "event_counts": {"$ref": "#/$defs/counts"},
+          "multi_tag": {"type": "boolean"},
+          "availability_reason": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "physical_diagnostics": {"type": "object", "additionalProperties": {"$ref": "#/$defs/metric"}},
+    "sim_to_real": {
+      "type": "object", "additionalProperties": false,
+      "required": ["declaration", "gaps"],
+      "properties": {
+        "declaration": {"enum": ["simulation_only", "measured_hardware", "unknown"]},
+        "gaps": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "timing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["signed_errors_s", "signed_median_s", "absolute_median_s", "absolute_p90_s", "absolute_p95_s", "absolute_max_s", "unmatched_references", "wall_elapsed_s", "simulated_s", "realtime_factor", "controller_compute", "command_age", "deadline_misses", "physics_overruns", "cue_transcript_artifact"],
+      "properties": {
+        "signed_errors_s": {"type": "array", "items": {"type": "number"}},
+        "signed_median_s": {"type": ["number", "null"]},
+        "absolute_median_s": {"type": ["number", "null"], "minimum": 0},
+        "absolute_p90_s": {"type": ["number", "null"], "minimum": 0},
+        "absolute_p95_s": {"type": ["number", "null"], "minimum": 0},
+        "absolute_max_s": {"type": ["number", "null"], "minimum": 0},
+        "unmatched_references": {"$ref": "#/$defs/count"},
+        "wall_elapsed_s": {"type": "number", "minimum": 0},
+        "simulated_s": {"type": "number", "minimum": 0},
+        "realtime_factor": {"type": ["number", "null"], "minimum": 0},
+        "controller_compute": {"$ref": "#/$defs/metric"},
+        "command_age": {"$ref": "#/$defs/metric"},
+        "deadline_misses": {"$ref": "#/$defs/count"},
+        "physics_overruns": {"$ref": "#/$defs/count"},
+        "cue_transcript_artifact": {"type": "string", "minLength": 1}
+      }
+    },
+    "legacy": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["variant", "revision", "included_tasks", "report_artifact", "unavailable_reason"],
+        "properties": {
+          "variant": {"enum": ["public", "failure_categories"]},
+          "revision": {"type": "string"},
+          "included_tasks": {"type": "array", "items": {"type": "string"}},
+          "report_artifact": {"type": ["string", "null"]},
+          "unavailable_reason": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["role", "path", "sha256"],
+        "properties": {
+          "role": {"type": "string"},
+          "path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "attempts": {
+      "type": "object", "additionalProperties": false,
+      "required": ["budget_id", "attempt_index", "all_run_ids", "seed_commitment", "disclosed_seed"],
+      "properties": {
+        "budget_id": {"type": "string"},
+        "attempt_index": {"type": "integer", "minimum": 0},
+        "all_run_ids": {"type": "array", "items": {"type": "string"}},
+        "seed_commitment": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "disclosed_seed": {"type": ["integer", "null"], "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "version": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "sha256", "source"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "source": {"type": "string", "minLength": 1}
+      }
+    },
+    "metric": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "unit", "source", "unavailable_reason"],
+      "properties": {
+        "value": {"type": ["number", "null"]},
+        "unit": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "unavailable_reason": {"type": ["string", "null"]}
+      }
+    },
+    "counts": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reference", "actual", "tp", "fp", "fn", "precision", "recall", "f1"],
+      "properties": {
+        "reference": {"$ref": "#/$defs/count"},
+        "actual": {"$ref": "#/$defs/count"},
+        "tp": {"$ref": "#/$defs/count"},
+        "fp": {"$ref": "#/$defs/count"},
+        "fn": {"$ref": "#/$defs/count"},
+        "precision": {"$ref": "#/$defs/rate"},
+        "recall": {"$ref": "#/$defs/rate"},
+        "f1": {"$ref": "#/$defs/rate"}
+      }
+    },
+    "flag": {
+      "enum": ["same_group_false", "wrong_direction", "miss", "under_actuated", "not_held", "not_released", "extra_on_target", "other_group_false", "timing_error", "wrong_level", "not_simultaneous"]
+    },
+    "reference_event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "control", "kind", "sector", "time_s", "step_id", "evidence"],
+      "properties": {
+        "id": {"type": "string"}, "control": {"type": "string"},
+        "kind": {"enum": ["down", "up", "enter", "exit"]},
+        "sector": {"type": ["integer", "null"], "minimum": 0, "maximum": 7},
+        "time_s": {"type": "number", "minimum": 0},
+        "step_id": {"type": "string"},
+        "evidence": {"enum": ["observed", "unobserved"]}
+      }
+    },
+    "actual_event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "control", "kind", "sector", "time_s", "matched_reference_id", "substitution_reference_id", "diagnostic", "owner_step_id", "affected_step_ids", "false_activation", "false_group", "phase"],
+      "properties": {
+        "id": {"type": "string"}, "control": {"type": "string"},
+        "kind": {"enum": ["down", "up", "enter", "exit"]},
+        "sector": {"type": ["integer", "null"], "minimum": 0, "maximum": 7},
+        "time_s": {"type": "number", "minimum": 0},
+        "matched_reference_id": {"type": ["string", "null"]},
+        "substitution_reference_id": {"type": ["string", "null"]},
+        "diagnostic": {"enum": ["matched", "wrong", "target_extra", "other_extra"]},
+        "owner_step_id": {"type": ["string", "null"]},
+        "affected_step_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "false_activation": {"type": "boolean"},
+        "false_group": {"enum": ["same_group", "other_group", null]},
+        "phase": {"enum": ["during_press", "post_release", "idle", null]}
+      }
+    },
+    "step_result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["step_id", "outcome", "success", "primary_failure", "flags", "occupancy", "max_bad_s", "max_internal_interruption_s", "release_evidence", "extra_edges", "extra_cycles", "continuous", "annotations"],
+      "properties": {
+        "step_id": {"type": "string"},
+        "outcome": {"enum": ["success", "failure", "unverified", "unsupported_asset"]},
+        "success": {"type": ["boolean", "null"]},
+        "primary_failure": {"anyOf": [{"$ref": "#/$defs/flag"}, {"type": "null"}]},
+        "flags": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/flag"}},
+        "occupancy": {"$ref": "#/$defs/rate"},
+        "max_bad_s": {"type": ["number", "null"], "minimum": 0},
+        "max_internal_interruption_s": {"type": ["number", "null"], "minimum": 0},
+        "release_evidence": {"enum": ["released", "not_released", "unverified"]},
+        "extra_edges": {"$ref": "#/$defs/count"},
+        "extra_cycles": {"$ref": "#/$defs/count"},
+        "continuous": {"type": "object", "additionalProperties": {"$ref": "#/$defs/metric"}},
+        "annotations": {
+          "type": "object", "additionalProperties": false,
+          "required": ["arm_not_ready", "source", "definition"],
+          "properties": {
+            "arm_not_ready": {"type": ["boolean", "null"]},
+            "source": {"type": ["string", "null"]},
+            "definition": {"type": ["string", "null"]}
+          }
+        }
+      }
+    },
+    "group_result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["group_id", "member_ids", "onset_span_s", "common_overlap_s", "simultaneous", "success"],
+      "properties": {
+        "group_id": {"type": "string"},
+        "member_ids": {"type": "array", "items": {"type": "string"}},
+        "onset_span_s": {"type": ["number", "null"], "minimum": 0},
+        "common_overlap_s": {"type": ["number", "null"], "minimum": 0},
+        "simultaneous": {"type": ["boolean", "null"]},
+        "success": {"type": ["boolean", "null"]}
+      }
+    },
+    "task_result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["task_id", "step_ids", "success", "evidence_status", "false_activations"],
+      "properties": {
+        "task_id": {"type": "string"},
+        "step_ids": {"type": "array", "items": {"type": "string"}},
+        "success": {"type": ["boolean", "null"]},
+        "evidence_status": {"enum": ["complete", "incomplete"]},
+        "false_activations": {"$ref": "#/$defs/count"}
+      }
+    }
+  }
+}

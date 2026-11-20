@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dexstation:benchmark:task:draft-b0",
+  "title": "Gamepad benchmark task file — draft for owner review; not frozen",
+  "description": "Evaluator-owned schedule. All times are absolute episode seconds; analog levels are raw unit fractions and directions are face-frame radians. Cross-field temporal, inventory, action, uniqueness and grouping rules require semantic validation described in gamepad-benchmark.md Section 3. Never mount a hidden task file in a controller process.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "episode_id", "inventory_version", "interpretation_id", "scoring_profile_id", "physics_id", "observation_contract_id", "task_rate_hz", "end_s", "generator", "tasks"],
+  "properties": {
+    "schema_version": {"const": "gamepad-task-draft-b0"},
+    "status": {"const": "draft for owner review; not frozen"},
+    "episode_id": {"$ref": "#/$defs/id"},
+    "inventory_version": {"$ref": "#/$defs/id"},
+    "interpretation_id": {"$ref": "#/$defs/id"},
+    "scoring_profile_id": {"$ref": "#/$defs/id"},
+    "physics_id": {"$ref": "#/$defs/id"},
+    "observation_contract_id": {"$ref": "#/$defs/id"},
+    "task_rate_hz": {"type": "number", "exclusiveMinimum": 0},
+    "end_s": {"type": "number", "exclusiveMinimum": 0},
+    "generator": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "prng", "implementation_version", "split", "seed", "seed_commitment"],
+      "properties": {
+        "version": {"$ref": "#/$defs/id"},
+        "prng": {"type": "string", "minLength": 1},
+        "implementation_version": {"type": "string", "minLength": 1},
+        "split": {"enum": ["development", "held_out", "compositional_held_out"]},
+        "seed": {"type": ["integer", "null"], "minimum": 0},
+        "seed_commitment": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "tasks": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "suite", "start_s", "end_s", "steps", "simultaneous_groups"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "suite": {"enum": ["atomic", "transitions", "combos", "game_like", "held_out"]},
+          "start_s": {"type": "number", "minimum": 0},
+          "end_s": {"type": "number", "exclusiveMinimum": 0},
+          "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},
+          "simultaneous_groups": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["id", "step_ids"],
+              "properties": {
+                "id": {"$ref": "#/$defs/id"},
+                "step_ids": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "control": {
+      "enum": ["a", "b", "x", "y", "dpad_up", "dpad_down", "dpad_left", "dpad_right", "ls", "rs", "l3", "r3", "lb", "rb", "lt", "rt", "view", "menu", "guide", "share"]
+    },
+    "step": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "control", "action", "on_s", "off_s", "amount", "group_id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "control": {"$ref": "#/$defs/control"},
+        "action": {"enum": ["tap", "hold", "pull", "tilt"]},
+        "on_s": {"type": "number", "minimum": 0},
+        "off_s": {"type": "number", "exclusiveMinimum": 0},
+        "amount": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "direction_rad": {"type": "number", "minimum": -3.141592653589793, "maximum": 3.141592653589793},
+        "group_id": {"type": ["string", "null"], "minLength": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"control": {"enum": ["ls", "rs"]}}},
+          "then": {"required": ["direction_rad"], "properties": {"action": {"const": "tilt"}}},
+          "else": {"not": {"required": ["direction_rad"]}}
+        },
+        {
+          "if": {"properties": {"control": {"enum": ["lt", "rt"]}}},
+          "then": {"properties": {"action": {"const": "pull"}, "amount": {"exclusiveMinimum": 0.11764705882352941}}}
+        },
+        {
+          "if": {"properties": {"control": {"not": {"enum": ["ls", "rs", "lt", "rt"]}}}},
+          "then": {"properties": {"action": {"enum": ["tap", "hold"]}, "amount": {"const": 1}}}
+        }
+      ]
+    }
+  }
+}
