@@ -33,7 +33,7 @@ def readback():
         prefix='right_' if s=='right' else ''
         hand_names=[prefix+e.get('name') for e in ET.parse(getattr(scene.spec,s+'_hand').urdf).getroot().findall('link')]
         masses={n:float(backend.links[s][n].mass) for n in hand_names}
-        data[s]=dict(joint_names=names,stiffness=K,damping=D,hand_mass_kg=sum(masses.values()),hand_link_masses=masses,api_drive=api,command_limits=command_limits(scene.spec,s))
+        data[s]=dict(joint_names=names,stiffness=K,damping=D,hand_mass_kg=sum(masses.values()),hand_link_masses=masses,engine_max_joint_velocity_rad_s={n:float(backend.joints[s][n].get_max_velocity()) for n in backend.joint_order[s]},api_drive=api,command_limits=command_limits(scene.spec,s))
         np.testing.assert_allclose(K,[220]*4+[30]*3,rtol=1e-6,atol=1e-6)
         np.testing.assert_allclose(K,api['stiffness']['values'],rtol=1e-6,atol=1e-6)
         np.testing.assert_allclose(D,api['damping']['values'],rtol=1e-6,atol=1e-6)
