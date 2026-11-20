@@ -58,6 +58,7 @@ try:
     lim={s:np.array([backend.joints[s][n].get_limit()[0] for n in names[s]]) for s in names}
     rows=[]; samples=[]; states=[]; switch=[]; active={}; hold_samples=Counter(); frame=0
     previous_v={s:None for s in names}; start=time.monotonic()
+    hand_metrics={s:dict(peak_speed_rad_s=0.,peak_ref_minus_q_rad=0.) for s in names}
     contact_file=open(out/'contacts.jsonl','w')
     diagnostic_file=open(out/'diagnostics.jsonl','w')
     gamepad_links={l.entity:l.name for l in backend.gamepad.articulation.get_links()}
@@ -131,6 +132,9 @@ try:
                     q=np.array(backend.robots[s].get_qpos()[:7]);v=np.array(backend.robots[s].get_qvel()[:7])
                     a=np.full(7,np.nan) if previous_v[s] is None else (v-previous_v[s])/PHYSICS_DT
                     previous_v[s]=v
+                    hand_q=np.array(backend.robots[s].get_qpos()[7:]);hand_v=np.array(backend.robots[s].get_qvel()[7:])
+                    hand_metrics[s]['peak_speed_rad_s']=max(hand_metrics[s]['peak_speed_rad_s'],float(np.max(abs(hand_v))))
+                    hand_metrics[s]['peak_ref_minus_q_rad']=max(hand_metrics[s]['peak_ref_minus_q_rad'],float(np.max(abs(backend.motion.reference[s+'_hand']-hand_q))))
                     ref=backend.motion.reference[s+'_arm'];over=np.maximum(lim[s][:,0]-q,q-lim[s][:,1])
                     rows.append([backend._ticks*PHYSICS_DT,i,*np.degrees(q),*np.degrees(over),*np.degrees(ref-q),*np.degrees(v),*np.degrees(a)])
             obs=backend.observe();source.sense_contacts(source.contact_reader(backend));source.observe(flat(obs));track(float(obs.robot.sim_time_s))
@@ -138,6 +142,7 @@ try:
             diagnostic(float(obs.robot.sim_time_s))
             if frame%600==0:print('simulation seconds',obs.robot.sim_time_s,flush=True)
     contact_file.close();diagnostic_file.close()
+    (out/'hand_metrics.json').write_text(json.dumps(hand_metrics,indent=2)+'\n')
     final=readback()
     (out/'readback_end.json').write_text(json.dumps(final,indent=2)+'\n')
     status=source.autopilot_status()

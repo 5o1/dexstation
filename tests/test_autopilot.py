@@ -420,3 +420,17 @@ def test_stick_requested_level_splits_under_actuated_from_hold(level, expected):
     if expected is None:
         brief = signals_for(times, left_y=lambda t: -.75 if 1.05 <= t < 1.1 else -.5 if 1.1 <= t < 2. else 0.)
         assert ev.score_step(tilt, [tilt], times, brief, CONTROLS, AXES)['failure'] == 'not_held'
+
+
+def test_contact_solution_changes_continuously_at_normal_cone(chain):
+    """A tiny cone violation must not replace a reached contact with a distant one."""
+    q = np.array([.4, .3, -.5])
+    local, normal = np.array([.01, .02, .03]), np.array([0., 0., 1.])
+    target, tip, _ = chain.point(q, np.eye(4), local)
+    n = tip[:3, :3] @ normal
+    tangent = np.cross(n, [1., 0., 0.]); tangent /= np.linalg.norm(tangent)
+    for angle in (35. - 1e-4, 35. + 1e-4):
+        push = math.cos(math.radians(angle)) * n + math.sin(math.radians(angle)) * tangent
+        result = solve_point(chain, q, np.eye(4), local, normal, target, push,
+                             iterations=1, tolerance_m=1e-8)
+        assert result.error_m < 1e-6
