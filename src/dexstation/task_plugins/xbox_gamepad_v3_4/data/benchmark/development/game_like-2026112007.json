@@ -1,0 +1,430 @@
+{
+  "schema_version": "gamepad-task-draft-b0",
+  "status": "draft for owner review; not frozen",
+  "episode_id": "evaluator-owned",
+  "inventory_version": "sdl3-core-inventory-draft-v1",
+  "interpretation_id": "xinput-reference-8way-draft-v1",
+  "scoring_profile_id": "owner-same-group-draft-v1",
+  "physics_id": "unbound",
+  "observation_contract_id": "unbound",
+  "task_rate_hz": 60.0,
+  "end_s": 51.16666666666667,
+  "generator": {
+    "version": "gamepad-grammar-draft-v1",
+    "prng": "PCG64",
+    "implementation_version": "numpy-2.5.5",
+    "split": "development",
+    "seed": 2026112007,
+    "seed_commitment": "f082c26eaea21324a9496414f36b1b16fa84817f4106fa5a9c840f6e4b35d1bf"
+  },
+  "tasks": [
+    {
+      "id": "t00000000",
+      "suite": "game_like",
+      "start_s": 0.5,
+      "end_s": 4.5,
+      "steps": [
+        {
+          "id": "s00000000",
+          "control": "ls",
+          "action": "tilt",
+          "on_s": 0.5,
+          "off_s": 4.5,
+          "amount": 1.0,
+          "group_id": null,
+          "direction_rad": 0.7853981633974483
+        },
+        {
+          "id": "s00000001",
+          "control": "a",
+          "action": "hold",
+          "on_s": 0.75,
+          "off_s": 0.85,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000002",
+          "control": "a",
+          "action": "tap",
+          "on_s": 1.25,
+          "off_s": 1.35,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000003",
+          "control": "a",
+          "action": "hold",
+          "on_s": 1.75,
+          "off_s": 1.85,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000004",
+          "control": "a",
+          "action": "tap",
+          "on_s": 2.25,
+          "off_s": 2.35,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000005",
+          "control": "a",
+          "action": "tap",
+          "on_s": 2.75,
+          "off_s": 2.85,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000006",
+          "control": "a",
+          "action": "tap",
+          "on_s": 3.25,
+          "off_s": 3.35,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000007",
+          "control": "a",
+          "action": "hold",
+          "on_s": 3.75,
+          "off_s": 3.85,
+          "amount": 1.0,
+          "group_id": null
+        }
+      ],
+      "simultaneous_groups": []
+    },
+    {
+      "id": "t00000001",
+      "suite": "game_like",
+      "start_s": 5.0,
+      "end_s": 9.0,
+      "steps": [
+        {
+          "id": "s00000008",
+          "control": "rs",
+          "action": "tilt",
+          "on_s": 5.0,
+          "off_s": 9.0,
+          "amount": 0.75,
+          "group_id": null,
+          "direction_rad": 2.356194490192345
+        },
+        {
+          "id": "s00000009",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 5.25,
+          "off_s": 5.35,
+          "amount": 0.75,
+          "group_id": null
+        },
+        {
+          "id": "s00000010",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 5.75,
+          "off_s": 5.85,
+          "amount": 0.75,
+          "group_id": null
+        },
+        {
+          "id": "s00000011",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 6.25,
+          "off_s": 6.35,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000012",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 6.75,
+          "off_s": 6.85,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000013",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 7.25,
+          "off_s": 7.35,
+          "amount": 0.75,
+          "group_id": null
+        },
+        {
+          "id": "s00000014",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 7.75,
+          "off_s": 7.85,
+          "amount": 0.75,
+          "group_id": null
+        },
+        {
+          "id": "s00000015",
+          "control": "rt",
+          "action": "pull",
+          "on_s": 8.25,
+          "off_s": 8.35,
+          "amount": 0.75,
+          "group_id": null
+        }
+      ],
+      "simultaneous_groups": []
+    },
+    {
+      "id": "t00000002",
+      "suite": "game_like",
+      "start_s": 9.5,
+      "end_s": 31.1,
+      "steps": [
+        {
+          "id": "s00000016",
+          "control": "dpad_down",
+          "action": "tap",
+          "on_s": 9.5,
+          "off_s": 9.9,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000017",
+          "control": "a",
+          "action": "hold",
+          "on_s": 13.9,
+          "off_s": 14.9,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000018",
+          "control": "dpad_down",
+          "action": "hold",
+          "on_s": 15.4,
+          "off_s": 16.4,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000019",
+          "control": "a",
+          "action": "hold",
+          "on_s": 20.4,
+          "off_s": 22.4,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000020",
+          "control": "dpad_down",
+          "action": "tap",
+          "on_s": 24.4,
+          "off_s": 24.599999999999998,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000021",
+          "control": "a",
+          "action": "tap",
+          "on_s": 24.700000000000003,
+          "off_s": 24.900000000000002,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000022",
+          "control": "dpad_down",
+          "action": "hold",
+          "on_s": 25.1,
+          "off_s": 27.1,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000023",
+          "control": "a",
+          "action": "hold",
+          "on_s": 29.1,
+          "off_s": 31.1,
+          "amount": 1.0,
+          "group_id": null
+        }
+      ],
+      "simultaneous_groups": []
+    },
+    {
+      "id": "t00000003",
+      "suite": "game_like",
+      "start_s": 31.6,
+      "end_s": 37.6,
+      "steps": [
+        {
+          "id": "s00000024",
+          "control": "a",
+          "action": "tap",
+          "on_s": 31.6,
+          "off_s": 31.8,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000025",
+          "control": "a",
+          "action": "tap",
+          "on_s": 32.300000000000004,
+          "off_s": 32.50000000000001,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000026",
+          "control": "a",
+          "action": "tap",
+          "on_s": 34.5,
+          "off_s": 34.7,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000027",
+          "control": "a",
+          "action": "tap",
+          "on_s": 34.800000000000004,
+          "off_s": 35.00000000000001,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000028",
+          "control": "a",
+          "action": "tap",
+          "on_s": 35.2,
+          "off_s": 35.400000000000006,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000029",
+          "control": "a",
+          "action": "tap",
+          "on_s": 35.9,
+          "off_s": 36.1,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000030",
+          "control": "a",
+          "action": "tap",
+          "on_s": 37.1,
+          "off_s": 37.300000000000004,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000031",
+          "control": "a",
+          "action": "tap",
+          "on_s": 37.4,
+          "off_s": 37.6,
+          "amount": 1.0,
+          "group_id": null
+        }
+      ],
+      "simultaneous_groups": []
+    },
+    {
+      "id": "t00000004",
+      "suite": "game_like",
+      "start_s": 38.1,
+      "end_s": 50.650000000000006,
+      "steps": [
+        {
+          "id": "s00000032",
+          "control": "lb",
+          "action": "tap",
+          "on_s": 38.1,
+          "off_s": 38.300000000000004,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000033",
+          "control": "view",
+          "action": "hold",
+          "on_s": 39.300000000000004,
+          "off_s": 40.300000000000004,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000034",
+          "control": "guide",
+          "action": "hold",
+          "on_s": 40.4,
+          "off_s": 41.4,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000035",
+          "control": "lb",
+          "action": "hold",
+          "on_s": 43.4,
+          "off_s": 43.9,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000036",
+          "control": "rs",
+          "action": "tilt",
+          "on_s": 44.9,
+          "off_s": 45.9,
+          "amount": 0.75,
+          "group_id": null,
+          "direction_rad": 0.7853981633974483
+        },
+        {
+          "id": "s00000037",
+          "control": "rb",
+          "action": "hold",
+          "on_s": 46.400000000000006,
+          "off_s": 46.900000000000006,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000038",
+          "control": "guide",
+          "action": "hold",
+          "on_s": 48.900000000000006,
+          "off_s": 49.400000000000006,
+          "amount": 1.0,
+          "group_id": null
+        },
+        {
+          "id": "s00000039",
+          "control": "menu",
+          "action": "hold",
+          "on_s": 49.650000000000006,
+          "off_s": 50.650000000000006,
+          "amount": 1.0,
+          "group_id": null
+        }
+      ],
+      "simultaneous_groups": []
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "legacy-n1-replay-r1",
+  "version": 1,
+  "status": "retrospective; not official",
+  "origin": {
+    "id": "ruling-1-origin-r1",
+    "version": 1,
+    "status": "owner-authorized reconstruction",
+    "value_s": 4.466,
+    "label": "legacy controller-started timeline origin (startup ready + 0.5 s), reconstructed; not an evaluator-owned clock"
+  },
+  "consistency": {
+    "id": "ruling-1-consistency-r1",
+    "version": 1,
+    "status": "owner-required",
+    "tolerance_s": 0.001
+  },
+  "prefix": {
+    "id": "started-task-prefix-r1",
+    "version": 1,
+    "status": "draft-default",
+    "policy": "all steps of every task started before capture end, including unobserved final-task steps; extend reference horizon through its release tail"
+  },
+  "capture_rate_hz": 60,
+  "physics_rate_hz": 1000,
+  "official_validity": "not official"
+}

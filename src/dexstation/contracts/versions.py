@@ -31,6 +31,36 @@ STATION_BASELINE_VERSION = "station-factory-baseline-v2"
 STATION_APPEARANCE_V1 = "station-v1"
 STATION_APPEARANCE_V2 = "station-v2"
 
+# Draft benchmark serialization contracts; owner review is pending.
+BENCHMARK_TASK_SCHEMA = "gamepad-task-draft-b0"
+BENCHMARK_REVELATION_SCHEMA = "gamepad-revelation-draft-b0"
+BENCHMARK_SCORE_REPORT_SCHEMA = "gamepad-score-report-draft-b0"
+BENCHMARK_SIGNAL_INTERPRETATION_PROFILE = "xinput-reference-8way-draft-v1"
+
+# BEGIN benchmark draft identifiers pending freeze (B4)
+BENCHMARK_OWNER_SCORING_PROFILE = "owner-same-group-draft-v1"
+BENCHMARK_ALL_FALSE_SCORING_PROFILE = "all-false-draft-v1"
+BENCHMARK_SAME_GROUP_POLICY = "same-group-only-v1"
+BENCHMARK_ALL_FALSE_POLICY = "all-press-post-false-v1"
+BENCHMARK_SCORER_VERSION = "benchmark-scorer-draft-v1"
+BENCHMARK_GENERATOR_VERSION = "gamepad-grammar-draft-v1"
+BENCHMARK_LEGACY_CLOCK_VERSION = "legacy-clock-v1"
+BENCHMARK_O1_PROFILE = "o1-draft-v1"
+BENCHMARK_O2_PROFILE = "o2-draft-v1"
+BENCHMARK_O3_PROFILE = "o3-draft-v1"
+BENCHMARK_O4_PROFILE = "o4-draft-v1"
+BENCHMARK_O5_PROFILE = "o5-draft-v1"
+BENCHMARK_O6_PROFILE = "o6-draft-v1"
+BENCHMARK_O7_PROFILE = "o7-draft-v1"
+BENCHMARK_O8_PROFILE = "o8-draft-v1"
+BENCHMARK_O9_PROFILE = "o9-draft-v1"
+BENCHMARK_O10_PROFILE = "o10-draft-v1"
+BENCHMARK_O11_PROFILE = "o11-draft-v1"
+BENCHMARK_OFFLINE_REPORT_PROFILE = "offline-report-draft-v1"
+BENCHMARK_INVENTORY_VERSION = "sdl3-core-inventory-draft-v1"
+BENCHMARK_SYNTHETIC_SIGNAL_PROFILE = "synthetic-signal-defaults-v1"
+# END benchmark draft identifiers pending freeze (B4)
+
 GAMEPAD_CHANNEL_KIND = "gamepad_sdl3_core_v1"
 LEROBOT_CODEBASE_VERSION = "v3.0"
 WORKBENCH_MANIFEST_VERSION = 1
@@ -84,4 +114,31 @@ VERSIONS = {
     "takeover_snapshot": TAKEOVER_SNAPSHOT_VERSION,
     "task_plugin_api": API_VERSION,
     "http_api": API_PREFIX,
+    "benchmark_task": BENCHMARK_TASK_SCHEMA,
+    "benchmark_revelation": BENCHMARK_REVELATION_SCHEMA,
+    "benchmark_score_report": BENCHMARK_SCORE_REPORT_SCHEMA,
+    "benchmark_signal_interpretation": BENCHMARK_SIGNAL_INTERPRETATION_PROFILE,
+    # BEGIN benchmark draft identifiers pending freeze (B4)
+    "benchmark_owner_scoring_profile": BENCHMARK_OWNER_SCORING_PROFILE,
+    "benchmark_all_false_scoring_profile": BENCHMARK_ALL_FALSE_SCORING_PROFILE,
+    "benchmark_same_group_policy": BENCHMARK_SAME_GROUP_POLICY,
+    "benchmark_all_false_policy": BENCHMARK_ALL_FALSE_POLICY,
+    "benchmark_scorer": BENCHMARK_SCORER_VERSION,
+    "benchmark_generator": BENCHMARK_GENERATOR_VERSION,
+    "benchmark_legacy_clock": BENCHMARK_LEGACY_CLOCK_VERSION,
+    "benchmark_o1_profile": BENCHMARK_O1_PROFILE,
+    "benchmark_o2_profile": BENCHMARK_O2_PROFILE,
+    "benchmark_o3_profile": BENCHMARK_O3_PROFILE,
+    "benchmark_o4_profile": BENCHMARK_O4_PROFILE,
+    "benchmark_o5_profile": BENCHMARK_O5_PROFILE,
+    "benchmark_o6_profile": BENCHMARK_O6_PROFILE,
+    "benchmark_o7_profile": BENCHMARK_O7_PROFILE,
+    "benchmark_o8_profile": BENCHMARK_O8_PROFILE,
+    "benchmark_o9_profile": BENCHMARK_O9_PROFILE,
+    "benchmark_o10_profile": BENCHMARK_O10_PROFILE,
+    "benchmark_o11_profile": BENCHMARK_O11_PROFILE,
+    "benchmark_offline_report_profile": BENCHMARK_OFFLINE_REPORT_PROFILE,
+    "benchmark_inventory": BENCHMARK_INVENTORY_VERSION,
+    "benchmark_synthetic_signal_profile": BENCHMARK_SYNTHETIC_SIGNAL_PROFILE,
+    # END benchmark draft identifiers pending freeze (B4)
 }

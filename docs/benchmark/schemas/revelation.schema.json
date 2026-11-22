@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dexstation:benchmark:revelation:draft-b0",
+  "title": "Gamepad cue delivery — draft for owner review; not frozen",
+  "description": "Only newly revealed complete groups, including singleton groups. Retain prior instructions client-side. IDs are opaque per-run cue IDs remapped from the evaluator schedule. No hidden seeds, schedule IDs, counts, hashes or future groups. Timestamps in seconds are authoritative; nominal reveal and delivered tick times are different fields.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "message_id", "delivered_s", "tick_index", "condition", "groups"],
+  "properties": {
+    "schema_version": {"const": "gamepad-revelation-draft-b0"},
+    "message_id": {"type": "string", "minLength": 1},
+    "delivered_s": {"type": "number"},
+    "tick_index": {"type": "integer"},
+    "condition": {"$ref": "#/$defs/condition"},
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["cue_group_id", "nominal_reveal_s", "onset_s", "simultaneous", "steps"],
+        "properties": {
+          "cue_group_id": {"type": "string", "minLength": 1},
+          "nominal_reveal_s": {"type": "number"},
+          "onset_s": {"type": "number", "minimum": 0},
+          "simultaneous": {"type": "boolean"},
+          "steps": {"type": "array", "minItems": 1, "items": {"$ref": "urn:dexstation:benchmark:task:draft-b0#/$defs/step"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "condition": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "lead_s", "window_s", "cue_rate_hz"],
+      "properties": {
+        "mode": {"enum": ["no_preview", "preview"]},
+        "lead_s": {"type": ["number", "null"], "minimum": 0},
+        "window_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "cue_rate_hz": {"type": "number", "exclusiveMinimum": 0}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"mode": {"const": "no_preview"}}},
+          "then": {"properties": {"lead_s": {"type": "number"}, "window_s": {"type": "null"}}},
+          "else": {"properties": {"lead_s": {"type": "null"}, "window_s": {"type": "number"}}}
+        }
+      ]
+    }
+  }
+}

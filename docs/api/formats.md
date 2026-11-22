@@ -51,6 +51,31 @@ means the identifier exists in code/assets but has no separate schema file in
 | `TAKEOVER_SNAPSHOT_VERSION` | `1` | No dedicated JSON schema. State snapshot integer. |
 | `API_VERSION` | `1` | No dedicated JSON schema. Task plugin API integer, checked during plugin registration/resolution. |
 | `API_PREFIX` | `/api/v1` | [http.schema.json](../../src/dexstation/contracts/schemas/http.schema.json): Existing HTTP route prefix; schema covers example exchanges, not every route. |
+| `BENCHMARK_TASK_SCHEMA` | `gamepad-task-draft-b0` | Benchmark draft pending freeze (B4). [Task-file schema](../benchmark/schemas/task.schema.json). |
+| `BENCHMARK_REVELATION_SCHEMA` | `gamepad-revelation-draft-b0` | Benchmark draft pending freeze (B4). [Revelation-message schema](../benchmark/schemas/revelation.schema.json). |
+| `BENCHMARK_SCORE_REPORT_SCHEMA` | `gamepad-score-report-draft-b0` | Benchmark draft pending freeze (B4). [Score-report schema](../benchmark/schemas/score-report.schema.json). |
+| `BENCHMARK_SIGNAL_INTERPRETATION_PROFILE` | `xinput-reference-8way-draft-v1` | Benchmark draft pending freeze (B4). [XInput signal-interpretation profile](../benchmark/gamepad-benchmark.md). |
+| `BENCHMARK_OWNER_SCORING_PROFILE` | `owner-same-group-draft-v1` | Benchmark draft pending freeze (B4). Default scoring profile with the owner’s same-group false-press policy. |
+| `BENCHMARK_ALL_FALSE_SCORING_PROFILE` | `all-false-draft-v1` | Benchmark draft pending freeze (B4). Alternative scoring profile with all press/post-release false activations failing steps. |
+| `BENCHMARK_SAME_GROUP_POLICY` | `same-group-only-v1` | Benchmark draft pending freeze (B4). Same-group-only step-failure policy; other-group events remain counted. |
+| `BENCHMARK_ALL_FALSE_POLICY` | `all-press-post-false-v1` | Benchmark draft pending freeze (B4). Alternative all press/post-release false-activation step-failure policy. |
+| `BENCHMARK_SCORER_VERSION` | `benchmark-scorer-draft-v1` | Benchmark draft pending freeze (B4). Scorer implementation/build identity recorded in score reports. |
+| `BENCHMARK_GENERATOR_VERSION` | `gamepad-grammar-draft-v1` | Benchmark draft pending freeze (B4). PCG64 task grammar version recorded in generated task files. |
+| `BENCHMARK_LEGACY_CLOCK_VERSION` | `legacy-clock-v1` | Benchmark draft pending freeze (B4). Legacy task-clock conversion convention. |
+| `BENCHMARK_O1_PROFILE` | `o1-draft-v1` | Benchmark draft pending freeze (B4). O1 profile record for event and hold tolerances. |
+| `BENCHMARK_O2_PROFILE` | `o2-draft-v1` | Benchmark draft pending freeze (B4). O2 profile record for signal interpretation. |
+| `BENCHMARK_O3_PROFILE` | `o3-draft-v1` | Benchmark draft pending freeze (B4). O3 profile record for numerical-validity criteria. |
+| `BENCHMARK_O4_PROFILE` | `o4-draft-v1` | Benchmark draft pending freeze (B4). O4 profile record for inventory capabilities. |
+| `BENCHMARK_O5_PROFILE` | `o5-draft-v1` | Benchmark draft pending freeze (B4). O5 profile record for generation grids and suite counts. |
+| `BENCHMARK_O6_PROFILE` | `o6-draft-v1` | Benchmark draft pending freeze (B4). O6 profile record for false-event ownership and success policy. |
+| `BENCHMARK_O7_PROFILE` | `o7-draft-v1` | Benchmark draft pending freeze (B4). O7 profile record for revelation timing. |
+| `BENCHMARK_O8_PROFILE` | `o8-draft-v1` | Benchmark draft pending freeze (B4). O8 profile record for observation tracks. |
+| `BENCHMARK_O9_PROFILE` | `o9-draft-v1` | Benchmark draft pending freeze (B4). O9 profile record for report statistics and comparison policy. |
+| `BENCHMARK_O10_PROFILE` | `o10-draft-v1` | Benchmark draft pending freeze (B4). O10 profile record for demonstration/data-quality policy. |
+| `BENCHMARK_O11_PROFILE` | `o11-draft-v1` | Benchmark draft pending freeze (B4). O11 profile record for schema and semantic validation. |
+| `BENCHMARK_OFFLINE_REPORT_PROFILE` | `offline-report-draft-v1` | Benchmark draft pending freeze (B4). Explicit offline report defaults and unavailable-metadata sentinels. |
+| `BENCHMARK_INVENTORY_VERSION` | `sdl3-core-inventory-draft-v1` | Benchmark draft pending freeze (B4). Canonical control inventory version recorded in generated task files. |
+| `BENCHMARK_SYNTHETIC_SIGNAL_PROFILE` | `synthetic-signal-defaults-v1` | Benchmark draft pending freeze (B4). Synthetic-trace adapter defaults; real adapters must declare masks. |
 
 The [site schema](../../src/dexstation/contracts/schemas/site.schema.json) validates
 configuration without declaring a separate serialized version identifier.
