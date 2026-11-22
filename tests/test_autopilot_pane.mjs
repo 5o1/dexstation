@@ -115,7 +115,10 @@ test('all glyph kinds port the reference shapes and D-pad arms remain consistent
   approx(arm.attributes.x,vertical ? cx-4.32 : i===6 ? cx-12 : cx+4.32);
   approx(arm.attributes.y,vertical ? i===4 ? cy-12 : cy+4.32 : cy-4.32);
   assert.equal(noteFor(root,`g.${i}`).attributes['data-state'],'ok');
+  assert.equal(body.attributes.fill,'var(--panel)','a scored D-pad cross stays neutral; only the requested arm carries the state color');
  }
+ const css=walk(root).filter(n=>n.tagName==='style').map(n=>n.textContent).join('');
+ assert.match(css,/\.glyph\[data-kind=dpad\] \.glyph-marker\{fill:var\(--note\)\}/);
  const level=byClass(noteFor(root,'g.11'),'trigger-level')[0];approx(level.attributes.height,12*2.1*.6);
  assert.match(level.attributes['clip-path'],/^url\(#autopilot-\d+-trigger-\d+\)$/);
  const ring=glyphFor(root,'g.15');assert.equal(walk(ring).filter(n=>n.tagName==='circle').length,4);

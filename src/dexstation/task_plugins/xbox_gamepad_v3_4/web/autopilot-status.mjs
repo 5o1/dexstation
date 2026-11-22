@@ -48,6 +48,7 @@ export function mount(root, api) {
  .failure-overrun{stroke:var(--err);stroke-width:3}
  .false-glyph{--note:var(--err);--body:var(--panel);--ink:var(--err)}
  .glyph-body{stroke:var(--note);stroke-linejoin:round}.glyph-marker,.glyph-letter{fill:var(--ink)}.glyph-letter{font-weight:700}
+ .glyph[data-kind=dpad] .glyph-marker{fill:var(--note)}.note[data-state=upcoming] .glyph[data-kind=dpad] .glyph-marker,.note[data-state=done] .glyph[data-kind=dpad] .glyph-marker{fill:var(--ink)}
  .hold-tail,.note-pip{fill:var(--note)}.latency{fill:var(--ok);font-family:var(--font-number)}
  .run-count{fill:var(--muted);font-family:var(--font-number)}.run-count[data-active=true]{fill:var(--text)}
  .false-notch{fill:var(--err)}.false-line{stroke:var(--err);stroke-width:1;opacity:.5}
@@ -124,7 +125,7 @@ export function mount(root, api) {
   attr(node.glyph,'data-kind',kind);attr(node.glyph,'data-radius',r);attr(node.glyph,'opacity',state==='done' ? .45 : 1);
   for(const part of ['circle','body','pill','level','outline','arm','stem','dot','ring','letter'])hide(node[part],true);
   const body=kind==='button' || kind==='stick' || kind==='click' ? node.circle : kind==='bumper' ? node.pill : node.body;
-  hide(body,false);set(body,{fill:kind==='trigger' && !failure ? 'var(--panel)' : 'var(--body)','stroke-width':sw});
+  hide(body,false);set(body,{fill:kind==='dpad' || kind==='trigger' && !failure ? 'var(--panel)' : 'var(--body)','stroke-width':sw});
   const half=body===node.circle ? node.halfCircle : body===node.pill ? node.halfPill : node.halfBody;
   for(const part of [node.halfCircle,node.halfBody,node.halfPill])hide(part,part!==half);
   hide(node.half,failure!=='under_actuated');set(node.halfRect,{x:cx-r*1.2,y:cy,width:r*2.4,height:r*1.2});
@@ -134,7 +135,7 @@ export function mount(root, api) {
   if(kind==='dpad'){
    const a=r*.36, length=r-a, d=c.slice(5);
    geometry({d:`M${cx-a},${cy-r} h${2*a} v${length} h${length} v${2*a} h${-length} v${length} h${-2*a} v${-length} h${-length} v${-2*a} h${length} z`});
-   // All four marked arms use rectangles inside the same cross geometry.
+   // The cross stays neutral; only the requested arm carries the step state.
    const vertical=d==='up' || d==='down';
    set(node.arm,{x:vertical ? cx-a : d==='left' ? cx-r : cx+a,y:vertical ? d==='up' ? cy-r : cy+a : cy-a,width:vertical ? 2*a : length,height:vertical ? length : 2*a});hide(node.arm,false);
   } else if(kind==='bumper'){
