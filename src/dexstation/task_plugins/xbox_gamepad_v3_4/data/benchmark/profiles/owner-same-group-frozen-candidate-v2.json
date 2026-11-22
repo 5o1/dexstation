@@ -302,10 +302,10 @@
     "unavailable_counter": 0
   },
   "authority": {
-    "specification_id": "gamepad-benchmark-freeze-candidate-v1",
-    "commit": "973481662e02fdc3f25b4a8985d242715a8e0500",
+    "specification_id": "gamepad-benchmark-freeze-candidate-v2",
+    "commit": "ceefeedf88796e6a1845e63866bca8bac8811875",
     "path": "docs/benchmark/gamepad-benchmark.md",
-    "sha256": "db12eda4d03c14bf879a27ac1d9024223506841dc81202901e0aaef672ed971b"
+    "sha256": "09f248a52acab7dec45f47b2aff247918de442b14582aff9153827bec793e665"
   },
   "api_defaults": {
     "id": "synthetic-signal-defaults-v1",
