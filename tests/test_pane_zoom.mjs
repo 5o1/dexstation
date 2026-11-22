@@ -149,3 +149,65 @@ test('accessibility: names, pressed state, decorative icons and no title attribu
  }
  assert.equal(e.doc.querySelectorAll('[title]').length,0);
 });
+
+function livePanel(t){
+ t.mock.timers.enable({apis:['setTimeout']});
+ const e=setup(),sockets=[];
+ globalThis.window={VideoDecoder:class{}};
+ globalThis.VideoDecoder=class{state='unconfigured';close(){this.state='closed';}};
+ globalThis.location={protocol:'http:',host:'example.test'};
+ globalThis.WebSocket=class{
+  static OPEN=1;readyState=1;
+  constructor(url){this.url=url;this.closed=false;sockets.push(this);}
+  send(){}
+  close(){this.closed=true;}
+ };
+ e.grid.update({mode:'simulation'});
+ e.grid.setSession('linger-session');
+ const control=sockets[0];
+ control.onmessage({data:JSON.stringify({type:'allocation',streams:e.definitions.filter(p=>p.camera).map((p,i)=>({
+  id:String(i),path:'/aux-video?stream='+i,views:[p.camera],atlas:false
+ }))})});
+ assert.ok(sockets.length>1);
+ const visibility=hidden=>{e.doc.hidden=hidden;e.doc.dispatch('visibilitychange');};
+ t.after(()=>e.grid.stop());
+ return {...e,sockets,visibility};
+}
+
+test('linger: hidden less than ten minutes then visible keeps all sockets',t=>{
+ const e=livePanel(t),count=e.sockets.length;
+ e.visibility(true);t.mock.timers.tick(599999);
+ assert.ok(e.sockets.every(s=>!s.closed));
+ e.visibility(false);e.visibility(true);t.mock.timers.tick(1);
+ assert.ok(e.sockets.every(s=>!s.closed));
+ e.visibility(false);t.mock.timers.tick(600000);
+ assert.equal(e.sockets.length,count);
+ assert.ok(e.sockets.every(s=>!s.closed));
+ // A second hide gets its own complete grace period.
+ e.visibility(true);t.mock.timers.tick(599999);
+ assert.ok(e.sockets.every(s=>!s.closed));
+});
+
+test('linger: hidden ten minutes stops once and status cannot reopen until visible',t=>{
+ const e=livePanel(t),count=e.sockets.length;
+ e.visibility(true);t.mock.timers.tick(599999);
+ assert.ok(e.sockets.every(s=>!s.closed));
+ t.mock.timers.tick(1);
+ assert.ok(e.sockets.every(s=>s.closed));
+ for(let i=0;i<20;i++)e.grid.update({mode:'simulation'});
+ assert.equal(e.sockets.length,count);
+ e.visibility(false);assert.equal(e.sockets.length,count+1);
+});
+
+test('linger: repeated hidden status and visibility events neither stop nor extend grace',t=>{
+ const e=livePanel(t),count=e.sockets.length;
+ e.visibility(true);
+ for(let i=0;i<600;i++){
+  e.grid.update({mode:'simulation'});
+  e.visibility(true);t.mock.timers.tick(999);
+ }
+ assert.equal(e.sockets.length,count);
+ assert.ok(e.sockets.every(s=>!s.closed));
+ t.mock.timers.tick(600);
+ assert.ok(e.sockets.every(s=>s.closed));
+});

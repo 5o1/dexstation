@@ -332,3 +332,131 @@ def test_unconditional_probe_is_one_open_and_rearms_for_sixty_seconds_after_fail
         assert len(factory.attempts) == attempts + 2
         await allocator.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('change', ['identical', 'add', 'remove'])
+def test_reconciliation_retains_unchanged_channel_objects_and_ids(change):
+    async def run():
+        factory = Factory(6)
+        allocator = factory.allocator()
+        await allocator.allocate(['a', 'b', 'c'])
+        for i, channel in enumerate(allocator.channels):
+            channel.name = f'aux-{i}'
+        original = {c.names[0]: c for c in allocator.channels}
+        names = ['a', 'b', 'c']
+        if change == 'add':
+            names.append('d')
+        elif change == 'remove':
+            names.remove('b')
+        await allocator.allocate(names)
+        current = {c.names[0]: c for c in allocator.channels}
+        for n in names:
+            if n in original:
+                assert current[n] is original[n]
+                assert current[n].name == original[n].name
+        assert factory.closed == ([original['b']] if change == 'remove' else [])
+        assert len(factory.opened) == (4 if change == 'add' else 3)
+        await allocator.close()
+    asyncio.run(run())
+
+
+def test_reconciliation_retains_overflow_and_promotes_after_demand_change():
+    async def run():
+        factory = Factory(2)
+        allocator = factory.allocator()
+        await allocator.allocate(['a', 'b', 'c'])
+        original = allocator.channels
+        await allocator.allocate(['a', 'b', 'c'])
+        assert all(a is b for a, b in zip(allocator.channels, original))
+        await allocator.allocate(['a', 'b', 'c', 'd'])
+        assert allocator.separate[0] is original[0]
+        assert allocator.atlas.names == ['b', 'c', 'd']
+        factory.slots = 4
+        factory.now = 60
+        assert await allocator.promote()
+        assert allocator.separate[0] is original[0]
+        assert allocator.separate[1].names == ['b']
+        await allocator.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('change', ['rejoin', 'resize', 'during_open'])
+def test_writer_retains_channels_across_demand_revisions(monkeypatch, change):
+    import sys
+    from dexstation.render.auxiliary_views import atlas_tiles
+    async def run():
+        names = ['a', 'b']
+        stream = streams.AuxiliaryStreams.__new__(streams.AuxiliaryStreams)
+        stream.cfg = {'auxiliary_views': names, 'runtime_scene': {'task': {'auxiliary_cameras': [
+            {'id': n, 'atlas_slot': i} for i, n in enumerate(names)]}}}
+        stream.peers = {'old': dict(views=names, key=False)}
+        stream.demand = SimpleNamespace(write=lambda value: None)
+        stream.requested_views, stream.requested_sizes = [], None
+        stream.subscription_revision = 0
+        stream._update_demand()
+        factory = Factory(6)
+        stream.allocation = factory.allocator()
+        serial = [0]
+        def metadata():
+            return dict(views=stream.requested_views, tiles=atlas_tiles(stream.cfg,
+                names=stream.requested_views, sizes=stream.requested_sizes))
+        def read():
+            serial[0] += 1
+            return serial[0], (metadata(), b'')
+        stream.frames = SimpleNamespace(read=read)
+        stream.main_ready = lambda: True
+        stream.allocation_revision = -1
+        stream._frame = lambda names: (dict(views=names), b'')
+        announced = []
+        async def announce(): announced.append(list(stream.allocation.channels))
+        stream.announce = announce
+        async def send(ws): pass
+        stream._send_allocation = send
+        opening = stream.allocation.factory
+        async def factory_with_feed(names, atlas):
+            channel = await opening(names, atlas)
+            if change == 'during_open' and len(factory.opened) == 1:
+                stream.peers.clear()
+                stream._update_demand()
+                stream.peers['new'] = dict(views=stream.cfg['auxiliary_views'], key=True)
+                stream._update_demand()
+            channel.name = 'aux-' + str(len(factory.opened))
+            channel.encoded_count = 1
+            async def feed(*args): await asyncio.sleep(.001)
+            channel.feed = feed
+            return channel
+        stream.allocation.factory = factory_with_feed
+        monkeypatch.setitem(sys.modules, 'xbox_gamepad_physics.teleop.stream.ipc', SimpleNamespace(unpack=lambda v: v))
+        writer = asyncio.create_task(stream.raw_writer())
+        try:
+            async def settled():
+                while stream.allocation_revision != stream.subscription_revision:
+                    if writer.done(): writer.result()
+                    await asyncio.sleep(.001)
+            await asyncio.wait_for(settled(), 1)
+            original = list(stream.allocation.channels)
+            if change == 'resize':
+                stream.peers['old']['sizes'] = {'a': [480, 270], 'b': [960, 540]}
+            else:
+                stream.peers.clear()
+                stream._update_demand()
+                assert stream.requested_views == []
+                stream.peers['new'] = dict(views=names, key=True)
+            stream._update_demand()
+            await asyncio.wait_for(settled(), 1)
+            current = stream.allocation.channels
+            assert current[1] is original[1]
+            assert current[1].name == original[1].name
+            if change == 'resize':
+                assert current[0] is not original[0]
+                assert factory.closed == [original[0]]
+            else:
+                assert current[0] is original[0]
+                assert not factory.closed
+            if change == 'during_open':
+                assert len(announced) == 2  # No announcement of the superseded first revision.
+        finally:
+            writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+            await stream.allocation.close()
+    asyncio.run(run())

@@ -316,6 +316,7 @@ class AuxiliaryAllocation:
         self.diagnostic = diagnostic
         self.separate = []
         self.atlas = None
+        self.sizes = {}
         self.ceiling = None
         self.next_probe = 0.
         self.next_reprobe = self.clock() + self.reprobe_period
@@ -339,24 +340,43 @@ class AuxiliaryAllocation:
             self.event('session_exhausted', names=names)
             raise
 
-    async def allocate(self, names):
+    async def allocate(self, names, sizes=None):
+        # Compare actual encoded tile sizes, not page boxes or atlas positions.
+        sizes = sizes or {}
         self.event('allocate_start', names=names)
-        await self.close()
-        for index, name in enumerate(names):
+        def unchanged(channel):
+            return all(n in names and self.sizes.get(n) == sizes.get(n) for n in channel.names)
+        for channel in self.channels:
+            if not unchanged(channel):
+                await channel.close()
+        self.separate = [c for c in self.separate if unchanged(c)]
+        if self.atlas and not unchanged(self.atlas):
+            self.atlas = None
+        covered = {n for c in self.channels for n in c.names}
+        missing = [n for n in names if n not in covered]
+        for index, name in enumerate(missing):
             try:
                 self.separate.append(await self._open([name]))
             except EncoderSessionExhausted:
-                overflow = names[index:]
+                overflow = missing[index:]
+                if self.atlas:
+                    overflow += self.atlas.names
+                    await self.atlas.close()
+                    self.atlas = None
+                overflow.sort(key=names.index)
                 try:
                     self.atlas = await self._open(overflow, True)
                 except EncoderSessionExhausted:
                     if not self.separate:
                         raise
+                    self.separate.sort(key=lambda c: names.index(c.names[0]))
                     last = self.separate.pop()
                     overflow = last.names + overflow
                     await last.close()
                     self.atlas = await self._open(overflow, True)
                 break
+        self.separate.sort(key=lambda c: names.index(c.names[0]))
+        self.sizes = {n: sizes.get(n) for n in names}
 
     async def promote(self):
         now = self.clock()
@@ -601,8 +621,13 @@ class AuxiliaryStreams(OperatorStream):
             revision = self.subscription_revision
             changed = self.allocation_revision != revision
             if changed:
-                await self.allocation.allocate(list(self.requested_views))
+                sizes = {n: (t['width'], t['height']) for n, t in meta['tiles'].items()}
+                await self.allocation.allocate(list(meta['views']), sizes)
                 self.allocation_revision = revision
+                # Demand can change while encoder readiness yields to control sockets.
+                # Reconcile the latest frame before publishing any transient IDs.
+                if self.subscription_revision != revision:
+                    continue
             else:
                 changed = await self.allocation.promote()
             if changed:
