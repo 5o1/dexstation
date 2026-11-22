@@ -375,3 +375,18 @@ also binds the maintained external asset clone's complete file inventory.
 Realtime factor uses total integrated duration, including neutral pre-roll;
 the scorer's `simulated_s` denotes the scored interval. Both total duration
 and pre-roll are explicitly carried in physical diagnostics.
+
+The final substep audit found that repeated `backend.step(0.001)` requests
+accumulate floating-point time: over 113867 calls, two calls integrate zero
+substeps and two integrate two. The backend remains unchanged. `LockstepPlant`
+instead requests the difference between the next absolute runner tick and the
+backend's existing requested time; the engine still integrates its unchanged
+fixed 1 ms steps. It verifies exactly one actual substep per runner increment.
+`physics_clock.npy[N,3]` independently records runner tick, backend tick, and
+backend requested time on every capture. A mismatch makes evidence incomplete.
+The fake-scene regression exercises the actual unchanged backend stepping
+method over the full episode length, with both the failing incremental control
+and the corrected absolute requests. Earlier integration series receive an
+external `clock-audit.json`, remain in all attempt denominators, and cannot
+support official validity. New episodes are recorded from a fresh reset; no
+missing intermediate state is synthesized or interpolated.

@@ -58,6 +58,7 @@ class PhysicalEvidence:
         shapes = dict(signals=(samples,33), qpos=(samples,len(self.joint_names)),
                       qvel=(samples,len(self.joint_names)), reference=(samples,len(self.joint_names)),
                       body_pose=(samples,len(self.bodies),7),
+                      physics_clock=(samples,3),
                       force=(samples,5), numerical=(samples,3), contact_min_separation=(samples,))
         for key, shape in shapes.items():
             self.arrays[key] = np.lib.format.open_memmap(self.output/(key+'.npy'),
@@ -67,6 +68,7 @@ class PhysicalEvidence:
             task_mask=self.task_mask.tolist(), y_sign='down'))+'\n')
         (self.output/'physical-layout.json').write_text(json.dumps(dict(format=BENCHMARK_PHYSICAL_FORMAT,joints=self.joint_names,
             bodies=self.body_names, shapes=self.shape_ledger, physics_dt=schedule.physics_dt,
+            physics_clock_columns=['runner_tick','backend_tick','backend_requested_time_s'],
             cap_source='PhysxArticulationJoint.get_max_velocity; proximity fallback',
             pair_scope='Ruling 1: generated enabled-contact manifolds only; filtered self pairs offline diagnostics'),indent=2)+'\n')
 
@@ -123,6 +125,7 @@ class PhysicalEvidence:
         finite = (np.isfinite(q).all() and np.isfinite(v).all() and np.isfinite(pose).all()
                   and np.isfinite(values[self.available]).all() and contacts_finite)
         for key, data in dict(signals=[relative_time,*values],qpos=q,qvel=v,reference=ref,
+                              physics_clock=[tick,b._ticks,b._requested_time],
                               body_pose=pose,force=[*force,summed,peak],
                               numerical=[tick,not finite,near.any()],
                               contact_min_separation=minsep).items():
@@ -137,7 +140,11 @@ class PhysicalEvidence:
         (self.output/'contact-pairs.json').write_text(json.dumps([
             dict(id=v, shapes=list(k), exempt=False) for k,v in self.pairs.items()],indent=2)+'\n')
         result['captured_samples'] = self.count
-        result['evidence_complete'] = self.count == result['planned_samples'] and not result['aborted']
+        clock=self.arrays['physics_clock'][:self.count]
+        result['physics_clock_complete'] = bool(np.array_equal(clock[:,0],clock[:,1]) and
+            np.all(np.diff(clock[:,1])==1))
+        result['evidence_complete'] = (self.count == result['planned_samples'] and not result['aborted']
+                                       and result['physics_clock_complete'])
         (self.output/'execution.json').write_text(json.dumps(result,indent=2)+'\n')
         raw = self.arrays['signals'][:self.count]
         keep = raw[:,0] >= 0
@@ -154,6 +161,13 @@ def load_evidence(output):
     n = run['captured_samples']
     arrays = {key: np.load(output/(key+'.npy'),mmap_mode='r')[:n] for key in
               ('signals','qpos','qvel','reference','body_pose','force','numerical','contact_min_separation')}
+    if (output/'physics_clock.npy').exists():
+        clock=np.load(output/'physics_clock.npy',mmap_mode='r')[:n]
+        if not np.array_equal(clock[:,0],clock[:,1]) or not np.all(np.diff(clock[:,1])==1):
+            run['evidence_complete']=False
+    audit_path=output/'clock-audit.json'
+    if audit_path.exists() and not json.loads(audit_path.read_text())['complete']:
+        run['evidence_complete']=False
     # Scoring starts at the runner origin. Pre-roll remains archived raw evidence.
     keep = arrays['signals'][:,0] >= 0
     times = arrays['signals'][keep,0]

@@ -15,6 +15,7 @@ import numpy as np
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Condition, Event
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner import Episode, Schedule, run_episode
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.plant import LockstepPlant
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.legacy_controller import ExternalTimeline, LegacyController
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence, load_evidence
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
@@ -126,7 +127,7 @@ def simulate(args):
         save(args.output/'provenance.json',dict(head=head,dirty=dirty,source_hashes=hashes,
             setup_wall_s=time.perf_counter()-setup_at,task_file=str(args.task),
             mechanics_sha256=digest(snapshot),controller_sha256=hashes[str(PLUGIN/'autopilot_source.py')]))
-        result = run_episode(Episode(schedule,condition),backend,controller,evidence)
+        result = run_episode(Episode(schedule,condition),LockstepPlant(backend),controller,evidence)
         print(json.dumps({k:result[k] for k in ('aborted','error','captured_samples','realtime_factor','wall_elapsed_s')}),flush=True)
     finally:
         decisions.close()
@@ -147,7 +148,8 @@ def score(args):
         cue_transcript_artifact=str(args.output/'execution.json'),
         attempts=dict(budget_id='B3-three-repeats',attempt_index=args.repeat,
                       all_run_ids=['attempt-1-logger-abort','preflight-repeat-1','preflight-repeat-2',
-                                   'preflight-repeat-3','repeat-1','repeat-2','repeat-3']),
+                                   'preflight-repeat-3','repeat-1','repeat-2','repeat-3',
+                                   'final-repeat-1','final-repeat-2','final-repeat-3']),
         versions={key:dict(id=identifier,sha256=hashlib.sha256((args.output/file).read_bytes()).hexdigest(),source=str(args.output/file))
             for key,identifier,file in [('controller',provenance['head'],'provenance.json'),
                 ('physics','installed-engine-and-settings','physics-mechanics.json'),
@@ -161,11 +163,16 @@ def score(args):
         meta['official_validity']='not official'
         telemetry['diagnostics']['information_protocol_conformance']=dict(value=None,unit='status',
             source='specification Section 4.2',unavailable_reason='preflight pre-roll/onset does not cover information horizon')
+    if (args.output/'clock-audit.json').exists():
+        meta['official_validity']='not official'
+        telemetry['diagnostics']['physics_clock_audit']=dict(value=None,unit='status',source='clock-audit.json',
+            unavailable_reason='superseded integration: repeated float request increments skipped intermediate substep evidence')
     files=[p for p in args.output.iterdir() if p.name in (
         'execution.json','schedule.json','task.json','adapter.json','physical-layout.json',
         'contact-pairs.json','physics-mechanics.json','provenance.json','source-hashes.json',
         'signals.npy','qpos.npy','qvel.npy','reference.npy','body_pose.npy','force.npy',
-        'numerical.npy','contact_min_separation.npy','engine_caps.npy','contacts.npy','game-stream.npz')]
+        'numerical.npy','contact_min_separation.npy','engine_caps.npy','contacts.npy','game-stream.npz',
+        'physics_clock.npy','clock-audit.json')]
     if args.asset_manifest is not None:
         files.append(args.asset_manifest)
         meta['versions']['assets']=dict(id='maintained-asset-clone',sha256=file_digest(args.asset_manifest),source=str(args.asset_manifest))

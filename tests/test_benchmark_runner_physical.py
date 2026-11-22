@@ -104,9 +104,11 @@ def test_physical_writer_includes_task_owned_fixture_and_ignores_abort_allocatio
         gamepad_state=lambda:SimpleNamespace(values=np.arange(32)/32,available_mask=np.ones(32,bool))),
         _fixed_actors=[],objects={'station_fixture':SimpleNamespace(links=lambda:[fixture])},
         motion=None,scene=SimpleNamespace(get_contacts=lambda:[contact]))
+    b._ticks=0;b._requested_time=0.
     writer=PhysicalEvidence(b,tmp_path)
     writer.begin(SimpleNamespace(physics_dt=.001,end_s=.01),11)
     writer.capture(0,0.)
+    b._ticks=1;b._requested_time=.001
     writer.capture(1,.001)
     writer.finish(dict(planned_samples=11,aborted=True))
     run,layout,arrays,times,values,telemetry=load_evidence(tmp_path)
