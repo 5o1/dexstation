@@ -408,3 +408,15 @@ The fake-scene regression compares direct backend calls with runner calls and
 injects unexpected counts to verify detection without changing requests or
 turning a clock flag into a controller abort. It will also pass when the
 backend owner fixes the underlying accumulator. No backend source is edited.
+
+The three pinned current-plant `game_combos_v1` episodes retain 80 operations
+each and are bit-identical in signals, game events, joint states, references,
+body poses, and numerical flags. Both unchanged O6 drafts give TP/FP/FN
+57/223/103 (event F1 0.2590909091); the unchanged public and failure-category
+legacy evaluators give 49/80 and 42/80. Each run has two recorded right-trigger
+hinge near/above-cap samples (78.238 s and 103.569 s, absolute speeds above the
+effective 100 rad/s cap), so existing O3 marks numerical validity invalid.
+The four clock anomalies are reported separately and do not supply another
+numerical-invalidation rule. The observed onset-error median is 66.667 ms;
+neither task times nor the origin are fitted to that delay. These are draft
+current-plant records, not a frozen valid-run or hardware-transfer claim.
