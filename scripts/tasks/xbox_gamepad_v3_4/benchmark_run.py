@@ -181,8 +181,9 @@ def score(args):
     if (args.output/'clock-audit.json').exists():
         clock=json.loads((args.output/'clock-audit.json').read_text())
     clock_anomalies=[] if clock is None else clock.get('anomalies',[])
-    telemetry['diagnostics']['clock_integrity_anomalous_calls']=dict(value=len(clock_anomalies),unit='calls',
-        source='Ruling 2; execution.json or clock-audit.json; separate from numerical validity',unavailable_reason=None)
+    telemetry['diagnostics']['clock_integrity_anomalous_calls']=dict(value=len(clock_anomalies) if clock is not None else None,unit='calls',
+        source='Ruling 2; execution.json or clock-audit.json; separate from numerical validity',
+        unavailable_reason=None if clock is not None else 'per-call counter audit was not finalized for this aborted attempt')
     for anomaly in clock_anomalies:
         for key,unit in [('episode_time_s','s'),('requested_cumulative_time_s','s'),
                          ('executed_tick_count','ticks'),('executed_substeps','substeps')]:
