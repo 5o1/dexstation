@@ -48,7 +48,7 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 |---|---|---|---|
 | GET, HEAD | `/` | Collection web page; establishes the browser session cookie | None |
 | GET, HEAD | `/video` | Proxy the active simulation's main WebSocket video stream | None; binary stream from the worker |
-| GET, HEAD | `/aux-video` | Proxy auxiliary WebSocket video and forward text selection messages | WebSocket text payload forwarded unchanged to the worker |
+| GET, HEAD | `/aux-video` | Auxiliary allocation control or one allocated video stream | Query: `stream` (optional); control WebSocket text subscription |
 | GET, HEAD | `/auxiliary-panel.mjs` | Auxiliary-view panel module | None |
 | GET, HEAD | `/teleop-table.mjs` | Teleoperation status-table module | None |
 | GET, HEAD | `/camera-panel.mjs` | Camera-panel module | None |
@@ -90,6 +90,20 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/glove-overlay` | Set display layers | `layers`: object with boolean `enabled`, `A` (glove skeleton), `C` (tracked G20 links); legacy `B` is ignored |
 
 The camera action resource matches these five concrete POST paths: `/api/v1/camera/start`, `/api/v1/camera/stop`, `/api/v1/camera/snapshot`, `/api/v1/camera/record/start`, and `/api/v1/camera/record/stop`. Camera status, preview, photos, individual photo, and snapshot accept `?camera_name=<name>`. If omitted, CameraPanel selects the first started camera. Start/stop/record operate on the camera set and do not consume `camera_name`. These routes retain write permissions and do not drive hands or arms. LinkerTA queries and other real-device operations still require separate explicit authorization.
+
+### Auxiliary WebSocket allocation
+
+Connect `/aux-video` without `stream` and send `{views: [name, ...], sizes:
+{name: [width, height]}}` (sizes are optional). The shared worker announces
+`{type: "allocation", revision, streams: [{id, path, views, atlas, tiles}]}` as text when
+allocation changes and after each page subscribes. `revision` increases on each
+reallocation and is shared by every page. `tiles` maps view names to
+`{x, y, width, height}`. IDs are opaque and valid only for that allocation.
+Open each announced `path`, such as `/aux-video?stream=aux-1`, for binary video
+using the same packet format as `/video`. A new socket waits for a key frame.
+An expired stream path is rejected; the control socket supplies its replacement.
+An empty subscription releases that page's demand. All pages share one union
+and one set of encoders. The main socket protocol is unchanged.
 
 ## Session Start Fields
 

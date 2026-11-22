@@ -316,23 +316,44 @@ aspect and `scaled_camera_definition` scales the intrinsics to the raster.
 Multiple pages share the largest fitted request for each view. An unsized
 subscriber requests the full tile, so a cached older page can prevent shrinking.
 
-The atlas packs only subscribed views in task slot order followed by Table
-top. Deterministic shelves are at most two maximum-width tiles wide; mixed
-tiles advance along the shelf, starting another when the next tile will not
-fit. `meta.tiles` contains the actual rectangles. Uniform full-size tiles
-retain the previous two-column layout. Unused shelf pixels are black; all
-dimensions are even and no macroblock padding is required by the live encoder.
-No subscribed views means no frames. Configured dimensions still reserve mmap
-capacity. Offline/snapshot callers retain their configured camera sizes and
-framing; the main stream and episode camera schema do not adapt.
+The gateway waits for the main stream's first encoded frame, then opens one
+NVENC stream per subscribed view in task slot order followed by Table top.
+Allocation follows actual encoder opens; it does not predict the GPU's maximum.
+Only an encoder that fails during open with `OpenEncodeSessionEx failed:
+incompatible client key (21)` is treated as session exhaustion. Other failures
+remain errors. Overflow views share a final atlas. If that atlas cannot open,
+the gateway closes the last separate auxiliary stream and includes its view in
+the atlas; the main encoder is never closed for auxiliary allocation.
 
-Changing the subscription union or requested sizes restarts NVENC at the packed dimensions with
-the same configured bitrate and quality settings. The first delivered frame
-is a key frame with current dimensions and codec. The shared browser decoder
-reconfigures on changed key-frame dimensions or codec and drops intervening
-deltas until a key frame. The constant-size main camera uses that same client
-path. Operator diagnostic H.264 output can contain successive SPS/key-frame
-sequences with different sizes; it has no fixed-atlas consumer. Auxiliary
+Every five seconds, an atlas can promote its first view when the current NVML
+session count is below the last observed failure ceiling, or when that ceiling
+or the current count is unavailable. Failed promotions wait another five
+seconds. Regardless of the recorded ceiling, an atlas gets one unconditional
+promotion probe at least every 60 seconds. A failed probe updates the ceiling
+and re-arms that deadline; a success that exceeds it clears the stale ceiling.
+This slow probe cannot repeatedly close/reopen the running atlas on failure.
+A final singleton atlas becomes a separate stream using its existing
+slot. No subscribed views closes all auxiliary encoders. All pages share one
+allocation and the largest fitted size per view; closing a page updates demand.
+Reallocations use the existing capped, opt-in diagnostics.
+
+The control socket `/aux-video` announces a shared allocation revision, stream
+IDs, paths, views, and tile rectangles; `/aux-video?stream=<id>` carries each stream's binary packets.
+Separate streams use the main camera's full-frame `operatorVideo` draw path.
+An atlas converts each decoded frame to an RGB canvas once, then crops its
+panes from that canvas. Every `VideoFrame` is closed after presentation.
+New or resized streams start with a key frame. The page retains pane pixels
+while waiting for replacement video and retires obsolete sockets/decoders.
+
+Overflow atlases pack only their views. Deterministic shelves are at most two
+maximum-width tiles wide; mixed tiles advance along the shelf, starting another
+when the next tile will not fit. `meta.tiles` contains exact pixel rectangles.
+Unused shelf pixels are black; dimensions are even. Configured dimensions still
+reserve mmap capacity. Offline/snapshot camera sizes and framing, the main
+stream, and episode camera schemas do not adapt. Changing subscription membership
+or requested sizes restarts auxiliary encoders at key-frame boundaries with the
+same configured bitrate and quality settings. Diagnostic H.264 output is per
+auxiliary stream and may contain only the lifetime of that allocation. Auxiliary
 images remain outside the calibrated collection-camera list. Task declarations
 are stored with the task profile as recording provenance; episode
 observation/camera/action formats are unchanged.

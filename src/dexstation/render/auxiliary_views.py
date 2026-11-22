@@ -270,6 +270,11 @@ def atlas_tiles(cfg=None, backend=None, names=None, sizes=None):
     selected = selected_views(list(available) if names is None else names, available)
     dimensions = {name: tile_size(cfg, sizes.get(name, [TILE_WIDTH, TILE_HEIGHT]) if sizes is not None else None)
                   for name in selected}
+    return pack_tiles(dimensions)
+
+
+def pack_tiles(dimensions):
+    """Pack exact pixel sizes; encoded tiles must not undergo aspect rounding twice."""
     # Two maximum-width tiles per shelf retains the original uniform packing,
     # while smaller tiles can share a shelf in declaration order.
     limit = 2*max((size[0] for size in dimensions.values()), default=0)
