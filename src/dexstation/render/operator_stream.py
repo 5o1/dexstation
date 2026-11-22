@@ -61,17 +61,45 @@ class OperatorStream:
 
     def encoder_args(self):
         size = self.cfg.get('auxiliary' if self.auxiliary else 'collection_main', {})
-        # Packing removes unused pixels without changing the configured quality.
-        from dexstation.render.auxiliary_views import auxiliary_options
-        capacity = auxiliary_options(self.cfg) if self.auxiliary else dict(width=self.width, height=self.height)
-        bitrate = size.get('bitrate', '16M' if capacity['width']*capacity['height'] > 1920*1080 else '8M' if self.auxiliary else '12M' if self.width>=1920 else '6M')
-        level = '5.1' if self.width*self.height > 1920*1080 else '4.2'
+        # Keep the main stream's bits per pixel/frame and 50 ms buffer duration.
+        def rate_arg(value):
+            value = max(1, round(value))
+            return (f'{value//1_000_000}M' if value % 1_000_000 == 0 else
+                    f'{value//1_000}k' if value % 1_000 == 0 else str(value))
+
+        bitrate = size.get('bitrate', rate_arg(
+            6_000_000 * self.width * self.height * self.fps / (1280 * 720 * 60)))
+        # FFmpeg rate suffixes are decimal unless followed by i; B means bytes.
+        import re
+        match = re.fullmatch(r'([\d.eE+-]+)([kKMGTP]?)(i?)(B?)', str(bitrate))
+        number, suffix, binary, byte = match.groups()
+        rate = float(number) * (1024 if binary else 1000) ** ('kKMGTP'.index(suffix.upper()) if suffix else 0)
+        rate *= 8 if byte else 1
+        bufsize = rate_arg(rate * 300_000 / 6_000_000)
+        # H.264 Table A-1, Main profile: level, MaxMBPS, MaxFS, MaxBR (kbit/s).
+        # No B frames/lookahead; also enforce the per-axis sqrt(8 * MaxFS) limit.
+        levels = (
+            ('1', 1485, 99, 64), ('1b', 1485, 99, 128),
+            ('1.1', 3000, 396, 192), ('1.2', 6000, 396, 384),
+            ('1.3', 11880, 396, 768), ('2', 11880, 396, 2000),
+            ('2.1', 19800, 792, 4000), ('2.2', 20250, 1620, 4000),
+            ('3', 40500, 1620, 10000), ('3.1', 108000, 3600, 14000),
+            ('3.2', 216000, 5120, 20000), ('4', 245760, 8192, 20000),
+            ('4.1', 245760, 8192, 50000), ('4.2', 522240, 8704, 50000),
+            ('5', 589824, 22080, 135000), ('5.1', 983040, 36864, 240000),
+            ('5.2', 2073600, 36864, 240000), ('6', 4177920, 139264, 240000),
+            ('6.1', 8355840, 139264, 480000), ('6.2', 16711680, 139264, 800000))
+        mb_width, mb_height = (self.width + 15) // 16, (self.height + 15) // 16
+        level = next(name for name, mbps, fs, br in levels
+                     if mb_width * mb_height <= fs and
+                     mb_width * mb_height * self.fps <= mbps and
+                     max(mb_width, mb_height) ** 2 <= 8 * fs and rate <= br * 1000)
         return ['ffmpeg','-hide_banner','-loglevel','warning','-threads','2','-filter_threads','2',
             '-f','rawvideo','-pixel_format','rgb24','-video_size',f'{self.width}x{self.height}',
             '-framerate',str(self.fps),'-i','pipe:0','-an','-c:v','h264_nvenc','-preset','p1',
             '-tune','ull','-profile:v','main','-level:v',level,'-gpu','0','-bf','0','-rc-lookahead','0',
             '-zerolatency','1','-delay','0','-g',str(max(1,self.fps//2)),'-b:v',bitrate,'-maxrate',bitrate,
-            '-bufsize','300k','-aud','1','-vsync','0','-flush_packets','1','-f','h264','pipe:1']
+            '-bufsize',bufsize,'-aud','1','-vsync','0','-flush_packets','1','-f','h264','pipe:1']
 
     async def video(self, request):
         from aiohttp import web, WSMsgType

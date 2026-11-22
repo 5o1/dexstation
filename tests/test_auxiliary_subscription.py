@@ -69,6 +69,7 @@ def test_subscription_changes_restart_encoder_before_new_size_key(monkeypatch,tm
             returncode=None
             def __init__(self,args):
                 self.size=args[args.index('-video_size')+1];self.stdout=asyncio.StreamReader();self.first=True
+                self.bitrate=args[args.index('-b:v')+1]
                 self.stdin=SimpleNamespace(write=self.write,drain=self.drain,close=lambda:None)
             def write(self,data):
                 writes.append((self.size,len(data)))
@@ -132,7 +133,7 @@ def test_subscription_changes_restart_encoder_before_new_size_key(monkeypatch,tm
             publish(['table'],960,540);await until(lambda:len(sent)==6)
             assert sent[-1]['key'] and len(processes)==4
             assert writes==[('960x540',960*540*3)]*2+[('1920x540',1920*540*3)]*3+[('960x540',960*540*3)]
-            assert stream.encoder_args()[stream.encoder_args().index('-b:v')+1]=='16M'
+            assert [p.bitrate for p in processes]==['1125k','2250k','2250k','1125k']
         finally:
             for task in stream.tasks:task.cancel()
             await asyncio.gather(*stream.tasks,return_exceptions=True)
