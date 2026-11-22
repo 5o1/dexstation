@@ -1,5 +1,7 @@
 # Changelog
 
+- Allocate a hardware stream per subscribed auxiliary view; merge only overflow into a final atlas, promote views every five seconds when sessions free up, re-probe stale ceilings every 60 seconds, and convert atlas frames to RGB once before pane crops.
+
 - Render live auxiliary tiles at pane device-pixel sizes, capped at 960×540; debounce resize requests, honor the largest subscriber, and restart mixed-size atlases at a key frame without changing offline camera sizes.
 
 - Pack auxiliary video atlases to subscribed views while retaining native tile pixels; restart encoding and reconfigure browser decoding at key-frame size changes.

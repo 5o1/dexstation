@@ -79,6 +79,53 @@ export function auxiliarySubscription(send){
   }};
 }
 
+// Convert YUV to RGB once, then crop every overflow pane from that copy.
+export function atlasDrawer(panes, createCanvas=()=>document.createElement('canvas')){
+  const rgb=createCanvas(),ctx=rgb.getContext('2d',{alpha:false});
+  return (frame,meta)=>{
+    if(rgb.width!==meta.width)rgb.width=meta.width;
+    if(rgb.height!==meta.height)rgb.height=meta.height;
+    ctx.drawImage(frame,0,0,meta.width,meta.height);
+    for(const pane of panes()){
+      if(!pane.canvas||pane.element.hidden)continue;
+      const t=meta.tiles[pane.definition.camera];if(!t)continue;
+      if(pane.canvas.width!==t.width)pane.canvas.width=t.width;
+      if(pane.canvas.height!==t.height)pane.canvas.height=t.height;
+      pane.canvas.getContext('2d',{alpha:false}).drawImage(rgb,t.x,t.y,t.width,t.height,0,0,t.width,t.height);
+    }
+  };
+}
+
+export function auxiliaryVideo(panes,onStatus,makeVideo=operatorVideo,createCanvas=()=>document.createElement('canvas')){
+  let session=null;const streams=new Map();
+  const stats={streams:{},
+    get received(){return Object.values(this.streams).reduce((n,s)=>n+s.received,0);},
+    get presented(){return Object.values(this.streams).reduce((n,s)=>n+s.presented,0);},
+    get errors(){return Object.values(this.streams).flatMap(s=>s.errors);},
+    get last(){const frames=Object.values(this.streams).map(s=>s.last).filter(Boolean);return frames.length?{...frames.at(-1),tiles:Object.assign({},...frames.map(m=>m.tiles))}:null;}
+  };
+  function clear(){for(const video of streams.values())video.destroy();streams.clear();stats.streams={};}
+  function allocation(value){
+    if(value.type!=='allocation')return;
+    const selected=value.streams.filter(s=>[...panes()].some(p=>p.canvas&&!p.element.hidden&&s.views.includes(p.definition.camera)));
+    const ids=new Set(selected.map(s=>s.id));
+    for(const [id,video] of streams)if(!ids.has(id)){video.destroy();streams.delete(id);delete stats.streams[id];}
+    for(const stream of selected){
+      if(streams.has(stream.id))continue;
+      const targets=()=>[...panes()].filter(p=>stream.views.includes(p.definition.camera));
+      const pane=targets().find(p=>p.canvas&&!p.element.hidden);
+      if(!pane)continue;
+      const video=makeVideo(stream.atlas?createCanvas():pane.canvas,{
+        path:stream.path,onStatus,...(stream.atlas?{drawFrame:atlasDrawer(targets,createCanvas)}:{})
+      });
+      streams.set(stream.id,video);stats.streams[stream.id]=video.stats;video.connect(session);
+    }
+  }
+  const control=makeVideo(createCanvas(),{path:'/aux-video',onStatus,onControl:allocation});
+  return {stats,send(value){control.send(value);},connect(id){if(session!==id){clear();session=id;}control.connect(id);},
+    stop(){session=null;clear();control.stop();}};
+}
+
 export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value) {
   const panes=new Map();let session=null,state={},saved=null,legacy=true;
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
@@ -96,18 +143,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
     workspace.dataset.layout=`${plan.columns}x${plan.rows}`;
     subscription.update(panes.values());
   }
-  const video=operatorVideo(document.createElement('canvas'),{
-    path:'/aux-video',onStatus,
-    drawFrame(frame,meta){
-      for(const pane of panes.values()){
-        if(!pane.canvas||pane.element.hidden)continue;
-        const name=pane.definition.camera,t=meta.tiles[name];
-        if(!t||!meta.views.includes(name))continue;
-        if(pane.canvas.width!==t.width||pane.canvas.height!==t.height){pane.canvas.width=t.width;pane.canvas.height=t.height;}
-        pane.canvas.getContext('2d',{alpha:false}).drawImage(frame,t.x,t.y,t.width,t.height,0,0,t.width,t.height);
-      }
-    }
-  });
+  const video=auxiliaryVideo(()=>panes.values(),onStatus);
   const subscription=auxiliarySubscription(value=>video.send(value));
   function update(){
     const names=[];

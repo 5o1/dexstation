@@ -447,10 +447,10 @@ def render(run):
 
 async def gateway(run, port):
     from aiohttp import web
-    from dexstation.render.operator_stream import OperatorStream
+    from dexstation.render.operator_stream import OperatorStream, AuxiliaryStreams
     cfg = json.loads((run/'config.json').read_text())
     main_stream = OperatorStream(run, cfg)
-    auxiliary = OperatorStream(run, cfg, auxiliary=True) if cfg.get('collection') else None
+    auxiliary = AuxiliaryStreams(run, cfg, main_ready=lambda: main_stream.encoded_count > 0) if cfg.get('collection') else None
     streams = [main_stream] + ([auxiliary] if auxiliary else [])
     browser = diagnostic_file(run, 'browser_timing.jsonl', cfg)
 

@@ -109,7 +109,10 @@ class OperatorStream:
                         break
                     self.peers[ws]['views'] = names
                     self.peers[ws]['sizes'] = {name: sizes[name] for name in names if name in sizes}
+                    self.peers[ws]['key'] = True
                     self._update_demand()
+                    if hasattr(self, '_diagnostic'):
+                        self._diagnostic(dict(event='subscription', page=id(ws), views=names, sizes=sizes))
         finally:
             self.peers.pop(ws, None)
             if self.demand and not self.closing:
@@ -248,3 +251,355 @@ class OperatorStream:
             self.demand.close()
         self.frames.close()
         self.encoder_log.close(); self.timing.close(); self.recording.close()
+
+
+class EncoderSessionExhausted(RuntimeError):
+    """An NVENC open failed specifically because its session table is full."""
+
+
+def nvenc_session_exhausted(stderr):
+    # 'No capable devices found' alone also describes unrelated driver faults.
+    return ('OpenEncodeSessionEx failed: incompatible client key (21)' in stderr)
+
+
+async def encoder_session_count():
+    """Read current use, never infer the unqueryable hardware maximum."""
+    try:
+        process = await asyncio.create_subprocess_exec('nvidia-smi',
+            '--query-gpu=encoder.stats.sessionCount', '--format=csv,noheader,nounits',
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        stdout, _ = await asyncio.wait_for(process.communicate(), 1)
+        return int(stdout.decode().splitlines()[0]) if process.returncode == 0 else None
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.communicate()
+        return None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class AuxiliaryAllocation:
+    """Failure-driven allocation of aux sessions; never owns the main encoder."""
+    promotion_period = 5.
+    reprobe_period = 60.
+
+    def __init__(self, factory, count=encoder_session_count, clock=time.monotonic, diagnostic=lambda value: None):
+        self.factory, self.count, self.clock = factory, count, clock
+        self.diagnostic = diagnostic
+        self.separate = []
+        self.atlas = None
+        self.ceiling = None
+        self.next_probe = 0.
+        self.next_reprobe = self.clock() + self.reprobe_period
+
+    @property
+    def channels(self):
+        return self.separate + ([self.atlas] if self.atlas else [])
+
+    def event(self, event, **fields):
+        self.diagnostic(dict(event=event, at=self.clock(), ceiling=self.ceiling,
+            next_probe=self.next_probe, next_reprobe=self.next_reprobe, separate=[c.names for c in self.separate],
+            atlas=self.atlas.names if self.atlas else [], **fields))
+
+    async def _open(self, names, atlas=False):
+        try:
+            return await self.factory(names, atlas)
+        except EncoderSessionExhausted:
+            self.ceiling = await self.count()
+            self.next_probe = self.clock() + self.promotion_period
+            self.next_reprobe = self.clock() + self.reprobe_period
+            self.event('session_exhausted', names=names)
+            raise
+
+    async def allocate(self, names):
+        self.event('allocate_start', names=names)
+        await self.close()
+        for index, name in enumerate(names):
+            try:
+                self.separate.append(await self._open([name]))
+            except EncoderSessionExhausted:
+                overflow = names[index:]
+                try:
+                    self.atlas = await self._open(overflow, True)
+                except EncoderSessionExhausted:
+                    if not self.separate:
+                        raise
+                    last = self.separate.pop()
+                    overflow = last.names + overflow
+                    await last.close()
+                    self.atlas = await self._open(overflow, True)
+                break
+
+    async def promote(self):
+        now = self.clock()
+        if not self.atlas or (now < self.next_probe and now < self.next_reprobe):
+            return False
+        self.next_probe = now + self.promotion_period
+        count = await self.count()
+        forced = now >= self.next_reprobe
+        self.event('promotion_check', session_count=count, forced=forced)
+        old = self.atlas
+        # A singleton already has a full-frame path; release its atlas identity
+        # before replacing it so conversion to a direct stream needs no extra slot.
+        if len(old.names) == 1:
+            self.next_reprobe = now + self.reprobe_period
+            await old.close()
+            self.atlas = None
+            self.separate.append(await self._open(old.names))
+            if self.ceiling is not None and count is not None and count > self.ceiling:
+                self.ceiling = None
+            self.event('promotion_success', view=old.names[0])
+            return True
+        if self.ceiling is not None and count is not None and count >= self.ceiling and not forced:
+            self.event('promotion_full', session_count=count)
+            return False
+        self.next_reprobe = now + self.reprobe_period
+        try:
+            channel = await self._open(old.names[:1])
+        except EncoderSessionExhausted:
+            self.event('promotion_exhausted')
+            return False
+        self.separate.append(channel)
+        await old.close()
+        self.atlas = None
+        self.atlas = await self._open(old.names[1:], True)
+        # This promotion adds one live session to the sampled count. A success
+        # at or above the old ceiling disproves that ceiling, even if NVML lags.
+        if self.ceiling is not None and count is not None and count >= self.ceiling:
+            self.ceiling = None
+        self.event('promotion_success', view=old.names[0])
+        return True
+
+    async def close(self):
+        for channel in self.channels:
+            await channel.close()
+        self.separate = []
+        self.atlas = None
+
+
+class AuxiliaryChannel(OperatorStream):
+    """One encoder/socket path using the main stream's packet and reader code."""
+    def __init__(self, owner, names, atlas, identifier):
+        self.__dict__.update(run=owner.run, cfg=owner.cfg, auxiliary=True,
+            name=identifier, names=list(names), atlas=atlas, peers={}, closing=False,
+            fps=owner.fps, encoder=None, reader=None, codec=None, tasks=[],
+            demand=None, encoder_subscription=0, subscription_revision=0,
+            fifo=asyncio.Queue(maxsize=3), encoded_count=0, recent=deque(maxlen=600), latest={})
+        self.encoder_log = CappedProcessLog(self.run / f'{identifier}-encoder.log')
+        self.timing = diagnostic_file(self.run, f'{identifier}_timing.jsonl', self.cfg)
+        self.recording = diagnostic_file(self.run, f'{identifier}.h264', self.cfg)
+        self.stderr = ''
+        self.stderr_task = None
+        self.close_task = None
+
+    async def open(self, meta, rgb):
+        import os
+        self.width, self.height = meta['width'], meta['height']
+        try:
+            self.encoder = await asyncio.create_subprocess_exec(*self.encoder_args(),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            async def errors():
+                while chunk := await self.encoder.stderr.read(4096):
+                    self.stderr = (self.stderr + chunk.decode(errors='replace'))[-16384:]
+                    os.write(self.encoder_log.fileno(), chunk)
+            self.stderr_task = asyncio.create_task(errors())
+            self.reader = asyncio.create_task(self.encoded_reader())
+            self.tasks = [self.reader]
+            # AccessUnits emits an AU at the next AUD boundary.
+            await self.feed(meta, rgb)
+            await self.feed(meta, rgb)
+            async def ready():
+                while not self.encoded_count:
+                    if self.reader.done():
+                        self.reader.result()
+                    await asyncio.sleep(.002)
+            await asyncio.wait_for(ready(), 3)
+        except BaseException as error:
+            await self.close()
+            if isinstance(error, Exception) and nvenc_session_exhausted(self.stderr):
+                raise EncoderSessionExhausted(self.stderr) from error
+            raise
+
+    async def feed(self, meta, rgb):
+        for task in self.tasks:
+            if task.done():
+                task.result()
+        metadata = dict(meta, encoder_input_ns=time.monotonic_ns())
+        await self.fifo.put(metadata)
+        self.encoder.stdin.write(rgb)
+        await self.encoder.stdin.drain()
+
+    async def close(self):
+        self.closing = True
+        if self.close_task is None:
+            self.close_task = asyncio.create_task(self._close())
+        await asyncio.shield(self.close_task)
+
+    async def _close(self):
+        self.closing = True
+        for ws in list(self.peers):
+            await ws.close()
+        if self.reader:
+            self.reader.cancel()
+            await asyncio.gather(self.reader, return_exceptions=True)
+            self.tasks = []
+            self.reader = None
+        if self.encoder:
+            self.encoder.stdin.close()
+            drain = asyncio.create_task(self.encoder.stdout.read())
+            try:
+                await asyncio.wait_for(self.encoder.wait(), 3)
+            except asyncio.TimeoutError:
+                self.encoder.kill()
+                await self.encoder.wait()
+            await drain
+            try:
+                await self.encoder.stdin.wait_closed()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            if self.stderr_task:
+                await self.stderr_task
+            self.encoder = None
+        self.encoder_log.close()
+        self.timing.close()
+        self.recording.close()
+
+    async def video(self, request):
+        # Stream sockets carry binary video only; control sockets own demand.
+        from aiohttp import web
+        if self.closing:
+            return web.Response(status=404, text='allocation expired')
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        if self.closing:
+            await ws.close()
+            return ws
+        self.peers[ws] = dict(key=True, views=[])
+        try:
+            async for _ in ws:
+                pass
+        finally:
+            self.peers.pop(ws, None)
+        return ws
+
+
+class AuxiliaryStreams(OperatorStream):
+    """One shared allocation for the union of every page's subscriptions."""
+    def __init__(self, run, cfg, *, main_ready=lambda: True):
+        super().__init__(run, cfg, auxiliary=True)
+        self.main_ready = main_ready
+        self.allocation_log = diagnostic_file(run, 'aux_allocation.jsonl', cfg)
+        self.allocation_serial = 0
+        self.allocation = AuxiliaryAllocation(self._open_channel, diagnostic=self._diagnostic)
+        self.sequence = 0
+        self.allocation_revision = -1
+        self.source = None
+        self.announcement = dict(type='allocation', streams=[])
+
+    def _frame(self, names):
+        import numpy as np
+        from dexstation.render.auxiliary_views import pack_tiles
+        meta, rgb = self.source
+        source = np.frombuffer(rgb, dtype=np.uint8).reshape(meta['height'], meta['width'], 3)
+        sizes = {n: [meta['tiles'][n]['width'], meta['tiles'][n]['height']] for n in names}
+        tiles = pack_tiles({n: tuple(sizes[n]) for n in names})
+        width = max(t['x'] + t['width'] for t in tiles.values())
+        height = max(t['y'] + t['height'] for t in tiles.values())
+        output = np.zeros((height, width, 3), dtype=np.uint8)
+        for name, tile in tiles.items():
+            old = meta['tiles'][name]
+            output[tile['y']:tile['y']+tile['height'], tile['x']:tile['x']+tile['width']] = source[
+                old['y']:old['y']+old['height'], old['x']:old['x']+old['width']]
+        return dict(meta, width=width, height=height, views=names, tiles=tiles), output.tobytes()
+
+    async def _open_channel(self, names, atlas):
+        self.sequence += 1
+        channel = AuxiliaryChannel(self, names, atlas, f'aux-{self.sequence}')
+        await channel.open(*self._frame(names))
+        return channel
+
+    def _diagnostic(self, value):
+        self.allocation_log.json(dict(monotonic_ns=time.monotonic_ns(),
+            subscription_revision=self.subscription_revision, allocation_revision=self.allocation_serial, **value))
+
+    async def _send_allocation(self, ws):
+        await ws.send_json(self.announcement)
+        self._diagnostic(dict(event='allocation_sent', page=id(ws), revision=self.announcement['revision']))
+
+    async def announce(self):
+        self.allocation_serial += 1
+        self.announcement = dict(type='allocation', revision=self.allocation_serial, streams=[dict(id=c.name,
+            path='/aux-video?stream='+c.name, views=c.names, atlas=c.atlas,
+            tiles=c.latest['tiles']) for c in self.allocation.channels])
+        self._diagnostic(dict(event='allocation', **self.announcement))
+        for ws in list(self.peers):
+            try:
+                await asyncio.wait_for(self._send_allocation(ws), .05)
+            except (OSError, asyncio.TimeoutError):
+                await ws.close()
+
+    async def video(self, request):
+        if identifier := request.query.get('stream'):
+            from aiohttp import web
+            channel = next((c for c in self.allocation.channels if c.name == identifier), None)
+            return await channel.video(request) if channel else web.Response(status=404, text='allocation expired')
+        return await super().video(request)
+
+    async def raw_writer(self):
+        from xbox_gamepad_physics.teleop.stream.ipc import unpack
+        from dexstation.render.auxiliary_views import atlas_tiles
+        generation = 0
+        while True:
+            if not self.requested_views:
+                if self.allocation.channels:
+                    await self.allocation.close()
+                    await self.announce()
+                self.allocation_revision = -1
+                await asyncio.sleep(.05)
+                continue
+            if not self.main_ready():
+                await asyncio.sleep(.05)
+                continue
+            data = self.frames.read()
+            if not data or data[0] == generation:
+                await asyncio.sleep(.002)
+                continue
+            generation = data[0]
+            meta, rgb = unpack(data[1])
+            if meta['views'] != self.requested_views or meta['tiles'] != atlas_tiles(
+                    self.cfg, names=self.requested_views, sizes=self.requested_sizes):
+                continue
+            self.source = meta, rgb
+            revision = self.subscription_revision
+            changed = self.allocation_revision != revision
+            if changed:
+                await self.allocation.allocate(list(self.requested_views))
+                self.allocation_revision = revision
+            else:
+                changed = await self.allocation.promote()
+            if changed:
+                await self.announce()
+            # A newly connected page needs the current shared allocation too.
+            for ws, peer in list(self.peers.items()):
+                if peer['key']:
+                    await self._send_allocation(ws)
+                    peer['key'] = False
+            for channel in self.allocation.channels:
+                await channel.feed(*self._frame(channel.names))
+            self.encoded_count = sum(c.encoded_count for c in self.allocation.channels)
+            self.latest = dict(meta)
+
+    def state(self):
+        result = super().state()
+        channels = [c.state()['stream'] for c in self.allocation.channels]
+        result['stream']['fps'] = min((s['fps'] for s in channels), default=0.)
+        for field in ('apply_to_encode_p50_ms', 'apply_to_encode_p95_ms'):
+            result['stream'][field] = max((s[field] for s in channels if s[field] is not None), default=None)
+        result['stream']['warning'] = not channels or any(s['warning'] for s in channels)
+        result['stream']['allocation'] = self.announcement['streams']
+        return result
+
+    async def close(self):
+        await super().close()
+        await self.allocation.close()
+        self.allocation_log.close()
