@@ -1,5 +1,7 @@
 # Changelog
 
+- Show focused concept-panel arms and hands with a silhouette envelope in the focus color, preserving keyboard visibility and part state fills.
+
 - Keep auxiliary views connected for ten minutes after page hide and retain unchanged encoder channels and stream IDs across subscription changes.
 
 - Scale live stream bitrate to actual encoded pixels and fps at the main stream's quality per pixel; preserve bitrate overrides, a 50 ms buffer duration, and select the lowest admitting H.264 level after resize.
