@@ -1,5 +1,5 @@
 """Clock and cue ownership; no readiness-dependent clock transitions."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import math
 import time
 
@@ -42,10 +42,17 @@ def run_episode(episode, plant, controller, evidence):
     Evidence records initial state and every completed/failed physics step.
     """
     s = episode.schedule
+    horizon = (episode.condition.lead_s if episode.condition.kind == 'no_preview'
+               else episode.condition.window_s)
+    if s.pre_roll_s < horizon:
+        raise ValueError('pre-roll must cover the declared information horizon')
+    if s.events and min(e.start_s for e in s.events) < max(horizon,1.):
+        raise ValueError('first onset must be at or after max(information horizon, 1 s)')
     reveal = Revelation(s.events, episode.condition)
     first = round(s.pre_roll_s / s.physics_dt)
     final = first + math.ceil(s.end_s / s.physics_dt - 1e-9)
     delivered, deliveries, compute, latency = set(), [], [], []
+    opaque_groups = {}
     started = time.perf_counter()
     failure, tick, poll = None, 0, 0
     evidence.begin(s, final + 1)
@@ -57,17 +64,27 @@ def run_episode(episode, plant, controller, evidence):
                 due = math.ceil(poll / s.control_hz / s.physics_dt - 1e-9)
                 if relative_tick >= due:
                     now = relative_tick * s.physics_dt
-                    visible = reveal.visible(now)
+                    cue_time = poll / s.control_hz
+                    visible = reveal.visible(cue_time if episode.condition.kind == 'preview' else now)
                     fresh = tuple(e for e in visible if e.id not in delivered)
+                    cues = []
                     for event in fresh:
                         lead = (episode.condition.lead_s if episode.condition.kind == 'no_preview'
                                 else episode.condition.window_s)
-                        deliveries.append(dict(id=event.id, nominal_reveal_s=event.start_s-lead,
+                        availability = event.start_s-lead if episode.condition.kind == 'no_preview' else cue_time
+                        cue_id = f'q{len(delivered):08d}'
+                        group_id = opaque_groups.setdefault(event.group,f'g{len(opaque_groups):08d}')
+                        cues.append(replace(event,id=cue_id,group=group_id))
+                        deliveries.append(dict(id=event.id,cue_id=cue_id,cue_group=group_id,
+                                               nominal_reveal_s=availability,
+                                               window_boundary_s=event.start_s-lead,
+                                               nominal_cue_tick_s=cue_time,cue_tick_index=poll,
+                                               delivery_physics_tick=tick,
                                                delivered_s=now, nominal_lead_s=lead,
                                                delivered_lead_s=event.start_s-now,
                                                strict_boundary=episode.condition.kind == 'preview'))
                         delivered.add(event.id)
-                    controller.deliver(fresh, origin_s=s.pre_roll_s)
+                    controller.deliver(tuple(cues), origin_s=s.pre_roll_s)
                     observed_at = time.perf_counter()
                     observation = plant.observe()
                     controller.observe(observation)
@@ -93,7 +110,7 @@ def run_episode(episode, plant, controller, evidence):
         failure = dict(type=type(exc).__name__, message=str(exc), tick=tick)
     result = dict(version=BENCHMARK_RUNNER_VERSION, origin_s=s.pre_roll_s, end_s=s.end_s, planned_samples=final+1,
                   last_tick=tick, aborted=failure is not None, error=failure,
-                  condition=asdict(episode.condition), deliveries=deliveries,
+                  condition=asdict(episode.condition), deliveries=deliveries,pre_roll_cues=[],
                   controller_compute_s=compute, observation_to_command_s=latency,
                   wall_elapsed_s=time.perf_counter()-started,
                   simulated_s=tick*s.physics_dt)

@@ -327,3 +327,19 @@ numerical-penetration input.
 numeric witness field for the scorer, so a non-finite contact normal/position
 cannot be lost merely because that pair contributes no gamepad force. The raw
 offending contact values remain in `contacts.npy`.
+
+The integration preflight exposed a §4.2 contract error: declaring 0.5 s of
+pre-roll was insufficient for a 1 s preview. The runner now rejects pre-roll
+shorter than the selected information horizon and first onsets before
+`max(horizon,1 s)`, before stepping physics. Baseline execution uses explicit
+1 s pre-roll and 1 s legacy catalog offset; task event offsets are unchanged.
+Earlier preflight series remain archived and score with `not official` status,
+with every scheduled step retained. Existing generated files with only 0.5 s
+initial idle need an owner-reviewed task/profile update before this execution
+protocol can accept them; the runner does not silently retime those files.
+
+Preview calls `Revelation.visible()` on the nominal 60 Hz cue grid and records
+that first eligible cue tick as nominal availability, plus the strict window
+boundary, actual first physics delivery tick, and both lead measurements.
+No-preview queries availability at the actual poll and retains the exact
+fixed-lead mailbox time. Neither delivery delay is subtracted from the schedule.

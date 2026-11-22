@@ -139,7 +139,8 @@ def score(args):
         wall_elapsed_s=run['wall_elapsed_s'],realtime_factor=run['realtime_factor'],
         cue_transcript_artifact=str(args.output/'execution.json'),
         attempts=dict(budget_id='B3-three-repeats',attempt_index=args.repeat,
-                      all_run_ids=['attempt-1-logger-abort','repeat-1','repeat-2','repeat-3']),
+                      all_run_ids=['attempt-1-logger-abort','preflight-repeat-1','preflight-repeat-2',
+                                   'preflight-repeat-3','repeat-1','repeat-2','repeat-3']),
         versions={key:dict(id=identifier,sha256=hashlib.sha256((args.output/file).read_bytes()).hexdigest(),source=str(args.output/file))
             for key,identifier,file in [('controller',provenance['head'],'provenance.json'),
                 ('physics','installed-engine-and-settings','physics-mechanics.json'),
@@ -148,6 +149,11 @@ def score(args):
                 ('task_file','external-task-file','task.json'),
                 ('cue_clock','evaluator-fixed-origin','schedule.json'),
                 ('observation','privileged-simulation','physical-layout.json')]})
+    horizon=run['condition']['lead_s'] if run['condition']['kind']=='no_preview' else run['condition']['window_s']
+    if saved['pre_roll_s']<horizon or min(e.start_s for e in events)<max(horizon,1.):
+        meta['official_validity']='not official'
+        telemetry['diagnostics']['information_protocol_conformance']=dict(value=None,unit='status',
+            source='specification Section 4.2',unavailable_reason='preflight pre-roll/onset does not cover information horizon')
     for name in ('owner-same-group-draft-v1','all-false-draft-v1'):
         report = score_episode(events,times,values,end_s=saved['end_s'],y_down=True,
             physics_rate_hz=1000,profile=load_profile(name),available=adapter['available'],
