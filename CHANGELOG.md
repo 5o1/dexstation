@@ -1,5 +1,7 @@
 # Changelog
 
+- Scale live stream bitrate to actual encoded pixels and fps at the main stream's quality per pixel; preserve bitrate overrides, a 50 ms buffer duration, and select the lowest admitting H.264 level after resize.
+
 - Account for SAPIEN collection and render steps with exact rational requested time and integer ticks; carry fractional durations, allow zero substeps for tiny durations, and preserve numeric snapshot fields with rational recovery on restore.
 
 - Allocate a hardware stream per subscribed auxiliary view; merge only overflow into a final atlas, promote views every five seconds when sessions free up, re-probe stale ceilings every 60 seconds, and convert atlas frames to RGB once before pane crops.

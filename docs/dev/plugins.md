@@ -351,8 +351,15 @@ when the next tile will not fit. `meta.tiles` contains exact pixel rectangles.
 Unused shelf pixels are black; dimensions are even. Configured dimensions still
 reserve mmap capacity. Offline/snapshot camera sizes and framing, the main
 stream, and episode camera schemas do not adapt. Changing subscription membership
-or requested sizes restarts auxiliary encoders at key-frame boundaries with the
-same configured bitrate and quality settings. Diagnostic H.264 output is per
+or requested sizes restarts auxiliary encoders at key-frame boundaries. Each
+stream uses `6,000,000 / (1280 × 720 × 60)` bits per pixel per frame, multiplied
+by its actual encoded width, height, and fps (the packed size for overflow
+atlases), rounded to the nearest bit/s. The main 1280×720@60 stream remains
+`6M`; section-specific `bitrate` overrides take precedence. Buffer size scales
+with the effective bitrate to retain the main stream's 50 ms duration (`300k`
+at `6M`), rounded to whole bits. The lowest H.264 Main-profile level admitting
+the macroblock dimensions, frame rate, and bitrate is selected using Table A-1
+of H.264. Diagnostic H.264 output is per
 auxiliary stream and may contain only the lifetime of that allocation. Auxiliary
 images remain outside the calibrated collection-camera list. Task declarations
 are stored with the task profile as recording provenance; episode
