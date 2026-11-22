@@ -9,6 +9,7 @@ const routes=registerHooks({resolve(specifier,context,nextResolve){
  return nextResolve(specifier==='/web/video.mjs'?new URL('../src/dexstation/render/web/video.mjs',import.meta.url).href:specifier,context);
 }});
 const {auxiliaryPanel}=await import('../src/dexstation/server/web/auxiliary-panel.mjs');
+const {twinPanel}=await import('../src/dexstation/server/web/twin-panel.mjs');
 routes.deregister();
 const css=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
 
@@ -24,8 +25,10 @@ class Element {
  replaceChildren(...nodes){for(const node of [...this.children])node.remove();this.text='';this.append(...nodes);}
  replaceWith(node){const parent=this.parentElement,index=parent.children.indexOf(this);this.remove();node.remove();node.parentElement=parent;parent.children.splice(index,0,node);}
  set textContent(x){this.replaceChildren();this.text=String(x);}get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
+ removeAttribute(k){delete this.attrs[k];}
  setAttribute(k,v){this.attrs[k]=String(v);}getAttribute(k){return this.attrs[k]??null;}hasAttribute(k){return k in this.attrs;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=this.listeners[k]?.filter(x=>x!==fn);}
+ getRootNode(){return this.parentElement?.getRootNode() ?? this;}
  attachShadow(){assert.ok(!this.shadowRoot,'shadow root cannot be attached twice');this.shadowRoot=new Element('shadow-root',this.ownerDocument);this.shadowRoot.host=this;return this.shadowRoot;}
  matches(selector){return selector.split(',').some(part=>{part=part.trim();return part.startsWith('.')?this.classList.contains(part.slice(1)):part.startsWith('[data-core-pane=')?this.dataset.corePane===part.match(/"(.*?)"/)[1]:part==='[title]'?this.hasAttribute('title'):this.tagName===part.toUpperCase();});}
  closest(selector){return this.matches(selector)?this:this.parentElement?.closest(selector);}
@@ -210,4 +213,71 @@ test('linger: repeated hidden status and visibility events neither stop nor exte
  assert.ok(e.sockets.every(s=>!s.closed));
  t.mock.timers.tick(600);
  assert.ok(e.sockets.every(s=>s.closed));
+});
+
+async function mountedTwin(twin, action = async () => ({accepted:true})) {
+ const env=setup(), calls=[];
+ const definition=env.core.find(p=>p.id==='sim_twin');
+ const cells=taskCells(env.make('div'),{grid:env.grid,
+  request:async(path,values)=>{
+   if(path==='/api/v1/action'){calls.push(values);return action(values);}
+   return {cells:[],panes:[definition]};
+  },
+  importModule:async()=>({mount(root,api){
+   twinPanel(root,api,{videoFactory:()=>({stop(){},connect(){}})});
+  }})
+ });
+ const update=next=>cells.update({mode:'real_robot',capabilities:{sim_twin:true},
+  session_id:'session-1',task:{id:'fixture'},mode_status:{twin:next}});
+ await update(twin);
+ const pane=env.grid.host('sim_twin'), content=pane.shadowRoot.querySelector('.content');
+ return {...env,cells,calls,update,pane,start:content.querySelector('button')};
+}
+const settleTwin=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('twin off: whole-area click starts once without enlarging',async()=>{
+ const e=await mountedTwin({on:false});
+ e.start.click();await settleTwin();
+ assert.deepEqual(e.calls,[{action:'twin.set',params:{on:true}}]);
+ assert.equal(e.pane.classList.contains('enlarged'),false);
+ e.cells.unmount();
+});
+
+for(const session_state of ['starting','running']){
+ test(`twin ${session_state}: four area clicks use shared zoom, button, Escape and one-at-a-time`,async()=>{
+  const e=await mountedTwin({on:true,session_state});
+  for(const enlarged of [true,false,true,false]){
+   e.start.click();await settleTwin();
+   assert.equal(e.grid.layout('sim_twin').enlarged,enlarged);
+   assert.equal(e.button(e.pane).getAttribute('aria-pressed'),String(enlarged));
+  }
+  e.start.click();assert.equal(e.pane.classList.contains('enlarged'),true);
+  e.doc.dispatch('keydown',{key:'Escape'});assert.equal(e.pane.classList.contains('enlarged'),false);
+  e.button(e.pane).click();assert.equal(e.pane.classList.contains('enlarged'),true);
+  e.main.querySelector('canvas').click();
+  assert.equal(e.pane.classList.contains('enlarged'),false);assert.equal(e.main.classList.contains('enlarged'),true);
+  e.start.click();assert.equal(e.pane.classList.contains('enlarged'),true);assert.equal(e.main.classList.contains('enlarged'),false);
+  assert.equal(e.pane.querySelectorAll('.pane-zoom').length,1);
+  assert.deepEqual(e.calls,[]);
+  e.cells.unmount();
+ });
+}
+
+test('twin pending: first click starts and subsequent clicks use shared zoom without another start',async()=>{
+ let finish;
+ const e=await mountedTwin({on:false},()=>new Promise(resolve=>{finish=resolve;}));
+ e.start.click();
+ assert.equal(e.pane.classList.contains('enlarged'),false);
+ assert.equal(e.start.disabled,false);
+ for(const enlarged of [true,false,true,false]){
+  e.start.click();assert.equal(e.grid.layout('sim_twin').enlarged,enlarged);
+ }
+ assert.deepEqual(e.calls,[{action:'twin.set',params:{on:true}}]);
+ await e.update({on:true,session_state:'starting'});
+ finish({accepted:true});await settleTwin();
+ e.start.click();assert.equal(e.grid.layout('sim_twin').enlarged,true);
+ assert.equal(e.calls.length,1);
+ await e.update({on:false});
+ assert.equal(e.pane.classList.contains('video-pane'),false);
+ e.cells.unmount();
 });
