@@ -1,6 +1,7 @@
 # Changelog
 
 - Hold auxiliary views and their unchanged encoders for ten minutes after the last control subscriber disconnects; release on expiry, explicit unsubscribe, or session stop.
+- Show focused concept-panel arms and hands with a silhouette envelope in the focus color, preserving keyboard visibility and part state fills.
 
 - Keep auxiliary views connected for ten minutes after page hide and retain unchanged encoder channels and stream IDs across subscription changes.
 
