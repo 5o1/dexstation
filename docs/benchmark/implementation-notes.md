@@ -420,3 +420,67 @@ The four clock anomalies are reported separately and do not supply another
 numerical-invalidation rule. The observed onset-error median is 66.667 ms;
 neither task times nor the origin are fitted to that delay. These are draft
 current-plant records, not a frozen valid-run or hardware-transfer claim.
+
+## TIERS: delegated O1 event timing, November 23, 2026
+
+`owner-same-group-tiers-v1` derives from `owner-same-group-draft-v1`; neither
+historical profile nor the default profile selection changes. Its O1 record
+identifies **Claude decision under owner delegation, 2026-11-23**. Section 6.2
+of the specification pins both verified StepMania sources at
+`7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e`: `Player.cpp` lines 109–128
+(default values at 115/118/121/124/127) and `03 Gameplay.lua` lines 191–200
+(default dance/pump/beat W3, with dance Oni W2). These are source defaults,
+not measurements or a claim that the benchmark reproduces StepMania gameplay.
+
+O1 `event_tolerance_s` is now 0.180 in the new profile. `event_tiers_s` contains
+W1/W2/W3/W4/W5 = 0.0225/0.045/0.090/0.135/0.180 seconds;
+`edge_on_time_tier` selects W3. The scorer reads all widths and the on-time
+selector from the profile, and uses the existing absolute floating tolerance.
+`matching.timing_tier` selects the tightest inclusive window without rounding.
+The ordered one-to-one matching algorithm is unchanged.
+
+**Ruling 1:** the original TIERS task's “release within 0.35 s” came from the
+legacy column and was incorrect for B0. B0 uses its event tolerance for the
+release deadline. In the new profile the deadline and start of release
+persistence are scheduled end + W3; onset and release W4/W5 matches remain TP
+but add the existing step failure category `timing_error`. An observed release
+after the deadline can also carry `not_released`, following existing precedence.
+Both historical profiles keep their 0.050 s behavior.
+
+Every B0 epsilon use in `scorer.py` maps to Ruling 1 as follows:
+
+| Use | Role and value in the new profile |
+|---|---|
+| Official game-stream matching; unmatched wrong-sector diagnostic matching | Association, W5; wrong-sector substitutions remain diagnostic only |
+| Context bounds' pre-onset start; ownership, discovery and diagnostic attribution using those bounds | Association/attribution, W5 |
+| Local coverage start, missing-sample intersection and finite-sample preguard | Evidence coverage for association/attribution, W5 |
+| Local required coverage end's scheduled end + epsilon term | Evidence coverage through the release deadline, W3; the existing post-release bound can require a longer tail |
+| Release persistence tail start; offset deadline upper bound | Edge on time, W3 |
+| Offset search lower bound at scheduled onset minus epsilon | Attribution preguard, W5 |
+| Raw-stream extra-edge matching and raw target-extra matching | Association, W5 |
+
+There are no unclassified uses. Matched onsets are included in activation
+discovery even when floating tolerance puts them just beyond the exact preguard
+boundary. Scheduled occupancy/interruption and angle/amount checks are unchanged;
+500 ms simultaneity with overlap and 60 Hz sampling are unchanged. Remaining
+draft choices require separate research. Legacy target discovery end + 0.25 s
+and other-control 0.35 s tail stay in their existing legacy implementation.
+O6 remains `same-group-only-v1`; other-group false activations remain in global
+metrics and flags.
+
+Additive optional schema fields are `actual_events[].timing_tier`,
+`matches[].timing_tier`, and `timing.tier_counts` with separate `onsets` and
+`releases` histograms. Matched edges receive W1–W5; unmatched actual edges get
+null. Historical profiles omit all new fields, so their output shape and scores
+remain unchanged apart from the scorer source provenance. The existing
+`timing_error` category needs no new enum or required field. The schema ID stays
+unchanged because this is an optional extension of the draft contract.
+
+Fast acceptance tests are in `tests/test_benchmark_tiers.py`: signed tier
+boundaries including W3/W5, within and beyond floating tolerance, 60 Hz
+quantization, matched W4/W5 failures for buttons and sticks, profile-driven
+thresholds, release deadlines, changed deterministic one-to-one assignments,
+and old/new report schema validation. The task report outside the repository
+records failing old-code runs, passing checks, the exact profile diff, and
+read-only B3-R rescoring under the station measurement lock. B3-R remains
+numerically invalid under O3; its rescored metrics are diagnostic.

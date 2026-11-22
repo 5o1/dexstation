@@ -106,7 +106,8 @@
         "properties": {
           "reference_id": {"type": "string"},
           "actual_id": {"type": "string"},
-          "error_s": {"type": "number"}
+          "error_s": {"type": "number"},
+          "timing_tier": {"$ref": "#/$defs/timing_tier"}
         }
       }
     },
@@ -157,6 +158,11 @@
       "type": "object", "additionalProperties": false,
       "required": ["signed_errors_s", "signed_median_s", "absolute_median_s", "absolute_p90_s", "absolute_p95_s", "absolute_max_s", "unmatched_references", "wall_elapsed_s", "simulated_s", "realtime_factor", "controller_compute", "command_age", "deadline_misses", "physics_overruns", "cue_transcript_artifact"],
       "properties": {
+        "tier_counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["onsets", "releases"],
+          "properties": {"onsets": {"$ref": "#/$defs/tier_counts"}, "releases": {"$ref": "#/$defs/tier_counts"}}
+        },
         "signed_errors_s": {"type": "array", "items": {"type": "number"}},
         "signed_median_s": {"type": ["number", "null"]},
         "absolute_median_s": {"type": ["number", "null"], "minimum": 0},
@@ -211,6 +217,12 @@
     }
   },
   "$defs": {
+    "timing_tier": {"enum": ["W1", "W2", "W3", "W4", "W5", null]},
+    "tier_counts": {
+      "type": "object", "additionalProperties": false,
+      "required": ["W1", "W2", "W3", "W4", "W5"],
+      "properties": {"W1": {"$ref": "#/$defs/count"}, "W2": {"$ref": "#/$defs/count"}, "W3": {"$ref": "#/$defs/count"}, "W4": {"$ref": "#/$defs/count"}, "W5": {"$ref": "#/$defs/count"}}
+    },
     "count": {"type": "integer", "minimum": 0},
     "rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
     "version": {
@@ -269,6 +281,7 @@
         "kind": {"enum": ["down", "up", "enter", "exit"]},
         "sector": {"type": ["integer", "null"], "minimum": 0, "maximum": 7},
         "time_s": {"type": "number", "minimum": 0},
+        "timing_tier": {"$ref": "#/$defs/timing_tier"},
         "matched_reference_id": {"type": ["string", "null"]},
         "substitution_reference_id": {"type": ["string", "null"]},
         "diagnostic": {"enum": ["matched", "wrong", "target_extra", "other_extra"]},

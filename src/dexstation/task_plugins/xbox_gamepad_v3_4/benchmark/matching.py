@@ -4,6 +4,14 @@ from .signals import sector
 import math
 
 
+def timing_tier(error_s, profile):
+    """Return the tightest inclusive profile window, without rounding time."""
+    windows=profile['O1']['value'].get('event_tiers_s',{})
+    atol=profile['O11']['value']['floating_comparison_atol']
+    return next((label for label,width in sorted(windows.items(),key=lambda item:item[1])
+                 if abs(error_s)<=width+atol),None)
+
+
 def expected_events(events):
     result=[]
     for s in events:
