@@ -152,7 +152,8 @@
       "compositional_reservation": "three_control_groups",
       "initial_idle_s": 0.5,
       "task_gap_s": 0.5,
-      "tail_s": 0.5166666666666667
+      "tail_s": 0.5166666666666667,
+      "combo_policy": "all_distinct_inventory_pairs_except_dpad_pairs_seeded_analog"
     }
   },
   "O6": {
@@ -268,7 +269,33 @@
       "score_schema": "gamepad-score-report-draft-b0",
       "cue_schema": "gamepad-revelation-draft-b0",
       "semantic_validation": true,
-      "replay_required": true
+      "replay_required": true,
+      "floating_comparison_atol": 1e-12
     }
+  },
+  "report_defaults": {
+    "id": "offline-report-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "mode": "lockstep",
+    "observation_track": "privileged_simulation",
+    "sim_to_real": "unknown",
+    "unavailable_wall_elapsed_s": 0.0,
+    "unavailable_counter": 0
+  },
+  "authority": {
+    "specification_id": "gamepad-benchmark-draft-2026-11-20-b0",
+    "commit": "945ad12",
+    "path": "docs/benchmark/gamepad-benchmark.md",
+    "sha256": "fc65dc62cc796a5e2841a04c376e3f49f81ac4983c55135a317d7a8927844366"
+  },
+  "api_defaults": {
+    "id": "synthetic-signal-defaults-v1",
+    "version": 1,
+    "status": "draft-default",
+    "available": "all 32 channels for synthetic traces; real adapters must supply a mask",
+    "task_mask": "available mask when omitted",
+    "initial_state": "neutral before zero",
+    "time_comparison_policy": "absolute floating tolerance, no timestamp rounding"
   }
 }

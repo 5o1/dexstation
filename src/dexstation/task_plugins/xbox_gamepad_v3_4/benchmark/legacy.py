@@ -11,12 +11,14 @@ def events_from_legacy(task_set_json: dict) -> list[Event]:
     convention. Looping legacy controllers require an explicit finite count.
     Floating-point additions intentionally mirror Timeline and task_steps.
     """
+    from .profiles import load_profile
+    defaults = load_profile()['legacy_clock']
     clock = task_set_json.get('benchmark_clock', {})
-    origin = float(clock.get('origin_s', 0.0))
-    cycles = clock.get('cycles', 1)
+    origin = float(clock.get('origin_s', defaults['origin_s']))
+    cycles = clock.get('cycles', defaults['cycles'])
     if not isinstance(cycles, int) or isinstance(cycles, bool) or cycles < 1:
         raise ValueError('cycles must be a positive integer')
-    gap = float(task_set_json.get('gap_s', 1.0))
+    gap = float(task_set_json.get('gap_s', defaults['missing_gap_s']))
     if gap < 0:
         raise ValueError('negative legacy gap')
     result = []

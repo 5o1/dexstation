@@ -49,11 +49,16 @@ class Revelation:
     def __init__(self, events: Sequence[Event], condition: Condition):
         self._events = tuple(sorted(events, key=lambda e: (e.start_s, e.id)))
         self._condition = condition
+        from .inventory import CONTROLS, DIRECTIONS
         seen, groups = set(), {}
         for event in self._events:
             if event.id in seen:
                 raise ValueError('duplicate event ID')
             seen.add(event.id)
+            if not event.id or not event.group or event.control not in CONTROLS or event.action not in ('press','hold','tilt','pull','click'):
+                raise ValueError('invalid cue identity, control, or action')
+            if event.control in ('ls','rs') and event.direction not in DIRECTIONS:
+                raise ValueError('stick cue requires a canonical sector name')
             if not (isfinite(event.start_s) and isfinite(event.end_s)
                     and 0 <= event.start_s < event.end_s):
                 raise ValueError('invalid event interval')
