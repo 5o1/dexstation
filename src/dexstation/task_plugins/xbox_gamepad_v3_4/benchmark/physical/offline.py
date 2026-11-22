@@ -235,6 +235,57 @@ class SelfGeometry:
                        for i,mesh in enumerate(parts)]
         self.pairs = list(itertools.combinations(range(len(self.shapes)),2))
 
+    def interval_certificate(self,a,b,edges,zero_frames,*,node_budget=8192):
+        """Universal sign proof using analytic vertex-motion bounds.
+
+        Signed convex distance is 1-Lipschitz under Hausdorff motion. A hinge
+        perturbation h moves every downstream vertex by at most
+        2*r*sin(min(abs(h),pi)/2). Radii bound the full joint box by the sum of
+        intervening origin distances and the terminal vertex radius. Adaptive
+        subdivision certifies a domain, not a physical-parameter search.
+        """
+        if not edges or any(e['kind']!='revolute' for e in edges):return None
+        la,_,_,ga=self.shapes[a];lb,_,mesh,gb=self.shapes[b]
+        p=zero_frames[lb][0]
+        vertices=mesh.vertices@p[:3,:3].T+p[:3,3]
+        origins=[];axes=[]
+        for e in edges:
+            f=zero_frames[e['parent']][0]@e['origin']
+            origins.append(f[:3,3]);axes.append(f[:3,:3]@e['axis'])
+        terminal=float(np.linalg.norm(vertices-origins[-1],axis=1).max())
+        lengths=[float(np.linalg.norm(y-x)) for x,y in zip(origins,origins[1:])]
+        radii=np.array([sum(lengths[k:])+terminal for k in range(len(edges))])
+        radii[-1]=np.linalg.norm(np.cross(vertices-origins[-1],axes[-1]/np.linalg.norm(axes[-1])),axis=1).max()
+        bounds=np.array([e['bounds'] for e in edges],float)
+        stack=[(bounds[:,0],bounds[:,1])];certified=[];nodes=0
+        guard=np.finfo(float).eps*sum(radii)*64
+        while stack and nodes<node_budget:
+            lower,upper=stack.pop();center=(lower+upper)/2
+            q={e['name']:np.zeros(1) for e in self.fk.moving}
+            q.update({e['name']:np.array([value]) for e,value in zip(edges,center)})
+            frames=self.fk.frames(q)
+            value=signed_distance(ga,frames[la][0],gb,frames[lb][0]);nodes+=1
+            if value>=0:
+                return dict(exempt=False,witness=dict(configuration='admissible interval witness',
+                    distance_m=value,joint_positions=dict(zip((e['name'] for e in edges),center.tolist()))),nodes=nodes)
+            contributions=2*radii*np.sin(np.minimum((upper-lower)/2,np.pi)/2)
+            motion=float(contributions.sum())
+            bound=value+motion+guard
+            if bound<0:
+                certified.append(dict(lower_rad=lower.tolist(),upper_rad=upper.tolist(),
+                    center_distance_m=value,vertex_motion_bound_m=motion,upper_distance_bound_m=bound))
+                continue
+            index=int(np.argmax(contributions));middle=center[index]
+            if middle==lower[index] or middle==upper[index]:return None
+            hi=upper.copy();hi[index]=middle
+            lo=lower.copy();lo[index]=middle
+            stack.extend(((lower,hi),(lo,upper)))
+        if stack:return None
+        return dict(exempt=True,proof=dict(method='adaptive analytic Lipschitz sign certificate',
+            joints=[e['name'] for e in edges],range_rad=bounds.tolist(),radius_bounds_m=radii.tolist(),
+            arithmetic_roundoff_guard_m=guard,nodes=nodes,certified_cells=certified,
+            maximum_upper_distance_bound_m=max(c['upper_distance_bound_m'] for c in certified)))
+
     def ledger(self):
         zero = {e['name']:np.zeros(1) for e in self.fk.moving}
         zframes = self.fk.frames(zero)
@@ -271,6 +322,11 @@ class SelfGeometry:
                     cursor=self.fk.by_child[cursor]['parent']
                 if proof is None and cursor==la:
                     proof=swept_interior_certificate(ma,zframes[la][0],mb,zframes[lb][0],edges,zframes)
+                if proof is None and cursor==la:
+                    certificate=self.interval_certificate(i,j,edges,zframes)
+                    if certificate is not None:
+                        proof=certificate.get('proof')
+                        if certificate.get('witness'):samples.append(certificate['witness'])
             witness = next((s for s in samples if s['configuration']!='zero' and s['distance_m']>=0),None)
             records.append(dict(shapes=[f'{la}:{ia}',f'{lb}:{ib}'],
                 exempt=proof is not None, proof=proof, endpoint_checks=samples,

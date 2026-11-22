@@ -4,7 +4,7 @@ import pytest
 from types import SimpleNamespace
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.offline import (
-    TreeFK,convex,signed_distance,invariant_overlap,swept_interior_certificate,
+    TreeFK,SelfGeometry,convex,signed_distance,invariant_overlap,swept_interior_certificate,
 )
 
 
@@ -44,6 +44,27 @@ def test_analytic_swept_ball_covers_full_joint_interval():
     proof=swept_interior_certificate(mesh,np.eye(4),mesh,moved,[joint],frames)
     assert proof['interior_ball_radius_m']>0
     assert max(p['maximum'] for p in proof['plane_maxima'])<0
+
+
+def test_interval_certificate_covers_domain_by_motion_bounds(tmp_path):
+    pytest.importorskip('fcl')
+    trimesh=pytest.importorskip('trimesh')
+    urdf=tmp_path/'hinge.urdf'
+    urdf.write_text('''<robot name="test"><link name="root"/><link name="tip"/>
+    <joint name="hinge" type="revolute"><parent link="root"/><child link="tip"/>
+    <axis xyz="0 0 1"/><limit lower="0" upper="1.5707963267948966"/></joint></robot>''')
+    model=SelfGeometry.__new__(SelfGeometry)
+    model.fk=TreeFK(urdf)
+    a=trimesh.creation.box([1,1,1]);b=a.copy();b.apply_translation([.5,0,0])
+    model.shapes=[('root',0,a,convex(a)),('tip',0,b,convex(b))]
+    zero=model.fk.frames({'hinge':np.zeros(1)})
+    certificate=model.interval_certificate(0,1,model.fk.moving,zero)
+    assert certificate['exempt']
+    assert certificate['proof']['maximum_upper_distance_bound_m']<0
+    b=a.copy();b.apply_translation([2,0,0])
+    model.shapes[1]=('tip',0,b,convex(b))
+    certificate=model.interval_certificate(0,1,model.fk.moving,zero)
+    assert not certificate['exempt'] and certificate['witness']['distance_m']>=0
 
 
 def test_fk_uses_actual_mimic_coordinates_without_reexpansion(tmp_path):

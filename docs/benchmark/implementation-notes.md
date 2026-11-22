@@ -355,3 +355,16 @@ over the full interval and the moving-hull planes give a strictly positive
 interior radius. Endpoint samples and optimizer success alone cannot certify
 an exemption. The optimizer chooses a geometric witness, not a physical
 parameter. Geometry and analysis-source hashes accompany the ledger.
+
+If no invariant/swept interior witness is found, ancestor-pair classification
+can instead use an adaptive sign certificate over the complete joint box.
+For each hinge, the downstream vertex radius is bounded by the sum of intervening
+joint-origin distances and the terminal mesh radius. An angular perturbation
+`h` moves vertices by at most `2*r*sin(min(abs(h),pi)/2)`. Signed convex distance
+is 1-Lipschitz under this Hausdorff motion. A box is certified only when its
+center distance plus all analytic motion bounds and arithmetic guard is strictly
+negative. Otherwise the largest motion contribution selects a split; a
+nonnegative admissible witness disproves an exemption. The ledger retains the
+complete covering boxes and upper bounds. This proves a geometric predicate;
+it neither sets physical parameters nor accepts a sampled grid as proof.
+The 8192-node computational budget leaves unresolved cases explicitly non-exempt.
