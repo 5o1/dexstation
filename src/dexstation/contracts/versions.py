@@ -31,6 +31,12 @@ STATION_BASELINE_VERSION = "station-factory-baseline-v2"
 STATION_APPEARANCE_V1 = "station-v1"
 STATION_APPEARANCE_V2 = "station-v2"
 
+# Draft benchmark serialization contracts; owner review is pending.
+BENCHMARK_TASK_SCHEMA = "gamepad-task-draft-b0"
+BENCHMARK_REVELATION_SCHEMA = "gamepad-revelation-draft-b0"
+BENCHMARK_SCORE_REPORT_SCHEMA = "gamepad-score-report-draft-b0"
+BENCHMARK_SIGNAL_INTERPRETATION_PROFILE = "xinput-reference-8way-draft-v1"
+
 GAMEPAD_CHANNEL_KIND = "gamepad_sdl3_core_v1"
 LEROBOT_CODEBASE_VERSION = "v3.0"
 WORKBENCH_MANIFEST_VERSION = 1
@@ -84,4 +90,8 @@ VERSIONS = {
     "takeover_snapshot": TAKEOVER_SNAPSHOT_VERSION,
     "task_plugin_api": API_VERSION,
     "http_api": API_PREFIX,
+    "benchmark_task": BENCHMARK_TASK_SCHEMA,
+    "benchmark_revelation": BENCHMARK_REVELATION_SCHEMA,
+    "benchmark_score_report": BENCHMARK_SCORE_REPORT_SCHEMA,
+    "benchmark_signal_interpretation": BENCHMARK_SIGNAL_INTERPRETATION_PROFILE,
 }
