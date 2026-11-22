@@ -1,5 +1,7 @@
 # Changelog
 
+- Filter Input choices by console mode and refuse incompatible real-backend sources before starting a controller. Real robot mode explicitly admits ROS 2, UDP teleop, and replay; undeclared plugin sources remain simulation-only.
+
 - Hold auxiliary views and their unchanged encoders for ten minutes after the last control subscriber disconnects; release on expiry, explicit unsubscribe, or session stop.
 - Show focused concept-panel arms and hands with a silhouette envelope in the focus color, preserving keyboard visibility and part state fills.
 

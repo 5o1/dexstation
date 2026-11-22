@@ -149,3 +149,33 @@ Shared status fields every mode fills:
 - Each core pane renders under a fake status for every registered mode.
 - Pane modules do not import mode, backend or device code.
 - The existing text-rule tests (cell titles, no titles or explanatory hover text) cover every mode's cells.
+
+## 8. Input source compatibility
+
+The platform source registry declares `SourceEntry.modes`. Its default is
+`('simulation',)`, including for task and external plugins that omit a declaration.
+Real robot mode admits only explicit `real_robot` declarations:
+
+| Source | Real-mode use |
+|---|---|
+| `ros2` | The shared LinkerTA / MANUS teleop chain |
+| `udp` | Teleop input delivered through the shared UDP adapter |
+| `replay` | Recorded input for S0 shadow verification |
+
+These follow the private real-robot design's shared teleop chain (§1) and S0
+verification (§6), with the replay procedure in its `docs/station/rwb-s0.md`.
+Compatibility does not authorize hardware execution: S1 and later require the
+owner's separate approval. Sources that need simulation observations, including
+the undeclared legacy `ik_autopilot`, are not offered in Real robot mode.
+
+`GET /api/v1/config` returns the active mode's `sources` and the registered
+`sources_by_mode` catalogs. The shell uses the same catalogs when switching modes;
+an unavailable saved choice in Real robot mode falls back to the first available
+input. No explanatory UI text is added.
+
+Session option resolution rejects incompatible inputs before task-set validation,
+input startup, camera startup, or controller creation. The API returns HTTP 400
+with `error_code: source_mode_incompatible` and a message naming the source and
+mode through the existing error display. The same registry guard runs in controller
+option validation for direct real-backend callers. Simulation retains its existing
+sources and behavior.
