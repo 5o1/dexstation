@@ -254,15 +254,36 @@ def scaled_camera_definition(definition, width, height):
         fx=intr.fx*sx, fy=intr.fy*sy, cx=intr.cx*sx, cy=intr.cy*sy))
 
 
-def atlas_tiles(cfg=None, backend=None, names=None):
+def tile_size(cfg=None, requested=None):
+    """Fit live demand inside the declared tile; round down to even pixels."""
     options = auxiliary_options(cfg)
+    width, height = options['width']//2, options['height']//3
+    if requested is None:
+        return width, height
+    scale = min(1, TILE_WIDTH/width, TILE_HEIGHT/height,
+                requested[0]/width, requested[1]/height)
+    return max(2, int(width*scale)//2*2), max(2, int(height*scale)//2*2)
+
+
+def atlas_tiles(cfg=None, backend=None, names=None, sizes=None):
     available = available_views(backend, cfg)
     selected = selected_views(list(available) if names is None else names, available)
-    width, height = options['width']//2, options['height']//3
-    cols = min(len(selected), 2)
-    return {name: dict(x=(index % cols)*width, y=(index // cols)*height,
-                       width=width, height=height)
-            for index, name in enumerate(selected)}
+    dimensions = {name: tile_size(cfg, sizes.get(name, [TILE_WIDTH, TILE_HEIGHT]) if sizes is not None else None)
+                  for name in selected}
+    # Two maximum-width tiles per shelf retains the original uniform packing,
+    # while smaller tiles can share a shelf in declaration order.
+    limit = 2*max((size[0] for size in dimensions.values()), default=0)
+    tiles = {}
+    x = y = shelf_height = 0
+    for name, (width, height) in dimensions.items():
+        if x + width > limit:
+            x = 0
+            y += shelf_height
+            shelf_height = 0
+        tiles[name] = dict(x=x, y=y, width=width, height=height)
+        x += width
+        shelf_height = max(shelf_height, height)
+    return tiles
 
 
 class AuxiliaryCameras:
@@ -280,17 +301,21 @@ class AuxiliaryCameras:
         self.gpu_background = self.cfg.get('collection') and self.cfg.get('candidate') == 'raster'
         self.shader_dir = None
         self.cameras = {}
+        self.camera_sizes = {}
 
-    def capture(self, names):
+    def capture(self, names, sizes=None):
         import numpy as np
         from xbox_gamepad_physics.examples.scene import look_at
         selected = selected_views(names, available_views(self.backend, self.cfg))
-        tiles = atlas_tiles(self.cfg, self.backend, selected)
+        tiles = atlas_tiles(self.cfg, self.backend, selected, sizes)
         width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
         height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
         atlas = np.zeros((height, width, 3), dtype=np.uint8)
         for name in selected:
             tile = tiles[name]
+            size = (tile['width'], tile['height'])
+            if name in self.cameras and self.camera_sizes[name] != size:
+                self.backend.scene.remove_camera(self.cameras.pop(name))
             if name not in self.cameras:
                 if self.gpu_background:
                     import sapien
@@ -307,8 +332,19 @@ class AuxiliaryCameras:
                     if self.gpu_background:
                         sapien.render.set_camera_shader_dir('default')
                 self.cameras[name] = camera
+                self.camera_sizes[name] = size
+                if sizes is not None:
+                    from dexstation.model.spec import CameraSpec, IntrinsicsSpec
+                    width, height = tile_size(self.cfg)
+                    focal = height/(2*math.tan(FOVY/2))
+                    definition = CameraSpec(name, '', '', 'world', (0,0,0,1,0,0,0),
+                        IntrinsicsSpec(width, height, focal, focal, width/2, height/2, (), 'pinhole'), '', '')
+                    intr = scaled_camera_definition(definition, *size).intrinsics
+                    camera.set_perspective_parameters(NEAR, 20., intr.fx, intr.fy, intr.cx, intr.cy, 0.)
             camera = self.cameras[name]
-            camera.entity.set_pose(look_at(*self.framing.vectors(name, tile['width'], tile['height'])))
+            # Fit at the declared aspect, then scale K; even rounding must not
+            # move a fitted camera or change the part of the scene it sees.
+            camera.entity.set_pose(look_at(*self.framing.vectors(name, *tile_size(self.cfg))))
         if selected:
             # Publish all camera creations/poses once before taking pictures.
             self.backend.scene.update_render()
@@ -323,6 +359,7 @@ class AuxiliaryCameras:
                 from dexstation.cameras.image import color_to_rgb8
                 rgb = color_to_rgb8(camera.get_picture('Color'))
             else:
-                rgb = auxiliary_rgb(camera, self.cfg, self.background_ids, background=self.background)
+                rgb = auxiliary_rgb(camera, self.cfg, self.background_ids,
+                    background=self.background[:tile['height'], :tile['width']])
             atlas[tile['y']:tile['y'] + tile['height'], tile['x']:tile['x'] + tile['width']] = rgb
         return atlas

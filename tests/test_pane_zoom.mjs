@@ -44,7 +44,7 @@ class Element {
 }
 function setup(){
  const doc=new Element('document');doc.ownerDocument=doc;doc.createElement=tag=>new Element(tag,doc);doc.createElementNS=(_,tag)=>doc.createElement(tag);
- globalThis.document=doc;globalThis.localStorage={getItem:()=>null};globalThis.ResizeObserver=class{observe(){}};
+ globalThis.document=doc;globalThis.localStorage={getItem:()=>null};globalThis.ResizeObserver=class{observe(){}unobserve(){}};
  globalThis.requestAnimationFrame=()=>{};globalThis.WebSocket=class{static OPEN=1;};
  const make=(tag,cls)=>{const e=doc.createElement(tag);e.className=cls||'';return e;};
  const container=make('div'),workspace=make('div'),main=make('section','view video-pane'),host=make('div'),toolbar=make('div');

@@ -305,18 +305,28 @@ is generic and needs no gamepad hook. `fit_render_meshes: false` retains the
 specified vectors. A configured auxiliary `framing_margin` overrides the task's
 margin, preserving existing render settings.
 
-The auxiliary atlas packs only the union of views subscribed by connected
-pages, in task slot order followed by Table top. For `n` views it uses
-`min(n, 2)` columns and `ceil(n/2)` rows: one default-size view is 960×540,
-two are 1920×540, three are 1920×1080, and five are 1920×1620. Only the last
-row's spare cell can be black. Each view keeps its original pixels, framing,
-and tile size (960×540 by default); existing larger auxiliary configuration
-dimensions still scale tiles as before and reserve mmap capacity. Task slots
-0–4 specify stable order, independent of pane weights, rather than wire
-coordinates. `meta.tiles` contains only the packed views and their coordinates.
-No subscribed views means no frames.
+The live auxiliary subscription is `{views: [...], sizes: {name: [width,
+height]}}`. The shell reports visible canvas dimensions in device pixels,
+rounded to even numbers. Membership changes are immediate; size changes over
+10% are debounced for 150 ms. Pane resize and Enlarge/Restore are observed.
+Each live tile fits within its requested rectangle and the declared tile size,
+capped at 960×540. Even-pixel rounding can change the raster aspect by less
+than two pixels per axis; camera poses and framing remain at the declared
+aspect and `scaled_camera_definition` scales the intrinsics to the raster.
+Multiple pages share the largest fitted request for each view. An unsized
+subscriber requests the full tile, so a cached older page can prevent shrinking.
 
-Changing the subscription union restarts NVENC at the packed dimensions with
+The atlas packs only subscribed views in task slot order followed by Table
+top. Deterministic shelves are at most two maximum-width tiles wide; mixed
+tiles advance along the shelf, starting another when the next tile will not
+fit. `meta.tiles` contains the actual rectangles. Uniform full-size tiles
+retain the previous two-column layout. Unused shelf pixels are black; all
+dimensions are even and no macroblock padding is required by the live encoder.
+No subscribed views means no frames. Configured dimensions still reserve mmap
+capacity. Offline/snapshot callers retain their configured camera sizes and
+framing; the main stream and episode camera schema do not adapt.
+
+Changing the subscription union or requested sizes restarts NVENC at the packed dimensions with
 the same configured bitrate and quality settings. The first delivered frame
 is a key frame with current dimensions and codec. The shared browser decoder
 reconfigures on changed key-frame dimensions or codec and drops intervening

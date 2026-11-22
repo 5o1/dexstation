@@ -2,6 +2,7 @@
 import asyncio
 from collections import deque
 import json
+import math
 import time
 
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
@@ -30,6 +31,7 @@ class OperatorStream:
         self.reader = None
         self.encoder_subscription = None
         self.requested_views = []
+        self.requested_sizes = None
         self.subscription_revision = 0
         self.encoder_log = CappedProcessLog(run/('aux-encoder.log' if auxiliary else 'encoder.log'))
         self.timing = diagnostic_file(run, 'aux_stream_timing.jsonl' if auxiliary else 'stream_timing.jsonl', cfg)
@@ -39,13 +41,23 @@ class OperatorStream:
             self._update_demand()
 
     def _update_demand(self):
-        from dexstation.render.auxiliary_views import selected_views
+        from dexstation.render.auxiliary_views import selected_views, tile_size
+        cfg = getattr(self, 'cfg', None) or {}
         names = selected_views(list({v for p in self.peers.values() for v in p['views']}),
-            (getattr(self, 'cfg', None) or {}).get('auxiliary_views', ('table',)))
-        if names != getattr(self, 'requested_views', []):
+            cfg.get('auxiliary_views', ('table',)))
+        sizes = None
+        if any(p.get('sizes') for p in self.peers.values()):
+            sizes = {}
+            for name in names:
+                requests = [p.get('sizes', {}).get(name, [960, 540])
+                            for p in self.peers.values() if name in p['views']]
+                largest = max(requests, key=lambda size: math.prod(tile_size(cfg, size)))
+                sizes[name] = [min(n, cap) for n, cap in zip(largest, (960, 540))]
+        if names != getattr(self, 'requested_views', []) or sizes != getattr(self, 'requested_sizes', None):
             self.subscription_revision = getattr(self, 'subscription_revision', 0) + 1
         self.requested_views = names
-        self.demand.write(json.dumps(names).encode())
+        self.requested_sizes = sizes
+        self.demand.write(json.dumps(names if sizes is None else dict(views=names, sizes=sizes)).encode())
 
     def encoder_args(self):
         size = self.cfg.get('auxiliary' if self.auxiliary else 'collection_main', {})
@@ -76,7 +88,8 @@ class OperatorStream:
             async for message in ws:
                 if self.auxiliary and message.type == WSMsgType.TEXT:
                     try:
-                        requested = json.loads(message.data)['views']
+                        value = json.loads(message.data)
+                        requested = value['views']
                         if not isinstance(requested, list) or not all(isinstance(v, str) for v in requested):
                             raise TypeError('views must be a list of names')
                         # A page cached from an older release may still ask for
@@ -85,10 +98,17 @@ class OperatorStream:
                         cfg = getattr(self, 'cfg', None) or {}
                         available = cfg.get('auxiliary_views', AUXILIARY_VIEWS)
                         names = selected_views([v for v in requested if v in available], available)
+                        sizes = value.get('sizes', {})
+                        if not isinstance(sizes, dict) or any(
+                                not isinstance(size, list) or len(size) != 2 or
+                                any(type(n) is not int or n < 2 for n in size)
+                                for name, size in sizes.items() if name in names):
+                            raise ValueError('sizes must contain positive pixel pairs')
                     except (ValueError, TypeError, KeyError):
                         await ws.close(code=1008, message=b'invalid auxiliary views')
                         break
                     self.peers[ws]['views'] = names
+                    self.peers[ws]['sizes'] = {name: sizes[name] for name in names if name in sizes}
                     self._update_demand()
         finally:
             self.peers.pop(ws, None)
@@ -110,6 +130,11 @@ class OperatorStream:
                 if self.auxiliary and metadata['views'] != self.requested_views:
                     # The mmap can still contain an atlas from the old demand.
                     continue
+                if self.auxiliary and getattr(self, 'requested_sizes', None) is not None:
+                    from dexstation.render.auxiliary_views import atlas_tiles
+                    # A same-size atlas can still contain stale tile rectangles.
+                    if metadata['tiles'] != atlas_tiles(self.cfg, names=self.requested_views, sizes=self.requested_sizes):
+                        continue
                 subscription = self.subscription_revision if self.auxiliary else None
                 if self.encoder is not None and self.auxiliary and (
                         self.encoder_subscription != subscription or

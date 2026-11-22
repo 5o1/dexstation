@@ -1,5 +1,7 @@
 # Changelog
 
+- Render live auxiliary tiles at pane device-pixel sizes, capped at 960×540; debounce resize requests, honor the largest subscriber, and restart mixed-size atlases at a key frame without changing offline camera sizes.
+
 - Pack auxiliary video atlases to subscribed views while retaining native tile pixels; restart encoding and reconfigure browser decoding at key-frame size changes.
 
 - Remove committed mutation hooks; keep ordinary pane tests loading unmodified source and reserve deliberate-break checks for temporary acceptance work with results in reports.

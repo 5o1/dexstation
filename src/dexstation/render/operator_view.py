@@ -274,7 +274,8 @@ def render_auxiliary(run):
     try:
         while not (run/'stop').exists():
             wanted = demand.read()
-            names = json.loads(wanted[1]) if wanted else []
+            requested = json.loads(wanted[1]) if wanted else []
+            names = requested['views'] if isinstance(requested, dict) else requested
             job_path = run/'scene-snapshot-request.json'
             job = json.loads(job_path.read_text()) if job_path.exists() else None
             pending = job and job['id'] != last_job
@@ -301,7 +302,9 @@ def render_auxiliary(run):
             deadline = max(deadline+1/options['fps'], start/1e9)
             # Re-read both state and demand after sleeping; a closed pane gets no picture.
             wanted = demand.read()
-            names = json.loads(wanted[1]) if wanted else []
+            requested = json.loads(wanted[1]) if wanted else []
+            names = requested['views'] if isinstance(requested, dict) else requested
+            sizes = requested.get('sizes') if isinstance(requested, dict) else None
             if not names:
                 continue
             state = json.loads((source.read() or data)[1])
@@ -313,10 +316,10 @@ def render_auxiliary(run):
             names = [name for name in names if name in available_views(backend, cfg)]
             if not names:
                 continue
-            rgb = cameras.capture(names)
+            rgb = cameras.capture(names, sizes)
             end = time.monotonic_ns()
             meta = dict(frame_id=frame_id, width=rgb.shape[1], height=rgb.shape[0], fps=options['fps'],
-                        views=names, tiles=atlas_tiles(cfg, backend, names), capture_ns=end, render_ns=end-start,
+                        views=names, tiles=atlas_tiles(cfg, backend, names, sizes), capture_ns=end, render_ns=end-start,
                         applied_ns=state['applied_ns'], step=state.get('step'), stream='auxiliary')
             output.write(packet(meta, rgb.tobytes()))
             frame_id += 1
