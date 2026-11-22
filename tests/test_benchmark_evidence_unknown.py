@@ -179,3 +179,26 @@ def test_null_required_metric_record_is_unknown():
     r=score_episode(e,t,v,**kw)
     assert r['evidence_status']=='incomplete'
     assert r['physical_diagnostics']['contact_force_peak']['value'] is None
+
+
+@pytest.mark.parametrize('fault',['truncated','declared'])
+def test_native_clock_cannot_recover_from_incomplete_records(tmp_path,fault):
+    evidence_files(tmp_path)
+    if fault=='truncated':
+        np.save(tmp_path/'physics_clock.npy',np.load(tmp_path/'physics_clock.npy')[:-1])
+    else:
+        p=tmp_path/'execution.json'; run=json.loads(p.read_text())
+        run['physics_clock_complete']=False; p.write_text(json.dumps(run))
+    run,_,_,_,_,tele=load_evidence(tmp_path)
+    assert not run['evidence_complete']
+    assert not tele['native_clock_complete']
+
+
+def test_aborted_group_receives_no_official_group_credit():
+    e,t,v,kw=inputs();v[(t>=1)&(t<2),7]=1
+    e.append(Event('s2','g','b','hold',1.,2.,None,None))
+    control=score_episode(e,t,v,**kw)
+    aborted=score_episode(e,t,v,aborted=True,**kw)
+    assert control['summary']['group_success']==1.
+    assert aborted['group_results']==control['group_results']
+    assert aborted['summary']['group_success']==0.

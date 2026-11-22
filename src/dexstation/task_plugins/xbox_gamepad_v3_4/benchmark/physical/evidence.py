@@ -163,8 +163,11 @@ def load_evidence(output):
     arrays = {key: np.load(output/(key+'.npy'),mmap_mode='r')[:n] for key in
               ('signals','qpos','qvel','reference','body_pose','force','numerical','contact_min_separation')}
     clock_reasons=[]
+    if run.get('physics_clock_complete') is False:
+        clock_reasons.append('native_clock_declared_incomplete')
     if (output/'physics_clock.npy').exists():
         clock=np.load(output/'physics_clock.npy',mmap_mode='r')[:n]
+        if len(clock)!=n: clock_reasons.append('native_clock_samples_missing')
         if not np.array_equal(clock[:,0],clock[:,1]): clock_reasons.append('native_clock_tick_mismatch')
         if not np.all(np.diff(clock[:,1])==1): clock_reasons.append('native_clock_nonunit_step')
     else:
