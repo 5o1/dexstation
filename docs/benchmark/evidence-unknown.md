@@ -28,7 +28,8 @@ channel outside its domain faults evidence eligibility. No new analog accuracy
 or floating-point tolerance is introduced.
 
 `evidence_components` separates observed step coverage, numerical detector
-coverage, publication completeness, and adapter/protocol metadata. Only fields explicitly declared required by the selected profile must have
+coverage, publication completeness, and adapter/protocol metadata. Only fields
+explicitly declared required by the selected profile must have
 measured non-null values for publication completeness; unknown optional hardware
 quantities remain null and never create a numerical invalidator. A profile can
 explicitly declare its physical publication field list in
@@ -64,3 +65,19 @@ An old score's original `versions.scoring_profile.sha256` remains authoritative;
 do not label both old digests as the same semantic revision. Archived scorefiles
 are retained unchanged; the manifest is their explicit archival identity
 record. Re-scores emit a fresh identity instead of rewriting their provenance.
+
+## Saved-evidence verification
+
+On source commit `e65aa82`, all three B3-R repeats remain numerically invalid
+because the recorded right-trigger speed crosses its native cap. Candidate v2
+retains 31/80 diagnostic step successes. RUNFIX retains 20/40 diagnostic
+successes but becomes numerically unknown because penetration coverage is
+uncertified. Official success credit is zero in every re-scored episode.
+
+Six profiles were scored on each of the four saved episodes, with a fresh
+`ad10f08` baseline for each comparison. All 24 comparisons passed the allowed
+field-change gate; all six profiles matched across the three B3-R repeats.
+Events, matches, timing errors, hold measurements, and physical diagnostics were
+unchanged. The RUNFIX Guide step becomes unverified because its competing Share
+channel is unavailable. Unmeasured deadline/overrun counters become null.
+Original evidence hashes remained unchanged. No plant episode was executed.

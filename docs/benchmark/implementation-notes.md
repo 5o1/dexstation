@@ -1,5 +1,9 @@
 # B1/B2 implementation notes
 
+Current evidence eligibility follows [EVID-FIX](evidence-unknown.md). That
+contract supersedes historical statements below about inferred penetration
+coverage, numeric metadata sentinels, or credit from incomplete episodes.
+
 This implementation targets the B0 draft at `945ad12`. The specification and
 three schemas are unchanged. Neither the implementation nor its synthetic
 fixtures freeze the benchmark or establish simulation/hardware performance.
@@ -23,7 +27,8 @@ controller labels.
 `scorer.score_episode(events,times,values,*,end_s,y_down,physics_rate_hz,...)`
 accepts normalized `[N,32]` source arrays, explicit Y convention and source
 rate. Real callers must supply immutable `available` and `task_mask`; omitted
-masks are an explicitly recorded synthetic-trace convention. The task mask
+masks are permitted only with explicit `fixture=True`. Production omissions
+remain unknown and prevent official credit. The task mask
 never suppresses available unwanted channels. `angles` preserves exact task-file
 radians beyond the shared cue interface's sector names. `tasks` supplies task
 windows and step IDs. Initial idle belongs to the first task, gaps to the
@@ -43,12 +48,13 @@ field names to numeric arrays; optional unavailable fields can be `None`.
 `times` supplies their timestamps. `clamps` contains `{time_s,joint,velocity,
 engine_cap}` records. `qdot` and `engine_caps` enable the proximity fallback;
 `explicit_clamp_flags_available=True` gives explicit clamp flags precedence.
-`penetrations` contains `{pair,times,depth_m,exempt}` records; depths are positive
+`penetrations` contains `{pair,times,depth_m,observed,exempt}` records; depths are positive
 penetration in meters from signed distance, not contact force. Exempt pairs
 must be declared upstream. `diagnostics` accepts scalar metric objects with
-value/unit/source/unavailable_reason. Coverage is an evaluator assertion that
-all required pairs and physics substeps were checked, not something the scorer
-can establish from an empty list. Missing detector coverage remains unknown.
+value/unit/source/unavailable_reason. A coverage name cannot certify required
+penetration pairs or intervals. No supported production certificate exists yet;
+penetration coverage stays unknown. Masked depths cannot witness failures.
+Observed numerical failures still prevail over unknown coverage.
 Missing samples/tails remain incomplete. No hardware force or speed cap is
 invented; large finite force/speed is diagnostic only.
 
@@ -149,9 +155,9 @@ Proposed specification/schema clarifications, not semantic edits:
   for legacy migration. Do not infer it from controller completion labels.
 - Permit explicit unknown/nonconforming legacy information conditions in reports;
   current-plus-next-task preview is not the draft one-second rolling condition.
-- Permit null for absent wall elapsed time and missing counters. The existing
-  schema requires numbers; offline default sentinels are recorded in the profile
-  and cannot support latency or zero-overrun claims.
+- Completed by EVID-FIX: absent wall elapsed time and missing counters are null
+  with unavailable reasons. Historical profile sentinel values remain archived
+  configuration only; the production scorer no longer uses them.
 - Review the O11 absolute floating comparison tolerance of `1e-12`. Timestamps
   are not rounded; this numerical convention applies to inclusive time/accuracy
   comparisons. Sector boundaries follow the stated formula without hysteresis.
@@ -298,9 +304,10 @@ every reported point, including positive contact-offset candidates and zero
 impulses. `force.npy[N,5]` contains resultant world force xyz **on the gamepad**,
 sum of point-force magnitudes, and maximum point-force magnitude (N), for
 robot/gamepad contacts. `contact_min_separation.npy[N]` is minimum reported
-separation or zero when there is no manifold; that zero does not assert a
-distance for filtered pairs. The complete sparse contact log remains primary
-evidence. Required bad-state values remain raw, and aborts retain the full
+separation, or NaN when no manifold point was observed. Historical writers
+used zero for absent manifolds; the loader never uses those zeros to certify
+pair coverage. Per-pair depth samples are explicitly masked when unreported.
+The sparse contact log remains evidence only of reported contacts. Required bad-state values remain raw, and aborts retain the full
 schedule and denominator.
 
 Offline `left/right-self-distance.npy[N,P]` stores every complete convex
@@ -402,8 +409,9 @@ interpolated. Declared-call-grid completeness and actual-substep completeness
 remain distinguishable.
 
 The existing three-repeat baseline remains the record of the current plant.
-Ruling 2 does not authorize rerunning it now or disqualifying it solely for
-clock anomalies. A rerun follows the upstream backend fix and new provenance.
+Historical Ruling 2 did not authorize rerunning it or disqualifying it solely
+for clock anomalies. EVID-FIX now withholds official credit whenever native
+clock coverage is incomplete; observed measurements remain diagnostic. A rerun follows the upstream backend fix and new provenance.
 The fake-scene regression compares direct backend calls with runner calls and
 injects unexpected counts to verify detection without changing requests or
 turning a clock flag into a controller abort. It will also pass when the
