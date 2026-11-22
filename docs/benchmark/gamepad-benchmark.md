@@ -50,6 +50,7 @@ Chinese original; the accompanying English is a rendering, not a second quote.
 | Q9 / 7 | “尽可能在安全的关节角度去完成任务，并且这不会成为一项硬约束来反过来干扰任务完成” | Prefer safe joint angles without making that preference a hard constraint that interferes with task completion. |
 | Q10 / 9 | “其余的是用你的推荐” / “依然按照约定的顺序做” | Adopt the remaining recommendations in the consolidated list and preserve the agreed order: freeze the benchmark before the Astra pilot and formal comparisons. |
 | Q11 / delegated timing decision | Owner delegation, rendered in English: "so this is a question you could have researched and decided yourself" | **Claude decision under owner delegation, 2026-11-23**: O1 uses StepMania default W1–W5 grades, W5 association and W3 onset/release on-time checks in `owner-same-group-tiers-v1`. Ruling 1 corrects the legacy 0.35 s release reference: the new release deadline is scheduled end + W3. O6 retains `owner-same-group-draft-v1` same-group step semantics and global false-activation reporting. Remaining criteria stay draft. |
+| Q12 / hold Ruling 2 | Owner Ruling 2, November 23, 2026; found while reading legacy results | In `owner-same-group-tiers-v1`, start hold life at the actual matched head and stop at scheduled release. Full life resets on required state and decays to LetGo after 0.250 s of continuous absence on the 60 Hz game stream. Scheduled occupancy 0.95 and two-interval interruption no longer decide this profile's hold; historical profiles stay unchanged. W3 gamepad release checks remain, unlike StepMania's ungraded tail. Angle/amount and their draft semantics stay unchanged. |
 
 Issue 9 additionally decides: controller improvements and benchmark development
 proceed in parallel; normalized generalized-Gaussian joint preference starts at
@@ -362,7 +363,7 @@ not a claim of automatic firmware filtering or a universal game's settings.
 | Stick direction and reach | Correct 45° sector AND angular error ≤10° AND absolute radial error ≤0.05 (draft hold criteria) | Angle ≤25°, projected reach ≥0.75×requested amount; holds good ≥50% of samples after first onset |
 | Trigger level accuracy | Absolute requested-level error ≤0.05 (draft); crossing τ alone is insufficient | Peak ≥85% of requested; a `hold` uses on-threshold occupancy ≥90% after first onset, not target-level occupancy |
 | Other-control activation | Same interpretation as target controls across the full episode | Button ≥0.5/<0.3; trigger and stick radius ≥0.3/<0.15 |
-| Timing / release | `owner-same-group-tiers-v1`: symmetric W1/W2/W3/W4/W5 half-widths 0.0225/0.045/0.090/0.135/0.180 s; W5 association/attribution/preguard; W3 onset and release on time, release deadline t_off+0.090 s (decided, Ruling 1). Scheduled-interval holds and release persistence remain draft. Historical profiles retain ±0.050 s. | −0.050 s preguard; target discovery through step end+0.25 s; release within 0.35 s; other-control allowed window has 0.35 s tail |
+| Timing / release | `owner-same-group-tiers-v1`: symmetric W1/W2/W3/W4/W5 half-widths 0.0225/0.045/0.090/0.135/0.180 s; W5 association/attribution/preguard; W3 onset and release on time, release deadline t_off+0.090 s (decided, Ruling 1). Ruling 2 holds use matched-head-to-scheduled-release life with a 0.250 s absence window on the 60 Hz game stream. Release persistence remains draft. Historical profiles retain ±0.050 s and scheduled occupancy/interruption holds. | −0.050 s preguard; target discovery through step end+0.25 s; release within 0.35 s; other-control allowed window has 0.35 s tail |
 | Chatter and task selection | Every unmatched target edge counts; external schedule, full episode | Does not count target repeats independently; controller-authored labels discover tasks; incomplete task recordings skipped |
 
 For integer adapters, **draft normalization** is n/32767 for n≥0 and n/32768
@@ -546,13 +547,52 @@ D_i=\max\{\text{length of a contiguous not-good interval in }I_i\}.
 
 Good button state means pressed. Good trigger state means activated and
 |y−amount|≤0.05. Good stick state means active, correct sector, wrapped absolute
-angular error ≤π/18 rad (10°), and |r−amount|≤0.05. **Draft success thresholds:**
+angular error ≤π/18 rad (10°), and |r−amount|≤0.05. These required-state
+and under-actuation/direction definitions are unchanged and still draft.
+**Historical-profile draft hold thresholds:**
 h_i≥0.95 and D_i≤2/60 s (33⅓ ms), with no edge allowance removed from I_i.
 Also report longest internal interruption separately from initial/final lag.
-This makes late brief attainment fail even with an event match. Release requires
+Those historical criteria can fail late brief attainment despite an event match.
+They do not decide the tiers profile's hold under Ruling 2 below. Release requires
 the control to be neutral/off throughout [t_off+δ_t,b_i) when nonempty, where
 δ_t=W3=0.090 s for the tiers profile and δ_t=ε_t for historical profiles, and a
 matched up/exit; a missing release cannot be excused by an empty tail.
+
+**Ruling 2 (November 23, 2026):** the double penalty was found while reading
+legacy results. Repeat 1 at scorer `885a7fd` has 76/80 `not_held` flags, 38
+primary: sampled +66.667 ms heads have that same initial bad duration and zero
+internal interruption, including occupancy 0.444444 for a 0.12 s step and
+0.944444 for a 1.2 s step. An on-time W3 head was being charged again by the
+scheduled hold test. This inconsistency is independent of the controller.
+
+For `owner-same-group-tiers-v1`, the hold interval is
+[actual matched onset, scheduled release). An unmatched head is a `miss`;
+no hold starts and it does not receive `not_held`. A matched head initializes
+normalized life L=1. On the causal 60 Hz game stream, required good state resets
+L to 1; absent required state decreases L by dt/0.250 s. At L=0 the step gets
+`not_held` (LetGo), irreversibly for that hold even if state returns later.
+The comparison uses the existing floating tolerance. Thus continuous absence
+of at least 0.250 s fails, while re-acquiring before depletion restores the
+entire budget. Scheduled occupancy and bad-duration diagnostics remain reported,
+but neither occupancy 0.95 nor two-interval interruption is used for the new
+profile. The profile removes those two parameters and records
+`hold.policy=stepmania-life-v1`, `hold.window_s=0.250`, and game-stream sampling.
+Only the first/last segment is clipped to the body boundary; no 1 ms physics
+life update or interpolated crossing is used. A head at/after scheduled release
+has an empty body; event timing and release checks still apply.
+
+Source: StepMania `Player.cpp` at the commit pinned in Section 6.2:
+[`TimingWindowSecondsInit`, lines 132–134](https://github.com/stepmania/stepmania/blob/7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e/src/Player.cpp#L132-L134)
+sets `TW_Hold` to 0.250 s;
+[`UpdateHoldNotes`, lines 1294–1320 and 1357–1417](https://github.com/stepmania/stepmania/blob/7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e/src/Player.cpp#L1294-L1417)
+provides judged/initiated-head gating, held-state reset at 1389–1393 and decay
+at 1410–1414. The ordinary non-checkpoint hold branch uses `TW_Hold`;
+[`LetGo`, lines 1451–1460 and 1513–1530](https://github.com/stepmania/stepmania/blob/7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e/src/Player.cpp#L1451-L1530)
+uses life depletion and resolves the hold body at its end. StepMania has no
+separate up-edge/tail timing judgment here. **Intentional gamepad difference:**
+we retain Ruling 1's W3 release check because an extended press is an observable
+gamepad error. This benchmark adopts the specified full-life, non-checkpoint
+model, not StepMania's theme-dependent roll/checkpoint alternatives.
 
 For sticks, define
 
@@ -587,7 +627,7 @@ for simultaneous groups. Also report sector switch and threshold recrossing coun
 ## 7. Step success, failure categories, and simultaneity
 
 A fully observed step succeeds iff it has all expected events matched, no
-wrong substitutions or target extras, good occupancy/interruption/accuracy,
+wrong substitutions or target extras, its profile's hold criterion and analog accuracy,
 clean release, no attributed unrequested activations during press/post-release,
 no unrequested state overlapping its active interval, and (if grouped) successful
 simultaneity. This deliberately includes other-group false presses in step
@@ -603,10 +643,10 @@ prevent a timing or chatter failure from being forced into a causal category.
 | Priority / flag | Observable definition |
 |---|---|
 | 1 `same_group_false` | An unrequested member of a step's false-press group activates during its press or truncated post-release window, or remains unrequested and active during its press. Any such event fails that step, including a third ABXY key. |
-| 2 `wrong_direction` | An active stick enters an incorrect sector or exceeds angular tolerance during the scheduled interval. Report dwell and any wrong-event substitutions; incidental short direction errors can be flags even when occupancy passes. |
+| 2 `wrong_direction` | An active stick enters an incorrect sector or exceeds angular tolerance during the scheduled interval. Report dwell and any wrong-event substitutions; incidental short direction errors can remain flags when the profile's hold criterion passes. |
 | 3 `miss` | No actual activation on the requested control in B_i (for a stick, in any sector). If the expected edge is missing solely because of time, use `timing_error` too and report the actual crossing; never call a completed but late activation a mechanical miss. |
 | 4 `under_actuated` | An analog control activates, but never reaches the lower acceptable target level/radius during I_i in the correct direction. Historical name means insufficient **observed level**, not a force diagnosis. |
-| 5 `not_held` | h_i<0.95 or D_i>2/60 s; also report occupancy even when under-level/missing. |
+| 5 `not_held` | Historical profiles: h_i<0.95 or D_i>2/60 s. Tiers profile under Ruling 2: judged-head hold life reaches zero after at least 0.250 s of continuously absent required state. An unmatched head is a miss, with no hold failure. Scheduled occupancy remains diagnostic. |
 | 6 `not_released` | After an observed activation, no actual up/exit by t_off+δ_t (Section 6.4), or released state does not persist through the defined tail. A control observed neutral throughout is not physically stuck, although its expected up remains FN. A missing log tail is incomplete evidence, not confirmed stuck-high. |
 | 7 `extra_on_target` | Unmatched target edges remain after matching, including chatter. Requested repeated taps are separate references. |
 | 8 `other_group_false` | Unrequested other-group activation/state violates the step as defined above. |
@@ -615,7 +655,7 @@ prevent a timing or chatter failure from being forced into a causal category.
 | 11 `not_simultaneous` | Group onset-span or overlap requirement fails. |
 
 A flag such as a brief `wrong_direction` need not fail a step by itself if the
-stated occupancy and event criteria all pass; the primary **failure** is the
+profile's hold and event criteria all pass; the primary **failure** is the
 first applicable flag that violates a success condition. A matched event with
 nonzero timing error inside the on-time threshold (W3 for the tiers profile,
 ε_t for historical profiles) is not itself a timing failure. Every unsuccessful, fully
@@ -919,7 +959,7 @@ IDs and schema organization are also draft design, not owner-approved interfaces
 
 | ID / question | Options | Recommendation / discriminating verification (not executed) |
 |---|---|---|
-| O1: Which event and hold tolerances should freeze? | **Event timing decided**: StepMania W1–W5, W5 association/attribution/preguard, W3 onset/release on time; release deadline t_off+W3 (Ruling 1). Hold/release persistence, angular/amount tolerances, occupancy and interruption remain open. | **Claude decision under owner delegation, 2026-11-23**; implement only in `owner-same-group-tiers-v1`, preserving both historical profiles. Scheduled-interval holds, occupancy 0.95, interruption 2 intervals, stick angle 10°, trigger amount 0.05, 500 ms simultaneity with overlap, and 60 Hz sampling are unchanged and **still draft, to be researched separately** (the owner-decided simultaneity rule remains decided). |
+| O1: Which event and hold tolerances should freeze? | **Event timing and hold life decided**: W1–W5 grading; W5 association; W3 onset/release; Ruling 2 matched-head hold life with 0.250 s absence budget on the 60 Hz game stream. Release persistence, angle and amount remain draft. | **Claude decision under owner delegation, 2026-11-23**, plus owner Rulings 1 and 2; applies only to `owner-same-group-tiers-v1`. Historical profiles retain scheduled occupancy 0.95 and two-interval interruption. Stick angle 10° and amount 0.05, including under-actuation/direction semantics, are unchanged and **still draft, to be researched separately**. Keep 500 ms simultaneity with overlap and 60 Hz sampling unchanged. |
 | O2: Which release/equality/sector/sampling policy should freeze? | Button release <0.5 versus legacy <0.3; trigger >30/255 versus ≥; radial versus axial dead zones; game stream 60 Hz versus physics events; optional debounce/hysteresis | Use Section 5's no-debounce, radial, half-open-sector 60 Hz profile with raw diagnostics; strict XInput trigger comparison and symmetric signed normalization. Execute boundary and short-pulse fixtures; report information lost by sampling. Any alternative is a separately named profile, never controller-tuned. |
 | O3: Which numerical thresholds and backend measurements define gross distortion? | Proposed 2 mm/20 ms and 5 mm instantaneous versus resolution-derived alternatives; clamp flag versus actual-speed proximity | Freeze backend caps/distance pairs and telemetry first. At identical contact/loading run physics timestep/solver-resolution controls, inject known non-finite/clamp/depth traces, and measure classification stability. Thresholds that invalidate nominal converged contact or miss injected gross overlap are refuted. Keep hardware speed/force diagnostic-only. |
 | O4: What center/optional inventory is mandatory? | View/Menu only; add Guide; add Share where asset permits; separate optional extension | Make View/Menu mandatory in the next capable asset, separately declare Guide/Share availability. Report current unsupported assets; freeze geometry/signal support before full-inventory claims. Do not charge an unavailable asset as a demonstrated controller miss. |

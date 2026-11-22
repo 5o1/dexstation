@@ -464,7 +464,9 @@ Every B0 epsilon use in `scorer.py` maps to Ruling 1 as follows:
 
 There are no unclassified uses. Matched onsets are included in activation
 discovery even when floating tolerance puts them just beyond the exact preguard
-boundary. Scheduled occupancy/interruption and angle/amount checks are unchanged;
+boundary. At the Ruling 1 checkpoint, scheduled occupancy/interruption and
+angle/amount checks were unchanged; Ruling 2 below supersedes the new-profile
+hold criterion only;
 500 ms simultaneity with overlap and 60 Hz sampling are unchanged. Remaining
 draft choices require separate research. Legacy target discovery end + 0.25 s
 and other-control 0.35 s tail stay in their existing legacy implementation.
@@ -487,3 +489,52 @@ and old/new report schema validation. The task report outside the repository
 records failing old-code runs, passing checks, the exact profile diff, and
 read-only B3-R rescoring under the station measurement lock. B3-R remains
 numerically invalid under O3; its rescored metrics are diagnostic.
+
+
+## TIERS Ruling 2: judged-head hold life
+
+Owner Ruling 2, November 23, 2026, corrects a definition inconsistency found
+while reading legacy results: at `885a7fd`, repeat 1 has 76/80 `not_held`
+flags (38 primary). Sampled +66.667 ms onsets have the same `max_bad_s`, zero
+internal interruption, and occupancy 0.444444 on a 0.12 s step or 0.944444 on a
+1.2 s step. Scheduled occupancy charges an accepted W3 head a second time.
+This observation concerns the scorer definition, independently of the controller.
+
+Section 6.4 pins the verified StepMania `Player.cpp` lines at
+`7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e`: `TW_Hold` 0.250 s at 132–134;
+judged/initiated heads at 1294–1320 and 1357–1375; full-life reset at 1389–1393;
+ordinary hold decay at 1410–1414; LetGo and body completion at 1451–1460 and
+1513–1530. This is the specified full-life, non-checkpoint model. The gamepad
+intentionally retains the W3 release check to detect an extended press;
+StepMania does not separately judge a release edge here.
+
+The tiers profile records `hold={policy: stepmania-life-v1, window_s: 0.250,
+sampling: game_stream}`. Its old `occupancy_min` and `interruption_intervals`
+keys are removed. Historical profiles are unchanged. `measure` retains its
+scheduled diagnostics by default; an optional start clips a second measurement
+from the actual matched head to scheduled release, using exactly the existing
+button/trigger/stick required-state predicate. `metrics.hold_life` starts at
+one, resets on good state, decays by interval duration/window while absent,
+and latches LetGo at zero with the existing floating tolerance. Life is updated
+on clipped causal 60 Hz game intervals, never raw physics samples. A body with
+no positive duration has no absent time; other edge checks remain applicable.
+
+Scheduled angle/amount measurements and under-actuation/direction flag detection
+are unchanged. As before, brief angular/level deviations can remain diagnostic
+flags when the hold criterion passes; that criterion now uses life, without
+reading either retired occupancy parameter in the new-profile path. Wrong-sector
+head substitution cannot initiate hold life. An unmatched head receives `miss`
+and no `not_held`. Extra edges/chatter, O6, simultaneity and W3 release remain
+independent checks; a re-press can restore life without excusing extra edges.
+
+New metrics use the existing extensible `continuous` metric dictionary:
+`hold_start`, `hold_end`, `hold_game_rate`, `hold_final_life`, `hold_min_life`,
+`hold_absent_max`, and `hold_let_go_time`. Missing heads give unavailable start
+and life metrics with explicit reasons. No score schema change is needed.
+Tests in `test_benchmark_hold_life.py` cover the short late-head double penalty,
+249/250/251 ms gaps, life reset and latched depletion, unmatched heads, retired
+parameters, profile-driven windows, and game-versus-physics sampling. The exact
+249/251 ms body gaps use a scheduled end between ticks to clip the final game
+interval; a free-running 60 Hz stream otherwise quantizes gap edges to ticks.
+The task report records the failing run on `885a7fd`, final fast tests, and
+before/after B3-R distributions with the same historical and repeat gates.

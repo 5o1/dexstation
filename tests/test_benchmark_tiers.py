@@ -44,14 +44,15 @@ def test_tier_boundaries(sign,boundary,tier,excess):
         assert 'miss' in r['step_results'][0]['flags']
 
 
-def test_quantized_onset_now_matches_but_hold_stays_scheduled():
+def test_quantized_onset_matches_and_hold_starts_at_judged_head():
     r=score(4/60)  # 66.7 ms, outside the historical 50 ms association.
     assert r['event_counts']['tp']==2
     assert r['timing']['tier_counts']['onsets']['W3']==1
     assert r['timing']['tier_counts']['releases']['W1']==1
     assert 'timing_error' not in r['step_results'][0]['flags']
-    assert r['step_results'][0]['success'] is False
-    assert 'not_held' in r['step_results'][0]['flags']
+    assert r['step_results'][0]['success'] is True
+    assert 'not_held' not in r['step_results'][0]['flags']
+    assert r['step_results'][0]['continuous']['hold_start']['value']==1.
     old=score(4/60,profile=load_profile())
     assert old['event_counts']['tp']==1
     assert 'tier_counts' not in old['timing']

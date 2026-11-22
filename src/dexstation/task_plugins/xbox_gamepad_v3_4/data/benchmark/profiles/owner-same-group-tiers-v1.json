@@ -1,7 +1,7 @@
 {
   "id": "owner-same-group-tiers-v1",
   "version": 1,
-  "status": "O1 event timing decided under owner delegation; remaining criteria still draft",
+  "status": "O1 event timing and hold life decided; remaining criteria still draft",
   "decided": {
     "simultaneity_span_s": 0.5,
     "overlap_required": true,
@@ -18,13 +18,11 @@
   "O1": {
     "id": "o1-tiers-v1",
     "version": 1,
-    "status": "event association and edge timing decided; remaining O1 criteria still draft, to be researched separately",
+    "status": "event timing and judged-head hold life decided; angle and amount still draft, to be researched separately",
     "value": {
       "event_tolerance_s": 0.18,
       "angular_tolerance_rad": 0.17453292519943295,
       "amount_tolerance": 0.05,
-      "occupancy_min": 0.95,
-      "interruption_intervals": 2,
       "edge_allowance_s": 0,
       "event_tiers_s": {
         "W1": 0.0225,
@@ -33,9 +31,15 @@
         "W4": 0.135,
         "W5": 0.18
       },
-      "edge_on_time_tier": "W3"
+      "edge_on_time_tier": "W3",
+      "hold": {
+        "policy": "stepmania-life-v1",
+        "window_s": 0.25,
+        "sampling": "game_stream"
+      }
     },
-    "decision": "Claude decision under owner delegation, 2026-11-23"
+    "decision": "Claude decision under owner delegation, 2026-11-23",
+    "hold_decision": "Owner Ruling 2, 2026-11-23; found while reading legacy results"
   },
   "O2": {
     "id": "o2-draft-v1",

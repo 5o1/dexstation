@@ -86,6 +86,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     # including the release deadline, use the profile's on-time tier (W3).
     windows=profile['O1']['value'].get('event_tiers_s')
     on_time_eps=windows[profile['O1']['value']['edge_on_time_tier']] if windows else eps
+    hold_spec=profile['O1']['value'].get('hold')
     grid_complete=(times[0]<=0 and times[-1]>=end_s-tol and
                    np.allclose(np.diff(times),1/physics_rate_hz,rtol=0,atol=tol))
     physics_complete=not (set(profile['O3']['value']['required_diagnostics'])-set(telemetry.get('coverage',[])))
@@ -196,6 +197,9 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
                 if s.id not in a['affected_step_ids']: a['affected_step_ids'].append(s.id)
     results=[]; result_by_id={}
     for s in events:
+        own_refs=[r for r in refs if r['step_id']==s.id]
+        head_ref=next(r for r in own_refs if r['kind'] in ('down','enter'))
+        head=aa.get(matched_r.get(head_ref['id']))
         m=measure(s,gt,gv,profile,angles)
         raw_m=measure(s,times,ledger_raw,profile,angles,metadata.get('source_stream_label','evaluator physics stream'))
         continuous=dict(m['continuous'])
@@ -203,23 +207,34 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         continuous['raw_occupancy']=metric(raw_m['occupancy'],'fraction','evaluator physics stream','no observed active interval' if raw_m['occupancy'] is None else None)
         continuous['raw_max_bad']=metric(raw_m['max_bad_s'],'s','evaluator physics stream','no observed active interval' if raw_m['max_bad_s'] is None else None)
         continuous['raw_max_internal_interruption']=metric(raw_m['max_internal_interruption_s'],'s','evaluator physics stream','no observed active interval' if raw_m['max_internal_interruption_s'] is None else None)
+        if hold_spec:
+            hold_good=False
+            continuous['hold_start']=metric(head['time_s'] if head else None,'s',reason='unmatched head; hold not initiated' if head is None else None)
+            continuous['hold_end']=metric(s.end_s,'s')
+            continuous['hold_game_rate']=metric(profile['O2']['value']['game_rate_hz'],'Hz')
+            body=measure(s,gt,gv,profile,angles,start_s=head['time_s'],life_window_s=hold_spec['window_s']) if head else None
+            life=body['hold'] if body else None
+            if life: hold_good=not life['failed']
+            for name,key,unit in (('hold_final_life','final_life','fraction'),('hold_min_life','min_life','fraction'),('hold_absent_max','max_absent_s','s'),('hold_let_go_time','let_go_s','s')):
+                continuous[name]=metric(life[key] if life else None,unit,reason='unmatched head; hold not initiated' if life is None else 'life never depleted' if key=='let_go_s' and life[key] is None else None)
+        else:
+            hold_good=bool(m['occupancy'] is not None and m['occupancy']+tol>=profile['O1']['value']['occupancy_min'] and m['max_bad_s']<=profile['O1']['value']['interruption_intervals']/profile['O2']['value']['game_rate_hz']+tol)
         for aid,rid in timing_substitutions.items():
             if rr[rid]['step_id']==s.id:
                 continuous['timing_substitution_'+rid]=metric(aa[aid]['time_s']-rr[rid]['time_s'],'s','unmatched actual minus reference time')
         for aid,overlap in state_overlaps[s.id].items(): continuous['false_state_overlap_'+aid]=metric(overlap,'s','activation phase retained in actual event ledger')
         flags=set(affected[s.id]); target_extras=extras[s.id]
-        own_refs=[r for r in refs if r['step_id']==s.id]
         if any(r['id'] in matched_r and abs(aa[matched_r[r['id']]]['time_s']-r['time_s'])>on_time_eps+tol for r in own_refs):
             flags.add('timing_error')
         activations=[a for a in actual if a['control']==s.control and a['kind'] in ('down','enter') and
                      (bounds[s.id][0]<=a['time_s']<bounds[s.id][1] or
                       (windows and a['matched_reference_id'] in {r['id'] for r in own_refs}))]
         analog=s.control in ('ls','rs','lt','rt')
-        if not activations: flags.add('miss')
+        if (hold_spec and head is None) or not activations: flags.add('miss')
         if m['wrong_direction']: flags.add('wrong_direction')
         if analog and m['active'] and not m['reached']: flags.add('under_actuated')
         if m['over_level']: flags.add('wrong_level')
-        if m['occupancy'] is None or m['occupancy']+tol<profile['O1']['value']['occupancy_min'] or m['max_bad_s']>profile['O1']['value']['interruption_intervals']/profile['O2']['value']['game_rate_hz']+tol: flags.add('not_held')
+        if not hold_good and (not hold_spec or head is not None): flags.add('not_held')
         if target_extras: flags.add('extra_on_target')
         if any(rr[rid]['step_id']==s.id for rid in timing_substitutions.values()): flags.add('timing_error')
         if any(r in substitutions.values() for r in [r['id'] for r in own_refs]): flags.add('wrong_direction')
@@ -248,9 +263,9 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
             elif unmatched_down: cycles+=1; unmatched_down=False
         policy=profile['O6']['value']['policy']
         violations=flags-({'other_group_false'} if policy=='same-group-only-v1' else set())
-        # Brief angular deviations are flags; occupancy and edge criteria decide
-        # success. Under-level and excessive level have independent hold tests.
-        if m['occupancy'] is not None and m['occupancy']+tol>=profile['O1']['value']['occupancy_min'] and m['max_bad_s']<=profile['O1']['value']['interruption_intervals']/profile['O2']['value']['game_rate_hz']+tol:
+        # Brief angular deviations remain flags; the profile's hold and edge
+        # criteria decide success. Under-level detection remains independent.
+        if hold_good:
             violations.discard('wrong_direction'); violations.discard('wrong_level')
         success=verified and not violations and all(r['id'] in matched_r for r in own_refs)
         # Missing refs that have no late same-label edge still fail as miss or
