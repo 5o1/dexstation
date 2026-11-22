@@ -8,7 +8,7 @@
     "original_sha256": "1522edc12e9b49ff224278a1c049ebb4687875956a9ffacc8075b962a3786c6f",
     "original_file_sha256": "c443e205a3226e7901490468e1041820c9f60bdd79841cffa26ac339064488dc",
     "archived_score_roots": [
-      "/home/ubuntu/dexhand/build/tiers/scores/"
+      "<station-build>/tiers/scores/"
     ],
     "rescore_profile_id": "owner-same-group-tiers-pre-ruling2-v1",
     "rescore_profile_version": 1,
@@ -23,9 +23,9 @@
     "original_sha256": "7621e51c87dcab4781f4017104fc0481c782ea97eb064a07c600362640ec5735",
     "original_file_sha256": "45c3ed1670d7745d5cf20a405b5f4dead0d9354c8d95c9435ec133403ec4198d",
     "archived_score_roots": [
-      "/home/ubuntu/dexhand/build/tiers/ruling2/scores/",
-      "/home/ubuntu/dexhand/build/runfix/scores/",
-      "/home/ubuntu/dexhand/build/holdc/holdc/scores/"
+      "<station-build>/tiers/ruling2/scores/",
+      "<station-build>/runfix/scores/",
+      "<station-build>/holdc/holdc/scores/"
     ],
     "rescore_profile_id": "owner-same-group-tiers-v1",
     "rescore_profile_version": 2,
