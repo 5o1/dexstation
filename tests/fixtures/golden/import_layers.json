@@ -4,6 +4,7 @@
     "dexstation.api": "cli",
     "dexstation.backends": "backends",
     "dexstation.backends.channel_types": "model",
+    "dexstation.backends.clock": "backends",
     "dexstation.backends.mujoco_export": "backends",
     "dexstation.backends.object_types": "model",
     "dexstation.backends.observation": "contracts",
