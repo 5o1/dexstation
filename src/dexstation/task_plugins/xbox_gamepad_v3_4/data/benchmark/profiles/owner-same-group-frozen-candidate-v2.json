@@ -1,0 +1,319 @@
+{
+  "id": "owner-same-group-frozen-candidate-v2",
+  "version": 2,
+  "status": "freeze candidate",
+  "decided": {
+    "simultaneity_span_s": 0.5,
+    "overlap_required": true,
+    "numerical_only_invalidation": true
+  },
+  "legacy_clock": {
+    "id": "legacy-clock-v1",
+    "version": 1,
+    "status": "conversion-convention",
+    "origin_s": 0.0,
+    "cycles": 1,
+    "missing_gap_s": 1.0
+  },
+  "O1": {
+    "id": "o1-freeze-candidate-v2",
+    "version": 2,
+    "status": "owner option C: every physical sample must satisfy required state",
+    "value": {
+      "event_tolerance_s": 0.18,
+      "angular_tolerance_rad": 0.39269908169872414,
+      "amount_tolerance": 0.125,
+      "edge_allowance_s": 0,
+      "event_tiers_s": {
+        "W1": 0.0225,
+        "W2": 0.045,
+        "W3": 0.09,
+        "W4": 0.135,
+        "W5": 0.18
+      },
+      "edge_on_time_tier": "W3",
+      "hold": {
+        "policy": "physical-every-sample-v1",
+        "sampling": "physics_stream",
+        "rate_hz": 1000
+      }
+    },
+    "decision": "Claude decision under owner delegation, 2026-11-23",
+    "hold_decision": "Owner option C, 2026-11-23, issue 28; judged-head start retained, unsupported TW_Hold tolerance withdrawn"
+  },
+  "O2": {
+    "id": "o2-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "button_down": 0.5,
+      "button_release": "less_than_down",
+      "left_deadzone": 0.23953978087710195,
+      "right_deadzone": 0.2651753288369396,
+      "trigger_threshold": 0.11764705882352941,
+      "trigger_comparison": "strict_greater",
+      "deadzone_geometry": "radial",
+      "sector_policy": "half_open_8way",
+      "sampling": "causal_zero_order_hold",
+      "game_rate_hz": 60.0,
+      "debounce_s": 0,
+      "hysteresis": 0,
+      "signed_positive_divisor": 32767,
+      "signed_negative_divisor": 32768,
+      "sdl_trigger_divisor": 32767,
+      "xinput_trigger_divisor": 255
+    }
+  },
+  "O3": {
+    "id": "o3-freeze-candidate-v1",
+    "version": 1,
+    "status": "native cap crossing; gross penetration depths and duration provisional, calibration outstanding",
+    "value": {
+      "penetration_instant_m": 0.005,
+      "penetration_sustained_m": 0.002,
+      "penetration_duration_s": 0.02,
+      "velocity_epsilon_absolute": 0,
+      "velocity_epsilon_relative": 0,
+      "clamp_detector": "explicit_flag_preferred",
+      "required_diagnostics": [
+        "engine_clamp",
+        "non_finite",
+        "penetration"
+      ],
+      "hardware_speed_invalidates": false,
+      "force_invalidates": false
+    }
+  },
+  "O4": {
+    "id": "o4-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "mandatory_center": [
+        "view",
+        "menu"
+      ],
+      "optional_center": [
+        "guide",
+        "share"
+      ],
+      "unsupported_policy": "unsupported_asset",
+      "optional_sdl": "monitor_only"
+    }
+  },
+  "O5": {
+    "id": "o5-freeze-candidate-v1",
+    "version": 1,
+    "status": "published development grammar; one independent schedule per held-out seed; task population scope provisional",
+    "value": {
+      "tap_durations_s": [
+        0.1,
+        0.2
+      ],
+      "active_durations_s": [
+        0.5,
+        1.0
+      ],
+      "amounts": [
+        0.5,
+        0.75,
+        1.0
+      ],
+      "direction_count": 8,
+      "transition_gaps_s": [
+        0.05,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.0
+      ],
+      "combo_durations_s": [
+        0.5,
+        1.0
+      ],
+      "tempo_multipliers": [
+        0.5,
+        1.0,
+        2.0
+      ],
+      "prng": "PCG64",
+      "development_seeds": [
+        2026112000,
+        2026112001,
+        2026112002,
+        2026112003,
+        2026112004,
+        2026112005,
+        2026112006,
+        2026112007,
+        2026112008,
+        2026112009
+      ],
+      "suite_policy": "exhaustive_atomic_transitions_declared_combos",
+      "sequence_templates": [
+        "movement_action",
+        "aim_trigger",
+        "menu_item",
+        "mash",
+        "mixed_tempo"
+      ],
+      "sequence_repeats": 1,
+      "sequence_operations": 8,
+      "held_out_count": 1,
+      "held_out_operations": 16,
+      "compositional_reservation": "three_control_groups",
+      "initial_idle_s": 2.0,
+      "task_gap_s": 0.5,
+      "tail_s": 0.5166666666666667,
+      "combo_policy": "all_distinct_inventory_pairs_except_dpad_pairs_seeded_analog"
+    }
+  },
+  "O6": {
+    "id": "o6-draft-v1",
+    "version": 1,
+    "status": "owner-standing-default; review-pending",
+    "value": {
+      "policy": "same-group-only-v1",
+      "options": [
+        "same-group-only-v1",
+        "all-press-post-false-v1"
+      ],
+      "ownership": "single_context_with_affected_steps",
+      "phase_clock": "scheduled",
+      "post_release_s": 0.5,
+      "center_false_group": true,
+      "idle_fails_task": true
+    }
+  },
+  "O7": {
+    "id": "o7-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "delivery": "first_tick",
+      "cue_rate_hz": 60.0,
+      "preview_window_s": 1.0,
+      "lead_scan_s": [
+        0,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.0
+      ],
+      "window_scan_s": [
+        0.5,
+        1.0,
+        2.0
+      ],
+      "pre_roll": "held_neutral",
+      "initial_delay": "common",
+      "group_closure": true
+    }
+  },
+  "O8": {
+    "id": "o8-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "observation_tracks": [
+        "vision_proprioception",
+        "instrumented_gamepad",
+        "privileged_simulation",
+        "human_teleoperation"
+      ],
+      "dataset_track": null,
+      "visible_fields": "explicit_caller_contract",
+      "distillation": "must_be_declared"
+    }
+  },
+  "O9": {
+    "id": "o9-freeze-candidate-v1",
+    "version": 1,
+    "status": "pointwise independent-schedule intervals; precision is a design proposal",
+    "value": {
+      "timing_quantiles": "nearest_rank",
+      "empty_denominator": null,
+      "aggregation": [
+        "micro",
+        "primary_combo_macro"
+      ],
+      "legacy_variants": [
+        "public",
+        "failure_categories"
+      ],
+      "nominal_replays": 3,
+      "ci_method": "two-sided-hoeffding-independent-schedule-means-v1",
+      "formal_sample_size": {
+        "confidence_level": 0.95,
+        "target_half_width": 0.05,
+        "schedules_per_split_single_rate": 738,
+        "schedule_pairs_per_split_paired_difference": 2952
+      },
+      "combo_precedence": [
+        "same_zone_abxy",
+        "same_side_adjacent_zones",
+        "other_same_zone",
+        "other_same_side_cross_zone",
+        "cross_hand",
+        "center_mixed",
+        "atomic"
+      ]
+    }
+  },
+  "O10": {
+    "id": "o10-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "demo": "predeclared_continuous_segment_and_full_scorecard",
+      "disclose": [
+        "selection",
+        "timing",
+        "fps",
+        "failures"
+      ],
+      "appearance_rubric": null,
+      "data_acceptance": null
+    }
+  },
+  "O11": {
+    "id": "o11-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "task_schema": "gamepad-task-draft-b0",
+      "score_schema": "gamepad-score-report-draft-b0",
+      "cue_schema": "gamepad-revelation-draft-b0",
+      "semantic_validation": true,
+      "replay_required": true,
+      "floating_comparison_atol": 1e-12
+    }
+  },
+  "report_defaults": {
+    "id": "offline-report-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "mode": "lockstep",
+    "observation_track": "privileged_simulation",
+    "sim_to_real": "unknown",
+    "unavailable_wall_elapsed_s": 0.0,
+    "unavailable_counter": 0
+  },
+  "authority": {
+    "specification_id": "gamepad-benchmark-freeze-candidate-v1",
+    "commit": "973481662e02fdc3f25b4a8985d242715a8e0500",
+    "path": "docs/benchmark/gamepad-benchmark.md",
+    "sha256": "db12eda4d03c14bf879a27ac1d9024223506841dc81202901e0aaef672ed971b"
+  },
+  "api_defaults": {
+    "id": "synthetic-signal-defaults-v1",
+    "version": 1,
+    "status": "draft-default",
+    "available": "all 32 channels for synthetic traces; real adapters must supply a mask",
+    "task_mask": "available mask when omitted",
+    "initial_state": "neutral before zero",
+    "time_comparison_policy": "absolute floating tolerance, no timestamp rounding"
+  }
+}

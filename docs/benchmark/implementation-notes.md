@@ -491,7 +491,7 @@ read-only B3-R rescoring under the station measurement lock. B3-R remains
 numerically invalid under O3; its rescored metrics are diagnostic.
 
 
-## TIERS Ruling 2: judged-head hold life
+## TIERS Ruling 2: judged-head hold life (historical, superseded for v2)
 
 Owner Ruling 2, November 23, 2026, corrects a definition inconsistency found
 while reading legacy results: at `885a7fd`, repeat 1 has 76/80 `not_held`
@@ -568,3 +568,49 @@ and the runner's independent 1-second first-onset rule. RUNFIX leaves those
 files unchanged. Its station preflight regenerates only the seed-2026112000
 `game_like` development episode with the unchanged candidate into station
 scratch storage, as authorized by RUNFIX Ruling 1.
+
+## HOLD-C: every physics sample, candidate v2
+
+Owner issue 28, November 23, 2026: “先把这个按照C实现” (“Implement option C
+now”). `owner-same-group-frozen-candidate-v2` copies v1's rules and changes
+only the hold policy and its provenance. `O1.value.hold` is
+`{policy: physical-every-sample-v1, sampling: physics_stream, rate_hz: 1000}`.
+It has no life window, occupancy fraction, or minimum bad duration. The v1-only
+`require_analog_attainment` field is omitted because every physics sample must
+now satisfy the joint required-state predicate. All existing profiles remain
+unchanged. Runner defaults remain as implemented by RUNFIX; select v2 explicitly.
+
+`score_episode` receives raw `times` and `[N,32]` normalized `values`. The
+existing `physical.evidence.load_evidence` bridge separates the timestamp column
+in the station's stored `signals.npy` (the file has 33 columns) from its 32 signal
+channels. FREEZE-B already passed these 1 kHz arrays directly to `score_episode`.
+No runner, physical adapter, controller, or backend change is needed.
+
+Event matching remains on the unchanged causal 60 Hz game stream. The physical
+body starts at its actual matched head and ends just before scheduled release.
+`metrics.required_state` shares the existing button/trigger/stick predicate with
+scheduled measurements. `metrics.physical_hold` checks each recorded sample,
+without filtering, hysteresis, debounce, or ZOH reconstruction of missing samples.
+It requires declared 1 kHz sampling, complete local grid coverage, available
+channels, and finite target signals; missing evidence yields explicit `unknown`
+and an unverified step. Missing heads remain misses without `not_held`.
+
+Only v2 emits the additive `hold_result` step field and `hold_judgment` report
+field. `hold_result.status` is `held`, `not_held`, `unknown`, or `not_initiated`,
+with a reason when unavailable. Existing profile reports keep the same shape.
+The optional fields are added to the score schema without changing requirements.
+The report and spec record exactly: "hold judged on the physical signal; switch hysteresis/debounce of the real device not modeled (to be supplied by the gamepad model, not by a scoring tolerance)".
+
+Continuous diagnostics `hold_bad_max/start/end` describe the longest required-state
+violation, and `hold_release_max/start/end` describe its inactive subset. Times
+are absolute episode seconds; maxima are seconds, not milliseconds. Bad runs
+are clipped at scheduled release. Ties select the first occurrence. One bad
+sample fails independently of the diagnostic duration. `hold_sample_count`,
+`hold_start/end`, and `hold_physics_rate` identify the inspected body and clock.
+An empty body passes the hold check while retaining all independent edge checks.
+
+The TW_Hold life text above is superseded for v2: the 0.250 s allowance had no
+valid basis for robot signal quality and was influenced by controller defects.
+Only its independently justified matched-head start survives. W1–W5, W3
+on-time onset/release, W5 association, ±22.5°, ±0.125, O3, and O6 are retained.
+The independent audit of those rules is outside HOLD-C.

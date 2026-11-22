@@ -14,7 +14,7 @@ import numpy as np
 from dexstation.contracts.versions import BENCHMARK_SCORE_REPORT_SCHEMA, BENCHMARK_SIGNAL_INTERPRETATION_PROFILE
 from .inventory import INDICES, FALSE_GROUP, ZONES, combo_tags
 from .matching import expected_events, match, counts, timing_tier
-from .metrics import metric, measure, nearest_rank, segments, angle_for
+from .metrics import metric, measure, nearest_rank, segments, angle_for, physical_hold
 from .profiles import load_profile
 from .signals import game_stream, translate, states, sector
 from .validity import numerical_validity
@@ -87,6 +87,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     windows=profile['O1']['value'].get('event_tiers_s')
     on_time_eps=windows[profile['O1']['value']['edge_on_time_tier']] if windows else eps
     hold_spec=profile['O1']['value'].get('hold')
+    physical_hold_policy=bool(hold_spec and hold_spec['policy']=='physical-every-sample-v1')
     grid_complete=(times[0]<=0 and times[-1]>=end_s-tol and
                    np.allclose(np.diff(times),1/physics_rate_hz,rtol=0,atol=tol))
     physics_complete=not (set(profile['O3']['value']['required_diagnostics'])-set(telemetry.get('coverage',[])))
@@ -207,7 +208,17 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         continuous['raw_occupancy']=metric(raw_m['occupancy'],'fraction','evaluator physics stream','no observed active interval' if raw_m['occupancy'] is None else None)
         continuous['raw_max_bad']=metric(raw_m['max_bad_s'],'s','evaluator physics stream','no observed active interval' if raw_m['max_bad_s'] is None else None)
         continuous['raw_max_internal_interruption']=metric(raw_m['max_internal_interruption_s'],'s','evaluator physics stream','no observed active interval' if raw_m['max_internal_interruption_s'] is None else None)
-        if hold_spec:
+        hold_result=None
+        if physical_hold_policy:
+            hold_result,diagnostics=physical_hold(s,times,raw,profile,angles,
+                start_s=head['time_s'] if head else None,physics_rate_hz=physics_rate_hz,
+                supported=bool(available[list(INDICES[s.control])].all()))
+            hold_good=hold_result['status']=='held'
+            continuous.update(diagnostics)
+            continuous['hold_start']=metric(head['time_s'] if head else None,'s','matched game-stream onset','unmatched head' if head is None else None)
+            continuous['hold_end']=metric(s.end_s,'s','external schedule')
+            continuous['hold_physics_rate']=metric(physics_rate_hz,'Hz','declared source rate')
+        elif hold_spec:
             hold_good=False
             continuous['hold_start']=metric(head['time_s'] if head else None,'s',reason='unmatched head; hold not initiated' if head is None else None)
             continuous['hold_end']=metric(s.end_s,'s')
@@ -234,7 +245,8 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         if m['wrong_direction']: flags.add('wrong_direction')
         if analog and m['active'] and not m['reached']: flags.add('under_actuated')
         if m['over_level']: flags.add('wrong_level')
-        if not hold_good and (not hold_spec or head is not None): flags.add('not_held')
+        if (hold_result['status']=='not_held' if physical_hold_policy else
+                not hold_good and (not hold_spec or head is not None)): flags.add('not_held')
         if target_extras: flags.add('extra_on_target')
         if any(rr[rid]['step_id']==s.id for rid in timing_substitutions.values()): flags.add('timing_error')
         if any(r in substitutions.values() for r in [r['id'] for r in own_refs]): flags.add('wrong_direction')
@@ -249,6 +261,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         local_grid=local_grid and not any(times[i]<required_end and times[i+1]>max(0,s.start_s-eps) for i in missing)
         local_finite=finite[(times>=max(0,s.start_s-eps))&(times<=required_end)].all()
         verified=bool(local_grid and local_finite and physics_complete)
+        if physical_hold_policy and hold_result['status']=='unknown': verified=False
         # Use the same inclusive floating boundary as the release edge test.
         # Historical profiles retain their exact original persistence window.
         tail_start=s.end_s+on_time_eps+(tol if windows else 0.); tail_end=bounds[s.id][1]
@@ -281,6 +294,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         ordered=[f for f in FLAGS if f in flags]
         result=dict(step_id=s.id,outcome='unsupported_asset' if not support else 'unverified' if not verified else 'success' if success else 'failure',success=bool(success) if support and verified else None,primary_failure=next((f for f in FLAGS if f in violations),None) if support and verified and not success else None,flags=ordered if support else [],occupancy=m['occupancy'] if support else None,max_bad_s=m['max_bad_s'] if support else None,max_internal_interruption_s=m['max_internal_interruption_s'] if support else None,release_evidence=release if support else 'unverified',extra_edges=len(target_extras),extra_cycles=cycles,continuous=continuous,annotations=dict(arm_not_ready=None,source=None,definition=None))
         results.append(result); result_by_id[s.id]=result
+        if physical_hold_policy: result['hold_result']=hold_result
     groups=[]
     for gid in dict.fromkeys(e.group for e in events):
         members=[e for e in events if e.group==gid]
@@ -404,6 +418,10 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         report['summary']['clean_episode_success'] = False
     if 'physics_rate_hz' in metadata:
         report['protocol']['physics_rate_hz'] = metadata['physics_rate_hz']
+    if physical_hold_policy:
+        report['hold_judgment']='hold judged on the physical signal; switch hysteresis/debounce of the real device not modeled (to be supplied by the gamepad model, not by a scoring tolerance)'
+        if any(r['hold_result']['status']=='unknown' for r in results):
+            report['evidence_status']='incomplete'
     return report
 
 

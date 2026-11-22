@@ -29,6 +29,63 @@ def angle_for(event,angles=None):
     return angles[event.id] if angles and event.id in angles else DIRECTIONS.index(event.direction)*math.pi/4
 
 
+def required_state(event,values,profile,angles=None):
+    """The unfiltered button/trigger/stick predicate shared by both clocks."""
+    active,k,raw=states(values,event.control,profile)
+    p=profile['O1']['value']; atol=profile['O11']['value']['floating_comparison_atol']
+    amount=event.amount if event.amount is not None else 1.
+    if event.control in ('ls','rs'):
+        theta=angle_for(event,angles)
+        err=np.arctan2(math.cos(theta)*raw[:,1]-math.sin(theta)*raw[:,0],math.cos(theta)*raw[:,0]+math.sin(theta)*raw[:,1])
+        return active&(k==int(sector(theta)))&(np.abs(err)<=p['angular_tolerance_rad']+atol)&(np.abs(np.linalg.norm(raw,axis=1)-amount)<=p['amount_tolerance']+atol)
+    if event.control in ('lt','rt'):
+        return active&(np.abs(raw[:,0]-amount)<=p['amount_tolerance']+atol)
+    return active
+
+
+def physical_hold(event,times,values,profile,angles,*,start_s,physics_rate_hz,supported):
+    """Check every recorded physics sample in [matched head, scheduled end).
+
+    No duration allowance or resampling. Durations only describe bad runs;
+    one bad sample fails. Missing 1 kHz evidence cannot establish a hold.
+    """
+    reason=None
+    atol=profile['O11']['value']['floating_comparison_atol']
+    hz=profile['O1']['value']['hold']['rate_hz']
+    if not supported: reason='required control channels unavailable'
+    elif physics_rate_hz!=hz: reason='per-physics-step 1 kHz signals unavailable'
+    elif start_s is None:
+        return dict(status='not_initiated',reason='unmatched head; hold not initiated'),{}
+    else:
+        # Include the bracketing samples to verify coverage through the tail.
+        lo=max(0,np.searchsorted(times,start_s,side='right')-1)
+        hi=np.searchsorted(times,event.end_s,side='left')
+        if (times[0]>start_s+atol or hi>=len(times) or
+                not np.allclose(np.diff(times[lo:hi+1]),1/hz,rtol=0,atol=atol)):
+            reason='incomplete per-physics-step signal coverage'
+    if reason: return dict(status='unknown',reason=reason),{}
+    keep=(times>=start_s)&(times<event.end_s)
+    t=times[keep]; v=values[keep]
+    from .inventory import INDICES
+    if not np.isfinite(v[:,INDICES[event.control]]).all():
+        return dict(status='unknown',reason='non-finite physical signal'),{}
+    good=required_state(event,v,profile,angles)
+    active=states(v,event.control,profile)[0]
+    diagnostics={}
+    for name,bad in (('bad',~good),('release',~active)):
+        edges=np.diff(np.r_[False,bad,False].astype(int))
+        starts=np.flatnonzero(edges==1); ends=np.flatnonzero(edges==-1)
+        # A bad sample at t describes the recorded interval until t+1 ms,
+        # clipped at scheduled release; ties select the first occurrence.
+        runs=[(float(t[a]),float(min(t[b-1]+1/hz,event.end_s))) for a,b in zip(starts,ends)]
+        longest=max(runs,key=lambda r:r[1]-r[0],default=None)
+        diagnostics['hold_'+name+'_max']=metric(longest[1]-longest[0] if longest else 0.,'s','evaluator physics stream')
+        for suffix,index in (('start',0),('end',1)):
+            diagnostics['hold_'+name+'_'+suffix]=metric(longest[index] if longest else None,'s','evaluator physics stream','no '+name+' samples' if longest is None else None)
+    diagnostics['hold_sample_count']=metric(len(t),'samples','evaluator physics stream')
+    return dict(status='held' if good.all() else 'not_held',reason=None),diagnostics
+
+
 def hold_life(left,good,weights,window_s,atol):
     """Full life at the judged head; good state resets it, absence decays it.
 
@@ -71,7 +128,7 @@ def measure(event,times,values,profile,angles=None,source='evaluator game stream
         r=np.linalg.norm(raw,axis=1); radial=r-amount
         err=np.arctan2(math.cos(theta)*raw[:,1]-math.sin(theta)*raw[:,0],math.cos(theta)*raw[:,0]+math.sin(theta)*raw[:,1])
         correct=(k==int(sector(theta)))&(np.abs(err)<=p['angular_tolerance_rad']+atol)&active
-        good=correct&(np.abs(radial)<=p['amount_tolerance']+atol)
+        good=required_state(event,v,profile,angles)
         wrong=active&~correct
         reached=bool(np.any(correct&(r>=amount-p['amount_tolerance']-atol)))
         over=bool(np.any(active&(r>amount+p['amount_tolerance']+atol)))
@@ -84,7 +141,7 @@ def measure(event,times,values,profile,angles=None,source='evaluator game stream
     elif analog:
         residual=raw-amount
         level=residual[:,0]
-        good=active&(np.abs(level)<=p['amount_tolerance']+atol)
+        good=required_state(event,v,profile,angles)
         reached=bool(np.any(active&(raw[:,0]>=amount-p['amount_tolerance']-atol)))
         over=bool(np.any(active&(level>p['amount_tolerance']+atol)))
         for name,val in [('level_signed_mean',np.average(level,weights=w)),('level_abs_mean',np.average(np.abs(level),weights=w)),('level_abs_max',max(np.abs(level))),('level_abs_p95',weighted_quantile(np.abs(level),w,.95))]: continuous[name]=metric(val,source=source)

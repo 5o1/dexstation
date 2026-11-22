@@ -9,6 +9,7 @@
     "schema_version": {"const": "gamepad-score-report-draft-b0"},
     "status": {"const": "draft for owner review; not frozen"},
     "run_id": {"type": "string", "minLength": 1},
+    "hold_judgment": {"type": "string", "description": "Physical hold policy and real-device modeling limitation; optional for historical reports."},
     "official_validity": {
       "const": "not official",
       "description": "Optional retrospective declaration required by owner Ruling 1. It does not imply numerical invalidity or alter event counts. Such reports receive no official success credit."
@@ -269,6 +270,7 @@
         "kind": {"enum": ["down", "up", "enter", "exit"]},
         "sector": {"type": ["integer", "null"], "minimum": 0, "maximum": 7},
         "time_s": {"type": "number", "minimum": 0},
+        "hold_result": {"type": "object", "additionalProperties": false, "required": ["status", "reason"], "properties": {"status": {"enum": ["held", "not_held", "unknown", "not_initiated"]}, "reason": {"type": ["string", "null"]}}},
         "step_id": {"type": "string"},
         "evidence": {"enum": ["observed", "unobserved"]}
       }

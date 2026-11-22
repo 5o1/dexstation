@@ -1,8 +1,8 @@
 # Gamepad benchmark specification
 
 **Status — freeze candidate**, November 23, 2026. Specification ID
-`gamepad-benchmark-freeze-candidate-v1`. Section 12 governs
-`owner-same-group-frozen-candidate-v1` wherever its decisions differ from
+`gamepad-benchmark-freeze-candidate-v2`. Owner option C in §6.4 governs
+`owner-same-group-frozen-candidate-v2`; Section 12 retains v1 decisions wherever they differ from
 the historical B0 and TIERS text below. Claude decides release after review.
 Gross-penetration calibration and the scope of the schedule population remain open.
 
@@ -48,7 +48,9 @@ Chinese original; the accompanying English is a rendering, not a second quote.
 | Q9 / 7 | “尽可能在安全的关节角度去完成任务，并且这不会成为一项硬约束来反过来干扰任务完成” | Prefer safe joint angles without making that preference a hard constraint that interferes with task completion. |
 | Q10 / 9 | “其余的是用你的推荐” / “依然按照约定的顺序做” | Adopt the remaining recommendations in the consolidated list and preserve the agreed order: freeze the benchmark before the Astra pilot and formal comparisons. |
 | Q11 / delegated timing decision | Owner delegation, rendered in English: "so this is a question you could have researched and decided yourself" | **Claude decision under owner delegation, 2026-11-23**: O1 uses StepMania default W1–W5 grades, W5 association and W3 onset/release on-time checks in `owner-same-group-tiers-v1`. Ruling 1 corrects the legacy 0.35 s release reference: the new release deadline is scheduled end + W3. O6 retains `owner-same-group-draft-v1` same-group step semantics and global false-activation reporting. Remaining criteria stay draft. |
-| Q12 / hold Ruling 2 | Owner Ruling 2, November 23, 2026; found while reading legacy results | In `owner-same-group-tiers-v1`, start hold life at the actual matched head and stop at scheduled release. Full life resets on required state and decays to LetGo after 0.250 s of continuous absence on the 60 Hz game stream. Scheduled occupancy 0.95 and two-interval interruption no longer decide this profile's hold; historical profiles stay unchanged. W3 gamepad release checks remain, unlike StepMania's ungraded tail. Angle/amount and their draft semantics stay unchanged. |
+| Q12 / hold Ruling 2 (hold tolerance superseded by Q13; historical profiles preserved) | Owner Ruling 2, November 23, 2026; found while reading legacy results | In `owner-same-group-tiers-v1`, start hold life at the actual matched head and stop at scheduled release. Full life resets on required state and decays to LetGo after 0.250 s of continuous absence on the 60 Hz game stream. Scheduled occupancy 0.95 and two-interval interruption no longer decide this profile's hold; historical profiles stay unchanged. W3 gamepad release checks remain, unlike StepMania's ungraded tail. Angle/amount and their draft semantics stay unchanged. |
+
+| Q13 / issue 28, HOLD-C | Owner, November 23, 2026: “先把这个按照C实现” | “Implement option C now.” In candidate v2, retain the matched-onset start and scheduled release end. Every recorded 1 ms physics sample in that interval must satisfy the required state; any violation is `not_held`. Missing per-physics-step signals give `unknown`. Withdraw the unsupported 0.250 s TW_Hold tolerance, without changing v1 or historical profiles, timing tiers, angle/amount precision, O3, or O6. |
 
 Issue 9 additionally decides: controller improvements and benchmark development
 proceed in parallel; normalized generalized-Gaussian joint preference starts at
@@ -361,7 +363,7 @@ not a claim of automatic firmware filtering or a universal game's settings.
 | Stick direction and reach | Correct 45° sector AND angular error ≤10° AND absolute radial error ≤0.05 (draft hold criteria) | Angle ≤25°, projected reach ≥0.75×requested amount; holds good ≥50% of samples after first onset |
 | Trigger level accuracy | Absolute requested-level error ≤0.05 (draft); crossing τ alone is insufficient | Peak ≥85% of requested; a `hold` uses on-threshold occupancy ≥90% after first onset, not target-level occupancy |
 | Other-control activation | Same interpretation as target controls across the full episode | Button ≥0.5/<0.3; trigger and stick radius ≥0.3/<0.15 |
-| Timing / release | `owner-same-group-tiers-v1`: symmetric W1/W2/W3/W4/W5 half-widths 0.0225/0.045/0.090/0.135/0.180 s; W5 association/attribution/preguard; W3 onset and release on time, release deadline t_off+0.090 s (decided, Ruling 1). Ruling 2 holds use matched-head-to-scheduled-release life with a 0.250 s absence window on the 60 Hz game stream. Release persistence remains draft. Historical profiles retain ±0.050 s and scheduled occupancy/interruption holds. | −0.050 s preguard; target discovery through step end+0.25 s; release within 0.35 s; other-control allowed window has 0.35 s tail |
+| Timing / release | `owner-same-group-tiers-v1`: symmetric W1/W2/W3/W4/W5 half-widths 0.0225/0.045/0.090/0.135/0.180 s; W5 association/attribution/preguard; W3 onset and release on time, release deadline t_off+0.090 s (decided, Ruling 1). Candidate v2 retains the matched-head start and requires the required state on every 1 ms physics sample; no absence allowance. Ruling 2 life with a 0.250 s absence window is historical and superseded for v2. Release persistence remains draft. Historical profiles retain ±0.050 s and scheduled occupancy/interruption holds. | −0.050 s preguard; target discovery through step end+0.25 s; release within 0.35 s; other-control allowed window has 0.35 s tail |
 | Chatter and task selection | Every unmatched target edge counts; external schedule, full episode | Does not count target repeats independently; controller-authored labels discover tasks; incomplete task recordings skipped |
 
 For integer adapters, **draft normalization** is n/32767 for n≥0 and n/32768
@@ -556,12 +558,53 @@ the control to be neutral/off throughout [t_off+δ_t,b_i) when nonempty, where
 δ_t=W3=0.090 s for the tiers profile and δ_t=ε_t for historical profiles, and a
 matched up/exit; a missing release cannot be excused by an empty tail.
 
-**Ruling 2 (November 23, 2026):** the double penalty was found while reading
+**Ruling 2 (November 23, 2026), historical; TW_Hold tolerance superseded by owner option C below:** the double penalty was found while reading
 legacy results. Repeat 1 at scorer `885a7fd` has 76/80 `not_held` flags, 38
 primary: sampled +66.667 ms heads have that same initial bad duration and zero
 internal interruption, including occupancy 0.444444 for a 0.12 s step and
 0.944444 for a 1.2 s step. An on-time W3 head was being charged again by the
 scheduled hold test. This inconsistency is independent of the controller.
+
+**Current owner option C (HOLD-C, November 23, 2026):**
+`owner-same-group-frozen-candidate-v2` judges [actual matched onset, scheduled
+release) on every recorded physics sample at 1 kHz, including samples invisible
+to 60 Hz game polling. The matched onset is the existing matched game-stream
+head; association and all edge judgments remain unchanged. An unmatched head
+remains a `miss`, with no initiated hold. The interval is empty if that head is
+at or after scheduled release; edge/release checks still apply.
+
+Every button sample must meet its existing press threshold. Every trigger
+sample must exceed its existing press threshold and lie within the requested
+amount ±0.125. Every stick sample must be active, in the required sector and
+within the profile's ±22.5° angular tolerance, and within requested raw amount
+±0.125. Existing O11 numeric comparison precision is retained for angle/amount;
+it is not a temporal allowance. A single bad physics sample gives `not_held`,
+regardless of duration or whether the game stream sees it. There is no life
+model, TW_Hold window, occupancy threshold, or minimum-duration allowance.
+The FREEZE-B one-positive-duration-tick analog attainment special case is
+subsumed and removed in v2 only. Scheduled and game-stream accuracy measurements
+remain diagnostics; they do not replace the physical hold verdict.
+
+Absent, incomplete, non-finite, or non-1-kHz physical evidence produces an
+explicit `hold_result.status=unknown`, an unverified step, and no silent 60 Hz
+fallback. `held`, `not_held`, and `not_initiated` distinguish the other cases.
+Hold diagnostics report the longest required-state violation and the longest
+inactive/released run, with absolute episode start/end timestamps. A stick can
+be out of band while still active; these two diagnostics must not be confused.
+
+The profile records `hold={policy: physical-every-sample-v1,
+sampling: physics_stream, rate_hz: 1000}` and omits
+`require_analog_attainment`. Old profiles are immutable and continue to replay
+under their old semantics. Signal switch hysteresis and debounce both remain
+zero. The score report and this specification record:
+"hold judged on the physical signal; switch hysteresis/debounce of the real device not modeled (to be supplied by the gamepad model, not by a scoring tolerance)".
+
+The 0.250 s tolerance was imported from human dance-game hold judgments without
+a valid basis for this robot benchmark. Controller releases are defects, not a
+reason to relax the scoring rule. Ruling 2's removal of the late-onset double
+penalty has an independent basis and is retained. The historical explanation
+and source references below document the withdrawn rule; they do not justify
+v2 tolerance. W1–W5, W3 onset/release, W5 association, O3, and O6 are unchanged.
 
 For `owner-same-group-tiers-v1`, the hold interval is
 [actual matched onset, scheduled release). An unmatched head is a `miss`;
@@ -644,7 +687,7 @@ prevent a timing or chatter failure from being forced into a causal category.
 | 2 `wrong_direction` | An active stick enters an incorrect sector or exceeds angular tolerance during the scheduled interval. Report dwell and any wrong-event substitutions; incidental short direction errors can remain flags when the profile's hold criterion passes. |
 | 3 `miss` | No actual activation on the requested control in B_i (for a stick, in any sector). If the expected edge is missing solely because of time, use `timing_error` too and report the actual crossing; never call a completed but late activation a mechanical miss. |
 | 4 `under_actuated` | An analog control activates, but never reaches the lower acceptable target level/radius during I_i in the correct direction. Historical name means insufficient **observed level**, not a force diagnosis. |
-| 5 `not_held` | Historical profiles: h_i<0.95 or D_i>2/60 s. Tiers profile under Ruling 2: judged-head hold life reaches zero after at least 0.250 s of continuously absent required state. An unmatched head is a miss, with no hold failure. Scheduled occupancy remains diagnostic. |
+| 5 `not_held` | Candidate v2: any physics sample in [matched onset, scheduled release) violates required state; missing physics evidence is `unknown`. Historical profiles: h_i<0.95 or D_i>2/60 s. Tiers profile under Ruling 2: judged-head hold life reaches zero after at least 0.250 s of continuously absent required state. An unmatched head is a miss, with no hold failure. Scheduled occupancy remains diagnostic. |
 | 6 `not_released` | After an observed activation, no actual up/exit by t_off+δ_t (Section 6.4), or released state does not persist through the defined tail. A control observed neutral throughout is not physically stuck, although its expected up remains FN. A missing log tail is incomplete evidence, not confirmed stuck-high. |
 | 7 `extra_on_target` | Unmatched target edges remain after matching, including chatter. Requested repeated taps are separate references. |
 | 8 `other_group_false` | Unrequested other-group activation/state violates the step as defined above. |
@@ -955,7 +998,7 @@ manifest and earlier score profiles retain their original definitions.
 
 | Row | Candidate rule and basis |
 |---|---|
-| O1 | Keep W1–W5, W5 association, W3 onset and release, and judged-head hold life as specified in §§6.2–6.4 (issues 21, 23). The eight equally spaced direction labels have nearest-center half-width π/8. Require the target sector and wrapped angular error ≤π/8, including for off-center directions. Use absolute raw amount error ≤0.125 for sticks and triggers, half the minimum spacing of {0.5, 0.75, 1}. Both adjacent targets admit the exact amount midpoint. The same fixed precision applies to continuous external requests. For an analog activation observed in the scheduled interval, require at least one positive-duration game sample jointly satisfying direction and amount. This implements §6.1's distinction between a down edge and observed analog attainment, including short pulses whose hold life survives. See [input derivation](#candidate-input-resolution). |
+| O1 | Candidate v2 replaces hold life with owner option C (§6.4); analog attainment is subsumed by every-sample compliance. The following records candidate v1 only: keep W1–W5, W5 association, W3 onset and release, and judged-head hold life as specified in §§6.2–6.4 (issues 21, 23). The eight equally spaced direction labels have nearest-center half-width π/8. Require the target sector and wrapped angular error ≤π/8, including for off-center directions. Use absolute raw amount error ≤0.125 for sticks and triggers, half the minimum spacing of {0.5, 0.75, 1}. Both adjacent targets admit the exact amount midpoint. The same fixed precision applies to continuous external requests. For an analog activation observed in the scheduled interval, require at least one positive-duration game sample jointly satisfying direction and amount. This implements §6.1's distinction between a down edge and observed analog attainment, including short pulses whose hold life survives. See [input derivation](#candidate-input-resolution). |
 | O2 | Game reads at k/60 use the latest available sample, with no debounce or hysteresis. Count raw edges separately. Half-open angular ties and complementary down/up predicates give one state per sample. Follow the owner’s 0.5 button and XInput constants. See [input sources and endpoint rules](#candidate-input-resolution). |
 | O3 | In absence of an explicit solver flag, compare the magnitude of recorded native velocity directly to its effective native cap (absolute and relative cushions both zero). Test every available physical field for nonfinites. Retain the historical 5 mm instantaneous and 2 mm for 20 ms predicates provisionally for replay. These three numbers still lack a separating bound. Issue 16 keeps filtered same-arm intersections diagnostic. See [contact derivation and outstanding evidence](#candidate-contact-resolution). |
 | O4 | Use View/Menu for core center coverage (mapped Back/Start). Report Guide/Share separately according to asset availability. Monitor other available channels. This is a reference-device scope based on the [XInput button mask](https://github.com/MicrosoftDocs/sdk-api/blob/5d197ffe140fb9477c0546a34f85a6cac2a530cd/sdk-api-src/content/xinput/ns-xinput-xinput_gamepad.md#L52-L139) and §2 inventory. |
