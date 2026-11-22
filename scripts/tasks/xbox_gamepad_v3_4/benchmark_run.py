@@ -176,7 +176,7 @@ def score(args):
         meta.pop('wall_elapsed_s')
         meta['cue_transcript_artifact']='unavailable: interrupted before execution finalization'
         telemetry['diagnostics']['wall_elapsed_time_available']=dict(value=None,unit='s',
-            source='interrupted run recovery',unavailable_reason='execution finalization was interrupted; report timing zero is the existing offline-profile sentinel, not a measurement')
+            source='interrupted run recovery',unavailable_reason='execution finalization was interrupted; wall time remains unknown')
     if isinstance(task_doc,dict) and 'generator' in task_doc:
         generator=task_doc['generator']
         meta['versions']['generator_split']=dict(id=generator['version'],sha256=digest(generator),
@@ -197,6 +197,9 @@ def score(args):
     telemetry['diagnostics']['clock_integrity_anomalous_calls']=dict(value=len(clock_anomalies) if clock is not None else None,unit='calls',
         source='Ruling 2; execution.json or clock-audit.json; separate from numerical validity',
         unavailable_reason=None if clock is not None else 'per-call counter audit was not finalized for this aborted attempt')
+    if clock_anomalies:
+        telemetry['native_clock_complete']=False
+        telemetry.setdefault('evidence_reasons',[]).append('native_clock_anomaly')
     for anomaly in clock_anomalies:
         for key,unit in [('episode_time_s','s'),('requested_cumulative_time_s','s'),
                          ('executed_tick_count','ticks'),('executed_substeps','substeps')]:
@@ -223,11 +226,6 @@ def score(args):
             physics_rate_hz=1000,profile=profile,available=adapter['available'],
             task_mask=adapter['task_mask'],telemetry=telemetry,aborted=run['aborted'],
             tasks=saved['tasks'],angles=saved['angles'],metadata=meta,run_id=args.output.name)
-        if clock_anomalies:
-            report['physical_diagnostics']['recorded_grid_evidence_complete']=dict(
-                value=int(report['evidence_status']=='complete'),unit='boolean',
-                source='pure scorer result on the declared captured grid',unavailable_reason=None)
-            report['evidence_status']='incomplete'
         save(args.output/(name+'.score.json'),report)
     doc = json.loads((args.output/'task.json').read_text())
     if isinstance(doc,dict) and 'schema' in doc:

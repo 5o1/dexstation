@@ -69,3 +69,10 @@ def game_stream(times, values, end_s, profile):
     index=np.searchsorted(times,grid,side='right')-1
     keep=(index>=0)&(grid<=min(end_s,times[-1]))
     return grid[keep], values[index[keep]], times[index[keep]]
+
+
+def range_faults(values, available):
+    """Per-channel normalized adapter domains; diagonal stick radius is legal."""
+    values=np.asarray(values,float)
+    lower=np.r_[np.full(4,-1.),np.zeros(28)]
+    return ((values<lower)|(values>1.)) & np.asarray(available,bool)[None,:]

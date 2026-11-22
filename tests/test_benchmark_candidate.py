@@ -16,7 +16,7 @@ def test_short_analog_overshoot_requires_observed_target(control, channel, direc
     signal = np.zeros((len(times), 32))
     event = Event("s", "g", control, "tilt" if direction else "pull", 0.5, 0.6, direction, 0.5)
     signal[30:36, channel] = 1
-    kwargs = dict(end_s=2, y_down=False, physics_rate_hz=60, profile=profile,
+    kwargs = dict(fixture=True,end_s=2, y_down=False, physics_rate_hz=60, profile=profile,
                   telemetry={"coverage": ["engine_clamp", "non_finite", "penetration"]})
     step = score_episode([event], times, signal, **kwargs)["step_results"][0]
     assert step["primary_failure"] == "wrong_level"

@@ -28,7 +28,7 @@ def fixture(case):
         values[np.ix_(selected,INDICES[control])]=value
     if case.get('raw_pulse'): values[(times>=80.25/60)&(times<80.5/60),6]=0
     events=[Event(f's{i}',f'g{on}',c,'tilt' if c in ('ls','rs') else 'pull' if c in ('lt','rt') else 'hold',on/60,off/60,direction,amount) for i,(c,on,off,amount,direction) in enumerate(case['requests'])]
-    kwargs=dict(end_s=end,y_down=False,physics_rate_hz=60*multiplier,profile=profile,telemetry=COVERAGE,aborted=case.get('aborted',False))
+    kwargs=dict(fixture=True,end_s=end,y_down=False,physics_rate_hz=60*multiplier,profile=profile,telemetry=COVERAGE,aborted=case.get('aborted',False))
     return events,times,values,kwargs
 
 
