@@ -236,3 +236,87 @@ An enabled-contact pair is the control. Then audit the actual episode pair
 inventory against the supplied exemption ledger at every recorded substep.
 These physical checks have not been executed. B3 resumes only after that
 evidence gap is resolved; the three repeats and all scorecards remain pending.
+
+## B3 Ruling 1 and resumed integration
+
+The owner confirmed the original stop and resolved the §8 ambiguity: only
+engine-resolved, collision-enabled pair manifolds contribute penetration to
+numerical validity. Same-arm self pairs filtered by the unchanged station
+collision policy are physical-plausibility diagnostics, computed offline from
+every recorded 1 kHz actual joint state and never invalidating a run. This is
+a proposed §8 pair-scope clarification for owner review, not a new physical
+threshold or an edit to the scorer/profiles. It follows issue 9 item 3: only
+numerical distortion invalidates runs. Collision-response filtering is not a
+solver failure. No collision policy or backend change is needed under this
+ruling. Read-only use of the contact library's geometry utility is authorized.
+
+`benchmark/runner` owns finite lockstep tick counts. A declared held-neutral
+pre-roll ends at the fixed evaluator origin. Catalog start offset and complete
+endpoint are evaluator metadata. The controller cannot move them. Only
+`Revelation.visible()` output crosses the cue interface; each first delivery
+records nominal boundary, actual simulation time, and delivered lead. Polls
+occur at the first physics tick at or after each 60 Hz control deadline;
+preview's right boundary remains strict. Legacy catalog conversion is one
+finite cycle. The default preview window is the existing draft 1.0 s; a
+no-preview condition requires explicit lead. Pre-roll and legacy start offset
+must be explicitly supplied. The CLI's legacy endpoint rounds upward to the
+next 1 ms physics endpoint after both the last task and release tail, without
+rounding any event timestamp. Wall time, compute latency, and realtime factor
+describe lockstep only.
+
+`IkAutopilotSource(..., external_clock=None)` preserves the original default
+code. Its opt-in timeline consumes delivered cues only and ignores legacy
+recording restarts. Mode zero per side is the cue-independent initial play
+pose; hidden first-task instructions do not select startup pose. Current-main
+IK, gains, mechanics, goal admission, collision policy, and observation path
+are unchanged. Legacy outcome labels do not determine evaluator inclusion.
+
+`benchmark-physical-draft-v1` uses NPY arrays outside the repository. Arrays
+have planned length; `execution.json.captured_samples` is the only populated
+prefix. Never treat preallocated abort tails as observed data. Row zero is
+the reset state; subsequent rows cover every 1 ms integration step through the
+endpoint, including pre-roll (negative episode timestamps). `signals.npy` is
+float64 `[N,33]`: episode time followed by all 32 unmodified channels.
+`adapter.json` fixes availability, task mask, and Y-down convention.
+`game-stream.npz` contains the separate causal 60 Hz `times`, `values`, and
+source timestamps. `qpos.npy`, `qvel.npy`, and `reference.npy` are float64
+`[N,J]`, with actual engine coordinate order in `physical-layout.json`.
+Positions use rad or m per joint type; velocities use rad/s or m/s.
+`engine_caps.npy[J]` records applied engine maximum velocities, never hardware
+or motor-reference limits. `body_pose.npy[N,B,7]` records world xyz and wxyz.
+`numerical.npy[N,3]` records physics tick, any non-finite flag, and any
+near-engine-cap flag under unchanged draft O3 epsilon parameters.
+
+`contacts.npy[M,12]` contains physics tick, pair ID, signed separation (m),
+world impulse xyz (N*s, on body zero), contact world position xyz (m), and
+normal xyz. `contact-pairs.json` maps IDs to stable body/shape IDs;
+`physical-layout.json` records all shape filter groups. Contact rows include
+every reported point, including positive contact-offset candidates and zero
+impulses. `force.npy[N,5]` contains resultant world force xyz **on the gamepad**,
+sum of point-force magnitudes, and maximum point-force magnitude (N), for
+robot/gamepad contacts. `contact_min_separation.npy[N]` is minimum reported
+separation or zero when there is no manifold; that zero does not assert a
+distance for filtered pairs. The complete sparse contact log remains primary
+evidence. Required bad-state values remain raw, and aborts retain the full
+schedule and denominator.
+
+Offline `left/right-self-distance.npy[N,P]` stores every complete convex
+shape-pair signed distance (m), in `self-pair-ledger.json` order. Separate
+`left/right-offline-covered.npy[N]` masks distinguish computed rows from
+uncomputed NaNs. FK keeps actual mimic coordinates independent, matching the
+plant rather than reimposing commanded coupling. Each chunk records FK versus
+observed body errors. The read-only geometry utility and every hull's complete
+triangle content are hashed. No sampled surface-distance proxy is used.
+
+An exemption requires a universal-overlap certificate: a fixed relative
+transform with strictly negative distance, or a positive-radius ball inside
+both convex hulls whose center lies on their common invariant hinge axis.
+Convex halfspaces give the open axis interval and interior radius; such a ball
+survives the entire admissible angular range. Machine-roundoff guards derive
+from floating-point precision and geometry scale, not a selected physical
+threshold. Zero/reference and individual relative-joint endpoint checks are
+recorded. A separating admissible witness disproves universal overlap; absent
+a proof, a pair stays non-exempt with explicit unresolved status. Endpoint
+overlap alone is never promoted to a universal proof. All pairs are still
+measured, including exempt pairs. Filtered-pair values never enter the scorer's
+numerical-penetration input.

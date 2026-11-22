@@ -348,8 +348,9 @@ class IkAutopilotSource:
         return lambda side, link, pad_link: -backend.contact_force(side, link, 'gamepad', pad_link)
 
     def __init__(self, spec, tasks_path, *, loop=True, poses=None, controls=None, clock=time.monotonic,
-                 scene=None):
-        self.tasks = load_tasks(tasks_path)
+                 scene=None, external_clock=None):
+        self._external_clock = external_clock
+        self.tasks = load_tasks(tasks_path) if external_clock is None else external_clock.doc
         self.task_definition = (scene.task if getattr(scene, 'task', None) is not None else
                                 json.loads((Path(__file__).with_name('data') / 'task.json').read_text()))
         self.poses = poses or load_asset('play_poses.json')
@@ -376,7 +377,7 @@ class IkAutopilotSource:
         self.decode_errors = self.received_packets = 0
         self.latest_events, self.polled_sequences = {}, {}
         self._events, self._lock = [], threading.Lock()
-        self.timeline = Timeline(self.tasks, loop)
+        self.timeline = Timeline(self.tasks, loop) if external_clock is None else external_clock
         self.arm_state = {s: 'moving' for s in SIDES}
         self.transitions = 0
         self.switch_at, self.finger_mode = {}, dict(self.mode)
@@ -473,6 +474,8 @@ class IkAutopilotSource:
 
     def recording_started(self):
         """Each recording begins with the first task, once both arms are in place."""
+        if self._external_clock is not None:
+            return
         self.timeline.origin = None
         self.restart_requested = True
         self.history.clear()
@@ -618,6 +621,8 @@ class IkAutopilotSource:
 
     # ---- timeline and fingers ------------------------------------------------------
     def _start_timeline(self, t):
+        if self._external_clock is not None:
+            return
         self.timeline.start(t + START_DELAY_S)
         self.history.clear()
         self._step_arm_states = {}

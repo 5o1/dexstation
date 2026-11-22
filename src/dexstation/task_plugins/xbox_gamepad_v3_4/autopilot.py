@@ -10,4 +10,8 @@ def validate_options(options):
 
 
 def make_source(context):
+    external = getattr(context.options, 'autopilot_external_clock', None)
+    if external is not None:
+        return IkAutopilotSource(context.spec, context.options.autopilot_tasks,
+                                 scene=context.scene, external_clock=external)
     return IkAutopilotSource(context.spec, context.options.autopilot_tasks, scene=context.scene)
