@@ -271,3 +271,166 @@ def test_side_wall_tilt_lands_behind_the_cap(monkeypatch):
     landing = plan.finger_target('thumb', [tilt], 1. - plan.LAND_S / 2, 'ls', CONTROLS)
     assert landing['rim'] and plan.RIM_HOVER_M < landing['depth'] < plan.RIM_PUSH_M
     assert plan.finger_target('thumb', [tilt], 1.5, 'ls', CONTROLS)['depth'] == plan.RIM_PUSH_M
+
+
+@pytest.mark.parametrize('allowed,other_group', [(False, False), (True, False), (False, True)])
+def test_same_group_false_press_and_requested_allowance(allowed, other_group):
+    times = np.arange(0., 3., .01)
+    down = step('dpad_down', 'press', 1., 1.12)
+    wrong = 'south' if other_group else 'dpad_right'
+    signals = signals_for(times, dpad_down=lambda t: float(1.02 <= t < 1.13),
+                          **{wrong: lambda t: float(1.1 <= t < 1.2)})
+    steps = [down]
+    if allowed:
+        steps.append(step('dpad_right', 'press', 1.05, 1.2, index=1))
+    result = ev.score_step(down, steps, times, signals, CONTROLS, AXES)
+    assert result['category'] == 'dpad'
+    assert result['success'] == (allowed or other_group)
+    if not allowed and not other_group:
+        assert result['failure'] == 'same_group_false'
+        assert result['false_controls'] == ['dpad_right']
+        assert result['false_times'] == pytest.approx([1.1])
+        assert [e['control'] for e in ev.false_triggers(steps, times, signals, CONTROLS, AXES, (0, 3))] == ['dpad_right']
+
+
+def test_requested_nested_stick_click_is_allowed():
+    times = np.arange(0., 3., .01)
+    tilt = step('ls', 'tilt', 1., 2., direction=(0., 1.), amount=.8)
+    click = step('l3', 'press', 1.3, 1.4, index=1)
+    signals = signals_for(times, left_y=lambda t: -.8 if 1.05 <= t < 2. else 0.,
+                          left_stick=lambda t: float(1.32 <= t < 1.42))
+    assert ev.score_step(tilt, [tilt, click], times, signals, CONTROLS, AXES)['success']
+    result = ev.score_step(tilt, [tilt], times, signals, CONTROLS, AXES)
+    assert result['failure'] == 'same_group_false'
+    assert result['false_controls'] == ['l3']
+
+
+@pytest.mark.parametrize('failure,control,action,values', [
+    ('miss', 'a', 'press', {}),
+    ('under_actuated', 'lt', 'hold', {'left_trigger': lambda t: .6 if 1.05 <= t < 2. else 0.}),
+    ('not_held', 'a', 'hold', {'south': lambda t: float(1.05 <= t < 1.2)}),
+    ('not_released', 'a', 'hold', {'south': lambda t: float(t >= 1.05)}),
+    ('wrong_direction', 'ls', 'tilt', {'left_x': lambda t: .8 if 1.05 <= t < 2. else 0.}),
+])
+def test_failure_codes_priority_and_arm_annotation(failure, control, action, values):
+    times = np.arange(0., 3., .01)
+    kw = dict(direction=(0., 1.), amount=.8) if action == 'tilt' else {}
+    target = step(control, action, 1., 2., **kw)
+    signals = signals_for(times, **values)
+    result = ev.score_step(target, [target], times, signals, CONTROLS, AXES, arm_state='settle')
+    assert result['failure'] == failure
+    assert result['arm_not_ready'] is True and result['arm_state'] == 'settle'
+    if failure == 'wrong_direction':
+        assert result['measured_direction'] == pytest.approx([1., 0.])
+    if failure == 'not_held':
+        assert result['held_until_s'] == pytest.approx(1.2)
+    if failure == 'not_released':
+        assert result['release_s'] is None
+    # The highest-priority same-group error overrides every existing failure.
+    partner = {'a': 'east', 'lt': 'left_shoulder', 'ls': 'left_stick'}[control]
+    signals[:, ev.channel(partner)] = (times >= 1.1) & (times < 1.2)
+    result = ev.score_step(target, [target], times, signals, CONTROLS, AXES, arm_state='ready')
+    assert result['failure'] == 'same_group_false' and result['arm_not_ready'] is False
+
+
+def test_failure_priority_under_before_hold_before_release_and_direction_before_miss():
+    times = np.arange(0., 3., .01)
+    target = step('lt', 'hold', 1., 2.)
+    low = signals_for(times, left_trigger=lambda t: .6 if 1.05 <= t < 1.1 or t >= 2. else 0.)
+    assert ev.score_step(target, [target], times, low, CONTROLS, AXES)['failure'] == 'under_actuated'
+    low[:, ev.channel('left_trigger')] *= 1.6
+    assert ev.score_step(target, [target], times, low, CONTROLS, AXES)['failure'] == 'not_held'
+    tilt = step('ls', 'tilt', 1., 2., direction=(0., 1.), amount=.8)
+    for value, expected in [(.39, 'miss'), (.4, 'wrong_direction')]:
+        wrong = signals_for(times, left_x=lambda t: value if 1.1 <= t < 1.5 else 0.)
+        assert ev.score_step(tilt, [tilt], times, wrong, CONTROLS, AXES)['failure'] == expected
+    # A correct onset supersedes an earlier wrong deflection, preserving old signal checks.
+    right_then_up = signals_for(times, left_x=lambda t: .8 if 1.05 <= t < 1.1 else 0.,
+                               left_y=lambda t: -.8 if 1.1 <= t < 2. else 0.)
+    assert ev.score_step(tilt, [tilt], times, right_then_up, CONTROLS, AXES)['failure'] is None
+
+
+def test_same_group_release_window_next_control_bound_and_hysteresis():
+    target = step('dpad_down', 'press', 1., 1.12)
+    times = np.array([.95, 1., 1.1, 1.2, 1.3, 1.4, 1.46, 1.48])
+    signals = signals_for(times, dpad_down=lambda t: float(t == 1.),
+                          dpad_right=lambda t: .6 if t in (1.4, 1.46, 1.48) else .4)
+    result = ev.score_step(target, [target], times, signals, CONTROLS, AXES)
+    assert result['false_times'] == [1.4]  # .4 is below onset; .6 stays high.
+    nxt = step('dpad_down', 'press', 1.3, 1.35, index=1)
+    assert ev.score_step(target, [target, nxt], times, signals, CONTROLS, AXES)['success']
+    signals[:, ev.channel('dpad_right')] = [0, .6, .4, .6, .2, .6, .6, .6]
+    result = ev.score_step(target, [target], times, signals, CONTROLS, AXES)
+    assert result['false_times'] == [1., 1.4]
+
+
+def test_summary_adds_failure_counts_without_replacing_control_categories():
+    times = np.arange(0., 3., .01)
+    target = step('a', 'press', 1., 1.12)
+    results = [ev.score_step(target, [target], times, signals_for(times), CONTROLS, AXES, arm_state=state)
+               for state in ('ready', 'moving')]
+    summary = ev.summarize(results, [])
+    assert summary['categories']['tap']['steps'] == 2
+    assert summary['categories']['tap']['failures']['miss'] == 2
+    assert summary['categories']['all']['arm_not_ready']['miss'] == 1
+    assert summary['failures']['miss'] == 2
+    assert sum(summary['failures'].values()) == 2
+
+
+def test_rescore_script_reproduces_saved_checks_and_splits_arm_states(tmp_path):
+    import json
+    import runpy
+    from pathlib import Path
+    script = Path(__file__).parents[1] / 'scripts/tasks/xbox_gamepad_v3_4/rescore_autopilot.py'
+    rescore = runpy.run_path(str(script))['rescore']
+    recording, output = tmp_path / 'input', tmp_path / 'output'
+    recording.mkdir()
+    doc = dict(schema='dexhand-autopilot-tasks-v1', name='Fixture', gap_s=1., tasks=[
+        dict(id='down', duration=2., steps=[dict(control='dpad_down', hand='left', finger='thumb',
+                                              action='press', t=.5, duration=.12)])])
+    task_path = tmp_path / 'tasks.json'
+    task_path.write_text(json.dumps(doc))
+    controls_path = tmp_path / 'controls.json'
+    controls_path.write_text(json.dumps(dict(controls=CONTROLS, signal_axes=AXES)))
+    times = np.arange(0., 3., .01)
+    signals = signals_for(times, dpad_down=lambda t: float(1.02 <= t < 1.13),
+                          dpad_right=lambda t: float(1.1 <= t < 1.2))
+    np.save(recording / 'signals.npy', np.column_stack([times, signals]))
+    target = task_steps(doc, 0, .5)[0]
+    legacy = ev._score_signal(target, [target], times, signals, CONTROLS, AXES)
+    assert legacy['success']
+    (recording / 'results.json').write_text(json.dumps([legacy]))
+    (recording / 'arm_states.json').write_text(json.dumps([
+        dict(t=0., side='left', state='moving'), dict(t=1., side='left', state='settle'),
+        dict(t=1., side='left', state='ready'), dict(t=1.1, side='left', state='moving')]))
+    report = rescore(recording, output, task_path, controls_path)
+    assert report['legacy_success_reproduced']
+    assert report['full']['old_success'] == 1 and report['full']['new_success'] == 0
+    assert report['full']['failures']['same_group_false'] == dict(ready=1, arm_not_ready=0)
+    assert len(report['sha256']) == 7
+    assert json.loads((output / 'results.json').read_text())[0]['arm_state'] == 'ready'
+
+
+@pytest.mark.parametrize('level,expected', [(.39, 'miss'), (.5, 'under_actuated'), (.74, 'under_actuated'), (.75, None)])
+def test_stick_requested_level_splits_under_actuated_from_hold(level, expected):
+    times = np.arange(0., 3., .01)
+    tilt = step('ls', 'tilt', 1., 2., direction=(0., 1.), amount=1.)
+    signals = signals_for(times, left_y=lambda t: -level if 1.05 <= t < 2. else 0.)
+    assert ev.score_step(tilt, [tilt], times, signals, CONTROLS, AXES)['failure'] == expected
+    if expected is None:
+        brief = signals_for(times, left_y=lambda t: -.75 if 1.05 <= t < 1.1 else -.5 if 1.1 <= t < 2. else 0.)
+        assert ev.score_step(tilt, [tilt], times, brief, CONTROLS, AXES)['failure'] == 'not_held'
+
+
+def test_contact_solution_changes_continuously_at_normal_cone(chain):
+    """A tiny cone violation must not replace a reached contact with a distant one."""
+    q = np.array([.4, .3, -.5])
+    local, normal = np.array([.01, .02, .03]), np.array([0., 0., 1.])
+    target, tip, _ = chain.point(q, np.eye(4), local)
+    n = tip[:3, :3] @ normal
+    tangent = np.cross(n, [1., 0., 0.]); tangent /= np.linalg.norm(tangent)
+    for angle in (35. - 1e-4, 35. + 1e-4):
+        push = math.cos(math.radians(angle)) * n + math.sin(math.radians(angle)) * tangent
+        result = solve_point(chain, q, np.eye(4), local, normal, target, push,
+                             iterations=1, tolerance_m=1e-8)
+        assert result.error_m < 1e-6

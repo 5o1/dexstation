@@ -24,6 +24,48 @@ RELEASE_WINDOW_S = .35
 HOLD_FRACTION = .9
 FALSE_GUARD_S = .05
 MASH_PERIOD_S = .3
+FAILURE_CATEGORIES = ('same_group_false', 'wrong_direction', 'miss', 'under_actuated', 'not_held', 'not_released')
+CONTROL_GROUPS = (
+    frozenset(('dpad_up', 'dpad_down', 'dpad_left', 'dpad_right')),
+    frozenset(('a', 'b', 'x', 'y')), frozenset(('ls', 'l3')), frozenset(('rs', 'r3')),
+    frozenset(('lb', 'lt')), frozenset(('rb', 'rt')),
+)
+# Optional result fields also carried by live and final status projections. Times
+# are absolute simulation seconds except release_s (the existing end-relative delay).
+STATUS_RESULT_FIELDS = ('failure', 'false_controls', 'false_times', 'held_until_s',
+                        'release_s', 'measured_direction', 'arm_not_ready', 'arm_state')
+
+
+def same_group_controls(control):
+    return next((g - {control} for g in CONTROL_GROUPS if control in g), frozenset())
+
+
+def false_level(signals, name, controls, axes):
+    c = controls[name]
+    if name in ('l3', 'r3') or c['kind'] in ('button', 'dpad'):
+        return signals[:, channel(c['channel'])], BUTTON_ON, BUTTON_OFF
+    if c['kind'] == 'trigger':
+        return signals[:, channel(c['channel'])], TRIGGER_FALSE, TRIGGER_FALSE * .5
+    return np.linalg.norm(stick_vector(signals, name, axes), axis=1), STICK_FALSE, STICK_FALSE * .5
+
+
+def false_allowed(name, t, steps):
+    return any(s.control == name and s.start - FALSE_GUARD_S <= t <= s.end + RELEASE_WINDOW_S for s in steps)
+
+
+def false_window_end(step, steps):
+    return min(step.end + RELEASE_WINDOW_S,
+               min((s.start for s in steps if s.control == step.control and s.start > step.start), default=math.inf))
+
+
+def mark_same_group_false(result, events):
+    result.update(success=False, failure='same_group_false', reason='unrequested same-group control pressed',
+                  false_controls=[e['control'] for e in events], false_times=[e['time'] for e in events])
+
+
+def _held_until(good, times, first, end):
+    lost = _first(~good & (times > times[first]) & (times <= end), times, times[first])
+    return float(end if lost is None else times[lost])
 
 
 def channel(name):
@@ -63,11 +105,11 @@ def _first(mask, times, after):
     return None if not len(index) else int(index[0])
 
 
-def score_step(step, steps, times, signals, controls, axes):
+def _score_signal(step, steps, times, signals, controls, axes):
     """Return a result dict for one step (times are absolute, as in ``step``)."""
     kind = controls[step.control]['kind']
     result = dict(step=step.key, control=step.control, hand=step.hand, finger=step.finger, action=step.action,
-                  start=step.start, end=step.end, category=category(step, steps, controls),
+                  start=step.start, end=step.end, category=category(step, steps, controls), failure=None, arm_not_ready=False,
                   concurrent=any(s.hand != step.hand and s.start < step.end and step.start < s.end for s in steps),
                   same_hand_stick_trigger=kind in ('stick', 'trigger') and any(
                       s.hand == step.hand and controls[s.control]['kind'] in ('stick', 'trigger') and
@@ -83,7 +125,14 @@ def score_step(step, steps, times, signals, controls, axes):
         on = (along >= STICK_ON * step.amount) & (angle <= STICK_ANGLE_DEG)
         first = _first(on & window, times, step.start - FALSE_GUARD_S)
         if first is None:
-            result['reason'] = 'stick never reached half of the requested tilt in direction'
+            wrong = window & (np.linalg.norm(vec, axis=1) >= STICK_ON * step.amount) & (angle > STICK_ANGLE_DEG)
+            result['failure'] = 'wrong_direction' if wrong.any() else 'miss'
+            result['reason'] = ('stick deflected in the wrong direction' if wrong.any() else
+                                'stick never reached half of the requested tilt in direction')
+            if wrong.any():
+                indices = np.flatnonzero(wrong)
+                measured = vec[indices[np.argmax(np.linalg.norm(vec[indices], axis=1))]]
+                result['measured_direction'] = (measured / np.linalg.norm(measured)).tolist()
             result['peak'] = float(np.max(along[window], initial=0.))
             return result
         result['latency_s'] = float(times[first] - step.start)
@@ -93,8 +142,13 @@ def score_step(step, steps, times, signals, controls, axes):
         result['peak'] = float(along[window].max())
         result['mean_error'] = float(np.linalg.norm(vec[hold] - want, axis=1).mean()) if hold.any() else None
         result['success'] = result['held_fraction'] >= .5
-        if not result['success']:
+        if not result['success'] and not (good & window).any():
+            result['failure'] = 'under_actuated'
+            result['reason'] = 'requested tilt not reached'
+        elif not result['success']:
+            result['failure'] = 'not_held'
             result['reason'] = 'stick tilt not held'
+            result['held_until_s'] = _held_until(good, times, first, step.end)
         return result
     value = signals[:, channel(controls[step.control]['channel'])]
     if kind == 'trigger':
@@ -105,20 +159,26 @@ def score_step(step, steps, times, signals, controls, axes):
     first = _first(on & window, times, step.start - FALSE_GUARD_S)
     result['peak'] = float(value[window].max()) if window.any() else 0.
     if first is None:
+        result['failure'] = 'miss'
         result['reason'] = 'signal never crossed the threshold'
         return result
     result['latency_s'] = float(times[first] - step.start)
     if result['peak'] < reach:
+        result['failure'] = 'under_actuated'
         result['reason'] = 'requested pull not reached'
         return result
     if step.action == 'hold':
         hold = (times >= times[first]) & (times <= step.end)
         result['held_fraction'] = float(on[hold].mean()) if hold.any() else 0.
         if result['held_fraction'] < HOLD_FRACTION:
+            result['failure'] = 'not_held'
+            result['held_until_s'] = _held_until(on, times, first, step.end)
             result['reason'] = 'released before the end of the hold'
             return result
     released = _first(off, times, step.end)
+    result['release_s'] = float(times[released] - step.end) if released is not None else None
     if released is None or times[released] > min(step.end + RELEASE_WINDOW_S, nxt + FALSE_GUARD_S):
+        result['failure'] = 'not_released'
         result['reason'] = 'not released in time'
         return result
     result['release_s'] = float(times[released] - step.end)
@@ -126,17 +186,25 @@ def score_step(step, steps, times, signals, controls, axes):
     return result
 
 
+def score_step(step, steps, times, signals, controls, axes, *, arm_state=None):
+    """Score existing signal checks, then apply the higher-priority same-group rule."""
+    result = _score_signal(step, steps, times, signals, controls, axes)
+    result.update(arm_not_ready=arm_state is not None and arm_state != 'ready', arm_state=arm_state)
+    others = {name: c for name, c in controls.items() if name in same_group_controls(step.control)}
+    events = false_triggers(steps, times, signals, others, axes,
+                            (step.start - FALSE_GUARD_S, false_window_end(step, steps)))
+    if events:
+        events.sort(key=lambda e: (e['time'], e['control']))
+        mark_same_group_false(result, events)
+    return result
+
+
 def false_triggers(steps, times, signals, controls, axes, window):
     """Rising edges of controls that no step asked for at that time, inside ``window`` (start, end)."""
     inside = (times >= window[0]) & (times <= window[1])
     events = []
-    for name, c in controls.items():
-        if name in ('l3', 'r3') or c['kind'] == 'button' or c['kind'] == 'dpad':
-            level, on, off = signals[:, channel(c['channel'])], BUTTON_ON, BUTTON_OFF
-        elif c['kind'] == 'trigger':
-            level, on, off = signals[:, channel(c['channel'])], TRIGGER_FALSE, TRIGGER_FALSE * .5
-        else:
-            level, on, off = np.linalg.norm(stick_vector(signals, name, axes), axis=1), STICK_FALSE, STICK_FALSE * .5
+    for name in controls:
+        level, on, off = false_level(signals, name, controls, axes)
         allowed = np.zeros(len(times), bool)
         for s in steps:
             if s.control == name:
@@ -157,9 +225,13 @@ def summarize(results, false_events, *, task_count=None):
     for r in results:
         for key in (r['category'], 'all') + (('concurrent',) if r['concurrent'] else ()) + \
                 (('same_hand_stick_trigger',) if r.get('same_hand_stick_trigger') else ()):
-            c = by_category.setdefault(key, dict(steps=0, success=0, latencies=[]))
+            c = by_category.setdefault(key, dict(steps=0, success=0, latencies=[], failures={k: 0 for k in FAILURE_CATEGORIES},
+                                                  arm_not_ready={k: 0 for k in FAILURE_CATEGORIES}))
             c['steps'] += 1
             c['success'] += int(r['success'])
+            if not r['success']:
+                c['failures'][r['failure']] += 1
+                c['arm_not_ready'][r['failure']] += int(r.get('arm_not_ready', False))
             if r['latency_s'] is not None:
                 c['latencies'].append(r['latency_s'])
     for c in by_category.values():
@@ -170,7 +242,8 @@ def summarize(results, false_events, *, task_count=None):
     false_by_control = {}
     for e in false_events:
         false_by_control[e['control']] = false_by_control.get(e['control'], 0) + 1
-    return dict(tasks=task_count, categories=by_category, false_triggers=len(false_events),
+    return dict(tasks=task_count, categories=by_category,
+                failures=by_category.get('all', {}).get('failures', {k: 0 for k in FAILURE_CATEGORIES}), false_triggers=len(false_events),
                 false_by_control=false_by_control)
 
 
