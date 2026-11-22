@@ -85,8 +85,8 @@ def test_release_tiers_and_association_boundaries(sign,boundary,tier,excess):
     assert r['offset_counts']['tp']==int(tier is not None)
     assert sum(r['timing']['tier_counts']['releases'].values())==int(tier is not None)
     assert ('timing_error' in r['step_results'][0]['flags'])==(boundary+excess>.09+1e-12)
-    if sign>0 and boundary+excess>.09+1e-12:
-        assert 'not_released' in r['step_results'][0]['flags']
+    if sign>0:
+        assert ('not_released' in r['step_results'][0]['flags'])==(boundary+excess>.09+1e-12)
 
 
 def test_widening_changes_assignment_without_reusing_actual_events():

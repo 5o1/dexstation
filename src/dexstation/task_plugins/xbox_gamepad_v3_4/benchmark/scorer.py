@@ -234,7 +234,9 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         local_grid=local_grid and not any(times[i]<required_end and times[i+1]>max(0,s.start_s-eps) for i in missing)
         local_finite=finite[(times>=max(0,s.start_s-eps))&(times<=required_end)].all()
         verified=bool(local_grid and local_finite and physics_complete)
-        tail_start=s.end_s+on_time_eps; tail_end=bounds[s.id][1]
+        # Use the same inclusive floating boundary as the release edge test.
+        # Historical profiles retain their exact original persistence window.
+        tail_start=s.end_s+on_time_eps+(tol if windows else 0.); tail_end=bounds[s.id][1]
         _,tail_values,tail_w=segments(gt,gv,tail_start,tail_end)
         tail_clean=not len(tail_w) or not states(tail_values,s.control,profile)[0].any()
         offsets=[a for a in actual if a['control']==s.control and a['kind'] in ('up','exit') and a['time_s']<=s.end_s+on_time_eps+tol and a['time_s']>=s.start_s-eps-tol]

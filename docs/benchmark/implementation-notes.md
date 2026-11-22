@@ -445,7 +445,10 @@ release deadline. In the new profile the deadline and start of release
 persistence are scheduled end + W3; onset and release W4/W5 matches remain TP
 but add the existing step failure category `timing_error`. An observed release
 after the deadline can also carry `not_released`, following existing precedence.
-Both historical profiles keep their 0.050 s behavior.
+Both historical profiles keep their 0.050 s behavior. The tier profile applies
+the same absolute floating tolerance to the release persistence boundary and
+the inclusive release-edge test, preventing a sub-tolerance overlap from being
+labeled `not_released` after the edge was accepted as on time.
 
 Every B0 epsilon use in `scorer.py` maps to Ruling 1 as follows:
 
