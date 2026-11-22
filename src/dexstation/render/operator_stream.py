@@ -43,14 +43,18 @@ class OperatorStream:
     def _update_demand(self):
         from dexstation.render.auxiliary_views import selected_views, tile_size
         cfg = getattr(self, 'cfg', None) or {}
-        names = selected_views(list({v for p in self.peers.values() for v in p['views']}),
+        peers = list(self.peers.values())
+        held = getattr(self, 'disconnect_holds', {})
+        if held:
+            peers.append(dict(views=list(held), sizes={n: size for n, (_, size) in held.items() if size}))
+        names = selected_views(list({v for p in peers for v in p['views']}),
             cfg.get('auxiliary_views', ('table',)))
         sizes = None
-        if any(p.get('sizes') for p in self.peers.values()):
+        if any(p.get('sizes') for p in peers):
             sizes = {}
             for name in names:
                 requests = [p.get('sizes', {}).get(name, [960, 540])
-                            for p in self.peers.values() if name in p['views']]
+                            for p in peers if name in p['views']]
                 largest = max(requests, key=lambda size: math.prod(tile_size(cfg, size)))
                 sizes[name] = [min(n, cap) for n, cap in zip(largest, (960, 540))]
         if names != getattr(self, 'requested_views', []) or sizes != getattr(self, 'requested_sizes', None):
@@ -533,6 +537,9 @@ class AuxiliaryChannel(OperatorStream):
 
 class AuxiliaryStreams(OperatorStream):
     """One shared allocation for the union of every page's subscriptions."""
+    # Match the client's AUX_HIDDEN_GRACE_MS = 600000.
+    AUX_DISCONNECT_HOLD_S = 600
+
     def __init__(self, run, cfg, *, main_ready=lambda: True):
         super().__init__(run, cfg, auxiliary=True)
         self.main_ready = main_ready
@@ -543,6 +550,31 @@ class AuxiliaryStreams(OperatorStream):
         self.allocation_revision = -1
         self.source = None
         self.announcement = dict(type='allocation', streams=[])
+
+    def _update_demand(self):
+        from dexstation.render.auxiliary_views import tile_size
+        now = getattr(self, 'disconnect_clock', time.monotonic)()
+        previous = getattr(self, 'control_subscriptions', {})
+        holds = getattr(self, 'disconnect_holds', {})
+        active = {n for peer in self.peers.values() for n in peer['views']}
+        for ws, peer in previous.items():
+            if ws in self.peers:
+                continue
+            for name in peer['views']:
+                if name in active:
+                    continue
+                size = peer['sizes'].get(name)
+                if name in holds:
+                    old_size = holds[name][1]
+                    size = max((size, old_size), key=lambda s: math.prod(tile_size(self.cfg, s or [960, 540])))
+                holds[name] = (now + self.AUX_DISCONNECT_HOLD_S, size)
+        self.disconnect_holds = {n: value for n, value in holds.items()
+                                 if n not in active and value[0] > now}
+        # Snapshot values: live peer dictionaries are mutated before this call.
+        self.control_subscriptions = {ws: dict(views=list(p['views']),
+            sizes={n: list(size) for n, size in p.get('sizes', {}).items()})
+            for ws, p in self.peers.items()}
+        super()._update_demand()
 
     def _frame(self, names):
         import numpy as np
@@ -598,6 +630,9 @@ class AuxiliaryStreams(OperatorStream):
         from dexstation.render.auxiliary_views import atlas_tiles
         generation = 0
         while True:
+            if any(deadline <= getattr(self, 'disconnect_clock', time.monotonic)()
+                   for deadline, _ in getattr(self, 'disconnect_holds', {}).values()):
+                self._update_demand()
             if not self.requested_views:
                 if self.allocation.channels:
                     await self.allocation.close()
@@ -608,6 +643,12 @@ class AuxiliaryStreams(OperatorStream):
             if not self.main_ready():
                 await asyncio.sleep(.05)
                 continue
+            # Rejoins receive the current allocation even without a fresh frame.
+            if self.allocation_revision == self.subscription_revision:
+                for ws, peer in list(self.peers.items()):
+                    if peer['key']:
+                        await self._send_allocation(ws)
+                        peer['key'] = False
             data = self.frames.read()
             if not data or data[0] == generation:
                 await asyncio.sleep(.002)
@@ -654,5 +695,7 @@ class AuxiliaryStreams(OperatorStream):
 
     async def close(self):
         await super().close()
+        self.disconnect_holds = {}
+        self.control_subscriptions = {}
         await self.allocation.close()
         self.allocation_log.close()
