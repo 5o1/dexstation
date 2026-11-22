@@ -368,3 +368,10 @@ nonnegative admissible witness disproves an exemption. The ledger retains the
 complete covering boxes and upper bounds. This proves a geometric predicate;
 it neither sets physical parameters nor accepts a sampled grid as proof.
 The 8192-node computational budget leaves unresolved cases explicitly non-exempt.
+
+Saved-log score reports bind the populated-prefix execution record and all raw
+array/metadata artifact hashes. `benchmark_run.py score --asset-manifest PATH`
+also binds the maintained external asset clone's complete file inventory.
+Realtime factor uses total integrated duration, including neutral pre-roll;
+the scorer's `simulated_s` denotes the scored interval. Both total duration
+and pre-roll are explicitly carried in physical diagnostics.

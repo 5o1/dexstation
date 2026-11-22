@@ -31,6 +31,13 @@ def save(path, value):
     Path(path).write_text(json.dumps(value,indent=2,allow_nan=False)+'\n')
 
 
+def file_digest(path):
+    value=hashlib.sha256()
+    with Path(path).open('rb') as source:
+        for block in iter(lambda:source.read(1024*1024),b''):value.update(block)
+    return value.hexdigest()
+
+
 def compile_task(path, legacy_origin, end=None):
     doc = json.loads(path.read_text())
     angles = None
@@ -154,6 +161,17 @@ def score(args):
         meta['official_validity']='not official'
         telemetry['diagnostics']['information_protocol_conformance']=dict(value=None,unit='status',
             source='specification Section 4.2',unavailable_reason='preflight pre-roll/onset does not cover information horizon')
+    files=[p for p in args.output.iterdir() if p.name in (
+        'execution.json','schedule.json','task.json','adapter.json','physical-layout.json',
+        'contact-pairs.json','physics-mechanics.json','provenance.json','source-hashes.json',
+        'signals.npy','qpos.npy','qvel.npy','reference.npy','body_pose.npy','force.npy',
+        'numerical.npy','contact_min_separation.npy','engine_caps.npy','contacts.npy','game-stream.npz')]
+    if args.asset_manifest is not None:
+        files.append(args.asset_manifest)
+        meta['versions']['assets']=dict(id='maintained-asset-clone',sha256=file_digest(args.asset_manifest),source=str(args.asset_manifest))
+    meta['artifacts']=[dict(role=p.stem,path=str(p.resolve()),sha256=file_digest(p)) for p in sorted(files)]
+    telemetry['diagnostics']['total_physics_simulated_s']=dict(value=run['simulated_s'],unit='s',source='execution.json',unavailable_reason=None)
+    telemetry['diagnostics']['neutral_pre_roll_s']=dict(value=saved['pre_roll_s'],unit='s',source='schedule.json',unavailable_reason=None)
     for name in ('owner-same-group-draft-v1','all-false-draft-v1'):
         report = score_episode(events,times,values,end_s=saved['end_s'],y_down=True,
             physics_rate_hz=1000,profile=load_profile(name),available=adapter['available'],
@@ -194,6 +212,7 @@ def main():
     p.add_argument('--window-s',type=float,default=1.)
     p.add_argument('--lead-s',type=float)
     p.add_argument('--public-legacy',type=Path)
+    p.add_argument('--asset-manifest',type=Path)
     p.add_argument('--repeat',type=int,default=1)
     args = p.parse_args()
     if args.action=='simulate':
