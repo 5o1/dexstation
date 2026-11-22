@@ -274,8 +274,11 @@ are unchanged. Legacy outcome labels do not determine evaluator inclusion.
 `benchmark-physical-draft-v1` uses NPY arrays outside the repository. Arrays
 have planned length; `execution.json.captured_samples` is the only populated
 prefix. Never treat preallocated abort tails as observed data. Row zero is
-the reset state; subsequent rows cover every 1 ms integration step through the
-endpoint, including pre-roll (negative episode timestamps). `signals.npy` is
+the reset state; subsequent rows cover the requested 1 ms call grid through the
+endpoint, including pre-roll (negative episode timestamps). Actual substep
+coverage is verified separately by the clock-integrity records; an intermediate
+state omitted by the current backend's double-step call remains missing.
+`signals.npy` is
 float64 `[N,33]`: episode time followed by all 32 unmodified channels.
 `adapter.json` fixes availability, task mask, and Y-down convention.
 `game-stream.npz` contains the separate causal 60 Hz `times`, `values`, and

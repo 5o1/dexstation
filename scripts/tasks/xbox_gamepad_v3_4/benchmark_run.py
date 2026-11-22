@@ -160,10 +160,18 @@ def score(args):
                 ('observation','privileged-simulation','physical-layout.json')]})
     if run['wall_elapsed_s'] is None:
         meta.pop('wall_elapsed_s')
+        meta['cue_transcript_artifact']='unavailable: interrupted before execution finalization'
         telemetry['diagnostics']['wall_elapsed_time_available']=dict(value=None,unit='s',
             source='interrupted run recovery',unavailable_reason='execution finalization was interrupted; report timing zero is the existing offline-profile sentinel, not a measurement')
-    meta['versions']['generator_split']=dict(id='legacy-fixed-catalog',sha256=file_digest(args.output/'task.json'),
-        source='fixed public catalog; no task PRNG or hidden split is claimed')
+    task_doc=json.loads((args.output/'task.json').read_text())
+    if isinstance(task_doc,dict) and 'generator' in task_doc:
+        generator=task_doc['generator']
+        meta['versions']['generator_split']=dict(id=generator['version'],sha256=digest(generator),
+            source=str(args.output/'task.json')+' generator record')
+    else:
+        meta['versions']['generator_split']=dict(
+            id='legacy-fixed-catalog' if isinstance(task_doc,dict) and 'schema' in task_doc else 'external-fixed-task',
+            sha256=file_digest(args.output/'task.json'),source='fixed external task; no task PRNG or hidden split is claimed')
     horizon=run['condition']['lead_s'] if run['condition']['kind']=='no_preview' else run['condition']['window_s']
     if saved['pre_roll_s']<horizon or min(e.start_s for e in events)<max(horizon,1.):
         meta['official_validity']='not official'
