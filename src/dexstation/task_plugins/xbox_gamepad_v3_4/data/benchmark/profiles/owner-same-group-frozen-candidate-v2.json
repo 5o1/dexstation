@@ -303,9 +303,9 @@
   },
   "authority": {
     "specification_id": "gamepad-benchmark-freeze-candidate-v2",
-    "commit": "ceefeedf88796e6a1845e63866bca8bac8811875",
+    "commit": "e3418cfea2fccc23cb12d01993b961ac6b469ffe",
     "path": "docs/benchmark/gamepad-benchmark.md",
-    "sha256": "09f248a52acab7dec45f47b2aff247918de442b14582aff9153827bec793e665"
+    "sha256": "20964d6bcdb5c37700cf8448d516eccdd7187cb75c1cd718308bb3eccf4c225d"
   },
   "api_defaults": {
     "id": "synthetic-signal-defaults-v1",
