@@ -44,7 +44,8 @@ def solve_point(chain, q0, base, local, normal_local, target, push, *, lower=Non
                 rest=None, rest_weight=0., surface=None):
     """Move a tip-fixed point onto ``target`` with its outward normal near ``push``.
 
-    The normal term is an inequality: it acts only outside ``normal_cone_deg``.
+    The normal term penalizes the cone violation continuously. It vanishes at
+    the boundary instead of suddenly requesting full normal alignment there.
     ``rest`` adds a weak posture bias in the null space of the point task.
     With ``surface`` (tip-frame samples) the point is, at every iteration, the sample that leads along
     ``push``: the part of the fingertip that meets a surface facing it first, whatever the finger's tilt.
@@ -68,8 +69,8 @@ def solve_point(chain, q0, base, local, normal_local, target, push, *, lower=Non
         jp, jn = Chain.jacobian(motion, p, normal, n)
         rows, residual = [jp], [error]
         if normal is not None and normal @ push < cosine:
-            rows.append(normal_weight * jn)
-            residual.append(normal_weight * (normal - push))
+            rows.append(-normal_weight * (push @ jn)[None, :])
+            residual.append(np.array([normal_weight * (cosine - normal @ push)]))
         J, r = np.vstack(rows), np.concatenate(residual)
         dq = -J.T @ np.linalg.solve(J @ J.T + damping**2 * np.eye(len(r)), r)
         if rest is not None and rest_weight:
