@@ -1,0 +1,274 @@
+{
+  "id": "all-false-draft-v1",
+  "version": 1,
+  "status": "draft for owner review; not frozen",
+  "decided": {
+    "simultaneity_span_s": 0.5,
+    "overlap_required": true,
+    "numerical_only_invalidation": true
+  },
+  "legacy_clock": {
+    "id": "legacy-clock-v1",
+    "version": 1,
+    "status": "conversion-convention",
+    "origin_s": 0.0,
+    "cycles": 1,
+    "missing_gap_s": 1.0
+  },
+  "O1": {
+    "id": "o1-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "event_tolerance_s": 0.05,
+      "angular_tolerance_rad": 0.17453292519943295,
+      "amount_tolerance": 0.05,
+      "occupancy_min": 0.95,
+      "interruption_intervals": 2,
+      "edge_allowance_s": 0
+    }
+  },
+  "O2": {
+    "id": "o2-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "button_down": 0.5,
+      "button_release": "less_than_down",
+      "left_deadzone": 0.23953978087710195,
+      "right_deadzone": 0.2651753288369396,
+      "trigger_threshold": 0.11764705882352941,
+      "trigger_comparison": "strict_greater",
+      "deadzone_geometry": "radial",
+      "sector_policy": "half_open_8way",
+      "sampling": "causal_zero_order_hold",
+      "game_rate_hz": 60.0,
+      "debounce_s": 0,
+      "hysteresis": 0,
+      "signed_positive_divisor": 32767,
+      "signed_negative_divisor": 32768,
+      "sdl_trigger_divisor": 32767,
+      "xinput_trigger_divisor": 255
+    }
+  },
+  "O3": {
+    "id": "o3-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "penetration_instant_m": 0.005,
+      "penetration_sustained_m": 0.002,
+      "penetration_duration_s": 0.02,
+      "velocity_epsilon_absolute": 1e-06,
+      "velocity_epsilon_relative": 1e-06,
+      "clamp_detector": "explicit_flag_preferred",
+      "required_diagnostics": [
+        "engine_clamp",
+        "non_finite",
+        "penetration"
+      ],
+      "hardware_speed_invalidates": false,
+      "force_invalidates": false
+    }
+  },
+  "O4": {
+    "id": "o4-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "mandatory_center": [
+        "view",
+        "menu"
+      ],
+      "optional_center": [
+        "guide",
+        "share"
+      ],
+      "unsupported_policy": "unsupported_asset",
+      "optional_sdl": "monitor_only"
+    }
+  },
+  "O5": {
+    "id": "o5-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "tap_durations_s": [
+        0.1,
+        0.2
+      ],
+      "active_durations_s": [
+        0.5,
+        1.0
+      ],
+      "amounts": [
+        0.5,
+        0.75,
+        1.0
+      ],
+      "direction_count": 8,
+      "transition_gaps_s": [
+        0.05,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.0
+      ],
+      "combo_durations_s": [
+        0.5,
+        1.0
+      ],
+      "tempo_multipliers": [
+        0.5,
+        1.0,
+        2.0
+      ],
+      "prng": "PCG64",
+      "development_seeds": [
+        2026112000,
+        2026112001,
+        2026112002,
+        2026112003,
+        2026112004,
+        2026112005,
+        2026112006,
+        2026112007,
+        2026112008,
+        2026112009
+      ],
+      "suite_policy": "exhaustive_atomic_transitions_declared_combos",
+      "sequence_templates": [
+        "movement_action",
+        "aim_trigger",
+        "menu_item",
+        "mash",
+        "mixed_tempo"
+      ],
+      "sequence_repeats": 1,
+      "sequence_operations": 8,
+      "held_out_count": 10,
+      "held_out_operations": 16,
+      "compositional_reservation": "three_control_groups",
+      "initial_idle_s": 0.5,
+      "task_gap_s": 0.5,
+      "tail_s": 0.5166666666666667
+    }
+  },
+  "O6": {
+    "id": "o6-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "policy": "all-press-post-false-v1",
+      "options": [
+        "same-group-only-v1",
+        "all-press-post-false-v1"
+      ],
+      "ownership": "single_context_with_affected_steps",
+      "phase_clock": "scheduled",
+      "post_release_s": 0.5,
+      "center_false_group": true,
+      "idle_fails_task": true
+    }
+  },
+  "O7": {
+    "id": "o7-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "delivery": "first_tick",
+      "cue_rate_hz": 60.0,
+      "preview_window_s": 1.0,
+      "lead_scan_s": [
+        0,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.0
+      ],
+      "window_scan_s": [
+        0.5,
+        1.0,
+        2.0
+      ],
+      "pre_roll": "held_neutral",
+      "initial_delay": "common",
+      "group_closure": true
+    }
+  },
+  "O8": {
+    "id": "o8-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "observation_tracks": [
+        "vision_proprioception",
+        "instrumented_gamepad",
+        "privileged_simulation",
+        "human_teleoperation"
+      ],
+      "dataset_track": null,
+      "visible_fields": "explicit_caller_contract",
+      "distillation": "must_be_declared"
+    }
+  },
+  "O9": {
+    "id": "o9-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "timing_quantiles": "nearest_rank",
+      "empty_denominator": null,
+      "aggregation": [
+        "micro",
+        "primary_combo_macro"
+      ],
+      "legacy_variants": [
+        "public",
+        "failure_categories"
+      ],
+      "nominal_replays": 3,
+      "ci_method": null,
+      "formal_sample_size": null,
+      "combo_precedence": [
+        "same_zone_abxy",
+        "same_side_adjacent_zones",
+        "other_same_zone",
+        "other_same_side_cross_zone",
+        "cross_hand",
+        "center_mixed",
+        "atomic"
+      ]
+    }
+  },
+  "O10": {
+    "id": "o10-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "demo": "predeclared_continuous_segment_and_full_scorecard",
+      "disclose": [
+        "selection",
+        "timing",
+        "fps",
+        "failures"
+      ],
+      "appearance_rubric": null,
+      "data_acceptance": null
+    }
+  },
+  "O11": {
+    "id": "o11-draft-v1",
+    "version": 1,
+    "status": "draft-default",
+    "value": {
+      "task_schema": "gamepad-task-draft-b0",
+      "score_schema": "gamepad-score-report-draft-b0",
+      "cue_schema": "gamepad-revelation-draft-b0",
+      "semantic_validation": true,
+      "replay_required": true
+    }
+  }
+}
