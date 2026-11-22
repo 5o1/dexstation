@@ -16,7 +16,7 @@ from .inventory import INDICES, FALSE_GROUP, ZONES, combo_tags
 from .matching import expected_events, match, counts, timing_tier
 from .metrics import metric, measure, nearest_rank, segments, angle_for, physical_hold
 from .profiles import load_profile
-from .signals import game_stream, translate, states, sector
+from .signals import game_stream, translate, states, sector, range_faults
 from .validity import numerical_validity
 
 FLAGS=('same_group_false','wrong_direction','miss','under_actuated','not_held',
@@ -45,7 +45,7 @@ def _intervals(actual,end_s):
 def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
                   profile=None, available=None, task_mask=None, telemetry=None,
                   aborted=False, run_id='saved-episode', tasks=None, angles=None,
-                  metadata=None):
+                  metadata=None, fixture=False):
     """Score one complete external schedule, retaining unobserved references.
 
     Inputs: Event sequence; raw timestamps; [N,32] normalized SDL3 channels;
@@ -64,16 +64,24 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     if len({e.id for e in events})!=len(events): raise ValueError('duplicate step ID')
     for e in events:
         if e.control not in ZONES or not 0<=e.start_s<e.end_s<end_s: raise ValueError('invalid external step')
-    available=np.ones(32,bool) if available is None else np.asarray(available,bool)
-    task_mask=available.copy() if task_mask is None else np.asarray(task_mask,bool)
+    masks_supplied=available is not None and task_mask is not None
+    available=np.full(32,fixture,bool) if available is None else np.asarray(available,bool)
+    task_mask=(available.copy() if fixture else np.zeros(32,bool)) if task_mask is None else np.asarray(task_mask,bool)
     if available.shape!=(32,) or task_mask.shape!=(32,): raise ValueError('masks must have 32 elements')
     if y_down: raw[:,[1,3]]*=-1
-    telemetry={} if telemetry is None else telemetry
-    metadata={} if metadata is None else metadata
+    telemetry=dict({} if telemetry is None else telemetry)
+    telemetry['_synthetic_fixture']=fixture
+    metadata=dict({} if metadata is None else metadata)
+    if fixture:
+        defaults=dict(mode='lockstep',clock_status='lockstep',observation_track=profile['report_defaults']['observation_track'],
+            condition=dict(mode='preview',lead_s=None,window_s=profile['O7']['value']['preview_window_s'],cue_rate_hz=profile['O7']['value']['cue_rate_hz']))
+        metadata=dict(defaults,**metadata)
     validity=numerical_validity(times,raw,available,telemetry,profile)
     # Preserve unknown samples as unknown evidence. Carry the last observation
     # solely to construct the observed ledger; no success uses affected spans.
+    range_bad=range_faults(raw,available)
     finite=np.isfinite(raw[:,available]).all(axis=1)
+    signal_good=finite & ~range_bad.any(axis=1)
     ledger_raw=raw.copy()
     for j in range(32):
         last=0.
@@ -90,8 +98,25 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     physical_hold_policy=bool(hold_spec and hold_spec['policy']=='physical-every-sample-v1')
     grid_complete=(times[0]<=0 and times[-1]>=end_s-tol and
                    np.allclose(np.diff(times),1/physics_rate_hz,rtol=0,atol=tol))
-    physics_complete=not (set(profile['O3']['value']['required_diagnostics'])-set(telemetry.get('coverage',[])))
-    evidence_complete=bool(grid_complete and physics_complete and finite.all() and not aborted)
+    # Step diagnostics describe observed signals independently of uncertified
+    # penetration exclusion coverage. Official credit uses all components below.
+    physics_complete=not ((set(profile['O3']['value']['required_diagnostics'])-{'penetration'})-set(telemetry.get('coverage',[])))
+    native_clock_complete=telemetry.get('native_clock_complete',fixture)
+    evidence_reasons=[dict(code=code,field='native_clock') for code in telemetry.get('evidence_reasons',[])]
+    def add_evidence_reason(code,field):
+        if not any(r['code']==code and r['field']==field for r in evidence_reasons):
+            evidence_reasons.append(dict(code=code,field=field))
+    if not native_clock_complete: add_evidence_reason('native_clock_coverage_unknown','native_clock')
+    if not grid_complete or not telemetry.get('recorded_grid_complete',True): add_evidence_reason('recorded_grid_incomplete','signals')
+    if aborted: add_evidence_reason('episode_aborted','execution')
+    if not finite.all(): add_evidence_reason('non_finite_input','signals')
+    if range_bad.any(): add_evidence_reason('input_out_of_range','signals')
+    if validity['status']=='unknown' or any(r['kind']=='missing_diagnostic' for r in validity['reasons']):
+        add_evidence_reason('numerical_coverage_unknown','numerical_validity')
+    protocol_keys=('mode','condition','observation_track','clock_status')
+    protocol_complete=all(metadata.get(k) is not None for k in protocol_keys)
+    if not fixture and not masks_supplied: add_evidence_reason('adapter_masks_unavailable','signal_adapter')
+    if not fixture and not protocol_complete: add_evidence_reason('protocol_metadata_unavailable','protocol')
     refs=expected_events(events)
     if angles:
         for r in refs:
@@ -259,8 +284,11 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         local_grid=(times[0]<=s.start_s-eps+tol and times[-1]>=required_end-tol)
         missing=np.where(np.diff(times)>1/physics_rate_hz+tol)[0]
         local_grid=local_grid and not any(times[i]<required_end and times[i+1]>max(0,s.start_s-eps) for i in missing)
-        local_finite=finite[(times>=max(0,s.start_s-eps))&(times<=required_end)].all()
-        verified=bool(local_grid and local_finite and physics_complete)
+        local_finite=signal_good[(times>=max(0,s.start_s-eps))&(times<=required_end)].all()
+        peers=[c for c in INDICES if FALSE_GROUP[c]==FALSE_GROUP[s.control]]
+        peers_observed=all(available[list(INDICES[c])].all() for c in peers)
+        verified=bool(local_grid and local_finite and physics_complete and native_clock_complete and peers_observed)
+        if support and not peers_observed: add_evidence_reason('same_group_channel_unavailable',s.control)
         if physical_hold_policy and hold_result['status']=='unknown': verified=False
         # Use the same inclusive floating boundary as the release edge test.
         # Historical profiles retain their exact original persistence window.
@@ -343,8 +371,8 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     for dimension in ('transition_pair_gap','tempo','observation','information_condition','split','abxy_adjacency'):
         mapping={}
         for e in events:
-            if dimension=='observation': key=metadata.get('observation_track',profile['report_defaults']['observation_track'])
-            elif dimension=='information_condition': key=json.dumps(metadata.get('condition',{'mode':'preview','window_s':profile['O7']['value']['preview_window_s']}),sort_keys=True)
+            if dimension=='observation': key=metadata.get('observation_track') or 'unavailable'
+            elif dimension=='information_condition': key=json.dumps(metadata.get('condition'),sort_keys=True)
             elif dimension=='abxy_adjacency':
                 pair=set(group_controls[e.group])
                 key='diagonal' if pair in ({'a','y'},{'b','x'}) else 'adjacent' if len(pair)==2 and pair<={'a','b','x','y'} else 'not_applicable'
@@ -365,7 +393,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     idle=[a for a in actual if a['owner_step_id'] is None]
     strata.append(dict(dimension='idle',key='episode_idle',scheduled_steps=0,successful_steps=0,event_counts=counts([],idle,[]),multi_tag=False,availability_reason=None))
     errors=[aa[a]['time_s']-rr[r]['time_s'] for r,a in pairs]; absolute=[abs(e) for e in errors]
-    phys={'game_rate':metric(profile['O2']['value']['game_rate_hz'],'Hz'),'raw_rate':metric(physics_rate_hz,'Hz'),'raw_event_count':metric(len(raw_actual),'events','physics translator'),'raw_extra_edges':metric(len(raw_actual)-len(match(refs,raw_actual,eps,atol=tol)),'edges','physics translator'),'source_timestamp_max_age':metric(float(np.max(gt-source_times)) if len(gt) else None,'s'),'input_range_violations':metric(int(np.sum((raw[:,:4]<-1)|(raw[:,:4]>1)))+int(np.sum((raw[:,4:]<0)|(raw[:,4:]>1))),'samples','raw normalized adapter')}
+    phys={'game_rate':metric(profile['O2']['value']['game_rate_hz'],'Hz'),'raw_rate':metric(physics_rate_hz,'Hz'),'raw_event_count':metric(len(raw_actual),'events','physics translator'),'raw_extra_edges':metric(len(raw_actual)-len(match(refs,raw_actual,eps,atol=tol)),'edges','physics translator'),'source_timestamp_max_age':metric(float(np.max(gt-source_times)) if len(gt) else None,'s'),'input_range_violations':metric(int(range_bad.sum()),'samples','raw normalized adapter')}
     raw_pairs=match(refs,raw_actual,eps,atol=tol); raw_matched={a for _,a in raw_pairs}
     raw_target_extra=0
     for a in raw_actual:
@@ -381,7 +409,8 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     phys['chatter_rate']=metric(sum(r['extra_edges'] for r in results)/duration if duration else None,'edges/control-s',reason='no scheduled active-control duration' if not duration else None)
     phys['chatter_affected_step_rate']=metric(rate(sum(r['extra_edges']>0 for r in results),len(events)),reason='no scheduled steps' if not events else None)
     for name,unit in [('hardware_speed_peak','rad/s'),('hardware_speed_exceedance_duration','s'),('joint_margin','rad'),('contact_force_peak','N'),('contact_impulse','N*s'),('forbidden_contact_duration','s'),('drive_tracking_error','rad'),('penetration_peak','m')]: phys[name]=metric(None,unit,'physics telemetry','not supplied')
-    for key,value in telemetry.get('diagnostics',{}).items(): phys[key]=value
+    for key,value in telemetry.get('diagnostics',{}).items():
+        phys[key]=value if value is not None else metric(None,'unknown','physics telemetry','not supplied')
     versions={}
     for name in ('specification','scorer','interpretation','scoring_profile','task_file','generator_split','physics','assets','mechanics','signal_adapter','observation','cue_clock','controller'):
         versions[name]=metadata.get('versions',{}).get(name,_version('unavailable',{'unavailable':name},'unavailable: not supplied in saved-log metadata'))
@@ -392,14 +421,33 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     if 'task_file' not in metadata.get('versions',{}):
         versions['task_file']=_version('external-event-schedule',[asdict(e) for e in events],'evaluator supplied Event sequence')
     versions['signal_adapter']=_version('sdl3-gamepad-core-v1',dict(available=available.tolist(),task_mask=task_mask.tolist(),y_down=y_down),'explicit score_episode adapter arguments')
+    if not fixture and not masks_supplied:
+        versions['signal_adapter']=_version('unavailable',{'unavailable':'actual adapter masks'},'unavailable: actual masks not supplied')
     unavailable=lambda unit:metric(None,unit,'saved-log metadata','not supplied')
+    # Honor only the publication fields explicitly required by this profile;
+    # unavailable optional quantities do not create new owner requirements.
+    required_fields=profile['O9']['value'].get('required_physical_fields',[])
+    publication_complete=True
+    if not fixture:
+        for field in required_fields:
+            if phys.get(field,{}).get('value') is None:
+                publication_complete=False
+                add_evidence_reason('required_field_unavailable','physical_diagnostics.'+field)
+    if physical_hold_policy and any(r['hold_result']['status']=='unknown' and r['outcome']!='unsupported_asset' for r in results):
+        add_evidence_reason('physical_hold_evidence_unknown','step_results')
+    evidence_complete=not evidence_reasons
+    eligible=bool(valid and evidence_complete and metadata.get('official_validity')!='not official')
+    if 'official_validity' in metadata and metadata['official_validity']!='not official':
+        raise ValueError('the optional retrospective declaration must be not official')
+    timing_unknown={key:'not supplied in saved-log metadata' for key in
+        ('wall_elapsed_s','deadline_misses','physics_overruns') if metadata.get(key) is None}
     report=dict(schema_version=BENCHMARK_SCORE_REPORT_SCHEMA,status='draft for owner review; not frozen',run_id=run_id,versions=versions,
-      protocol=dict(mode=metadata.get('mode',profile['report_defaults']['mode']),condition=metadata.get('condition',dict(mode='preview',lead_s=None,window_s=profile['O7']['value']['preview_window_s'],cue_rate_hz=profile['O7']['value']['cue_rate_hz'])),task_rate_hz=profile['O7']['value']['cue_rate_hz'],game_rate_hz=profile['O2']['value']['game_rate_hz'],physics_rate_hz=physics_rate_hz,observation_track=metadata.get('observation_track',profile['report_defaults']['observation_track']),controller_horizons=dict(prediction_actions=None,execution_prefix_actions=None,command_rate_hz=None,replan_rate_hz=None,observation_history_s=None,inference_delay_s=unavailable('s')),pi_reference='RTC arXiv:2506.07339v2 Section 4.2: 50 actions, 20 ms/action, nominal 1 s'),
-      numerical_validity=validity,evidence_status='complete' if evidence_complete else 'incomplete',clock_status=metadata.get('clock_status','lockstep'),
+      protocol=dict(mode=metadata.get('mode'),condition=metadata.get('condition'),task_rate_hz=profile['O7']['value']['cue_rate_hz'],game_rate_hz=profile['O2']['value']['game_rate_hz'],physics_rate_hz=physics_rate_hz,observation_track=metadata.get('observation_track'),controller_horizons=dict(prediction_actions=None,execution_prefix_actions=None,command_rate_hz=None,replan_rate_hz=None,observation_history_s=None,inference_delay_s=unavailable('s')),pi_reference='RTC arXiv:2506.07339v2 Section 4.2: 50 actions, 20 ms/action, nominal 1 s'),
+      numerical_validity=validity,evidence_status='complete' if evidence_complete else 'incomplete',clock_status=metadata.get('clock_status'),
       coverage=dict(scheduled_steps=len(events),observed_steps=sum(r['outcome'] in ('success','failure') for r in results),unverified_steps=sum(r['outcome']=='unverified' for r in results),unsupported_asset_steps=sum(r['outcome']=='unsupported_asset' for r in results),unsupported_controller_steps=0,aborted=aborted,required_capabilities_complete=all(available[list(INDICES[c])].all() for c in profile['O4']['value']['mandatory_center'])),
       event_counts=count,onset_counts=filtered_counts(True),offset_counts=filtered_counts(False),expected_events=refs,actual_events=actual,matches=[dict(reference_id=r,actual_id=a,error_s=aa[a]['time_s']-rr[r]['time_s']) for r,a in pairs],step_results=results,group_results=groups,task_results=task_results,
-      summary=dict(official_step_success=rate(success_n if valid else 0,len(events)),valid_only_step_success=rate(success_n,len(events)) if valid else None,macro_step_success=float(np.mean([s['successful_steps']/s['scheduled_steps'] for s in strata if s['dimension']=='combo_primary' and s['scheduled_steps']])) if events else None,group_success=rate(sum(g['success'] for g in groups) if valid else 0,len(groups)),task_success=rate(sum(t['success'] is True for t in task_results) if valid else 0,len(task_results)),clean_episode_success=bool(valid and evidence_complete and success_n==len(events) and count['fp']==0 and count['fn']==0),false_activations=sum(a['false_activation'] for a in actual),target_extra_edges=sum(r['extra_edges'] for r in results),target_extra_cycles=sum(r['extra_cycles'] for r in results),idle_extra_events=len(idle)),strata=strata,physical_diagnostics=phys,sim_to_real=dict(declaration=metadata.get('sim_to_real',profile['report_defaults']['sim_to_real']),gaps=['Hardware speed, force, friction, compliance, sensing and installation calibration not established by signal scoring.']),
-      timing=dict(signed_errors_s=errors,signed_median_s=nearest_rank(errors,.5),absolute_median_s=nearest_rank(absolute,.5),absolute_p90_s=nearest_rank(absolute,.9),absolute_p95_s=nearest_rank(absolute,.95),absolute_max_s=max(absolute) if absolute else None,unmatched_references=count['fn'],wall_elapsed_s=metadata.get('wall_elapsed_s',profile['report_defaults']['unavailable_wall_elapsed_s']),simulated_s=end_s,realtime_factor=metadata.get('realtime_factor'),controller_compute=unavailable('s'),command_age=unavailable('s'),deadline_misses=metadata.get('deadline_misses',0),physics_overruns=metadata.get('physics_overruns',0),cue_transcript_artifact=metadata.get('cue_transcript_artifact','unavailable: not supplied')),
+      summary=dict(official_step_success=rate(success_n if eligible else 0,len(events)),valid_only_step_success=rate(success_n,len(events)) if eligible else None,macro_step_success=float(np.mean([s['successful_steps']/s['scheduled_steps'] for s in strata if s['dimension']=='combo_primary' and s['scheduled_steps']])) if events else None,group_success=rate(sum(g['success'] for g in groups) if eligible else 0,len(groups)),task_success=rate(sum(t['success'] is True for t in task_results) if eligible else 0,len(task_results)),clean_episode_success=bool(eligible and success_n==len(events) and count['fp']==0 and count['fn']==0),false_activations=sum(a['false_activation'] for a in actual),target_extra_edges=sum(r['extra_edges'] for r in results),target_extra_cycles=sum(r['extra_cycles'] for r in results),idle_extra_events=len(idle)),strata=strata,physical_diagnostics=phys,sim_to_real=dict(declaration=metadata.get('sim_to_real','unknown'),gaps=['Hardware speed, force, friction, compliance, sensing and installation calibration not established by signal scoring.']),
+      timing=dict(signed_errors_s=errors,signed_median_s=nearest_rank(errors,.5),absolute_median_s=nearest_rank(absolute,.5),absolute_p90_s=nearest_rank(absolute,.9),absolute_p95_s=nearest_rank(absolute,.95),absolute_max_s=max(absolute) if absolute else None,unmatched_references=count['fn'],wall_elapsed_s=metadata.get('wall_elapsed_s'),simulated_s=end_s,realtime_factor=metadata.get('realtime_factor'),controller_compute=unavailable('s'),command_age=unavailable('s'),deadline_misses=metadata.get('deadline_misses'),physics_overruns=metadata.get('physics_overruns'),cue_transcript_artifact=metadata.get('cue_transcript_artifact','unavailable: not supplied')),
       legacy=metadata.get('legacy',[]),artifacts=metadata.get('artifacts',[]),attempts=metadata.get('attempts',dict(budget_id='offline-replay',attempt_index=0,all_run_ids=[run_id],seed_commitment=None,disclosed_seed=None)))
     if windows:
         tier_counts={kind:dict.fromkeys(windows,0) for kind in ('onsets','releases')}
@@ -408,20 +456,18 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
             kind='onsets' if rr[pair['reference_id']]['kind'] in ('down','enter') else 'releases'
             tier_counts[kind][pair['timing_tier']]+=1
         report['timing']['tier_counts']=tier_counts
-    if 'official_validity' in metadata:
-        if metadata['official_validity'] != 'not official':
-            raise ValueError('the optional retrospective declaration must be not official')
-        report['official_validity'] = 'not official'
-        report['summary']['official_step_success'] = 0. if events else None
-        report['summary']['group_success'] = 0. if groups else None
-        report['summary']['task_success'] = 0. if tasks else None
-        report['summary']['clean_episode_success'] = False
+    if 'official_validity' in metadata: report['official_validity']='not official'
     if 'physics_rate_hz' in metadata:
         report['protocol']['physics_rate_hz'] = metadata['physics_rate_hz']
     if physical_hold_policy:
         report['hold_judgment']='hold judged on the physical signal; switch hysteresis/debounce of the real device not modeled (to be supplied by the gamepad model, not by a scoring tolerance)'
-        if any(r['hold_result']['status']=='unknown' and r['outcome']!='unsupported_asset' for r in results):
-            report['evidence_status']='incomplete'
+
+    report['penetration_coverage']='synthetic' if fixture else 'unknown'
+    report['evidence_reasons']=evidence_reasons
+    report['evidence_components']=dict(step_scoring=bool(grid_complete and physics_complete and native_clock_complete and signal_good.all()),numerical=not any(r['kind']=='missing_diagnostic' for r in validity['reasons']),publication=publication_complete,adapter_protocol=bool(fixture or masks_supplied and protocol_complete))
+    report['timing']['unavailable_reasons']=timing_unknown
+    report['profile_identity']=dict(id=profile['id'],version=profile['version'],sha256=digest(profile))
+    if fixture: report['fixture']=True
     return report
 
 

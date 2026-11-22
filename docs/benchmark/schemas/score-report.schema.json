@@ -14,6 +14,11 @@
       "const": "not official",
       "description": "Optional retrospective declaration required by owner Ruling 1. It does not imply numerical invalidity or alter event counts. Such reports receive no official success credit."
     },
+    "fixture": {"type": "boolean", "description": "Synthetic evidence; never a production certification."},
+    "profile_identity": {"type": "object", "properties": {"id": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}}},
+    "evidence_reasons": {"type": "array", "items": {"type": "object", "required": ["code", "field"], "properties": {"code": {"type": "string"}, "field": {"type": "string"}}, "additionalProperties": false}},
+    "evidence_components": {"type": "object", "additionalProperties": {"type": "boolean"}},
+    "penetration_coverage": {"enum": ["unknown", "synthetic"]},
     "versions": {
       "type": "object", "additionalProperties": false,
       "required": ["specification", "scorer", "interpretation", "scoring_profile", "task_file", "generator_split", "physics", "assets", "mechanics", "signal_adapter", "observation", "cue_clock", "controller"],
@@ -37,12 +42,12 @@
       "type": "object", "additionalProperties": false,
       "required": ["mode", "condition", "task_rate_hz", "game_rate_hz", "physics_rate_hz", "observation_track", "controller_horizons", "pi_reference"],
       "properties": {
-        "mode": {"enum": ["lockstep", "realtime"]},
-        "condition": {"$ref": "urn:dexstation:benchmark:revelation:draft-b0#/$defs/condition"},
+        "mode": {"enum": ["lockstep", "realtime", null]},
+        "condition": {"anyOf": [{"$ref": "urn:dexstation:benchmark:revelation:draft-b0#/$defs/condition"}, {"type": "null"}]},
         "task_rate_hz": {"type": "number", "exclusiveMinimum": 0},
         "game_rate_hz": {"type": "number", "exclusiveMinimum": 0},
         "physics_rate_hz": {"type": "number", "exclusiveMinimum": 0},
-        "observation_track": {"enum": ["vision_proprioception", "instrumented_gamepad", "privileged_simulation", "human_teleoperation"]},
+        "observation_track": {"enum": ["vision_proprioception", "instrumented_gamepad", "privileged_simulation", "human_teleoperation", null]},
         "controller_horizons": {
           "type": "object", "additionalProperties": false,
           "required": ["prediction_actions", "execution_prefix_actions", "command_rate_hz", "replan_rate_hz", "observation_history_s", "inference_delay_s"],
@@ -81,7 +86,7 @@
       }
     },
     "evidence_status": {"enum": ["complete", "incomplete"]},
-    "clock_status": {"enum": ["lockstep", "realtime_verified", "realtime_unverified"]},
+    "clock_status": {"enum": ["lockstep", "realtime_verified", "realtime_unverified", null]},
     "coverage": {
       "type": "object", "additionalProperties": false,
       "required": ["scheduled_steps", "observed_steps", "unverified_steps", "unsupported_asset_steps", "unsupported_controller_steps", "aborted", "required_capabilities_complete"],
@@ -164,6 +169,7 @@
           "required": ["onsets", "releases"],
           "properties": {"onsets": {"$ref": "#/$defs/tier_counts"}, "releases": {"$ref": "#/$defs/tier_counts"}}
         },
+        "unavailable_reasons": {"type": "object", "additionalProperties": {"type": "string"}},
         "signed_errors_s": {"type": "array", "items": {"type": "number"}},
         "signed_median_s": {"type": ["number", "null"]},
         "absolute_median_s": {"type": ["number", "null"], "minimum": 0},
@@ -171,13 +177,13 @@
         "absolute_p95_s": {"type": ["number", "null"], "minimum": 0},
         "absolute_max_s": {"type": ["number", "null"], "minimum": 0},
         "unmatched_references": {"$ref": "#/$defs/count"},
-        "wall_elapsed_s": {"type": "number", "minimum": 0},
+        "wall_elapsed_s": {"type": ["number", "null"], "minimum": 0},
         "simulated_s": {"type": "number", "minimum": 0},
         "realtime_factor": {"type": ["number", "null"], "minimum": 0},
         "controller_compute": {"$ref": "#/$defs/metric"},
         "command_age": {"$ref": "#/$defs/metric"},
-        "deadline_misses": {"$ref": "#/$defs/count"},
-        "physics_overruns": {"$ref": "#/$defs/count"},
+        "deadline_misses": {"type": ["integer", "null"], "minimum": 0},
+        "physics_overruns": {"type": ["integer", "null"], "minimum": 0},
         "cue_transcript_artifact": {"type": "string", "minLength": 1}
       }
     },

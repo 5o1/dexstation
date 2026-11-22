@@ -95,7 +95,7 @@ class PhysicalEvidence:
                 ref.extend(targets[j.name] for j in art.get_active_joints())
             else:
                 ref.extend(float(np.asarray(j.get_drive_target()).ravel()[0]) for j in art.get_active_joints())
-        force, summed, peak, minsep = np.zeros(3), 0., 0., 0.
+        force, summed, peak, minsep = np.zeros(3), 0., 0., np.nan
         contacts_finite = True
         for c in b.scene.get_contacts():
             shape_ids = [self.shapes[shape] for shape in c.shapes]
@@ -111,7 +111,7 @@ class PhysicalEvidence:
                 row = [tick, pair, sep, *impulse, *p.position, *p.normal]
                 self.contacts.append(row)
                 contacts_finite &= bool(np.isfinite(row).all())
-                minsep = min(minsep, sep) if np.isfinite(sep) else sep
+                minsep = min(minsep, sep) if np.isfinite(minsep) and np.isfinite(sep) else sep
                 if robot_pad:
                     # PhysX impulse is on body zero; report force ON gamepad.
                     f = impulse / self.schedule.physics_dt * (1 if pad == 0 else -1)
@@ -162,13 +162,20 @@ def load_evidence(output):
     run.setdefault('recorded_grid_complete',run['evidence_complete'])
     arrays = {key: np.load(output/(key+'.npy'),mmap_mode='r')[:n] for key in
               ('signals','qpos','qvel','reference','body_pose','force','numerical','contact_min_separation')}
+    clock_reasons=[]
     if (output/'physics_clock.npy').exists():
         clock=np.load(output/'physics_clock.npy',mmap_mode='r')[:n]
-        if not np.array_equal(clock[:,0],clock[:,1]) or not np.all(np.diff(clock[:,1])==1):
-            run['evidence_complete']=False
+        if not np.array_equal(clock[:,0],clock[:,1]): clock_reasons.append('native_clock_tick_mismatch')
+        if not np.all(np.diff(clock[:,1])==1): clock_reasons.append('native_clock_nonunit_step')
+    else:
+        clock_reasons.append('native_clock_unavailable')
+    audit=run.get('clock_integrity')
     audit_path=output/'clock-audit.json'
-    if audit_path.exists() and not json.loads(audit_path.read_text())['complete']:
-        run['evidence_complete']=False
+    if audit_path.exists(): audit=json.loads(audit_path.read_text())
+    if audit is not None and audit.get('complete') is False: clock_reasons.append('native_clock_audit_incomplete')
+    if audit is not None and audit.get('anomalies'): clock_reasons.append('native_clock_anomaly')
+    run['physics_clock_complete']=not clock_reasons
+    run['evidence_complete']=bool(run['recorded_grid_complete'] and not run['aborted'] and not clock_reasons)
     # Scoring starts at the runner origin. Pre-roll remains archived raw evidence.
     keep = arrays['signals'][:,0] >= 0
     times = arrays['signals'][keep,0]
@@ -179,17 +186,23 @@ def load_evidence(output):
     pens = []
     for pair in json.loads((output/'contact-pairs.json').read_text()) if manifold_available else []:
         rows = contacts[contacts[:,1] == pair['id']]
-        depths = np.zeros(n)
-        np.maximum.at(depths, rows[:,0].astype(int), np.maximum(0,-rows[:,2]))
-        # Include every contact sample and its next zero to preserve duration.
-        ids = np.flatnonzero(depths)
-        ids = np.unique(np.r_[0,ids,np.minimum(ids+1,n-1),n-1])
+        depths = np.full(n,np.nan)
+        observed=np.zeros(n,bool)
+        ticks=rows[:,0].astype(int)
+        observed[ticks]=True
+        depths[observed]=0.
+        np.maximum.at(depths,ticks,np.maximum(0,-rows[:,2]))
+        # Absent samples remain masked, including ticks after a manifold.
+        ids=np.unique(np.r_[0,ticks,np.maximum(ticks-1,0),np.minimum(ticks+1,n-1),n-1])
         pens.append(dict(pair=' | '.join(pair['shapes']),times=arrays['signals'][ids,0],
-                         depth_m=depths[ids],exempt=False))
-    telemetry = dict(coverage=['engine_clamp','non_finite','penetration'],
+                         depth_m=depths[ids],observed=observed[ids],exempt=False))
+    telemetry = dict(coverage=['engine_clamp','non_finite'],
+        native_clock_complete=not clock_reasons,evidence_reasons=clock_reasons,
+        recorded_grid_complete=run['recorded_grid_complete'],
+        penetration_coverage='unknown',
         times=arrays['signals'][:,0],qdot=arrays['qvel'],
         engine_caps=np.load(output/'engine_caps.npy'), penetrations=pens,
-        fields={k:arrays[k] for k in ('qpos','body_pose','force','contact_min_separation')},
+        fields={k:arrays[k] for k in ('qpos','body_pose','force')},
         diagnostics={'filtered_self_pair_scope':dict(value=None,unit='m',source='Ruling 1',
             unavailable_reason='separate offline physical-plausibility diagnostic; never numerical invalidity')})
     # The raw contact rows retain the offending values. A per-step witness

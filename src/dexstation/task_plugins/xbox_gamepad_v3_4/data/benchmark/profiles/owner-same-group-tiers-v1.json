@@ -1,6 +1,6 @@
 {
   "id": "owner-same-group-tiers-v1",
-  "version": 1,
+  "version": 2,
   "status": "O1 event timing and hold life decided; remaining criteria still draft",
   "decided": {
     "simultaneity_span_s": 0.5,
@@ -16,8 +16,8 @@
     "missing_gap_s": 1.0
   },
   "O1": {
-    "id": "o1-tiers-v1",
-    "version": 1,
+    "id": "o1-tiers-v2",
+    "version": 2,
     "status": "event timing and judged-head hold life decided; angle and amount still draft, to be researched separately",
     "value": {
       "event_tolerance_s": 0.18,
