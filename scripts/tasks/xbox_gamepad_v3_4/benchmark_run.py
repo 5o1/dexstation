@@ -138,7 +138,8 @@ def score(args):
         lead_s=run['condition']['lead_s'],window_s=run['condition']['window_s'],cue_rate_hz=60.),
         wall_elapsed_s=run['wall_elapsed_s'],realtime_factor=run['realtime_factor'],
         cue_transcript_artifact=str(args.output/'execution.json'),
-        attempts=dict(budget_id='B3-three-repeats',attempt_index=args.repeat,all_run_ids=['repeat-1','repeat-2','repeat-3']),
+        attempts=dict(budget_id='B3-three-repeats',attempt_index=args.repeat,
+                      all_run_ids=['attempt-1-logger-abort','repeat-1','repeat-2','repeat-3']),
         versions={key:dict(id=identifier,sha256=hashlib.sha256((args.output/file).read_bytes()).hexdigest(),source=str(args.output/file))
             for key,identifier,file in [('controller',provenance['head'],'provenance.json'),
                 ('physics','installed-engine-and-settings','physics-mechanics.json'),

@@ -1,6 +1,7 @@
 """Analytic offline geometry controls; optional FCL never starts physics."""
 import numpy as np
 import pytest
+from types import SimpleNamespace
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.offline import (
     TreeFK,convex,signed_distance,invariant_overlap,
@@ -25,3 +26,45 @@ def test_fk_uses_actual_mimic_coordinates_without_reexpansion(tmp_path):
     fk=TreeFK(path)
     frames=fk.frames(dict(one=np.array([.1]),two=np.array([.3])))
     assert np.arctan2(frames['tip'][0,1,0],frames['tip'][0,0,0])==pytest.approx(.4)
+
+
+def test_physical_writer_includes_task_owned_fixture_and_ignores_abort_allocation(tmp_path):
+    from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence,load_evidence
+    class Shape:
+        def get_collision_groups(self):return [1,1,0,0]
+    class Body:
+        def __init__(self,name):self.name=name;self.entity=object();self.shape=Shape()
+        def get_collision_shapes(self):return [self.shape]
+        def get_entity_pose(self):return SimpleNamespace(p=np.zeros(3),q=np.array([1,0,0,0]))
+    class Joint:
+        name='coordinate'
+        def get_max_velocity(self):return 1000.
+        def get_drive_target(self):return 0.
+    class Articulation:
+        def __init__(self,name):self.body=Body(name)
+        def get_active_joints(self):return [Joint()]
+        def get_links(self):return [self.body]
+        def get_qpos(self):return np.zeros(1)
+        def get_qvel(self):return np.zeros(1)
+    robot,pad=Articulation('robot'),Articulation('pad')
+    fixture=Body('fixture')
+    point=SimpleNamespace(separation=-.001,impulse=np.array([0,0,.002]),position=np.zeros(3),normal=np.array([0,0,1]))
+    contact=SimpleNamespace(shapes=[robot.body.shape,fixture.shape],
+        bodies=[robot.body,fixture],points=[point])
+    b=SimpleNamespace(robots={'left':robot},gamepad=SimpleNamespace(articulation=pad,
+        gamepad_state=lambda:SimpleNamespace(values=np.arange(32)/32,available_mask=np.ones(32,bool))),
+        _fixed_actors=[],objects={'station_fixture':SimpleNamespace(links=lambda:[fixture])},
+        motion=None,scene=SimpleNamespace(get_contacts=lambda:[contact]))
+    writer=PhysicalEvidence(b,tmp_path)
+    writer.begin(SimpleNamespace(physics_dt=.001,end_s=.01),11)
+    writer.capture(0,0.)
+    writer.capture(1,.001)
+    writer.finish(dict(planned_samples=11,aborted=True))
+    run,layout,arrays,times,values,telemetry=load_evidence(tmp_path)
+    assert 'station_fixture:fixture' in layout['bodies']
+    assert run['captured_samples']==2 and len(times)==2
+    assert arrays['qpos'].shape==(2,2) and values.shape==(2,32)
+    np.testing.assert_array_equal(values[0],np.arange(32)/32)
+    assert telemetry['coverage']==[] and not run['evidence_complete']
+    assert len(telemetry['penetrations'])==1
+    assert telemetry['penetrations'][0]['depth_m'][0]==.001

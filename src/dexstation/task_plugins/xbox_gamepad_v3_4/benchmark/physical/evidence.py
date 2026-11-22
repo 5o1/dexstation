@@ -30,6 +30,14 @@ class PhysicalEvidence:
         for actor in backend._fixed_actors:
             self.body_names.append('environment:'+actor.name)
             self.bodies.append(actor)
+        known = {getattr(body,'entity',body) for body in self.bodies}
+        for name,obj in backend.objects.items():
+            for body in obj.links():
+                entity = getattr(body,'entity',body)
+                if entity not in known:
+                    self.body_names.append(name+':'+body.name)
+                    self.bodies.append(body)
+                    known.add(entity)
         self.entities = {getattr(body, 'entity', body): i for i, body in enumerate(self.bodies)}
         self.shapes = {}
         from dexstation.model.fixture_collision import sapien_shapes
