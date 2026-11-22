@@ -107,12 +107,39 @@ observation, version/artifact and attempt records. Legacy CLI conversion require
 explicit `--legacy-origin-s`, `--legacy-cycles`, and `--end-s`. A catalog alone
 is insufficient to establish an archived episode's absolute clock.
 
-Integration remains subject to two existing repository registries outside the
-requested write set: `src/dexstation/contracts/versions.py` must register the
-new draft IDs, and `tests/fixtures/golden/import_layers.json` must classify the
-new modules as `tasks`. A registration-only patch is prepared separately for
-owner approval. No test, registry, or prohibited controller/runtime file is
-changed to bypass these checks.
+Owner Ruling 1 authorizes additive registry edits. Four serialization constants
+(task, revelation, score report, and signal interpretation) and their inventory
+entries are added to `src/dexstation/contracts/versions.py`. Twelve new benchmark
+module entries are added as separate lines to the import-layer JSON. Existing
+entries retain their order and text. Other profile/policy/build IDs are preserved;
+the broad format-inventory test still requests their registration, beyond the
+four serialization contracts authorized by Ruling 1. The documentation inventory
+also requires four matching rows in `docs/api/formats.md`, which remains outside
+the authorized write set; an additive proposal is recorded separately.
+
+Ruling 1 also authorizes the N1 archives' reconstructed origin, 4.466 s. Reports
+label it exactly as “legacy controller-started timeline origin (startup ready +
+0.5 s), reconstructed; not an evaluator-owned clock”. The optional report field
+`official_validity` is constrained to `not official`; its schema annotation was
+added explicitly for this ruling. Event counts and numerical validity keep their
+original meanings, and retrospective runs receive no official success credit.
+`versions.cue_clock.source` and the timeline-origin diagnostic carry the label;
+an artifact contains every archived start/end consistency check at 1 ms tolerance.
+
+The named `legacy-n1-replay-r1` profile records the ruling and a draft prefix
+policy: retain every step of every task that started before capture ended,
+including the incomplete final task, and extend the reference horizon through
+its release tail. Thus these 130 s captures retain 90 expected steps, including
+three from the final task omitted by the 87-result legacy inclusion set. Their
+reference horizon ends at 132.28266666666667 s; no observations are synthesized
+past 130 s. Startup origin is supplied by the ruling, never fitted from labels.
+Archived labels only check the reconstructed clock, independently of scoring.
+
+B3 runner requirement: the evaluator owns the future episode/task origin,
+records it in the episode together with the finite schedule and termination,
+and supplies the clock to the controller. A controller must not set, restart,
+or readiness-delay that origin. The legacy reconstruction is not a substitute
+for that evaluator-owned clock or for complete physics telemetry.
 
 Proposed specification/schema clarifications, not semantic edits:
 

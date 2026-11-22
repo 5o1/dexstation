@@ -11,6 +11,7 @@ import json
 import math
 from pathlib import Path
 import numpy as np
+from dexstation.contracts.versions import BENCHMARK_SCORE_REPORT_SCHEMA, BENCHMARK_SIGNAL_INTERPRETATION_PROFILE
 from .inventory import INDICES, FALSE_GROUP, ZONES, combo_tags
 from .matching import expected_events, match, counts
 from .metrics import metric, measure, nearest_rank, segments, angle_for
@@ -190,7 +191,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     results=[]; result_by_id={}
     for s in events:
         m=measure(s,gt,gv,profile,angles)
-        raw_m=measure(s,times,ledger_raw,profile,angles,'evaluator physics stream')
+        raw_m=measure(s,times,ledger_raw,profile,angles,metadata.get('source_stream_label','evaluator physics stream'))
         continuous=dict(m['continuous'])
         continuous.update({'raw_'+k:v for k,v in raw_m['continuous'].items()})
         continuous['raw_occupancy']=metric(raw_m['occupancy'],'fraction','evaluator physics stream','no observed active interval' if raw_m['occupancy'] is None else None)
@@ -339,13 +340,13 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         versions[name]=metadata.get('versions',{}).get(name,_version('unavailable',{'unavailable':name},'unavailable: not supplied in saved-log metadata'))
     versions['scoring_profile']=_version(profile['id'],profile,'profile argument; template '+str(Path(__file__).parent.parent/'data/benchmark/profiles'/(profile['id']+'.json')))
     versions['specification']=dict(id=profile['authority']['specification_id'],sha256=profile['authority']['sha256'],source=profile['authority']['path']+' at '+profile['authority']['commit'])
-    versions['interpretation']=_version('xinput-reference-8way-draft-v1',profile['O2'],'profile O2 plus explicit adapter convention')
+    versions['interpretation']=_version(BENCHMARK_SIGNAL_INTERPRETATION_PROFILE,profile['O2'],'profile O2 plus explicit adapter convention')
     versions['scorer']=_version('benchmark-scorer-draft-v1',{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(__file__).parent.glob('*.py')},str(Path(__file__).parent))
     if 'task_file' not in metadata.get('versions',{}):
         versions['task_file']=_version('external-event-schedule',[asdict(e) for e in events],'evaluator supplied Event sequence')
     versions['signal_adapter']=_version('sdl3-gamepad-core-v1',dict(available=available.tolist(),task_mask=task_mask.tolist(),y_down=y_down),'explicit score_episode adapter arguments')
     unavailable=lambda unit:metric(None,unit,'saved-log metadata','not supplied')
-    report=dict(schema_version='gamepad-score-report-draft-b0',status='draft for owner review; not frozen',run_id=run_id,versions=versions,
+    report=dict(schema_version=BENCHMARK_SCORE_REPORT_SCHEMA,status='draft for owner review; not frozen',run_id=run_id,versions=versions,
       protocol=dict(mode=metadata.get('mode',profile['report_defaults']['mode']),condition=metadata.get('condition',dict(mode='preview',lead_s=None,window_s=profile['O7']['value']['preview_window_s'],cue_rate_hz=profile['O7']['value']['cue_rate_hz'])),task_rate_hz=profile['O7']['value']['cue_rate_hz'],game_rate_hz=profile['O2']['value']['game_rate_hz'],physics_rate_hz=physics_rate_hz,observation_track=metadata.get('observation_track',profile['report_defaults']['observation_track']),controller_horizons=dict(prediction_actions=None,execution_prefix_actions=None,command_rate_hz=None,replan_rate_hz=None,observation_history_s=None,inference_delay_s=unavailable('s')),pi_reference='RTC arXiv:2506.07339v2 Section 4.2: 50 actions, 20 ms/action, nominal 1 s'),
       numerical_validity=validity,evidence_status='complete' if evidence_complete else 'incomplete',clock_status=metadata.get('clock_status','lockstep'),
       coverage=dict(scheduled_steps=len(events),observed_steps=sum(r['outcome'] in ('success','failure') for r in results),unverified_steps=sum(r['outcome']=='unverified' for r in results),unsupported_asset_steps=sum(r['outcome']=='unsupported_asset' for r in results),unsupported_controller_steps=0,aborted=aborted,required_capabilities_complete=all(available[list(INDICES[c])].all() for c in profile['O4']['value']['mandatory_center'])),
@@ -353,6 +354,16 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
       summary=dict(official_step_success=rate(success_n if valid else 0,len(events)),valid_only_step_success=rate(success_n,len(events)) if valid else None,macro_step_success=float(np.mean([s['successful_steps']/s['scheduled_steps'] for s in strata if s['dimension']=='combo_primary' and s['scheduled_steps']])) if events else None,group_success=rate(sum(g['success'] for g in groups) if valid else 0,len(groups)),task_success=rate(sum(t['success'] is True for t in task_results) if valid else 0,len(task_results)),clean_episode_success=bool(valid and evidence_complete and success_n==len(events) and count['fp']==0 and count['fn']==0),false_activations=sum(a['false_activation'] for a in actual),target_extra_edges=sum(r['extra_edges'] for r in results),target_extra_cycles=sum(r['extra_cycles'] for r in results),idle_extra_events=len(idle)),strata=strata,physical_diagnostics=phys,sim_to_real=dict(declaration=metadata.get('sim_to_real',profile['report_defaults']['sim_to_real']),gaps=['Hardware speed, force, friction, compliance, sensing and installation calibration not established by signal scoring.']),
       timing=dict(signed_errors_s=errors,signed_median_s=nearest_rank(errors,.5),absolute_median_s=nearest_rank(absolute,.5),absolute_p90_s=nearest_rank(absolute,.9),absolute_p95_s=nearest_rank(absolute,.95),absolute_max_s=max(absolute) if absolute else None,unmatched_references=count['fn'],wall_elapsed_s=metadata.get('wall_elapsed_s',profile['report_defaults']['unavailable_wall_elapsed_s']),simulated_s=end_s,realtime_factor=metadata.get('realtime_factor'),controller_compute=unavailable('s'),command_age=unavailable('s'),deadline_misses=metadata.get('deadline_misses',0),physics_overruns=metadata.get('physics_overruns',0),cue_transcript_artifact=metadata.get('cue_transcript_artifact','unavailable: not supplied')),
       legacy=metadata.get('legacy',[]),artifacts=metadata.get('artifacts',[]),attempts=metadata.get('attempts',dict(budget_id='offline-replay',attempt_index=0,all_run_ids=[run_id],seed_commitment=None,disclosed_seed=None)))
+    if 'official_validity' in metadata:
+        if metadata['official_validity'] != 'not official':
+            raise ValueError('the optional retrospective declaration must be not official')
+        report['official_validity'] = 'not official'
+        report['summary']['official_step_success'] = 0. if events else None
+        report['summary']['group_success'] = 0. if groups else None
+        report['summary']['task_success'] = 0. if tasks else None
+        report['summary']['clean_episode_success'] = False
+    if 'physics_rate_hz' in metadata:
+        report['protocol']['physics_rate_hz'] = metadata['physics_rate_hz']
     return report
 
 

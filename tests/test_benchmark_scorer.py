@@ -208,3 +208,13 @@ def test_task_owned_gaps_and_initial_idle_and_nearest_rank_median():
     e,t,v,k=fixture(c);r=score_episode(e,t,v,**k)
     assert r['timing']['signed_median_s']==pytest.approx(-1/60)
     assert r['timing']['absolute_median_s']==0
+
+
+def test_reconstructed_run_cannot_receive_official_credit():
+    e,t,v,k=fixture(CASES[0]); k['metadata']=dict(official_validity='not official')
+    r=score_episode(e,t,v,**k)
+    assert r['step_results'][0]['success'] is True
+    assert r['numerical_validity']['status']=='valid'
+    assert r['official_validity']=='not official'
+    assert r['summary']['official_step_success']==0
+    assert not r['summary']['clean_episode_success']

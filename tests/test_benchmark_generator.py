@@ -162,3 +162,12 @@ assert generator.manifest()['prng']=='PCG64'
 """
     r=subprocess.run([sys.executable,'-c',code],env=dict(os.environ,PYTHONPATH=str(ROOT/'src')),capture_output=True,text=True)
     assert r.returncode==0,r.stderr
+
+
+def test_registered_benchmark_serialization_constants():
+    from dexstation.contracts import versions
+    p=load_profile()
+    assert versions.BENCHMARK_TASK_SCHEMA==p['O11']['value']['task_schema']
+    assert versions.BENCHMARK_REVELATION_SCHEMA==p['O11']['value']['cue_schema']
+    assert versions.BENCHMARK_SCORE_REPORT_SCHEMA==p['O11']['value']['score_schema']
+    assert versions.BENCHMARK_SIGNAL_INTERPRETATION_PROFILE=='xinput-reference-8way-draft-v1'

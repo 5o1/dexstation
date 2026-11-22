@@ -9,6 +9,10 @@
     "schema_version": {"const": "gamepad-score-report-draft-b0"},
     "status": {"const": "draft for owner review; not frozen"},
     "run_id": {"type": "string", "minLength": 1},
+    "official_validity": {
+      "const": "not official",
+      "description": "Optional retrospective declaration required by owner Ruling 1. It does not imply numerical invalidity or alter event counts. Such reports receive no official success credit."
+    },
     "versions": {
       "type": "object", "additionalProperties": false,
       "required": ["specification", "scorer", "interpretation", "scoring_profile", "task_file", "generator_split", "physics", "assets", "mechanics", "signal_adapter", "observation", "cue_clock", "controller"],

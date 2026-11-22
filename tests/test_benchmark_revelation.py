@@ -81,3 +81,19 @@ def test_legacy_every_step_and_cycles_matches_original_scheduler():
 @pytest.mark.parametrize('condition', [lambda: Condition('preview',window_s=0),lambda: Condition('no_preview'),lambda: Condition('unknown')])
 def test_invalid_conditions(condition):
     with pytest.raises(ValueError): condition()
+
+
+def test_reconstructed_started_task_prefix_and_clock_consistency():
+    from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.legacy import started_task_prefix,check_archived_step_times
+    doc=dict(gap_s=.2,tasks=[dict(duration=1.,steps=[dict(t=.1,control='a',action='press',duration=.2)])])
+    events,tasks,end=started_task_prefix(doc,origin_s=.5,capture_end_s=1.8,tail_s=.5)
+    assert len(events)==len(tasks)==2
+    assert events[1].end_s>1.8 and end>=events[1].end_s+.5
+    records=[dict(step='0.0',start=e.start_s,end=e.end_s) for e in events]
+    check=check_archived_step_times(records,events,tolerance_s=.001)
+    assert check['passed'] and check['checked_steps']==2
+    records[1]['start']+=.002
+    check=check_archived_step_times(records,events,tolerance_s=.001)
+    assert not check['passed'] and check['max_start_error_s']==pytest.approx(.002)
+    # An incorrect archived label does not alter expected schedule times.
+    assert events[1].start_s==.5+1.+.2+.1
