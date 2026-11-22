@@ -420,7 +420,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         report['protocol']['physics_rate_hz'] = metadata['physics_rate_hz']
     if physical_hold_policy:
         report['hold_judgment']='hold judged on the physical signal; switch hysteresis/debounce of the real device not modeled (to be supplied by the gamepad model, not by a scoring tolerance)'
-        if any(r['hold_result']['status']=='unknown' for r in results):
+        if any(r['hold_result']['status']=='unknown' and r['outcome']!='unsupported_asset' for r in results):
             report['evidence_status']='incomplete'
     return report
 

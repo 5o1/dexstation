@@ -18,7 +18,7 @@ def physical_profile():
     return p
 
 
-def score(*,control='a',channel=6,start=1.,end=3.,onset=1.,hz=1000,bad=None,drop=None,profile=None):
+def score(*,control='a',channel=6,start=1.,end=3.,onset=1.,hz=1000,bad=None,drop=None,profile=None,available=None):
     t=np.arange(5001)/1000 if hz==1000 else np.arange(301)/60
     v=np.zeros((len(t),32)); amount=.75 if control in ('ls','lt') else 1.
     v[(t>=onset)&(t<end),channel]=amount
@@ -26,7 +26,7 @@ def score(*,control='a',channel=6,start=1.,end=3.,onset=1.,hz=1000,bad=None,drop
     if drop is not None: t=np.delete(t,drop); v=np.delete(v,drop,axis=0)
     e=Event('s','g',control,'tilt' if control=='ls' else 'pull' if control=='lt' else 'hold',start,end,'right' if control=='ls' else None,amount if control in ('ls','lt') else None)
     return score_episode([e],t,v,end_s=5.,y_down=False,physics_rate_hz=hz,
-        profile=physical_profile() if profile is None else profile,
+        profile=physical_profile() if profile is None else profile,available=available,
         telemetry={'coverage':['engine_clamp','non_finite','penetration']})
 
 
@@ -110,3 +110,14 @@ def test_physical_report_and_unknown_report_validate_schema():
         (s['$id'],Resource.from_contents(s)) for s in schemas))
     validator.validate(score())
     validator.validate(score(hz=60))
+
+
+def test_optional_unsupported_control_keeps_existing_coverage_semantics():
+    available=np.ones(32,bool); available[21]=False
+    r=score(control='share',channel=21,available=available)
+    s=r['step_results'][0]
+    assert s['outcome']=='unsupported_asset'
+    assert s['hold_result']['status']=='unknown'
+    assert s['success'] is None
+    assert r['evidence_status']=='complete'
+    assert r['coverage']['unsupported_asset_steps']==1

@@ -593,7 +593,9 @@ scheduled measurements. `metrics.physical_hold` checks each recorded sample,
 without filtering, hysteresis, debounce, or ZOH reconstruction of missing samples.
 It requires declared 1 kHz sampling, complete local grid coverage, available
 channels, and finite target signals; missing evidence yields explicit `unknown`
-and an unverified step. Missing heads remain misses without `not_held`.
+and an unverified supported step. Unavailable asset controls retain the existing
+`unsupported_asset` outcome without changing episode recording completeness;
+their hold verdict remains `unknown`. Missing heads remain misses without `not_held`.
 
 Only v2 emits the additive `hold_result` step field and `hold_judgment` report
 field. `hold_result.status` is `held`, `not_held`, `unknown`, or `not_initiated`,

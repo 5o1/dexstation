@@ -587,7 +587,9 @@ remain diagnostics; they do not replace the physical hold verdict.
 
 Absent, incomplete, non-finite, or non-1-kHz physical evidence produces an
 explicit `hold_result.status=unknown`, an unverified step, and no silent 60 Hz
-fallback. `held`, `not_held`, and `not_initiated` distinguish the other cases.
+fallback. Unavailable asset controls retain their existing `unsupported_asset`
+classification and do not make a complete recording incomplete; their hold
+result is still `unknown`. `held`, `not_held`, and `not_initiated` distinguish the other cases.
 Hold diagnostics report the longest required-state violation and the longest
 inactive/released run, with absolute episode start/end timestamps. A stick can
 be out of band while still active; these two diagnostics must not be confused.
