@@ -4,7 +4,7 @@ import pytest
 from types import SimpleNamespace
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.offline import (
-    TreeFK,convex,signed_distance,invariant_overlap,
+    TreeFK,convex,signed_distance,invariant_overlap,swept_interior_certificate,
 )
 
 
@@ -31,6 +31,19 @@ def test_exemption_requires_invariant_interior_not_endpoint_overlap():
     other=dict(joint,name='second',origin=np.eye(4),axis=np.array([1,0,0]))
     proof=invariant_overlap(mesh,np.eye(4),mesh,np.eye(4),[joint,other],frames)
     assert proof['interior_ball_radius_m']==pytest.approx(.5)
+
+
+def test_analytic_swept_ball_covers_full_joint_interval():
+    trimesh=pytest.importorskip('trimesh')
+    pytest.importorskip('scipy')
+    mesh=trimesh.creation.box([1,1,1])
+    joint=dict(name='hinge',parent='root',kind='revolute',origin=np.eye(4),axis=np.array([0,0,1]),bounds=[0.,.1])
+    moved=np.eye(4);moved[0,3]=.5
+    frames={'root':np.eye(4)[None]}
+    assert invariant_overlap(mesh,np.eye(4),mesh,moved,[joint],frames) is None
+    proof=swept_interior_certificate(mesh,np.eye(4),mesh,moved,[joint],frames)
+    assert proof['interior_ball_radius_m']>0
+    assert max(p['maximum'] for p in proof['plane_maxima'])<0
 
 
 def test_fk_uses_actual_mimic_coordinates_without_reexpansion(tmp_path):

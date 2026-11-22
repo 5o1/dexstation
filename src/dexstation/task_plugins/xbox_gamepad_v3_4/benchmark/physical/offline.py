@@ -154,6 +154,79 @@ def invariant_overlap(mesh_a, pose_a, mesh_b, pose_b, edges, zero_frames):
                 joints=[e['name'] for e in edges])
 
 
+def swept_interior_certificate(mesh_a,pose_a,mesh_b,pose_b,edges,zero_frames):
+    """Certify a ball inside B whose entire analytic hinge arc stays inside A.
+
+    One hinge permits an arbitrary ball center; with two hinges the center lies
+    on the second axis, so that joint cannot move it. Each A halfspace along
+    the first rotation is c + a*cos(q) + b*sin(q). Its maximum occurs at a range
+    endpoint or atan2(b,a)+2*k*pi. An exchange LP finds the center; acceptance
+    checks these analytic maxima over the whole interval, never a sample grid.
+    """
+    from scipy.optimize import linprog
+    from scipy.spatial import ConvexHull
+    import math
+    if not 1<=len(edges)<=2 or any(e['kind']!='revolute' for e in edges):return None
+    def world_planes(mesh,pose):
+        p=ConvexHull(mesh.vertices).equations
+        normals=p[:,:3]@pose[:3,:3].T
+        return normals,p[:,3]-normals@pose[:3,3]
+    na,ba=world_planes(mesh_a,pose_a)
+    nb,bb=world_planes(mesh_b,pose_b)
+    first=edges[0]
+    frame=zero_frames[first['parent']][0]@first['origin']
+    origin,axis=frame[:3,3],frame[:3,:3]@first['axis']
+    axis=axis/np.linalg.norm(axis)
+    lower,upper=first['bounds']
+    equality=equality_rhs=None
+    line_origin=line_axis=None
+    if len(edges)==2:
+        last=edges[-1]
+        f=zero_frames[last['parent']][0]@last['origin']
+        a=f[:3,:3]@last['axis'];a=a/np.linalg.norm(a)
+        projection=np.eye(3)-np.outer(a,a)
+        equality=np.column_stack((projection,np.zeros(3)))
+        equality_rhs=projection@f[:3,3]
+        line_origin,line_axis=f[:3,3],a
+    rows=[np.r_[normal,1.] for normal in nb]
+    rhs=list(-bb)
+    def add(normal,offset,angle):
+        rotation=axis_angle_to_matrix(axis,np.array([angle]))[0]
+        rows.append(np.r_[normal@rotation,1.])
+        rhs.append(-offset-normal@(origin-rotation@origin))
+    for normal,offset in zip(na,ba):
+        add(normal,offset,lower);add(normal,offset,upper)
+    guard=np.finfo(float).eps*sum(np.linalg.norm(m.vertices,axis=1).max() for m in (mesh_a,mesh_b))*64
+    for iteration in range(32):
+        solution=linprog([0.,0.,0.,-1.],A_ub=np.asarray(rows),b_ub=np.asarray(rhs),
+            A_eq=equality,b_eq=equality_rhs,bounds=[(None,None)]*3+[(0,None)],method='highs')
+        if not solution.success:return None
+        center=solution.x[:3]
+        if line_origin is not None:
+            center=line_origin+line_axis*(line_axis@(center-line_origin))
+        v=center-origin
+        parallel=axis*(axis@v);perp=v-parallel;cross=np.cross(axis,v)
+        extrema=[]
+        for normal,offset in zip(na,ba):
+            aa,ab=normal@perp,normal@cross
+            stationary=math.atan2(ab,aa)
+            candidates=[lower,upper]
+            candidates.extend(stationary+2*math.pi*k for k in range(
+                math.ceil((lower-stationary)/(2*math.pi)),math.floor((upper-stationary)/(2*math.pi))+1))
+            constant=normal@(origin+parallel)+offset
+            value,angle=max((constant+aa*math.cos(q)+ab*math.sin(q),q) for q in candidates)
+            extrema.append(dict(maximum=value,angle=angle))
+        radius=min(-max(e['maximum'] for e in extrema),float(np.min(-(nb@center+bb))))
+        if radius>guard:
+            return dict(method='analytic swept interior ball; halfspace trigonometric extrema',
+                center_at_zero=center.tolist(),interior_ball_radius_m=radius,
+                first_joint=first['name'],range_rad=[lower,upper],
+                invariant_second_axis=len(edges)==2,plane_maxima=extrema,
+                arithmetic_roundoff_guard_m=guard,exchange_lp_iterations=iteration+1)
+        for normal,offset,e in zip(na,ba,extrema):add(normal,offset,e['angle'])
+    return None
+
+
 class SelfGeometry:
     def __init__(self, urdf, utility):
         self.fk = TreeFK(urdf)
@@ -191,6 +264,13 @@ class SelfGeometry:
                 proof = dict(method='fixed relative transform; complete convex distance negative',distance_m=samples[0]['distance_m'])
             elif edges:
                 proof = invariant_overlap(ma,zframes[la][0],mb,zframes[lb][0],edges,zframes)
+                # This analytic arc certificate applies only to an ancestor /
+                # descendant pair, so A is fixed relative to the first hinge.
+                cursor=lb
+                while cursor in self.fk.by_child and cursor!=la:
+                    cursor=self.fk.by_child[cursor]['parent']
+                if proof is None and cursor==la:
+                    proof=swept_interior_certificate(ma,zframes[la][0],mb,zframes[lb][0],edges,zframes)
             witness = next((s for s in samples if s['configuration']!='zero' and s['distance_m']>=0),None)
             records.append(dict(shapes=[f'{la}:{ia}',f'{lb}:{ib}'],
                 exempt=proof is not None, proof=proof, endpoint_checks=samples,

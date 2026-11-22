@@ -2,6 +2,7 @@
 """Offline filtered-pair diagnostics in bounded, restartable tick chunks."""
 import argparse
 import hashlib
+import inspect
 import json
 from pathlib import Path
 import time
@@ -53,7 +54,9 @@ def main():
     count=run['captured_samples']
     if args.action=='prepare':
         result=dict(format=BENCHMARK_SELF_DISTANCE_FORMAT,ruling='B3 Ruling 1: filtered self distances are diagnostic only',
-                    samples=count,geometry_utility_sha256=hashlib.sha256(args.geometry_utility.read_bytes()).hexdigest(),sides={})
+                    samples=count,geometry_utility_sha256=hashlib.sha256(args.geometry_utility.read_bytes()).hexdigest(),
+                    analysis_source_sha256=hashlib.sha256(Path(inspect.getfile(SelfGeometry)).read_bytes()).hexdigest(),
+                    analysis_cli_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),sides={})
         for side in ('left','right'):
             model=SelfGeometry(args.output/'physics'/(side+'_physics.urdf'),utility)
             ledger=model.ledger()

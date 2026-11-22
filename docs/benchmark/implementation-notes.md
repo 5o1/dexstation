@@ -343,3 +343,15 @@ that first eligible cue tick as nominal availability, plus the strict window
 boundary, actual first physics delivery tick, and both lead measurements.
 No-preview queries availability at the actual poll and retains the exact
 fixed-lead mailbox time. Neither delivery delay is subtracted from the schedule.
+
+The offline ledger additionally supports a swept-interior-ball certificate
+for one- and two-hinge ancestor pairs. For two hinges, the ball center is
+constrained to the second hinge axis, making that rotation irrelevant. Each
+fixed-hull halfspace evaluated along the remaining hinge arc is
+`c + a*cos(q) + b*sin(q)`. Its maximum is computed at the interval endpoints
+and analytic stationary angles `atan2(b,a)+2*k*pi`. A linear-program exchange
+method finds a center; the certificate accepts only when the analytic maxima
+over the full interval and the moving-hull planes give a strictly positive
+interior radius. Endpoint samples and optimizer success alone cannot certify
+an exemption. The optimizer chooses a geometric witness, not a physical
+parameter. Geometry and analysis-source hashes accompany the ledger.
