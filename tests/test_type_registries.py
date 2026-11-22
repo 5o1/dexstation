@@ -59,7 +59,10 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
     from dataclasses import replace
     from mechanics_helpers import physical_spec
     physical=physical_spec(tmp_path/'physical')
-    runtime=replace(runtime,spec=replace(runtime.spec,**{s+'_'+k:getattr(physical,s+'_'+k) for s in ('left','right') for k in ('arm','hand')}))
+    from dexstation.model.mechanics import mechanical_parameters
+    parameters = mechanical_parameters(physical)
+    parameters.pop('simulation', None)  # This fixture has no declared station assembly or material regions.
+    runtime=replace(runtime,spec=replace(runtime.spec,mechanics=parameters,**{s+'_'+k:getattr(physical,s+'_'+k) for s in ('left','right') for k in ('arm','hand')}))
     robots = []
     for side in ('left', 'right'):
         names = list(getattr(runtime.spec, side + '_arm').joint_names)
@@ -67,7 +70,11 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
         joints = []
         for name in names:
             joint=NS(name=name,drive={},armature=None,get_limits=lambda:[[-3.,3.]],set_drive_target=lambda value:None)
-            joint.set_drive_property=lambda joint=joint,**kw:joint.drive.update(kw)
+            def drive(joint=joint,**kw):
+                joint.drive.update(kw)
+                for key in ('stiffness','damping','force_limit'):setattr(joint,key,kw[key])
+            joint.set_drive_property=drive
+            joint.set_max_velocity=lambda value,joint=joint:setattr(joint,'max_velocity',value)
             joint.set_armature=lambda values,joint=joint:setattr(joint,'armature',values)
             joints.append(joint)
         robots.append(NS(get_active_joints=lambda joints=joints: joints, get_links=lambda: [],
@@ -86,8 +93,6 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
         PhysxRigidDynamicComponent=Actor, PhysxRigidStaticComponent=Actor))
     monkeypatch.setitem(sys.modules, 'sapien', sapien)
     monkeypatch.setattr(native, 'fingertip_offsets', lambda spec: {})
-    monkeypatch.setattr(native, 'compose_robot_urdf', lambda *args: 'unused.urdf')
-    monkeypatch.setattr(native, '_physics_urdf', lambda source, target: target)
     monkeypatch.setattr(native, 'add_sapien_fixture_collision', lambda *args: None)
     monkeypatch.setattr(native, 'configure_sapien_shapes', lambda *args, **kwargs: None)
     monkeypatch.setattr(native, 'configure_category_shapes', lambda *args, **kwargs: None)

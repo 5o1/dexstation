@@ -9,8 +9,8 @@ Simulation choices, all placeholders rather than measured values:
   chain and the station G20 left URDF, joined at ``spec.left_hand.mount``.
 - Robot self-collision is off (as in the station Isaac project); robot links
   still collide with the gamepad and the table box.
-- SAPIEN loads URDF ``<mimic>`` joints as independent joints, so mimic joints
-  are driven to ``multiplier * source target`` (software coupling).
+- Authored URDF mimic joints retain native coupling and have no motor drives;
+  actuator targets and follower coordinates remain distinct.
 - Force-mode PD drives with armature: hand 240/8 (station placeholder gains),
   arm stiff enough to hold pose; tiny G20 links diverge without armature.
 - Gravity is compensated with the articulation's passive force each substep.
@@ -28,6 +28,8 @@ from dexstation.backends.clock import advance_requested_time
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS
 from dexstation.model.robot_description import compose_robot_urdf
+from dexstation.profiles.urdf_import import DeclaredUrdfLoader, DeclaredUrdfScene, apply_joint_model
+from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.model.appearance import appearance_path, load_appearance, match_material, match_visual_split
 
 from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes
@@ -160,7 +162,9 @@ class SapienBackend:
         self._work_dir = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="workcell_"))
         self._work_dir.mkdir(parents=True, exist_ok=True)
         urdf = compose_robot_urdf(spec, self._work_dir / "workcell_robot.urdf")
-        loader = self.scene.create_urdf_loader()
+        validate_fixed_interfaces(spec)
+        self._joint_models = {}
+        loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
         loader.fix_root_link = True
         self.robot = loader.load(str(urdf))
         self.robot.set_root_pose(_sapien_pose(spec.left_arm.base_pose))
@@ -220,14 +224,18 @@ class SapienBackend:
                     if object_type(obj.type).legacy_gamepad and gamepad is not None:
                         self.objects[obj.name] = TaskObject(obj, gamepad.articulation, gamepad=gamepad)
                     else:
-                        self.objects[obj.name] = load_task_object(self.scene, obj, render=render, work_dir=self._work_dir)
+                        self.objects[obj.name] = load_task_object(self.scene, obj, render=render, work_dir=self._work_dir,
+                            physics_scene=DeclaredUrdfScene(self.scene, self._joint_models))
             gamepad = next((obj.gamepad for obj in self.objects.values() if obj.gamepad is not None), None)
         elif gamepad is None and spec.gamepad is not None:
             from xbox_gamepad_physics.robotwin import load_into_scene
-            gamepad = load_into_scene(self.scene, _sapien_pose(spec.gamepad.root_pose),
+            gamepad = load_into_scene(DeclaredUrdfScene(self.scene, self._joint_models), _sapien_pose(spec.gamepad.root_pose),
                 profile=spec.gamepad.profile, attach_visual=render,
                 fixed_root=spec.gamepad.fixed_root, collision=collision or spec.gamepad.collision)
         self.gamepad = gamepad
+        for art in (self.robot, self.right_robot):
+            if art is not None:
+                apply_joint_model(art, self._joint_models[id(art)])
         for articulation in (self.robot, self.right_robot, None if gamepad is None else gamepad.articulation):
             if articulation is not None:
                 for link in articulation.get_links():
@@ -245,8 +253,23 @@ class SapienBackend:
             if overlap:
                 raise RuntimeError('gamepad shapes use the robot ignore bit; collisions would be lost')
         self._mimic = G20_MIMIC_JOINTS["left"]
+        self._configure_declared_physics()
         self.time = 0.0
         self.reset()
+
+    def _configure_declared_physics(self):
+        from dexstation.profiles.physics_materials import configure_native_scene
+        arts = {'left': self.robot}
+        if self.right_robot is not None:
+            arts['right'] = self.right_robot
+        self._fixed_actors = [self.table, *self.fixtures]
+        extra = [self.gamepad.articulation] if self.runtime_scene is None and self.gamepad is not None else []
+        self.material_record, self.rigid_attachment_record = configure_native_scene(
+            self.scene, self.spec, arts, self.objects, self._fixed_actors, extra)
+
+    def physics_readback(self):
+        from dexstation.backends.physics_readback import native_physics_readback
+        return native_physics_readback(self)
 
     def _material(self, name, mesh="", material_name=None):
         if self.appearance is None:

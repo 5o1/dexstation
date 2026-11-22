@@ -41,6 +41,39 @@
         "robots": true,
         "environment": true,
         "objects": false
+      },
+      "material": {
+        "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9",
+        "regions": [
+          {
+            "links": [
+              "controller_body",
+              "a",
+              "b",
+              "x",
+              "y",
+              "left_shoulder",
+              "right_shoulder",
+              "left_trigger",
+              "right_trigger",
+              "dpad",
+              "guide",
+              "view",
+              "menu",
+              "pair"
+            ],
+            "material": "hard_polymer",
+            "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
+          },
+          {
+            "links": [
+              "left_stick",
+              "right_stick"
+            ],
+            "material": "soft_overmold",
+            "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
+          }
+        ]
       }
     }
   ],
@@ -195,28 +228,36 @@
       "title": "Button face",
       "weight": 10,
       "camera": "face",
-      "modes": ["simulation"]
+      "modes": [
+        "simulation"
+      ]
     },
     {
       "id": "back",
       "title": "Back",
       "weight": 20,
       "camera": "back",
-      "modes": ["simulation"]
+      "modes": [
+        "simulation"
+      ]
     },
     {
       "id": "left",
       "title": "Left side",
       "weight": 30,
       "camera": "left",
-      "modes": ["simulation"]
+      "modes": [
+        "simulation"
+      ]
     },
     {
       "id": "right",
       "title": "Right side",
       "weight": 40,
       "camera": "right",
-      "modes": ["simulation"]
+      "modes": [
+        "simulation"
+      ]
     },
     {
       "id": "gamepad_signals",

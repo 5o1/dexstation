@@ -314,6 +314,120 @@
             ]
           },
           "hand_mass_kg": null,
+          "simulation": {
+            "adapters": {
+              "left": {
+                "required_measurements": [
+                  null
+                ],
+                "source": null,
+                "status": null
+              },
+              "right": {
+                "required_measurements": [
+                  null
+                ],
+                "source": null,
+                "status": null
+              }
+            },
+            "backends": [
+              null
+            ],
+            "contact": {
+              "anchors": {
+                "fingertip": {
+                  "dynamic_friction": null,
+                  "restitution": null,
+                  "static_friction": null
+                }
+              },
+              "combine": null,
+              "encoding_note": null,
+              "pairs": [
+                {
+                  "dynamic_friction": {
+                    "label": null,
+                    "range": [
+                      null
+                    ],
+                    "source": null,
+                    "status": null,
+                    "value": null
+                  },
+                  "materials": [
+                    null
+                  ],
+                  "restitution": {
+                    "label": null,
+                    "range": [
+                      null
+                    ],
+                    "source": null,
+                    "status": null,
+                    "value": null
+                  },
+                  "static_friction": {
+                    "label": null,
+                    "range": [
+                      null
+                    ],
+                    "source": null,
+                    "status": null,
+                    "value": null
+                  }
+                }
+              ],
+              "source": null
+            },
+            "fixed_interfaces": [
+              {
+                "evidence": {
+                  "signed_hull_plane_depth_m": null,
+                  "source": null,
+                  "status": null
+                },
+                "fixture": null,
+                "id": null,
+                "kind": null,
+                "link": null,
+                "side": null,
+                "source": null
+              }
+            ],
+            "frame_only_links": {
+              "left": [
+                null
+              ],
+              "right": [
+                null
+              ]
+            },
+            "material_regions": {
+              "left": [
+                {
+                  "links": [
+                    null
+                  ],
+                  "material": null,
+                  "source": null
+                }
+              ],
+              "right": [
+                {
+                  "links": [
+                    null
+                  ],
+                  "material": null,
+                  "source": null
+                }
+              ]
+            },
+            "modes": [
+              null
+            ],
+            "source": null
+          },
           "soft_limit_margin_deg": null
         },
         "mechanics_source": null,

@@ -76,3 +76,58 @@ in their existing paths.
 Refresh the workbench manifest with `scripts/rehash_workbench.py`, and scene and
 episode goldens through `DEXSTATION_UPDATE_GOLDEN=1` as described in testing.md.
 Golden snapshots and payload archives are evidence, not parameter authorities.
+
+## Simulation geometry, coupling, materials, and native readback
+
+`mechanics.simulation` is owned by the workbench. It declares modes/backends,
+frame-only links, rigid attachments, unresolved adapter geometry and material
+regions. A frame-only link retains its frame and inertial block while composition
+removes its collision shapes. Importers apply every authored movable-joint URDF
+velocity, including loader length scaling for prismatic axes. Authored mimic
+followers retain the native coupling and have zero drive stiffness, damping and
+force limit; their masses and existing numerical armature remain unchanged.
+The authored coupling ratios still require physical validation.
+
+Rigid attachments are body-pair declarations with `kind: rigid_attachment`.
+Load-time topology validation requires a fixed joint chain between the bodies.
+Generic collision and workspace-limit consumers exclude only the declared pair;
+there is no penetration tolerance within one rigid assembly. The native ignore
+mask encoding preserves all other body-pair filter decisions. Informational hull
+measurements are kept separately from attachment applicability. No adapter shape
+is generated when its original dimensions/solid are unavailable; the declaration
+lists the measurements needed to create a sourced replacement.
+
+The contact declarations apply to the SAPIEN simulation. Task objects own their
+surface-region assignments; generic native code never names their parts. Pair
+central estimates are `(static, dynamic, restitution) = (.8,.6,.3)` for a covered
+fingertip/hard polymer and `(1.2,1.,.3)` for a covered fingertip/soft overmold.
+They are labeled **estimate, literature-based**, with the A2 engineering ranges,
+not calibrated distributions. The retained PhysX average combine has an exact
+encoding: fingertip `(.8,.6,.3)`, hard polymer `(.8,.6,.3)`, and soft overmold
+`(1.6,1.4,.3)`. The workbench anchor removes algebraic freedom; these per-shape
+numbers are numerical encodings of pair estimates, not independent material
+measurements. Inconsistent or infeasible equations are reported rather than
+approximated. Pair uncertainty and native encoding-coordinate bounds are
+separate, correlated quantities; do not vary their endpoints independently.
+MuJoCo does not claim this static/dynamic material representation.
+
+```python
+from dexstation.model.mechanics import physics_manifest
+intended = physics_manifest(scene.spec)  # owner declarations, no native engine
+applied = backend.physics_readback()     # after construction/reset; read only
+```
+
+The versioned native snapshot reports each joint's effective drive/velocity limits,
+armature, coupling, native solver counts, shape offsets/materials/filter words,
+body recovery caps, actual system configuration, step and executed ticks. Every
+parameter has units, source and `sourced`, `estimate` or `unknown` status. Native
+getter availability is explicit. A sourced URDF velocity is an authored asset
+limit; its physical-rating status remains unknown. Unbounded drive caps and
+unidentified hand gains/reflected inertia remain unknown even when their applied
+numerical values are readable. No L20 variant specifications are substituted.
+Missing per-body speculative-CCD getters are unknown, not invented flags.
+
+This API does not itself declare a run physically valid. Fake and physical
+hardware backends report inspection availability without creating physics or
+querying devices. The HTTP/server interface and task/benchmark behavior are not
+changed by this readback contract.

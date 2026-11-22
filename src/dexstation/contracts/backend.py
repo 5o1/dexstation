@@ -43,6 +43,7 @@ class CollectionBackend(Protocol):
     def snapshot_motion_state(self) -> dict: ...
     def restore_motion_state(self, state: dict) -> None: ...
     def close(self) -> None: ...
+    def physics_readback(self) -> dict: ...
 
 
 class FakeBackend:
@@ -55,6 +56,11 @@ class FakeBackend:
     name = "fake"
     timestep_s = 0.001
     timestep_source = "fake"
+
+    def physics_readback(self):
+        return dict(schema='dexstation.physics-readback.v1', backend=self.name,
+            status='unknown', source='backend declaration: non-physical fake',
+            reason='No native physics exists; no physical parameter values are inferred.')
 
     def __init__(self, observation: StepObservation | None = None):
         if observation is None:

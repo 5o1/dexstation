@@ -155,7 +155,9 @@ def load_task_object(scene, obj, *, render=False, physics_scene=None, work_dir=N
 def _load_articulation(scene, obj, *, render=False, physics_scene=None, work_dir=None, collisions=True):
     import sapien
     pose = sapien.Pose(list(obj.initial_pose_world[:3]), list(obj.initial_pose_world[3:]))
-    loader = scene.create_urdf_loader()
+    from dexstation.profiles.urdf_import import DeclaredUrdfLoader
+    loader = (physics_scene.create_urdf_loader() if physics_scene is not None
+              else DeclaredUrdfLoader(scene.create_urdf_loader()))
     loader.fix_root_link = obj.geometry['fixed_root']
     source = asset_path(obj.geometry['urdf'])
     if not render:
