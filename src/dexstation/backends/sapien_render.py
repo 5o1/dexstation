@@ -17,12 +17,14 @@ Simulation choices, all placeholders rather than measured values:
 """
 
 import os
+from fractions import Fraction
 import tempfile
 from pathlib import Path
 
 import numpy as np
 
 from dexstation.backends.observation import Observation
+from dexstation.backends.clock import advance_requested_time
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS
 from dexstation.model.robot_description import compose_robot_urdf
@@ -36,6 +38,7 @@ from dexstation.profiles.task_objects import TaskObject, load_task_object, colli
 ROBOT_IGNORE_BIT = 0x00010000  # groups[2] bit shared by every robot shape
 RIGHT_ROBOT_IGNORE_BIT = 0x00020000
 PHYSICS_DT = 1 / 240
+PHYSICS_DT_EXACT = Fraction(1, 240)
 HAND_GAINS = dict(stiffness=240.0, damping=8.0, force_limit=60.0, armature=1e-4)
 ARM_GAINS = dict(stiffness=2.0e4, damping=2.0e3, force_limit=500.0, armature=1e-2)
 
@@ -321,6 +324,8 @@ class SapienBackend:
             self.right_robot.set_qvel(np.zeros(len(self.right_joint_order)))
             for name, value in home_right.items():
                 self.right_joints[name].set_drive_target(float(value))
+        self._ticks = 0
+        self._requested_time = Fraction(0)
         self.time = 0.0
 
     def apply(self, commands):
@@ -336,12 +341,15 @@ class SapienBackend:
                 self._set_targets(dict(zip(self.spec.left_arm.joint_names, command.positions)))
 
     def step(self, dt):
-        for _ in range(max(1, round(dt / PHYSICS_DT))):
+        self._requested_time = advance_requested_time(self._requested_time, dt)
+        target_tick = self._requested_time // PHYSICS_DT_EXACT
+        while self._ticks < target_tick:
             self.robot.set_qf(self.robot.compute_passive_force(gravity=True, coriolis_and_centrifugal=True))
             if self.right_robot is not None:
                 self.right_robot.set_qf(self.right_robot.compute_passive_force(gravity=True, coriolis_and_centrifugal=True))
             self.scene.step()
-            self.time += PHYSICS_DT
+            self._ticks += 1
+            self.time = self._ticks * PHYSICS_DT
         q = self.robot.get_qpos()
         if not np.all(np.isfinite(q)):
             raise FloatingPointError("SAPIEN robot state became non-finite")

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dexstation.contracts.versions import SAPIEN_SNAPSHOT_VERSION
 import math
+from fractions import Fraction
 import copy
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from dexstation.control.commands import ArmCommand, HandCommand
+from dexstation.backends.clock import advance_requested_time, exact_time
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
 from dexstation.model.contact import has_robot_contact
@@ -29,6 +31,7 @@ from dexstation.contracts.backend import RobotObservation, StepObservation
 from dexstation.profiles.task_objects import load_task_object, collision_options, render_spec
 
 PHYSICS_DT = 0.001
+PHYSICS_DT_EXACT = Fraction(1, 1000)
 HAND_GAINS = dict(stiffness=240., damping=8., force_limit=60., armature=1e-4)
 ARM_GAINS = dict(force_limit=500., armature=1e-2)
 
@@ -320,7 +323,7 @@ class CollectionSapienBackend:
 
     def reset(self):
         self._ticks = 0
-        self._requested_time = 0.
+        self._requested_time = Fraction(0)
         self._robot_contact = False
         self._reset_robot_pose()
         # Compatible with the installed asset release that predates ResetRequest.
@@ -364,11 +367,8 @@ class CollectionSapienBackend:
             self.applied_reference[side+('_arm' if isinstance(command,ArmCommand) else '_hand')] = [float(v) for _,v in targets]
 
     def step(self, dt):
-        dt = float(dt)
-        if not math.isfinite(dt) or dt <= 0:
-            raise ValueError("step duration must be finite and positive")
-        self._requested_time += dt
-        target_tick = math.floor(self._requested_time / PHYSICS_DT + 1e-9)
+        self._requested_time = advance_requested_time(self._requested_time, dt)
+        target_tick = self._requested_time // PHYSICS_DT_EXACT
         self._robot_contact = False
         while self._ticks < target_tick:
             before_step = getattr(self, 'before_step', None)
@@ -460,12 +460,12 @@ class CollectionSapienBackend:
         """Observable physical and controller state; PhysX solver warm-start is not portable."""
         if self.runtime_scene is not None:
             return dict(workbench=dict(backend=self.name, ticks=self._ticks,
-                requested_time=self._requested_time, robot_contact=self._robot_contact,
+                requested_time=float(self._requested_time), robot_contact=self._robot_contact,
                 robots={s: dict(q=r.get_qpos().tolist(), v=r.get_qvel().tolist()) for s, r in self.robots.items()},
                 motion=None if self.motion is None else self.motion.snapshot(),
                 applied_reference=copy.deepcopy(self.applied_reference)),
                 task={name: obj.snapshot() for name, obj in self.objects.items()})
-        return dict(version=SAPIEN_SNAPSHOT_VERSION,backend=self.name,ticks=self._ticks,requested_time=self._requested_time,
+        return dict(version=SAPIEN_SNAPSHOT_VERSION,backend=self.name,ticks=self._ticks,requested_time=float(self._requested_time),
             robots={s:dict(q=self.robots[s].get_qpos().tolist(),v=self.robots[s].get_qvel().tolist()) for s in SIDES},
             gamepad=dict(q=self.gamepad.articulation.get_qpos().tolist(),v=self.gamepad.articulation.get_qvel().tolist()),
             motion=self.motion.snapshot(),applied_reference=copy.deepcopy(self.applied_reference))
@@ -480,7 +480,7 @@ class CollectionSapienBackend:
             for name, obj in self.objects.items():
                 obj.restore(state['task'][name])
             self._ticks = workbench['ticks']
-            self._requested_time = workbench['requested_time']
+            self._requested_time = exact_time(workbench['requested_time'])
             self._robot_contact = workbench['robot_contact']
             if self.motion is not None:
                 self.motion.restore(workbench['motion'])
@@ -499,7 +499,7 @@ class CollectionSapienBackend:
             self.robots[side].set_qvel(np.array(state['robots'][side]['v']))
         self.gamepad.articulation.set_qpos(np.array(state['gamepad']['q']))
         self.gamepad.articulation.set_qvel(np.array(state['gamepad']['v']))
-        self._ticks=state['ticks'];self._requested_time=state['requested_time']
+        self._ticks=state['ticks'];self._requested_time=exact_time(state['requested_time'])
         self.motion.restore(state['motion'])
         self._apply_targets(self.motion.commands())
         self.applied_reference=copy.deepcopy(state['applied_reference'])
