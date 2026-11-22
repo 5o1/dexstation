@@ -1,5 +1,7 @@
 # Changelog
 
+- Start the twin on its first pane click, then use the shared camera-pane enlarge/restore behavior while starting or live; serialize twin startup with session teardown.
+
 - Filter Input choices by console mode and refuse incompatible real-backend sources before starting a controller. Real robot mode explicitly admits ROS 2, UDP teleop, and replay; undeclared plugin sources remain simulation-only.
 
 - Hold auxiliary views and their unchanged encoders for ten minutes after the last control subscriber disconnects; release on expiry, explicit unsubscribe, or session stop.

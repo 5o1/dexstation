@@ -1,6 +1,8 @@
 import {operatorVideo} from '/web/video.mjs';
 
 export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
+ // The shell mounts this module in a pane's shadow root and owns all zoom state.
+ const pane = root.getRootNode?.().host;
  const doc = root.ownerDocument, image = doc.createElement('img'), canvas = doc.createElement('canvas'),
   label = doc.createElement('span'), button = doc.createElement('button');
  image.alt = 'Simulation twin';button.type = 'button';button.setAttribute('aria-label','Simulation twin');
@@ -20,7 +22,8 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
   }
   const live = capable && twin.on && twin.session_state === 'running';
   image.hidden = !capable || twin.on || !still || imageFailed;
-  canvas.hidden = !live;button.disabled = !capable || busy;
+  canvas.hidden = !live;button.disabled = !capable;
+  pane?.classList.toggle('video-pane',capable && (busy || !!twin.on));
   button.setAttribute('aria-pressed',String(!!twin.on));
   label.textContent = error || twin.error || (busy || twin.on && !live ? 'Starting' : live ? 'Live' : !still || imageFailed ? 'No still' : '');
   root.dataset.state = error || twin.error ? 'error' : busy ? 'starting' : live ? 'live' : twin.on ? 'starting' : !still || imageFailed ? 'no-still' : 'still';
@@ -28,17 +31,20 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
   if (id !== connected) {video.stop();connected = id;if (id) video.connect(id);}
  }
  image.onerror = () => {imageFailed = true;update();};
- button.onclick = async () => {
-  if (busy || !latest.capabilities?.sim_twin) return;
+ button.onclick = async event => {
+  if (!latest.capabilities?.sim_twin) return;
+  // Starting/live clicks bubble to installPaneZoom, exactly like camera clicks.
+  if (busy || latest.mode_status?.twin?.on) return;
+  event?.stopPropagation();
   busy = true;error = '';update();
   try {
-   const reply = await api.action('twin.set',{on:!latest.mode_status?.twin?.on});
+   const reply = await api.action('twin.set',{on:true});
    if (reply?.accepted === false) error = reply.error || 'Twin failed';
   } catch (failure) {error = String(failure.message || failure);}
   finally {busy = false;update();}
  };
  api.subscribe(() => {latest = api.status();update();});
- return {unmount(){video.stop();}};
+ return {unmount(){pane?.classList.remove('video-pane');video.stop();}};
 }
 
 let panel;
