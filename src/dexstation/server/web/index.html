@@ -273,11 +273,10 @@ function showInputLamps(state){
 }
 function showSessionSettings(state){
  if(!settingsBound)for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
- const binding=sessionControlState(state,operatorChoices);
- const source=binding.active?(state.session_options?.source??state.source):binding.values.source;
- binding.values.source=typeof source==='string'&&source.trim()&&(binding.active||config.sources.includes(source))?source:
-  config.sources.includes(operatorChoices.source)?operatorChoices.source:config.sources.includes(d.source)?d.source:config.sources[0];
- for(const option of [...$('source').options])if(!option.value||(!config.sources.includes(option.value)&&option.value!==binding.values.source))option.remove();
+ const binding=sessionControlState(state,operatorChoices,config);
+ if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){
+  $('source').replaceChildren();options('source',binding.sources,binding.values.source);
+ }
  for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);control.disabled=binding.disabled;}
  $('taskStartSettings').disabled=binding.disabled;
  $('replayLabel').hidden=binding.values.source!=='replay';settingsBound=binding.active;

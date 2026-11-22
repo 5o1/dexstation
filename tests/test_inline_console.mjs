@@ -33,7 +33,7 @@ class Element {
 }
 
 let serial=0;
-async function openConsole({saved={},state=idle()}={}){
+async function openConsole({saved={},state=idle(),sourcesByMode}={}){
  const elements=new Map(),requests=[];let optionsRead=0;
  const doc={createElement:tag=>new Element(tag,doc),createTextNode:textContent=>({textContent}),addEventListener(){},
   getElementById:id=>elements.get(id)??null,
@@ -50,7 +50,7 @@ async function openConsole({saved={},state=idle()}={}){
  const localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value))};
  const config={managed:true,defaults:{task:'empty',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
   tasks:[{id:'empty',title:'Empty table'}],backends:[{name:'sapien',available:true}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
-  retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot'};
+  retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
  const browser={elements,requests,groups,storage,optionsRead:()=>optionsRead};
  const dependencies={...presentation,sessionControlState,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
   operatorVideo:()=>({stats:{},connect(){},stop(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
@@ -119,12 +119,29 @@ test('Input uses the reported running source when accepted options have not arri
 });
 
 test('running Input outside the catalog shows its exact identifier only during that session',async()=>{
- const state={...idle(),session_state:'running',source:'custom_live',session_options:{source:'custom_live',task:'empty',backend:'sapien',retarget:'manus_anatomical',motion_profile:'auto'}};
+ const state={...idle(),mode:'simulation',session_state:'running',source:'custom_live',session_options:{source:'custom_live',task:'empty',backend:'sapien',retarget:'manus_anatomical',motion_profile:'auto'}};
  const browser=await openConsole({saved:{source:'udp'},state});try{
   await browser.events.onopen();const select=browser.elements.get('source');
   assert.equal(select.value,'custom_live');assert.equal(select.disabled,true);assert(!values(browser).includes(''));
   assert.equal(select.options.find(option=>option.value==='custom_live').textContent,'custom_live');
   browser.events.onmessage({data:JSON.stringify({...idle(),session_state:'stopped',source:'custom_live'})});await settle();
   assert.equal(select.value,'udp');assert.equal(select.disabled,false);assert.deepEqual(values(browser),catalog);
+ }finally{browser.close();}
+});
+
+test('real Input filters saved autopilot and mode switches rebuild the actual select',async()=>{
+ const allowed=['ros2','replay','udp'];
+ const browser=await openConsole({saved:{source:'ik_autopilot'},sourcesByMode:{simulation:catalog,real_robot:allowed}});
+ try{
+  await browser.events.onopen();const select=browser.elements.get('source');
+  assert.deepEqual(values(browser),allowed);assert.equal(select.value,'ros2');
+  browser.events.onmessage({data:JSON.stringify({...idle(),mode:'simulation'})});await settle();
+  assert.deepEqual(values(browser),catalog);
+  select.value='ik_autopilot';
+  browser.events.onmessage({data:JSON.stringify(idle())});await settle();
+  assert.deepEqual(values(browser),allowed);assert.equal(select.value,'ros2');
+  await select.onchange();assert.deepEqual(values(browser),allowed);
+  await browser.elements.get('sessionForm').onsubmit({preventDefault(){}});await settle();
+  assert.equal(browser.requests.find(row=>row.path==='/api/v1/session/start').body.source,'ros2');
  }finally{browser.close();}
 });
