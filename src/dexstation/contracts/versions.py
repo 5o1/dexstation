@@ -62,6 +62,9 @@ BENCHMARK_SYNTHETIC_SIGNAL_PROFILE = "synthetic-signal-defaults-v1"
 # END benchmark draft identifiers pending freeze (B4)
 
 GAMEPAD_CHANNEL_KIND = "gamepad_sdl3_core_v1"
+BENCHMARK_RUNNER_VERSION = "benchmark-runner-draft-v1"
+BENCHMARK_PHYSICAL_FORMAT = "benchmark-physical-draft-v1"
+BENCHMARK_SELF_DISTANCE_FORMAT = "benchmark-self-distance-draft-v1"
 LEROBOT_CODEBASE_VERSION = "v3.0"
 WORKBENCH_MANIFEST_VERSION = 1
 MOTION_PROFILE_VERSION = 2
@@ -77,6 +80,9 @@ API_PREFIX = "/api/v1"
 # Include format, signal-layout, mapping, appearance and interface identifiers in
 # one inventory, including versions carried only by declarative JSON assets.
 VERSIONS = {
+    "benchmark_runner": BENCHMARK_RUNNER_VERSION,
+    "benchmark_physical": BENCHMARK_PHYSICAL_FORMAT,
+    "benchmark_self_distance": BENCHMARK_SELF_DISTANCE_FORMAT,
     "episode": EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
     "real_recording": REAL_RECORDING_FORMAT,

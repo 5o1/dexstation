@@ -161,3 +161,262 @@ Proposed specification/schema clarifications, not semantic edits:
   the legacy scorer passes it. Such disagreement is not evidence of a mechanical
   cause. B3 numerical-resolution/live-clock studies and independent replay remain
   outstanding before freeze.
+
+## B3 integration preflight: stopped at the physical-evidence gate
+
+The B3 audit of base commit `e4a289452f2babed2d7af34cd82159eb244d4ce3`
+found incomplete signed-distance coverage. No runner, physical logger, external
+clock adapter, or official baseline is implemented or executed by this change.
+The task explicitly requires stopping if required evidence needs an upstream
+backend change; backend and collision-policy changes are outside B3 ownership.
+
+`backends/sapien_physics.py:250-253` assigns every collision shape on a given
+robot the same self-collision ignore bit. The corresponding policy is also
+documented in `backends/sapien_render.py:10-11,191-197`. This is broader than
+the specification's authored rigid-overlap and explicit coupled-link exemptions.
+Neither the benchmark nor the backend declares a complete, approved exemption
+list that turns all nonadjacent same-arm body intersections into exempt pairs.
+
+The available contact reader is `scene.get_contacts()`. Its contact points
+expose signed `separation` and `impulse`, and contacts expose `bodies` and
+`shapes`. These are useful measurements for generated contact manifolds. An
+absent manifold for a filtered pair supplies no signed distance and must not be
+recorded as zero penetration. `contact_force()` and `_has_robot_contact()` both
+consume this same contact list; neither fills that gap. The backend contract
+has no arbitrary collision-shape-pair distance query. Installed SAPIEN
+`PhysxCpuSystem` exposes contact retrieval and closest-hit raycasting, but no
+arbitrary shape-pair signed-distance query. Raycasting is not such a query.
+
+This conclusion is a source/API coverage finding, not a measured penetration
+or an assertion that a particular episode self-intersects. The installed
+station API was inspected under the shared measurement lock, without creating
+or stepping a scene: SAPIEN `3.0.3+concon.physx5.6.1.a3`, gamepad physics
+`0.4.3`. `PhysxCollisionShape.set_collision_groups` documents the ignore-bit
+filter. `PhysxArticulationJoint.get_max_velocity` **is** available; an absent
+engine-cap getter is not the blocker. Actual cap values and the proximity
+detector still require live validation. No threshold was selected or tuned.
+
+The intended runner/evidence contract remains pending implementation:
+
+- Declare held-neutral pre-roll before execution; the evaluator fixes the task
+  origin, finite schedule, and release-tail endpoint before controller polling.
+  Readiness, restart requests, and controller labels cannot move those times.
+- Deliver only the cumulative Events returned by `Revelation.visible()` at
+  each declared cue tick. Keep task files, hidden schedule, and the Revelation
+  object evaluator-only. Log each first delivery, nominal reveal boundary,
+  delivered lead, and strict preview-boundary behavior.
+- Retain all 32 raw channels, immutable availability/task masks, joint states,
+  body poses, non-finite indicators, engine-cap evidence, and signed contact
+  separations/impulses on every 1 kHz physics step, from pre-roll through the
+  endpoint. Retain the separate 60 Hz game stream without interpolation.
+  Compact arrays belong outside source control. A final array schema is not
+  claimed here.
+- Give shape pairs stable IDs and explicit upstream exemption/coverage records.
+  Preserve missing distance evidence as missing. Log robot-to-gamepad force
+  summaries with the force/impulse sign convention and timestep.
+- Preserve the external schedule and denominator on abort; record planned and
+  captured ticks separately. Missing samples make evidence incomplete, not
+  proof of a physical miss or numerical invalidity.
+- Bind source/task/profile/scorer/controller hashes, applied physics/mechanics
+  snapshots, origin and termination, wall elapsed time, realtime factor, and
+  compute/command latency to each run. Keep legacy behavior unchanged unless
+  the optional external-clock adapter is explicitly selected.
+
+Upstream must provide read-only signed-distance coverage for required filtered
+pairs, with stable shape identities and an explicit exemption/coverage ledger.
+Adding observation must preserve the applied collision response. Re-enabling
+self-collision would change the plant and is not a logging fix. Alternatively,
+the owner must explicitly revise the required pair scope; B3 does not silently
+exempt all self-collision-filtered pairs or assert penetration coverage.
+
+The minimum proposed upstream verification compares a known separated and
+overlapping pair with the same filter settings, checks signed distance against
+analytic geometry, and confirms that filtered overlap remains observable.
+An enabled-contact pair is the control. Then audit the actual episode pair
+inventory against the supplied exemption ledger at every recorded substep.
+These physical checks have not been executed. B3 resumes only after that
+evidence gap is resolved; the three repeats and all scorecards remain pending.
+
+## B3 Ruling 1 and resumed integration
+
+The owner confirmed the original stop and resolved the §8 ambiguity: only
+engine-resolved, collision-enabled pair manifolds contribute penetration to
+numerical validity. Same-arm self pairs filtered by the unchanged station
+collision policy are physical-plausibility diagnostics, computed offline from
+every recorded 1 kHz actual joint state and never invalidating a run. This is
+a proposed §8 pair-scope clarification for owner review, not a new physical
+threshold or an edit to the scorer/profiles. It follows issue 9 item 3: only
+numerical distortion invalidates runs. Collision-response filtering is not a
+solver failure. No collision policy or backend change is needed under this
+ruling. Read-only use of the contact library's geometry utility is authorized.
+
+`benchmark/runner` owns finite lockstep tick counts. A declared held-neutral
+pre-roll ends at the fixed evaluator origin. Catalog start offset and complete
+endpoint are evaluator metadata. The controller cannot move them. Only
+`Revelation.visible()` output crosses the cue interface; each first delivery
+records nominal boundary, actual simulation time, and delivered lead. Polls
+occur at the first physics tick at or after each 60 Hz control deadline;
+preview's right boundary remains strict. Legacy catalog conversion is one
+finite cycle. The default preview window is the existing draft 1.0 s; a
+no-preview condition requires explicit lead. Pre-roll and legacy start offset
+must be explicitly supplied. The CLI's legacy endpoint rounds upward to the
+next 1 ms physics endpoint after both the last task and release tail, without
+rounding any event timestamp. Wall time, compute latency, and realtime factor
+describe lockstep only.
+
+`IkAutopilotSource(..., external_clock=None)` preserves the original default
+code. Its opt-in timeline consumes delivered cues only and ignores legacy
+recording restarts. Mode zero per side is the cue-independent initial play
+pose; hidden first-task instructions do not select startup pose. Current-main
+IK, gains, mechanics, goal admission, collision policy, and observation path
+are unchanged. Legacy outcome labels do not determine evaluator inclusion.
+
+`benchmark-physical-draft-v1` uses NPY arrays outside the repository. Arrays
+have planned length; `execution.json.captured_samples` is the only populated
+prefix. Never treat preallocated abort tails as observed data. Row zero is
+the reset state; subsequent rows cover the requested 1 ms call grid through the
+endpoint, including pre-roll (negative episode timestamps). Actual substep
+coverage is verified separately by the clock-integrity records; an intermediate
+state omitted by the current backend's double-step call remains missing.
+`signals.npy` is
+float64 `[N,33]`: episode time followed by all 32 unmodified channels.
+`adapter.json` fixes availability, task mask, and Y-down convention.
+`game-stream.npz` contains the separate causal 60 Hz `times`, `values`, and
+source timestamps. `qpos.npy`, `qvel.npy`, and `reference.npy` are float64
+`[N,J]`, with actual engine coordinate order in `physical-layout.json`.
+Positions use rad or m per joint type; velocities use rad/s or m/s.
+`engine_caps.npy[J]` records applied engine maximum velocities, never hardware
+or motor-reference limits. `body_pose.npy[N,B,7]` records world xyz and wxyz.
+`numerical.npy[N,3]` records physics tick, any non-finite flag, and any
+near-engine-cap flag under unchanged draft O3 epsilon parameters.
+
+`contacts.npy[M,12]` contains physics tick, pair ID, signed separation (m),
+world impulse xyz (N*s, on body zero), contact world position xyz (m), and
+normal xyz. `contact-pairs.json` maps IDs to stable body/shape IDs;
+`physical-layout.json` records all shape filter groups. Contact rows include
+every reported point, including positive contact-offset candidates and zero
+impulses. `force.npy[N,5]` contains resultant world force xyz **on the gamepad**,
+sum of point-force magnitudes, and maximum point-force magnitude (N), for
+robot/gamepad contacts. `contact_min_separation.npy[N]` is minimum reported
+separation or zero when there is no manifold; that zero does not assert a
+distance for filtered pairs. The complete sparse contact log remains primary
+evidence. Required bad-state values remain raw, and aborts retain the full
+schedule and denominator.
+
+Offline `left/right-self-distance.npy[N,P]` stores every complete convex
+shape-pair signed distance (m), in `self-pair-ledger.json` order. Separate
+`left/right-offline-covered.npy[N]` masks distinguish computed rows from
+uncomputed NaNs. FK keeps actual mimic coordinates independent, matching the
+plant rather than reimposing commanded coupling. Each chunk records FK versus
+observed body errors. The read-only geometry utility and every hull's complete
+triangle content are hashed. No sampled surface-distance proxy is used.
+
+An exemption requires a universal-overlap certificate: a fixed relative
+transform with strictly negative distance, or a positive-radius ball inside
+both convex hulls whose center lies on their common invariant hinge axis.
+Intersecting hinge axes can instead share an invariant interior pivot; the
+same positive-radius-ball proof applies to arbitrary rotations about that point.
+Convex halfspaces give the open axis interval and interior radius; such a ball
+survives the entire admissible angular range. Machine-roundoff guards derive
+from floating-point precision and geometry scale, not a selected physical
+threshold. Zero/reference and individual relative-joint endpoint checks are
+recorded. A separating admissible witness disproves universal overlap; absent
+a proof, a pair stays non-exempt with explicit unresolved status. Endpoint
+overlap alone is never promoted to a universal proof. All pairs are still
+measured, including exempt pairs. Filtered-pair values never enter the scorer's
+numerical-penetration input.
+
+`load_evidence` also passes the recorded per-step non-finite flag through a
+numeric witness field for the scorer, so a non-finite contact normal/position
+cannot be lost merely because that pair contributes no gamepad force. The raw
+offending contact values remain in `contacts.npy`.
+
+The integration preflight exposed a §4.2 contract error: declaring 0.5 s of
+pre-roll was insufficient for a 1 s preview. The runner now rejects pre-roll
+shorter than the selected information horizon and first onsets before
+`max(horizon,1 s)`, before stepping physics. Baseline execution uses explicit
+1 s pre-roll and 1 s legacy catalog offset; task event offsets are unchanged.
+Earlier preflight series remain archived and score with `not official` status,
+with every scheduled step retained. Existing generated files with only 0.5 s
+initial idle need an owner-reviewed task/profile update before this execution
+protocol can accept them; the runner does not silently retime those files.
+
+Preview calls `Revelation.visible()` on the nominal 60 Hz cue grid and records
+that first eligible cue tick as nominal availability, plus the strict window
+boundary, actual first physics delivery tick, and both lead measurements.
+No-preview queries availability at the actual poll and retains the exact
+fixed-lead mailbox time. Neither delivery delay is subtracted from the schedule.
+
+The offline ledger additionally supports a swept-interior-ball certificate
+for one- and two-hinge ancestor pairs. For two hinges, the ball center is
+constrained to the second hinge axis, making that rotation irrelevant. Each
+fixed-hull halfspace evaluated along the remaining hinge arc is
+`c + a*cos(q) + b*sin(q)`. Its maximum is computed at the interval endpoints
+and analytic stationary angles `atan2(b,a)+2*k*pi`. A linear-program exchange
+method finds a center; the certificate accepts only when the analytic maxima
+over the full interval and the moving-hull planes give a strictly positive
+interior radius. Endpoint samples and optimizer success alone cannot certify
+an exemption. The optimizer chooses a geometric witness, not a physical
+parameter. Geometry and analysis-source hashes accompany the ledger.
+
+If no invariant/swept interior witness is found, ancestor-pair classification
+can instead use an adaptive sign certificate over the complete joint box.
+For each hinge, the downstream vertex radius is bounded by the sum of intervening
+joint-origin distances and the terminal mesh radius. An angular perturbation
+`h` moves vertices by at most `2*r*sin(min(abs(h),pi)/2)`. Signed convex distance
+is 1-Lipschitz under this Hausdorff motion. A box is certified only when its
+center distance plus all analytic motion bounds and arithmetic guard is strictly
+negative. Otherwise the largest motion contribution selects a split; a
+nonnegative admissible witness disproves an exemption. The ledger retains the
+complete covering boxes and upper bounds. This proves a geometric predicate;
+it neither sets physical parameters nor accepts a sampled grid as proof.
+The 8192-node computational budget leaves unresolved cases explicitly non-exempt.
+
+Saved-log score reports bind the populated-prefix execution record and all raw
+array/metadata artifact hashes. `benchmark_run.py score --asset-manifest PATH`
+also binds the maintained external asset clone's complete file inventory.
+Realtime factor uses total integrated duration, including neutral pre-roll;
+the scorer's `simulated_s` denotes the scored interval. Both total duration
+and pre-roll are explicitly carried in physical diagnostics.
+
+## B3 Ruling 2: backend clock ownership and read-only integrity flags
+
+The substep audit found that repeated `backend.step(0.001)` requests accumulate
+floating-point time: over 113867 calls, two calls integrate zero substeps and
+two integrate two. The owner assigns this defect to the backend owner, who
+will fix integer substep counting for every caller after reproduction. The
+required contract is exactly N substeps for each request `dt=N*physics_dt`.
+The B3 caller compensation introduced in `06069b9` is reverted. The runner
+continues to call the existing backend with exactly the original duration;
+it never compensates, re-requests, or changes the plant's stepping policy.
+
+`physics_clock.npy[N,3]` records runner call tick, actual backend tick, and
+backend requested time on each capture. The runner compares `_ticks` before
+and after every call, records every unexpected executed count in
+`execution.json.clock_integrity`, and continues the finite schedule. These
+are clock-integrity flags, separate from O3 numerical validity. Score reports
+carry the anomaly count and each call's time, requested cumulative time,
+executed tick count, and substep count as physical-diagnostic metrics, with a
+hashed full audit artifact. Missing intermediate physical states are never
+interpolated. Declared-call-grid completeness and actual-substep completeness
+remain distinguishable.
+
+The existing three-repeat baseline remains the record of the current plant.
+Ruling 2 does not authorize rerunning it now or disqualifying it solely for
+clock anomalies. A rerun follows the upstream backend fix and new provenance.
+The fake-scene regression compares direct backend calls with runner calls and
+injects unexpected counts to verify detection without changing requests or
+turning a clock flag into a controller abort. It will also pass when the
+backend owner fixes the underlying accumulator. No backend source is edited.
+
+The three pinned current-plant `game_combos_v1` episodes retain 80 operations
+each and are bit-identical in signals, game events, joint states, references,
+body poses, and numerical flags. Both unchanged O6 drafts give TP/FP/FN
+57/223/103 (event F1 0.2590909091); the unchanged public and failure-category
+legacy evaluators give 49/80 and 42/80. Each run has two recorded right-trigger
+hinge near/above-cap samples (78.238 s and 103.569 s, absolute speeds above the
+effective 100 rad/s cap), so existing O3 marks numerical validity invalid.
+The four clock anomalies are reported separately and do not supply another
+numerical-invalidation rule. The observed onset-error median is 66.667 ms;
+neither task times nor the origin are fitted to that delay. These are draft
+current-plant records, not a frozen valid-run or hardware-transfer claim.

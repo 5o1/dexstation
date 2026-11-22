@@ -76,6 +76,9 @@ means the identifier exists in code/assets but has no separate schema file in
 | `BENCHMARK_OFFLINE_REPORT_PROFILE` | `offline-report-draft-v1` | Benchmark draft pending freeze (B4). Explicit offline report defaults and unavailable-metadata sentinels. |
 | `BENCHMARK_INVENTORY_VERSION` | `sdl3-core-inventory-draft-v1` | Benchmark draft pending freeze (B4). Canonical control inventory version recorded in generated task files. |
 | `BENCHMARK_SYNTHETIC_SIGNAL_PROFILE` | `synthetic-signal-defaults-v1` | Benchmark draft pending freeze (B4). Synthetic-trace adapter defaults; real adapters must declare masks. |
+| `BENCHMARK_RUNNER_VERSION` | `benchmark-runner-draft-v1` | Benchmark draft pending freeze (B4). Evaluator-owned finite lockstep execution manifest. |
+| `BENCHMARK_PHYSICAL_FORMAT` | `benchmark-physical-draft-v1` | Benchmark draft pending freeze (B4). Per-substep physical arrays and coordinate/shape ledger. |
+| `BENCHMARK_SELF_DISTANCE_FORMAT` | `benchmark-self-distance-draft-v1` | Benchmark draft pending freeze (B4). Offline filtered-pair diagnostic and exemption ledger. |
 
 The [site schema](../../src/dexstation/contracts/schemas/site.schema.json) validates
 configuration without declaring a separate serialized version identifier.
