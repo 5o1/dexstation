@@ -1,12 +1,10 @@
 # Gamepad benchmark specification
 
-**Status: draft for owner review; not frozen.** B0, November 20, 2026.
-Draft specification ID: `gamepad-benchmark-draft-2026-11-20-b0`.
-This document specifies future behavior. It does not assert that a conforming
-runner, scorer, generator, or realtime implementation exists. No numerical
-experiment, simulation, optimization, rendering, hardware access, or SSH was
-performed for B0. The fixtures are hand-labeled acceptance cases, not executed
-results. American English is used except for requested verbatim owner quotations.
+**Status — freeze candidate**, November 23, 2026. Specification ID
+`gamepad-benchmark-freeze-candidate-v1`. Section 12 governs
+`owner-same-group-frozen-candidate-v1` wherever its decisions differ from
+the historical B0 and TIERS text below. Claude decides release after review.
+Gross-penetration calibration and the scope of the schedule population remain open.
 
 ## 1. Authority, scope, and principles
 
@@ -949,34 +947,112 @@ acceptance plans; B0 fulfills its document/fixture portion only.
 | Draft framework's earlier broad physical gate | Superseded by 9.3, implemented in 8; no speed/force invalidation |
 | Planning B0/B1–B4: independent matching, full episode, held-out isolation, reviewable thresholds | 5–10, 12 and fixtures; no executable implementation claimed |
 
-## 12. Open items and proposed verification before freeze
+## 12. Freeze candidate decisions
 
-These are owner-review questions, not requests to stop B0. Already-decided
-policies (500 ms, overlap, fixed lead, rolling π-aligned preview, XInput constants,
-numerical-only invalidation, demonstration policy and Astra order) are not open.
-Every unapproved choice introduced in this draft is cataloged below; field names,
-IDs and schema organization are also draft design, not owner-approved interfaces.
+These rows apply to the named candidate. The authority and measurements behind
+each decision take precedence over controller performance. The public development
+manifest and earlier score profiles retain their original definitions.
 
-| ID / question | Options | Recommendation / discriminating verification (not executed) |
-|---|---|---|
-| O1: Which event and hold tolerances should freeze? | **Event timing and hold life decided**: W1–W5 grading; W5 association; W3 onset/release; Ruling 2 matched-head hold life with 0.250 s absence budget on the 60 Hz game stream. Release persistence, angle and amount remain draft. | **Claude decision under owner delegation, 2026-11-23**, plus owner Rulings 1 and 2; applies only to `owner-same-group-tiers-v1`. Historical profiles retain scheduled occupancy 0.95 and two-interval interruption. Stick angle 10° and amount 0.05, including under-actuation/direction semantics, are unchanged and **still draft, to be researched separately**. Keep 500 ms simultaneity with overlap and 60 Hz sampling unchanged. |
-| O2: Which release/equality/sector/sampling policy should freeze? | Button release <0.5 versus legacy <0.3; trigger >30/255 versus ≥; radial versus axial dead zones; game stream 60 Hz versus physics events; optional debounce/hysteresis | Use Section 5's no-debounce, radial, half-open-sector 60 Hz profile with raw diagnostics; strict XInput trigger comparison and symmetric signed normalization. Execute boundary and short-pulse fixtures; report information lost by sampling. Any alternative is a separately named profile, never controller-tuned. |
-| O3: Which numerical thresholds and backend measurements define gross distortion? | Proposed 2 mm/20 ms and 5 mm instantaneous versus resolution-derived alternatives; clamp flag versus actual-speed proximity | Freeze backend caps/distance pairs and telemetry first. At identical contact/loading run physics timestep/solver-resolution controls, inject known non-finite/clamp/depth traces, and measure classification stability. Thresholds that invalidate nominal converged contact or miss injected gross overlap are refuted. Keep hardware speed/force diagnostic-only. |
-| O4: What center/optional inventory is mandatory? | View/Menu only; add Guide; add Share where asset permits; separate optional extension | Make View/Menu mandatory in the next capable asset, separately declare Guide/Share availability. Report current unsupported assets; freeze geometry/signal support before full-inventory claims. Do not charge an unavailable asset as a demonstrated controller miss. |
-| O5: Which suite size, seeds and grammar defaults freeze? | Exhaustive atomic/pair-gap/combo grid; balanced sampled sequences; multiple sequence lengths/counts | Use Section 3's grids, PCG64 with pinned implementation, ten disclosed development seeds, evaluator-escrowed held-out seeds; choose exact per-stratum episode counts/sequence lengths after coverage and runtime estimates. Publish counts and commitments before candidate selection; never select by achieved score. |
-| O6: Which attribution and false-event success policy freezes? | Most-recent contextual owner versus multi-owner ledgers; fail only same-group versus all press/post-release false activations | Use Section 6.3 single counting plus affected-step lists, center false group, scheduled phase boundaries, same-group false activations failing steps, as in `owner-same-group-draft-v1`; all false activations remain in global metrics; idle reduces task/episode cleanliness. Verify adjacent/overlapping holds, persistent idle-high and third-key fixtures. Any assignment that drops or duplicates global FP is refuted. |
-| O7: Which revelation start/update contract freezes? | Continuous-time delivery; first 60 Hz tick; forced tick-aligned schedules; pre-roll with held plant versus no pre-roll | Use Section 4's timestamp-preserving first-tick delivery, common initial delay, held-neutral pre-roll and full-group closure. Measure nominal-versus-delivered lead and run R01–R04/causal-prefix tests. No change to the owner's L/W semantics. |
-| O8: Which observation contract is used for later VLA data? | Vision/proprioception teacher; privileged teacher with declared distillation; both | Reserve separate tracks and declare exact visible fields/rates/delays now; choose the dataset track before production. Paired hidden-suffix tests must not change pre-revelation inputs. |
-| O9: Which report statistics and comparison budget freeze? | Micro only versus micro+macro; confidence interval methods; repeat count; legacy public or failcat or both | Use Section 9's nearest-rank timing, null-empty convention, primary combo precedence, raw counts+micro+macro and both labeled legacy variants where available. Three nominal replays test repeatability; independent schedules, not repeats, support uncertainty estimates. Formal sample size/CI method and report IDs remain release decisions. |
-| O10: How much visualization/data-quality detail is mandatory? | Continuous predeclared segment+full scorecard (decided); optional blinded appearance ratings and data filtering policies | Retain decided policy; require selection, timing/fps and failure disclosure in Section 9.4. Choose appearance rubric/data acceptance rules separately; neither alters task scoring. |
-| O11: Are schema/interface details ready to freeze? | Current structural drafts; stricter semantic validator; alternate serialization | Adopt field tables plus three schemas as reviewable drafts. Check cross-field sums, unique IDs, traceability, temporal relations and score replay in B1/B2 on authorized compute. Structural schema success alone cannot validate scoring semantics. |
+| Row | Candidate rule and basis |
+|---|---|
+| O1 | Keep W1–W5, W5 association, W3 onset and release, and judged-head hold life as specified in §§6.2–6.4 (issues 21, 23). The eight equally spaced direction labels have nearest-center half-width π/8. Require the target sector and wrapped angular error ≤π/8, including for off-center directions. Use absolute raw amount error ≤0.125 for sticks and triggers, half the minimum spacing of {0.5, 0.75, 1}. Both adjacent targets admit the exact amount midpoint. The same fixed precision applies to continuous external requests. For an analog activation observed in the scheduled interval, require at least one positive-duration game sample jointly satisfying direction and amount. This implements §6.1's distinction between a down edge and observed analog attainment, including short pulses whose hold life survives. See [input derivation](#candidate-input-resolution). |
+| O2 | Game reads at k/60 use the latest available sample, with no debounce or hysteresis. Count raw edges separately. Half-open angular ties and complementary down/up predicates give one state per sample. Follow the owner’s 0.5 button and XInput constants. See [input sources and endpoint rules](#candidate-input-resolution). |
+| O3 | In absence of an explicit solver flag, compare the magnitude of recorded native velocity directly to its effective native cap (absolute and relative cushions both zero). Test every available physical field for nonfinites. Retain the historical 5 mm instantaneous and 2 mm for 20 ms predicates provisionally for replay. These three numbers still lack a separating bound. Issue 16 keeps filtered same-arm intersections diagnostic. See [contact derivation and outstanding evidence](#candidate-contact-resolution). |
+| O4 | Use View/Menu for core center coverage (mapped Back/Start). Report Guide/Share separately according to asset availability. Monitor other available channels. This is a reference-device scope based on the [XInput button mask](https://github.com/MicrosoftDocs/sdk-api/blob/5d197ffe140fb9477c0546a34f85a6cac2a530cd/sdk-api-src/content/xinput/ns-xinput-xinput_gamepad.md#L52-L139) and §2 inventory. |
+| O5 | Retain the published development grammar for reproducibility. For formal held-out sampling, one independently seeded schedule contains one task of 16 operations in each respective split (16 or 48 steps). The generator takes one seed per call. Set common initial idle to 2 s, the maximum of the declared L/W conditions and the runner’s 1 s minimum. Use the 0.5 s attribution tail plus one polling interval for terminal evidence. Tempo, duration, gap and level grids define an artificial task population. Its representativeness is open. See [development manifest](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/data/benchmark/development/manifest.json) and [sampling design](#candidate-sampling-design). |
+| O6 | Apply the owner's same-group step rule and report every unrequested activation globally (issues 4, 9.5, 21). §6.3 assigns each FP once and lists every affected step. At scheduled release + W3 the state must be off through the truncated attribution tail where nonempty. This checks continuing neutral state using §6.1’s neutral target outside the scheduled press. The §7 all-group draft sentence applies only to the all-false profile. |
+| O7 | First eligible poll, held-neutral pre-roll and complete-group delivery preserve the information bound in issue 5. Use §4.2's one-second π reference for preview. Keep the published L/W scan as declared development conditions, without attributing an optimality claim to the scan. See [RTC v2 §4.2](https://arxiv.org/html/2506.07339v2#S4.SS2) and the [runner clock](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/benchmark/runner/episode.py). |
+| O8 | Compare within a declared observation contract. Separate the four §4.3 information tracks and identify privileged distillation. Dataset track remains unspecified until a target deployment contract exists (issues 5–6 and §9.4). |
+| O9 | Report micro counts, primary-stratum macro, empirical nearest-rank timing quantiles, both available legacy reports and three reproducibility replays. Use a two-sided schedule-level Hoeffding interval for a prespecified official step rate and a paired schedule difference for comparisons. Report each split separately. See [sampling design](#candidate-sampling-design) and [empirical quantiles, Definition 1](https://robjhyndman.com/publications/quantiles/). |
+| O10 | Predeclare the continuous segment and publish the full scorecard (issue 9.6, §9.4). Selection, timing, frame rate and failures are required disclosures. Appearance and later dataset acceptance have no score weight. |
+| O11 | Retain the B0 wire schemas and semantic checks, including independent replay (§9.2–9.3). Preserve the existing absolute comparison floor of 1e−12 for compatibility. Its adequacy for unrestricted long schedules remains open. Validate exact edge ties and sample-grid spacing at the largest planned timestamp against an integer-clock reference before a long-suite claim. See [TIERS boundary implementation](implementation-notes.md) and [binary precision](https://docs.nvidia.com/cuda/floating-point/index.html#formats). |
 
-Future acceptance: implement B1 scorer fixtures and B2 grammar/revelation checks;
-B3 validates numerical-resolution and clock/logging behavior; B4 freezes only
-when score-affecting questions are resolved and independent saved-log replay
-agrees. None of those experiments or executable checks ran on this machine for
-this document-only task. Source inspection establishes what code currently
-checks, not why a particular physical rollout failed.
+### Candidate input resolution
+
+The protocol scores whether a game reading realizes a requested symbol and
+level. Separate transport resolution, target resolution and hold duration.
+For directions spaced by 2π/8 the angular bisectors lie π/8 from each center.
+The existing floor quantizer assigns +π/8 to UR and −π/8 to R. The independent
+angular check limits error for a literal direction inside a sector. The three
+task levels are separated by 0.25. Equal costs for deviations toward either
+neighbor give a midpoint at distance 0.125. Apply the same width at the exterior
+levels to bound overshoot and undershoot. These are grammar-derived tolerances
+conditional on the declared cue alphabet. XInput describes 256 trigger codes
+and signed stick axes. It supplies no task-level accuracy band. HID describes
+discrete compass directions on a hat as well as continuous axes. The stick
+quantizer is the evaluator’s mapping. [XInput fields](https://github.com/MicrosoftDocs/sdk-api/blob/5d197ffe140fb9477c0546a34f85a6cac2a530cd/sdk-api-src/content/xinput/ns-xinput-xinput_gamepad.md#L134-L167) · [HID Usage Tables 1.5, §§4.2–4.3, pp. 38–39](https://www.usb.org/sites/default/files/hut1_5.pdf#page=39)
+
+Normalize signed endpoints separately (32767 positive, 32768 negative), SDL
+trigger by 32767 and XInput trigger by 255. Apply Y convention after conversion.
+Use radial stick entry strictly above δ and trigger entry strictly above 30/255.
+Button down includes equality. Release is the complement in each case. These
+total predicates preserve every observed transition under issue 3. A current
+reading at each game tick implements frame polling, and causal hold preserves
+the last observation. An arbitrarily short pulse between ticks can be invisible
+on this track. The physics stream discloses it. The Microsoft fixed-step example
+and this station use a nominal 60 Hz update. [SDK constants, lines 100–102](https://github.com/microsoft/win32metadata/blob/beb18b9d045371cb1374a721be5f9d50fcdd4f45/generation/WinSDK/RecompiledIdlHeaders/um/Xinput.h#L100-L102) · [radial example, lines 101–130](https://github.com/MicrosoftDocs/win32/blob/d4d9b83e8a450b1fbc2bd0442b272da0a1045468/desktop-src/xinput/getting-started-with-xinput.md#L101-L130) · [SDL axis contract](https://github.com/libsdl-org/SDL/blob/531acc0a76cf910b7616b2c5f63de2c5b3a4ba0a/include/SDL3/SDL_gamepad.h#L1277-L1282) · [GameInput GDK 2610, input stream](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/overviews/input-fundamentals?view=gdk-2610) · [state differences](https://github.com/microsoft/DirectXTK/blob/83e4cfb9f0f0dce0e942abcb5b83d94b93af2b16/Src/GamePad.cpp#L1699-L1713) · [reference clock](https://github.com/microsoft/Xbox-ATG-Samples/blob/31e482c9e23def36073542ce614a0f0b145d7112/PCSamples/IntroGraphics/DirectXTKSimpleSamplePC/StepTimer.h#L20-L30)
+
+The +0.25 s discovery and +0.35 s other-control allowance in §5.1 describe the
+legacy comparator. Candidate expected edges come from the external schedule.
+Only W5 associates them. Diagnostic activation discovery uses §6.3’s B interval
+and the matched-onset exception in §7. Other controls have no blanket allowed
+tail. A new unrequested activation remains visible during the owner’s truncated
+0.5 s post-release window and afterward. [Legacy code](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/autopilot_eval.py) · [TIERS implementation audit](implementation-notes.md)
+
+### Candidate contact resolution
+
+For rigid TGS with outer collision refresh Δ=1 ms, ten position iterations,
+one velocity iteration, zero rest offsets and two 0.2 mm contact offsets, the
+pair detection margin is c=0.4 mm. CCD is off. From just outside c, constant
+closing speed u produces first-step overlap up to max(0,uΔ−c) in a planar
+normal model. Thus 2 and 5 mm correspond to 2.4 and 5.4 m/s in this first-contact
+example. No supplied operating envelope bounds all allowed pairs at those
+speeds. With acceleration the sweep bound also needs aΔ²/2 and a geometric
+distance error. Resting penetration is a different quantity. An isolated row
+uses inner h=0.1 ms, bias β=min(0.8,2/√10) and effective response
+1/(J M⁻¹Jᵀ+CFM). Its bias speed is βp/h for positive penetration p before
+clipping. Coupling, forcing and caps affect the residual. Twenty refreshes
+alone supply no persistence guarantee. The three existing replay cutoffs
+therefore remain open. Issue 22 supplies an impact study and issue 24 a
+controller stability study. Neither measures the missing nominal envelope.
+[PhysX 5.6.1 collision offsets](https://nvidia-omniverse.github.io/PhysX/physx/5.6.1/docs/AdvancedCollisionDetection.html) · [TGS island](https://github.com/NVIDIA-Omniverse/PhysX/blob/5ca9f472105a90d70d957c243cb0ef36fe251a9f/physx/source/lowleveldynamics/src/DyTGSDynamics.cpp#L1897) · [extended scalar response](https://github.com/NVIDIA-Omniverse/PhysX/blob/5ca9f472105a90d70d957c243cb0ef36fe251a9f/physx/source/lowleveldynamics/src/DyTGSContactPrep.cpp#L854) · [bias update](https://github.com/NVIDIA-Omniverse/PhysX/blob/5ca9f472105a90d70d957c243cb0ef36fe251a9f/physx/source/lowleveldynamics/src/DyTGSContactPrep.cpp#L2920)
+
+Compare recorded |q̇| and the cap in native coordinates. Widening native
+binary32 to binary64 exactly preserves both operands. At 100 rad/s one native
+ULP is 2⁻¹⁷ rad/s. The previous 0.0001 rad/s cushion admits multiple distinct
+below-cap readings. Zero cushion implements the observable cap crossing.
+An explicit saturation flag takes precedence when available. A post-solve
+endpoint can exceed a constraint target or coincide with it without disclosing
+the internal impulse. Record the fallback detector as such. NaN and infinities
+cannot describe finite physical configuration or motion. Missing evidence uses
+unknown status. [Capture and readback](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/benchmark/physical/evidence.py) · [validity predicates](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/benchmark/validity.py) · [IEEE formats](https://docs.nvidia.com/cuda/floating-point/index.html#formats)
+
+### Candidate sampling design
+
+Use equal-length schedules within each split. For schedule j compute Xj =
+official successes / all scheduled steps, including zero credit from invalid
+episodes. Pair controllers and physics conditions on the same realized schedule.
+The two splits have different task distributions. Predeclare a pointwise 95%
+interval with a design half-width of five percentage points per split, a
+reporting precision proposal subject to reviewer approval. For independent
+schedule outcomes of range R the interval is the sample mean ±
+R√[log(2/0.05)/(2n)], intersected with the feasible range. Hoeffding's
+two tails give n ≥ ceil(R² log(40)/(2 × 0.05²)). R=1 requires 738 independent
+schedules per split for one rate. A paired difference Dj=Xj,A−Xj,B has R=2
+and requires 2,952 independent pairs per split for the same precision. At
+738 pairs its difference half-width is about ten points. The 2,952-pair
+design also meets the single-rate requirement. These are sufficient worst-case
+counts. Subgroup rates and simultaneous intervals would need separate sizing.
+[Hoeffding (1963), Theorem 2, p. 16](https://www.cs.rpi.edu/academics/courses/spring06/random/hoefding.pdf) · [Imai, King and Nall (2009), §§3–4](https://imai.fas.harvard.edu/research/files/cluster.pdf)
+
+Generate a fresh, independently drawn escrowed seed per schedule and split.
+Store commitments and the implementation version before selection. Reuse the
+same schedule for each paired condition. Development seeds, deterministic
+repetitions, steps from the same schedule, and the fixed coverage census add
+zero independent draws to this inference. Uncertainty concerns the specified
+generator population. For a fixed exhaustive suite report exact finite-suite
+counts. Physics perturbations require sourced input uncertainty and have their
+own track. [Generator](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/benchmark/generator.py) · [JCGM 101:2008, §§5–6](https://www.bipm.org/documents/20126/2071204/JCGM_101_2008_E.pdf/325dcaad-c15a-407c-1105-8b7f322d651c)
 
 ## 13. Sources, inspected snapshots, and ownership
 

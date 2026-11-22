@@ -267,6 +267,12 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         # criteria decide success. Under-level detection remains independent.
         if hold_good:
             violations.discard('wrong_direction'); violations.discard('wrong_level')
+        # A short active pulse can retain positive hold life while
+        # overshooting the requested band on every observed game tick.
+        if (profile['O1']['value'].get('require_analog_attainment') and analog
+                and m['reached'] and m['occupancy'] == 0):
+            flags.add('wrong_level')
+            violations.add('wrong_level')
         success=verified and not violations and all(r['id'] in matched_r for r in own_refs)
         # Missing refs that have no late same-label edge still fail as miss or
         # missing release; wrong substitutions remain direction failures.
