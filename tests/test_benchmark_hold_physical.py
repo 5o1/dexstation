@@ -96,3 +96,17 @@ def test_profile_changes_only_hold_and_its_provenance():
     assert new['O2']['value']['debounce_s']==new['O2']['value']['hysteresis']==0
     assert score(profile=new)['step_results'][0]['success']
     assert 'hold judged on the physical signal' in score(profile=new)['hold_judgment']
+
+
+def test_physical_report_and_unknown_report_validate_schema():
+    import json
+    from pathlib import Path
+    jsonschema=pytest.importorskip('jsonschema')
+    from referencing import Registry, Resource
+    folder=Path(__file__).resolve().parents[1]/'docs/benchmark/schemas'
+    schemas=[json.loads(p.read_text()) for p in folder.glob('*.json')]
+    schema=next(s for s in schemas if s['$id'].endswith('score-report:draft-b0'))
+    validator=jsonschema.Draft202012Validator(schema,registry=Registry().with_resources(
+        (s['$id'],Resource.from_contents(s)) for s in schemas))
+    validator.validate(score())
+    validator.validate(score(hz=60))

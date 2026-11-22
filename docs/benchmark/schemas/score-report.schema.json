@@ -270,7 +270,6 @@
         "kind": {"enum": ["down", "up", "enter", "exit"]},
         "sector": {"type": ["integer", "null"], "minimum": 0, "maximum": 7},
         "time_s": {"type": "number", "minimum": 0},
-        "hold_result": {"type": "object", "additionalProperties": false, "required": ["status", "reason"], "properties": {"status": {"enum": ["held", "not_held", "unknown", "not_initiated"]}, "reason": {"type": ["string", "null"]}}},
         "step_id": {"type": "string"},
         "evidence": {"enum": ["observed", "unobserved"]}
       }
@@ -298,6 +297,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["step_id", "outcome", "success", "primary_failure", "flags", "occupancy", "max_bad_s", "max_internal_interruption_s", "release_evidence", "extra_edges", "extra_cycles", "continuous", "annotations"],
       "properties": {
+        "hold_result": {"type": "object", "additionalProperties": false, "required": ["status", "reason"], "properties": {"status": {"enum": ["held", "not_held", "unknown", "not_initiated"]}, "reason": {"type": ["string", "null"]}}},
         "step_id": {"type": "string"},
         "outcome": {"enum": ["success", "failure", "unverified", "unsupported_asset"]},
         "success": {"type": ["boolean", "null"]},
