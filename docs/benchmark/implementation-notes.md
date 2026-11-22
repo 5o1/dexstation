@@ -111,11 +111,13 @@ Owner Ruling 1 authorizes additive registry edits. Four serialization constants
 (task, revelation, score report, and signal interpretation) and their inventory
 entries are added to `src/dexstation/contracts/versions.py`. Twelve new benchmark
 module entries are added as separate lines to the import-layer JSON. Existing
-entries retain their order and text. Other profile/policy/build IDs are preserved;
-the broad format-inventory test still requests their registration, beyond the
-four serialization contracts authorized by Ruling 1. The documentation inventory
-also requires four matching rows in `docs/api/formats.md`, which remains outside
-the authorized write set; an additive proposal is recorded separately.
+entries retain their order and text. Owner Ruling 2 confirms that the profile/policy/build IDs are also serialized
+and must satisfy the repository inventory invariant. Their 21 existing literal
+values are preserved and registered as named constants and `VERSIONS` entries
+in clearly delimited blocks marked “benchmark draft identifiers pending freeze
+(B4)”. The format reference adds rows for all 25 benchmark constants, each
+marked as a draft pending B4 freeze. Existing constants, registry entries,
+documentation rows, and checks are unchanged.
 
 Ruling 1 also authorizes the N1 archives' reconstructed origin, 4.466 s. Reports
 label it exactly as “legacy controller-started timeline origin (startup ready +
