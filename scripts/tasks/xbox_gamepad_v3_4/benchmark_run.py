@@ -38,7 +38,11 @@ def file_digest(path):
     return value.hexdigest()
 
 
-def compile_task(path, legacy_origin, end=None):
+def profile_records(profiles):
+    return [dict(id=p['id'],sha256=digest(p)) for p in profiles]
+
+
+def compile_task(path, legacy_origin, end=None, *, profiles):
     doc = json.loads(path.read_text())
     angles = None
     if isinstance(doc,list):
@@ -47,7 +51,8 @@ def compile_task(path, legacy_origin, end=None):
             raise ValueError('Event lists require --end-s')
         tasks = [dict(id='episode',start_s=0,end_s=end,step_ids=[e.id for e in events])]
     elif doc.get('schema_version') == 'gamepad-task-draft-b0':
-        validate_task(doc)
+        for profile in profiles:
+            validate_task(doc,profile)
         events,angles,tasks = events_from_task(doc)
         end = doc['end_s']
     else:
@@ -60,7 +65,7 @@ def compile_task(path, legacy_origin, end=None):
             tasks.append(dict(id='c0:t'+str(ti),start_s=start,end_s=start+task['duration'],
                               step_ids=[f'c0:t{ti}:s{si}' for si in range(len(task['steps']))]))
             start += task['duration']+doc.get('gap_s',1.)
-        minimum_end = max(max(e.end_s for e in events),tasks[-1]['end_s'])+load_profile()['O5']['value']['tail_s']
+        minimum_end = max(max(e.end_s for e in events),tasks[-1]['end_s'])+max(p['O5']['value']['tail_s'] for p in profiles)
         end = math.ceil(minimum_end*1000-1e-9)/1000 if end is None else end
     return doc, events, angles, tasks, end
 
@@ -76,7 +81,7 @@ def simulate(args):
     from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_source import IkAutopilotSource
     import importlib.metadata
 
-    doc,events,angles,tasks,end = compile_task(args.task,args.legacy_origin_s,args.end_s)
+    doc,events,angles,tasks,end = compile_task(args.task,args.legacy_origin_s,args.end_s,profiles=args.profiles)
     if args.condition == 'no_preview' and args.lead_s is None:
         raise ValueError('no_preview requires --lead-s')
     condition = Condition('preview',window_s=args.window_s) if args.condition=='preview' else Condition('no_preview',lead_s=args.lead_s)
@@ -125,7 +130,8 @@ def simulate(args):
         dirty = subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True)
         save(args.output/'provenance.json',dict(head=head,dirty=dirty,source_hashes=hashes,
             setup_wall_s=time.perf_counter()-setup_at,task_file=str(args.task),
-            mechanics_sha256=digest(snapshot),controller_sha256=hashes[str(PLUGIN/'autopilot_source.py')]))
+            mechanics_sha256=digest(snapshot),controller_sha256=hashes[str(PLUGIN/'autopilot_source.py')],
+            profiles=profile_records(args.profiles)))
         result = run_episode(Episode(schedule,condition),backend,controller,evidence)
         print(json.dumps({k:result[k] for k in ('aborted','error','captured_samples','realtime_factor','wall_elapsed_s')}),flush=True)
     finally:
@@ -141,6 +147,14 @@ def score(args):
     saved = json.loads((args.output/'schedule.json').read_text())
     events = [Event(**e) for e in saved['events']]
     provenance = json.loads((args.output/'provenance.json').read_text())
+    task_doc=json.loads((args.output/'task.json').read_text())
+    if isinstance(task_doc,dict) and task_doc.get('schema_version')=='gamepad-task-draft-b0':
+        for profile in args.profiles:
+            validate_task(task_doc,profile)
+    # Keep the execution's original selection; saved evidence may be rescored
+    # under a separately declared set of profiles without rerunning the plant.
+    provenance['scoring_profiles']=profile_records(args.profiles)
+    save(args.output/'provenance.json',provenance)
     meta = dict(mode='lockstep',clock_status='lockstep',condition=dict(mode=run['condition']['kind'],
         lead_s=run['condition']['lead_s'],window_s=run['condition']['window_s'],cue_rate_hz=60.),
         wall_elapsed_s=run['wall_elapsed_s'],realtime_factor=run['realtime_factor'],
@@ -163,7 +177,6 @@ def score(args):
         meta['cue_transcript_artifact']='unavailable: interrupted before execution finalization'
         telemetry['diagnostics']['wall_elapsed_time_available']=dict(value=None,unit='s',
             source='interrupted run recovery',unavailable_reason='execution finalization was interrupted; report timing zero is the existing offline-profile sentinel, not a measurement')
-    task_doc=json.loads((args.output/'task.json').read_text())
     if isinstance(task_doc,dict) and 'generator' in task_doc:
         generator=task_doc['generator']
         meta['versions']['generator_split']=dict(id=generator['version'],sha256=digest(generator),
@@ -204,9 +217,10 @@ def score(args):
     meta['artifacts']=[dict(role=p.stem,path=str(p.resolve()),sha256=file_digest(p)) for p in sorted(files)]
     telemetry['diagnostics']['total_physics_simulated_s']=dict(value=run['simulated_s'],unit='s',source='execution.json',unavailable_reason=None)
     telemetry['diagnostics']['neutral_pre_roll_s']=dict(value=saved['pre_roll_s'],unit='s',source='schedule.json',unavailable_reason=None)
-    for name in ('owner-same-group-draft-v1','all-false-draft-v1'):
+    for profile in args.profiles:
+        name=profile['id']
         report = score_episode(events,times,values,end_s=saved['end_s'],y_down=True,
-            physics_rate_hz=1000,profile=load_profile(name),available=adapter['available'],
+            physics_rate_hz=1000,profile=profile,available=adapter['available'],
             task_mask=adapter['task_mask'],telemetry=telemetry,aborted=run['aborted'],
             tasks=saved['tasks'],angles=saved['angles'],metadata=meta,run_id=args.output.name)
         if clock_anomalies:
@@ -232,7 +246,8 @@ def score(args):
             public_sha256=hashlib.sha256(args.public_legacy.read_bytes()).hexdigest(),
             failure_categories_sha256=hashlib.sha256(Path(autopilot_eval.__file__).read_bytes()).hexdigest(),
             summary={key:dict(success=sum(r['success'] for r in rows),scheduled=len(rows)) for key,rows in legacy.items()}))
-        for name in ('owner-same-group-draft-v1','all-false-draft-v1'):
+        for profile in args.profiles:
+            name=profile['id']
             target=args.output/(name+'.score.json')
             report=json.loads(target.read_text())
             report['legacy']=[dict(variant=variant,revision='sha256:'+file_digest(source),
@@ -261,7 +276,12 @@ def main():
     p.add_argument('--public-legacy',type=Path)
     p.add_argument('--asset-manifest',type=Path)
     p.add_argument('--repeat',type=int,default=1)
+    p.add_argument('--profile',action='append',help='Scoring/validation profile ID; repeat for multiple profiles. Default: owner-same-group-frozen-candidate-v1')
     args = p.parse_args()
+    try:
+        args.profiles=[load_profile(name) for name in dict.fromkeys(args.profile or ['owner-same-group-frozen-candidate-v1'])]
+    except OSError as exc:
+        p.error(str(exc))
     if args.action=='simulate':
         if any(getattr(args,x) is None for x in ('task','workbench','resources','pre_roll_s')):
             p.error('simulate requires task, workbench, resources, and declared pre-roll-s')

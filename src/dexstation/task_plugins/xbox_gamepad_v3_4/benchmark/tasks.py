@@ -9,6 +9,11 @@ def validate_task(doc,profile):
     if doc['schema_version']!=profile['O11']['value']['task_schema']: raise ValueError('task schema version mismatch')
     end=doc['end_s']
     if not math.isfinite(end) or end<=0: raise ValueError('invalid episode end')
+    # Binary64 spacing in [2**e, 2**(e+1)) is 2**(e-52) s.
+    # Below 2**13 s the largest spacing is 2**-40 < O11's 1e-12 s
+    # absolute clock floor; at 8192 s it becomes 2**-39 > that floor.
+    # Restrict the scored interval rather than enlarging the historical floor.
+    if end>=2**13: raise ValueError('scored duration must be less than 8192 s for the O11 absolute clock floor')
     ids=set(); task_ids=set(); group_ids=set(); by_control={}; all_steps=[]
     for task in doc['tasks']:
         if task['id'] in task_ids: raise ValueError('duplicate task ID')
