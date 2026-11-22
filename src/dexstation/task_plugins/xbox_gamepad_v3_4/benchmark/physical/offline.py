@@ -256,6 +256,17 @@ class SelfGeometry:
         lengths=[float(np.linalg.norm(y-x)) for x,y in zip(origins,origins[1:])]
         radii=np.array([sum(lengths[k:])+terminal for k in range(len(edges))])
         radii[-1]=np.linalg.norm(np.cross(vertices-origins[-1],axes[-1]/np.linalg.norm(axes[-1])),axis=1).max()
+        if len(edges)==2:
+            # Each vertex sweeps a circle about hinge two. Its distance from
+            # hinge one's axis is at most the circle-center/axis distance plus
+            # its radius, tighter than enclosing the whole mesh in a sphere.
+            last_axis=axes[-1]/np.linalg.norm(axes[-1])
+            first_axis=axes[0]/np.linalg.norm(axes[0])
+            offsets=vertices-origins[-1]
+            centers=origins[-1]+(offsets@last_axis)[:,None]*last_axis
+            center_distance=np.linalg.norm(np.cross(centers-origins[0],first_axis),axis=1)
+            circle_radius=np.linalg.norm(np.cross(offsets,last_axis),axis=1)
+            radii[0]=float(np.max(center_distance+circle_radius))
         bounds=np.array([e['bounds'] for e in edges],float)
         stack=[(bounds[:,0],bounds[:,1])];certified=[];nodes=0
         guard=np.finfo(float).eps*sum(radii)*64
@@ -280,7 +291,9 @@ class SelfGeometry:
             hi=upper.copy();hi[index]=middle
             lo=lower.copy();lo[index]=middle
             stack.extend(((lower,hi),(lo,upper)))
-        if stack:return None
+        if stack:
+            return dict(exempt=False,unresolved=dict(nodes=nodes,node_budget=node_budget,
+                remaining_cells=len(stack),certified_cells=len(certified),radius_bounds_m=radii.tolist()))
         return dict(exempt=True,proof=dict(method='adaptive analytic Lipschitz sign certificate',
             joints=[e['name'] for e in edges],range_rad=bounds.tolist(),radius_bounds_m=radii.tolist(),
             arithmetic_roundoff_guard_m=guard,nodes=nodes,certified_cells=certified,
@@ -310,10 +323,11 @@ class SelfGeometry:
             for name,q in configs:
                 frames = self.fk.frames(q)
                 samples.append(dict(configuration=name,distance_m=signed_distance(ga,frames[la][0],gb,frames[lb][0])))
-            proof = None
-            if not edges and samples[0]['distance_m']<0:
+            proof = None;certificate=None
+            witness = next((s for s in samples if s['configuration']!='zero' and s['distance_m']>=0),None)
+            if witness is None and not edges and samples[0]['distance_m']<0:
                 proof = dict(method='fixed relative transform; complete convex distance negative',distance_m=samples[0]['distance_m'])
-            elif edges:
+            elif witness is None and edges:
                 proof = invariant_overlap(ma,zframes[la][0],mb,zframes[lb][0],edges,zframes)
                 # This analytic arc certificate applies only to an ancestor /
                 # descendant pair, so A is fixed relative to the first hinge.
@@ -332,7 +346,8 @@ class SelfGeometry:
                 exempt=proof is not None, proof=proof, endpoint_checks=samples,
                 status='authored_overlap_proven_all_configurations' if proof else
                        'not_exempt_separating_witness' if witness else 'not_exempt_universal_overlap_not_proven',
-                separating_witness=witness,relative_joints=[e['name'] for e in edges]))
+                separating_witness=witness,relative_joints=[e['name'] for e in edges],
+                unresolved_certificate=None if certificate is None else certificate.get('unresolved')))
         return records
 
     def distances(self, coordinates):
