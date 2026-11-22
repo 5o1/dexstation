@@ -83,7 +83,7 @@ Site/default fallback follows environment selection. Resolved site, workspace, a
 
 ## Measuring operator stream frame rates
 
-The auxiliary atlas targets 20 fps alongside the 60 fps main camera. Auxiliary
+Auxiliary views target 60 fps, the same as the main camera. Auxiliary
 capture submits the selected cameras together and publishes scene changes once
 per atlas. The environmental entity mask and native camera resolutions stay the
 same. Raster auxiliary cameras apply the environmental entity mask in the GPU
