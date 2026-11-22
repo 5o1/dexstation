@@ -76,6 +76,22 @@ means the identifier exists in code/assets but has no separate schema file in
 | `BENCHMARK_OFFLINE_REPORT_PROFILE` | `offline-report-draft-v1` | Benchmark draft pending freeze (B4). Explicit offline report defaults and unavailable-metadata sentinels. |
 | `BENCHMARK_INVENTORY_VERSION` | `sdl3-core-inventory-draft-v1` | Benchmark draft pending freeze (B4). Canonical control inventory version recorded in generated task files. |
 | `BENCHMARK_SYNTHETIC_SIGNAL_PROFILE` | `synthetic-signal-defaults-v1` | Benchmark draft pending freeze (B4). Synthetic-trace adapter defaults; real adapters must declare masks. |
+| `BENCHMARK_TIERS_PRE_RULING2_PROFILE` | `owner-same-group-tiers-pre-ruling2-v1` | Benchmark draft pending freeze (B4). Archived semantics of the StepMania-tier profile before TIERS ruling 2 (scheduled-onset hold occupancy). |
+| `BENCHMARK_TIERS_PROFILE` | `owner-same-group-tiers-v1` | Benchmark draft pending freeze (B4). StepMania-tier profile after ruling 2 (version 2: hold from judged head, life model); superseded by the freeze candidates. |
+| `BENCHMARK_FROZEN_CANDIDATE_V1_PROFILE` | `owner-same-group-frozen-candidate-v1` | Benchmark draft pending freeze (B4). Freeze candidate v1 (FREEZE-B parameter bases). |
+| `BENCHMARK_FROZEN_CANDIDATE_V2_PROFILE` | `owner-same-group-frozen-candidate-v2` | Benchmark draft pending freeze (B4). Freeze candidate v2: holds judged on every physics sample (HOLD-C). |
+| `BENCHMARK_FREEZE_CANDIDATE_V1` | `gamepad-benchmark-freeze-candidate-v1` | Benchmark draft pending freeze (B4). Specification identity carried by candidate v1. |
+| `BENCHMARK_FREEZE_CANDIDATE_V2` | `gamepad-benchmark-freeze-candidate-v2` | Benchmark draft pending freeze (B4). Specification identity carried by candidate v2. |
+| `BENCHMARK_O1_TIERS_V1_PROFILE` | `o1-tiers-v1` | Benchmark draft pending freeze (B4). O1 record of the pre-ruling-2 tier semantics. |
+| `BENCHMARK_O1_TIERS_V2_PROFILE` | `o1-tiers-v2` | Benchmark draft pending freeze (B4). O1 record of the post-ruling-2 tier semantics. |
+| `BENCHMARK_O1_FREEZE_CANDIDATE_V1_PROFILE` | `o1-freeze-candidate-v1` | Benchmark draft pending freeze (B4). O1 record in freeze candidate v1. |
+| `BENCHMARK_O1_FREEZE_CANDIDATE_V2_PROFILE` | `o1-freeze-candidate-v2` | Benchmark draft pending freeze (B4). O1 record in freeze candidate v2 (physical-sample holds). |
+| `BENCHMARK_O3_FREEZE_CANDIDATE_PROFILE` | `o3-freeze-candidate-v1` | Benchmark draft pending freeze (B4). O3 record in the freeze candidates. |
+| `BENCHMARK_O5_FREEZE_CANDIDATE_PROFILE` | `o5-freeze-candidate-v1` | Benchmark draft pending freeze (B4). O5 record in the freeze candidates. |
+| `BENCHMARK_O9_FREEZE_CANDIDATE_PROFILE` | `o9-freeze-candidate-v1` | Benchmark draft pending freeze (B4). O9 record in the freeze candidates. |
+| `BENCHMARK_HOLD_LIFE_POLICY` | `stepmania-life-v1` | Benchmark draft pending freeze (B4). Withdrawn hold policy (StepMania TW_Hold life), kept for archived scores. |
+| `BENCHMARK_HOLD_PHYSICAL_POLICY` | `physical-every-sample-v1` | Benchmark draft pending freeze (B4). Hold judged on every recorded physics sample, no release tolerance. |
+| `BENCHMARK_SCHEDULE_CI_METHOD` | `two-sided-hoeffding-independent-schedule-means-v1` | Benchmark draft pending freeze (B4). Confidence-interval method over independent schedule means. |
 | `BENCHMARK_RUNNER_VERSION` | `benchmark-runner-draft-v1` | Benchmark draft pending freeze (B4). Evaluator-owned finite lockstep execution manifest. |
 | `BENCHMARK_PHYSICAL_FORMAT` | `benchmark-physical-draft-v1` | Benchmark draft pending freeze (B4). Per-substep physical arrays and coordinate/shape ledger. |
 | `BENCHMARK_SELF_DISTANCE_FORMAT` | `benchmark-self-distance-draft-v1` | Benchmark draft pending freeze (B4). Offline filtered-pair diagnostic and exemption ledger. |

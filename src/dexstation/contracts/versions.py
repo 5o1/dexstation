@@ -59,6 +59,22 @@ BENCHMARK_O11_PROFILE = "o11-draft-v1"
 BENCHMARK_OFFLINE_REPORT_PROFILE = "offline-report-draft-v1"
 BENCHMARK_INVENTORY_VERSION = "sdl3-core-inventory-draft-v1"
 BENCHMARK_SYNTHETIC_SIGNAL_PROFILE = "synthetic-signal-defaults-v1"
+BENCHMARK_TIERS_PRE_RULING2_PROFILE = "owner-same-group-tiers-pre-ruling2-v1"
+BENCHMARK_TIERS_PROFILE = "owner-same-group-tiers-v1"
+BENCHMARK_FROZEN_CANDIDATE_V1_PROFILE = "owner-same-group-frozen-candidate-v1"
+BENCHMARK_FROZEN_CANDIDATE_V2_PROFILE = "owner-same-group-frozen-candidate-v2"
+BENCHMARK_FREEZE_CANDIDATE_V1 = "gamepad-benchmark-freeze-candidate-v1"
+BENCHMARK_FREEZE_CANDIDATE_V2 = "gamepad-benchmark-freeze-candidate-v2"
+BENCHMARK_O1_TIERS_V1_PROFILE = "o1-tiers-v1"
+BENCHMARK_O1_TIERS_V2_PROFILE = "o1-tiers-v2"
+BENCHMARK_O1_FREEZE_CANDIDATE_V1_PROFILE = "o1-freeze-candidate-v1"
+BENCHMARK_O1_FREEZE_CANDIDATE_V2_PROFILE = "o1-freeze-candidate-v2"
+BENCHMARK_O3_FREEZE_CANDIDATE_PROFILE = "o3-freeze-candidate-v1"
+BENCHMARK_O5_FREEZE_CANDIDATE_PROFILE = "o5-freeze-candidate-v1"
+BENCHMARK_O9_FREEZE_CANDIDATE_PROFILE = "o9-freeze-candidate-v1"
+BENCHMARK_HOLD_LIFE_POLICY = "stepmania-life-v1"
+BENCHMARK_HOLD_PHYSICAL_POLICY = "physical-every-sample-v1"
+BENCHMARK_SCHEDULE_CI_METHOD = "two-sided-hoeffding-independent-schedule-means-v1"
 # END benchmark draft identifiers pending freeze (B4)
 
 GAMEPAD_CHANNEL_KIND = "gamepad_sdl3_core_v1"
@@ -146,5 +162,21 @@ VERSIONS = {
     "benchmark_offline_report_profile": BENCHMARK_OFFLINE_REPORT_PROFILE,
     "benchmark_inventory": BENCHMARK_INVENTORY_VERSION,
     "benchmark_synthetic_signal_profile": BENCHMARK_SYNTHETIC_SIGNAL_PROFILE,
+    "benchmark_tiers_pre_ruling2_profile": BENCHMARK_TIERS_PRE_RULING2_PROFILE,
+    "benchmark_tiers_profile": BENCHMARK_TIERS_PROFILE,
+    "benchmark_frozen_candidate_v1_profile": BENCHMARK_FROZEN_CANDIDATE_V1_PROFILE,
+    "benchmark_frozen_candidate_v2_profile": BENCHMARK_FROZEN_CANDIDATE_V2_PROFILE,
+    "benchmark_freeze_candidate_v1": BENCHMARK_FREEZE_CANDIDATE_V1,
+    "benchmark_freeze_candidate_v2": BENCHMARK_FREEZE_CANDIDATE_V2,
+    "benchmark_o1_tiers_v1_profile": BENCHMARK_O1_TIERS_V1_PROFILE,
+    "benchmark_o1_tiers_v2_profile": BENCHMARK_O1_TIERS_V2_PROFILE,
+    "benchmark_o1_freeze_candidate_v1_profile": BENCHMARK_O1_FREEZE_CANDIDATE_V1_PROFILE,
+    "benchmark_o1_freeze_candidate_v2_profile": BENCHMARK_O1_FREEZE_CANDIDATE_V2_PROFILE,
+    "benchmark_o3_freeze_candidate_profile": BENCHMARK_O3_FREEZE_CANDIDATE_PROFILE,
+    "benchmark_o5_freeze_candidate_profile": BENCHMARK_O5_FREEZE_CANDIDATE_PROFILE,
+    "benchmark_o9_freeze_candidate_profile": BENCHMARK_O9_FREEZE_CANDIDATE_PROFILE,
+    "benchmark_hold_life_policy": BENCHMARK_HOLD_LIFE_POLICY,
+    "benchmark_hold_physical_policy": BENCHMARK_HOLD_PHYSICAL_POLICY,
+    "benchmark_schedule_ci_method": BENCHMARK_SCHEDULE_CI_METHOD,
     # END benchmark draft identifiers pending freeze (B4)
 }
