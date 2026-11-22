@@ -1,5 +1,7 @@
 # Changelog
 
+- Hold auxiliary views and their unchanged encoders for ten minutes after the last control subscriber disconnects; release on expiry, explicit unsubscribe, or session stop.
+
 - Keep auxiliary views connected for ten minutes after page hide and retain unchanged encoder channels and stream IDs across subscription changes.
 
 - Scale live stream bitrate to actual encoded pixels and fps at the main stream's quality per pixel; preserve bitrate overrides, a 50 ms buffer duration, and select the lowest admitting H.264 level after resize.

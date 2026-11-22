@@ -149,7 +149,7 @@ def test_split_and_repack_preserve_each_camera_pixels():
                 rgb[old['y']:old['y']+old['height'], old['x']:old['x']+old['width']])
 
 
-def test_main_readiness_shared_demand_and_last_disconnect(monkeypatch):
+def test_main_readiness_shared_demand_and_explicit_unsubscribe(monkeypatch):
     import json
     import sys
     from dexstation.render.auxiliary_views import atlas_tiles
@@ -196,7 +196,8 @@ def test_main_readiness_shared_demand_and_last_disconnect(monkeypatch):
                     if writer.done(): writer.result()
                     await asyncio.sleep(.005)
             await asyncio.wait_for(wait_for_channels(), 1)
-            stream.peers = {}
+            for peer in stream.peers.values():
+                peer['views'] = []
             stream._update_demand()
             await asyncio.sleep(.06)
             assert not factory.active
@@ -440,7 +441,7 @@ def test_writer_retains_channels_across_demand_revisions(monkeypatch, change):
             else:
                 stream.peers.clear()
                 stream._update_demand()
-                assert stream.requested_views == []
+                assert stream.requested_views == names
                 stream.peers['new'] = dict(views=names, key=True)
             stream._update_demand()
             await asyncio.wait_for(settled(), 1)
@@ -454,7 +455,7 @@ def test_writer_retains_channels_across_demand_revisions(monkeypatch, change):
                 assert current[0] is original[0]
                 assert not factory.closed
             if change == 'during_open':
-                assert len(announced) == 2  # No announcement of the superseded first revision.
+                assert len(announced) == 1  # Rejoin keeps the original demand revision.
         finally:
             writer.cancel()
             await asyncio.gather(writer, return_exceptions=True)
