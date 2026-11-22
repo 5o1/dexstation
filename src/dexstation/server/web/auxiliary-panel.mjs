@@ -1,5 +1,8 @@
 import {operatorVideo} from '/web/video.mjs';
 
+// Keep auxiliary sockets and decoders alive through brief tab switches or occlusion.
+export const AUX_HIDDEN_GRACE_MS=600000;
+
 const storageKey='collection.auxiliaryViews';
 const versionKey='collection.paneSelectionVersion';
 const at=(value,path)=>Object.hasOwn(value||{},path)?value[path]:path.split('.').reduce((v,key)=>v?.[key],value);
@@ -128,6 +131,7 @@ export function auxiliaryVideo(panes,onStatus,makeVideo=operatorVideo,createCanv
 
 export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value) {
   const panes=new Map();let session=null,state={},saved=null,legacy=true;
+  let hiddenTimer=null,hiddenExpired=false;
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
   const choices=new Map();
   const workspace=root.parentElement,main=workspace.querySelector('.view'),zoom=installPaneZoom(workspace);
@@ -157,7 +161,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       }
     }
     root.hidden=false;layout();
-    if(session&&names.length&&!document.hidden)video.connect(session);else video.stop();
+    if(session&&names.length){if(!hiddenExpired)video.connect(session);}else video.stop();
   }
   function setPanes(definitions){
     for(const pane of panes.values()){zoom.restore(pane.element);observer.unobserve(pane.element);pane.toggle?.remove();if(!pane.core)pane.element.remove();}
@@ -196,7 +200,19 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   const observer=new ResizeObserver(layout);observer.observe(workspace.parentElement);
   for(const sibling of workspace.parentElement.children)if(sibling!==workspace)observer.observe(sibling);
   document.defaultView?.addEventListener('resize',()=>subscription.update(panes.values()));
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)video.stop();else update();});
+  function visibilityChanged(){
+    if(document.hidden){
+      if(hiddenTimer===null&&!hiddenExpired)hiddenTimer=setTimeout(()=>{
+        hiddenTimer=null;
+        if(document.hidden){hiddenExpired=true;video.stop();}
+      },AUX_HIDDEN_GRACE_MS);
+    }else{
+      if(hiddenTimer!==null)clearTimeout(hiddenTimer);
+      hiddenTimer=null;hiddenExpired=false;update();
+    }
+  }
+  document.addEventListener('visibilitychange',visibilityChanged);
+  if(document.hidden)visibilityChanged();
   return {stats:video.stats,setPanes,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
     update(value){state=value;update();},setSession(id){session=id;update();},stop(){session=null;video.stop();}};
 }

@@ -147,3 +147,5 @@ uses camera PNGs, measured joints/hand state, and command minus measured. See th
 [real recording format](../api/formats.md#real-robot-episodes-rw-r). The station
 extension documents writer paths and the replay-only S0 command. Native drivers,
 camera operation, rendering, and physical behavior require station verification.
+
+Auxiliary camera views stay connected for a ten-minute grace period after the page becomes hidden, including when another window fully covers Chrome. Returning within that period keeps the same streams without reconnecting. If the page stays hidden for ten minutes, auxiliary streams stop and reconnect when it becomes visible again. Pane toggles and session changes still take effect immediately. Shared subscriptions retain each unchanged channel and its stream ID; only changed view groups or tile sizes require new encoders.
