@@ -538,3 +538,33 @@ parameters, profile-driven windows, and game-versus-physics sampling. The exact
 interval; a free-running 60 Hz stream otherwise quantizes gap edges to ticks.
 The task report records the failing run on `885a7fd`, final fast tests, and
 before/after B3-R distributions with the same historical and repeat gates.
+
+## RUNFIX: explicit runner profiles and finite clock horizon
+
+`benchmark_run.py simulate` and `score` accept repeatable `--profile ID`.
+Omitting the option selects only `owner-same-group-frozen-candidate-v1`.
+An explicit list replaces that default; historical profiles must be requested
+by name. Generated B0 task files are validated against every selected profile
+before execution or scoring. Legacy catalog endpoint tails use the maximum
+required tail among the selected profiles. No task times are shifted.
+
+Execution `provenance.json.profiles` records each selected profile's ID and
+canonical JSON SHA-256 (the scorer's `digest` convention). Saved-evidence
+scoring records its independently selected IDs/digests in `scoring_profiles`,
+preserving the execution selection. Each selected profile receives its own
+scorecard, including legacy comparison references where applicable.
+
+Task validation requires scored duration `end_s < 8192` seconds. Binary64
+spacing in a binade `[2**e, 2**(e+1))` is `2**(e-52)` seconds: immediately
+below 8192 seconds it is `2**-40 < 1e-12`; at 8192 seconds it doubles to
+`2**-39 > 1e-12`. This bounds use of the existing O11 absolute clock floor;
+the floor, timestamp construction, and scoring judgments remain unchanged.
+Long unpartitioned transition censuses must be partitioned by the evaluator.
+
+Required before freeze: regenerate the development suite. The checked-in
+development files and manifest were generated with the historical profile
+and start at 0.5 seconds. They fail the candidate's 2-second initial-idle rule
+and the runner's independent 1-second first-onset rule. RUNFIX leaves those
+files unchanged. Its station preflight regenerates only the seed-2026112000
+`game_like` development episode with the unchanged candidate into station
+scratch storage, as authorized by RUNFIX Ruling 1.
