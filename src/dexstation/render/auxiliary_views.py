@@ -7,7 +7,7 @@ import math
 
 
 TILE_WIDTH, TILE_HEIGHT = 960, 540
-AUXILIARY_FPS = 20
+AUXILIARY_FPS = 60
 # Only the core camera is fixed here. Task camera IDs/slots come from data.
 AUXILIARY_VIEWS = ('table',)
 ATLAS_WIDTH, ATLAS_HEIGHT = TILE_WIDTH * 2, TILE_HEIGHT * 3
