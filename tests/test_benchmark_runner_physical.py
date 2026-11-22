@@ -18,6 +18,21 @@ def test_signed_convex_distance_known_placements(filtered):
         assert signed_distance(shape,np.eye(4),shape,p)==pytest.approx(expected,abs=1e-12)
 
 
+def test_exemption_requires_invariant_interior_not_endpoint_overlap():
+    trimesh=pytest.importorskip('trimesh')
+    pytest.importorskip('scipy')
+    mesh=trimesh.creation.box([1,1,1])
+    joint=dict(name='hinge',parent='root',kind='revolute',origin=np.eye(4),axis=np.array([0,0,1]))
+    frames={'root':np.eye(4)[None]}
+    proof=invariant_overlap(mesh,np.eye(4),mesh,np.eye(4),[joint],frames)
+    assert proof['interior_ball_radius_m']==pytest.approx(.5)
+    touching=np.eye(4);touching[0,3]=1
+    assert invariant_overlap(mesh,np.eye(4),mesh,touching,[joint],frames) is None
+    other=dict(joint,name='second',origin=np.eye(4),axis=np.array([1,0,0]))
+    proof=invariant_overlap(mesh,np.eye(4),mesh,np.eye(4),[joint,other],frames)
+    assert proof['interior_ball_radius_m']==pytest.approx(.5)
+
+
 def test_fk_uses_actual_mimic_coordinates_without_reexpansion(tmp_path):
     path=tmp_path/'tree.urdf'
     path.write_text('''<robot name="test"><link name="root"/><link name="middle"/><link name="tip"/>

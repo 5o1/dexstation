@@ -311,6 +311,8 @@ triangle content are hashed. No sampled surface-distance proxy is used.
 An exemption requires a universal-overlap certificate: a fixed relative
 transform with strictly negative distance, or a positive-radius ball inside
 both convex hulls whose center lies on their common invariant hinge axis.
+Intersecting hinge axes can instead share an invariant interior pivot; the
+same positive-radius-ball proof applies to arbitrary rotations about that point.
 Convex halfspaces give the open axis interval and interior radius; such a ball
 survives the entire admissible angular range. Machine-roundoff guards derive
 from floating-point precision and geometry scale, not a selected physical
@@ -320,3 +322,8 @@ a proof, a pair stays non-exempt with explicit unresolved status. Endpoint
 overlap alone is never promoted to a universal proof. All pairs are still
 measured, including exempt pairs. Filtered-pair values never enter the scorer's
 numerical-penetration input.
+
+`load_evidence` also passes the recorded per-step non-finite flag through a
+numeric witness field for the scorer, so a non-finite contact normal/position
+cannot be lost merely because that pair contributes no gamepad force. The raw
+offending contact values remain in `contacts.npy`.

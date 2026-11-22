@@ -174,6 +174,11 @@ def load_evidence(output):
         fields={k:arrays[k] for k in ('qpos','body_pose','force','contact_min_separation')},
         diagnostics={'filtered_self_pair_scope':dict(value=None,unit='m',source='Ruling 1',
             unavailable_reason='separate offline physical-plausibility diagnostic; never numerical invalidity')})
+    # The raw contact rows retain the offending values. A per-step witness
+    # passes their already-recorded finite check through the scorer's numeric
+    # field interface, including non-finite normals/positions on non-pad pairs.
+    telemetry['fields']['nonfinite_physical_state_witness'] = np.where(
+        arrays['numerical'][:,1].astype(bool),np.nan,0.)
     if not run['evidence_complete']:
         telemetry['coverage'] = []
     return run, layout, arrays, times, arrays['signals'][keep,1:], telemetry

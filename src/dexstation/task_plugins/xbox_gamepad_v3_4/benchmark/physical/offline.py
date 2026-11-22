@@ -109,6 +109,18 @@ def invariant_overlap(mesh_a, pose_a, mesh_b, pose_b, edges, zero_frames):
         frame = zero_frames[e['parent']][0] @ e['origin']
         axes.append((frame[:3,3], frame[:3,:3] @ e['axis']))
     o,axis = axes[0]
+    common_pivot = all(not np.any(np.cross(d,o-p)) for p,d in axes)
+    if common_pivot and len(axes)>1:
+        radii=[]
+        for mesh,pose in ((mesh_a,pose_a),(mesh_b,pose_b)):
+            planes=ConvexHull(mesh.vertices).equations
+            point=pose[:3,:3].T@(o-pose[:3,3])
+            radii.append(float(np.min(-(planes[:,:3]@point+planes[:,3])/np.linalg.norm(planes[:,:3],axis=1))))
+        guard=np.finfo(float).eps*sum(np.linalg.norm(m.vertices,axis=1).max() for m in (mesh_a,mesh_b))*64
+        if min(radii)>guard:
+            return dict(method='common interior ball at common invariant joint pivot',
+                        center=o.tolist(),interior_ball_radius_m=min(radii),
+                        arithmetic_roundoff_guard_m=guard,joints=[e['name'] for e in edges])
     for p,d in axes[1:]:
         # Exact collinearity only: a floating near-match is not a proof.
         if np.any(np.cross(axis,d) != 0) or np.any(np.cross(axis,p-o) != 0):
@@ -161,6 +173,10 @@ class SelfGeometry:
             configs = [('zero',zero)]
             ref = {e['name']:np.array([np.clip(0,*e['bounds'])]) for e in self.fk.moving}
             configs.append(('admissible_reference',ref))
+            for k,label in enumerate(('all_relative_lower','all_relative_upper')):
+                q=dict(ref)
+                q.update({e['name']:np.array([e['bounds'][k]]) for e in edges})
+                configs.append((label,q))
             for e in edges:
                 for k,label in enumerate(('lower','upper')):
                     q = dict(ref)
@@ -184,12 +200,16 @@ class SelfGeometry:
         return records
 
     def distances(self, coordinates):
+        import fcl
         frames = self.fk.frames(coordinates)
         n = len(next(iter(frames.values())))
         result = np.empty((n,len(self.pairs)))
-        for column,(i,j) in enumerate(self.pairs):
-            a,_,_,ga = self.shapes[i]
-            b,_,_,gb = self.shapes[j]
-            for tick in range(n):
-                result[tick,column] = signed_distance(ga,frames[a][tick],gb,frames[b][tick])
+        objects=[fcl.CollisionObject(s[3]) for s in self.shapes]
+        request=fcl.DistanceRequest(enable_signed_distance=True)
+        for tick in range(n):
+            for obj,(link,_,_,_) in zip(objects,self.shapes):
+                pose=frames[link][tick]
+                obj.setTransform(fcl.Transform(pose[:3,:3],pose[:3,3]))
+            for column,(i,j) in enumerate(self.pairs):
+                result[tick,column]=fcl.distance(objects[i],objects[j],request,fcl.DistanceResult())
         return result
