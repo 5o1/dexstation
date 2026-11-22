@@ -92,7 +92,7 @@ test('page and served modules ban titles and allow only control-name tooltips',(
 test('every core pane renders under fake status in both modes and respects mode/capability visibility',async()=>{
  const panes=JSON.parse(readFileSync(new URL('./fixtures/core_panes.json',import.meta.url)));
  const twin=panes.find(p=>p.id==='sim_twin');assert.equal(twin.weight,80);assert.deepEqual(twin.modes,['real_robot']);assert.deepEqual(twin.visible_when,{sim_twin:true});
- globalThis.document=doc;globalThis.localStorage={getItem(){return null;}};globalThis.ResizeObserver=class{observe(){}};
+ globalThis.document=doc;globalThis.localStorage={getItem(){return null;}};globalThis.ResizeObserver=class{observe(){}unobserve(){}};
  for(const mode of ['simulation','real_robot']){
   const container=root(),workspace=root(),main=root(),host=root(),toolbar=root();main.className='view';container.append(workspace);workspace.append(main,host);
   for(const id of ['arm_takeover','status']){const core=root();core.dataset.corePane=id;workspace.append(core);}

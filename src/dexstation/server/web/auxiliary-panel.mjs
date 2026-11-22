@@ -60,6 +60,25 @@ export function paneToggle(definition,selected,onChange,doc=document){
  return button;
 }
 
+export function auxiliarySubscription(send){
+  let sent=null,pending=null,timer=null;
+  const cancel=()=>{if(timer!==null)clearTimeout(timer);timer=null;pending=null;};
+  function publish(value){cancel();sent=value;send(value);}
+  return {update(panes){
+    const value={views:[],sizes:{}};
+    for(const pane of panes){
+      if(!pane.canvas||pane.element.hidden)continue;
+      const name=pane.definition.camera,ratio=globalThis.devicePixelRatio||1;
+      value.views.push(name);
+      value.sizes[name]=[pane.canvas.clientWidth,pane.canvas.clientHeight].map(n=>Math.max(2,Math.round(n*ratio/2)*2));
+    }
+    if(!sent||JSON.stringify(value.views)!==JSON.stringify(sent.views)){publish(value);return;}
+    if(!value.views.some(name=>value.sizes[name].some((n,i)=>Math.abs(n/sent.sizes[name][i]-1)>.1))){cancel();return;}
+    if(JSON.stringify(value)===JSON.stringify(pending))return;
+    cancel();pending=value;timer=setTimeout(()=>publish(value),150);
+  }};
+}
+
 export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value) {
   const panes=new Map();let session=null,state={},saved=null,legacy=true;
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
@@ -75,6 +94,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
     place(main,plan.main);
     plan.panes.forEach(p=>place(panes.get(p.id).element,p.rect));
     workspace.dataset.layout=`${plan.columns}x${plan.rows}`;
+    subscription.update(panes.values());
   }
   const video=operatorVideo(document.createElement('canvas'),{
     path:'/aux-video',onStatus,
@@ -88,6 +108,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       }
     }
   });
+  const subscription=auxiliarySubscription(value=>video.send(value));
   function update(){
     const names=[];
     for(const pane of panes.values()){
@@ -99,11 +120,11 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
         if(pane.canvas){const ctx=pane.canvas.getContext('2d',{alpha:false});ctx.fillStyle='#000';ctx.fillRect(0,0,pane.canvas.width,pane.canvas.height);}
       }
     }
-    root.hidden=false;layout();video.send({views:names});
+    root.hidden=false;layout();
     if(session&&names.length&&!document.hidden)video.connect(session);else video.stop();
   }
   function setPanes(definitions){
-    for(const pane of panes.values()){zoom.restore(pane.element);pane.toggle?.remove();if(!pane.core)pane.element.remove();}
+    for(const pane of panes.values()){zoom.restore(pane.element);observer.unobserve(pane.element);pane.toggle?.remove();if(!pane.core)pane.element.remove();}
     panes.clear();
     const selected=savedViews(saved,definitions,legacy);
     for(const definition of orderedPanes(definitions)){
@@ -132,11 +153,13 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       }
       zoom.prepare(element);
       panes.set(id,pane);
+      observer.observe(element);
     }
     update();
   }
   const observer=new ResizeObserver(layout);observer.observe(workspace.parentElement);
   for(const sibling of workspace.parentElement.children)if(sibling!==workspace)observer.observe(sibling);
+  document.defaultView?.addEventListener('resize',()=>subscription.update(panes.values()));
   document.addEventListener('visibilitychange',()=>{if(document.hidden)video.stop();else update();});
   return {stats:video.stats,setPanes,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
     update(value){state=value;update();},setSession(id){session=id;update();},stop(){session=null;video.stop();}};
