@@ -161,3 +161,78 @@ Proposed specification/schema clarifications, not semantic edits:
   the legacy scorer passes it. Such disagreement is not evidence of a mechanical
   cause. B3 numerical-resolution/live-clock studies and independent replay remain
   outstanding before freeze.
+
+## B3 integration preflight: stopped at the physical-evidence gate
+
+The B3 audit of base commit `e4a289452f2babed2d7af34cd82159eb244d4ce3`
+found incomplete signed-distance coverage. No runner, physical logger, external
+clock adapter, or official baseline is implemented or executed by this change.
+The task explicitly requires stopping if required evidence needs an upstream
+backend change; backend and collision-policy changes are outside B3 ownership.
+
+`backends/sapien_physics.py:250-253` assigns every collision shape on a given
+robot the same self-collision ignore bit. The corresponding policy is also
+documented in `backends/sapien_render.py:10-11,191-197`. This is broader than
+the specification's authored rigid-overlap and explicit coupled-link exemptions.
+Neither the benchmark nor the backend declares a complete, approved exemption
+list that turns all nonadjacent same-arm body intersections into exempt pairs.
+
+The available contact reader is `scene.get_contacts()`. Its contact points
+expose signed `separation` and `impulse`, and contacts expose `bodies` and
+`shapes`. These are useful measurements for generated contact manifolds. An
+absent manifold for a filtered pair supplies no signed distance and must not be
+recorded as zero penetration. `contact_force()` and `_has_robot_contact()` both
+consume this same contact list; neither fills that gap. The backend contract
+has no arbitrary collision-shape-pair distance query. Installed SAPIEN
+`PhysxCpuSystem` exposes contact retrieval and closest-hit raycasting, but no
+arbitrary shape-pair signed-distance query. Raycasting is not such a query.
+
+This conclusion is a source/API coverage finding, not a measured penetration
+or an assertion that a particular episode self-intersects. The installed
+station API was inspected under the shared measurement lock, without creating
+or stepping a scene: SAPIEN `3.0.3+concon.physx5.6.1.a3`, gamepad physics
+`0.4.3`. `PhysxCollisionShape.set_collision_groups` documents the ignore-bit
+filter. `PhysxArticulationJoint.get_max_velocity` **is** available; an absent
+engine-cap getter is not the blocker. Actual cap values and the proximity
+detector still require live validation. No threshold was selected or tuned.
+
+The intended runner/evidence contract remains pending implementation:
+
+- Declare held-neutral pre-roll before execution; the evaluator fixes the task
+  origin, finite schedule, and release-tail endpoint before controller polling.
+  Readiness, restart requests, and controller labels cannot move those times.
+- Deliver only the cumulative Events returned by `Revelation.visible()` at
+  each declared cue tick. Keep task files, hidden schedule, and the Revelation
+  object evaluator-only. Log each first delivery, nominal reveal boundary,
+  delivered lead, and strict preview-boundary behavior.
+- Retain all 32 raw channels, immutable availability/task masks, joint states,
+  body poses, non-finite indicators, engine-cap evidence, and signed contact
+  separations/impulses on every 1 kHz physics step, from pre-roll through the
+  endpoint. Retain the separate 60 Hz game stream without interpolation.
+  Compact arrays belong outside source control. A final array schema is not
+  claimed here.
+- Give shape pairs stable IDs and explicit upstream exemption/coverage records.
+  Preserve missing distance evidence as missing. Log robot-to-gamepad force
+  summaries with the force/impulse sign convention and timestep.
+- Preserve the external schedule and denominator on abort; record planned and
+  captured ticks separately. Missing samples make evidence incomplete, not
+  proof of a physical miss or numerical invalidity.
+- Bind source/task/profile/scorer/controller hashes, applied physics/mechanics
+  snapshots, origin and termination, wall elapsed time, realtime factor, and
+  compute/command latency to each run. Keep legacy behavior unchanged unless
+  the optional external-clock adapter is explicitly selected.
+
+Upstream must provide read-only signed-distance coverage for required filtered
+pairs, with stable shape identities and an explicit exemption/coverage ledger.
+Adding observation must preserve the applied collision response. Re-enabling
+self-collision would change the plant and is not a logging fix. Alternatively,
+the owner must explicitly revise the required pair scope; B3 does not silently
+exempt all self-collision-filtered pairs or assert penetration coverage.
+
+The minimum proposed upstream verification compares a known separated and
+overlapping pair with the same filter settings, checks signed distance against
+analytic geometry, and confirms that filtered overlap remains observable.
+An enabled-contact pair is the control. Then audit the actual episode pair
+inventory against the supplied exemption ledger at every recorded substep.
+These physical checks have not been executed. B3 resumes only after that
+evidence gap is resolved; the three repeats and all scorecards remain pending.
