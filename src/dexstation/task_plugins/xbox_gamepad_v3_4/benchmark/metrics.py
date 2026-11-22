@@ -29,14 +29,40 @@ def angle_for(event,angles=None):
     return angles[event.id] if angles and event.id in angles else DIRECTIONS.index(event.direction)*math.pi/4
 
 
-def measure(event,times,values,profile,angles=None,source='evaluator game stream'):
-    left,v,w=segments(times,values,event.start_s,event.end_s)
-    duration=event.end_s-event.start_s
+def hold_life(left,good,weights,window_s,atol):
+    """Full life at the judged head; good state resets it, absence decays it.
+
+    Inputs are clipped causal game-stream intervals, not physics samples.
+    LetGo is terminal even if the required state is acquired again later.
+    """
+    life=minimum=1.; absent=maximum=0.; let_go=None
+    for start,ok,dt in zip(left,good,weights):
+        if ok:
+            absent=0.
+            if let_go is None: life=1.
+        else:
+            absent+=dt; maximum=max(maximum,absent)
+            if let_go is None:
+                remaining=life*window_s
+                life=max(0.,life-dt/window_s)
+                if life*window_s<=atol:
+                    let_go=float(start+remaining); life=0.
+        minimum=min(minimum,life)
+    return dict(failed=let_go is not None,final_life=life,min_life=minimum,
+                let_go_s=let_go,max_absent_s=maximum)
+
+
+def measure(event,times,values,profile,angles=None,source='evaluator game stream',*,start_s=None,life_window_s=None):
+    start_s=event.start_s if start_s is None else start_s
+    left,v,w=segments(times,values,start_s,event.end_s)
+    duration=event.end_s-start_s
+    atol=profile['O11']['value']['floating_comparison_atol']
     if not len(w):
-        return dict(occupancy=None,max_bad_s=None,max_internal_interruption_s=None,continuous={},active=False,reached=False,wrong_direction=False,over_level=False)
+        result=dict(occupancy=None,max_bad_s=None,max_internal_interruption_s=None,continuous={},active=False,reached=False,wrong_direction=False,over_level=False)
+        if life_window_s is not None: result['hold']=hold_life(left,[],w,life_window_s,atol)
+        return result
     active,k,raw=states(v,event.control,profile)
     p=profile['O1']['value']; continuous={}
-    atol=profile['O11']['value']['floating_comparison_atol']
     stick=event.control in ('ls','rs'); analog=stick or event.control in ('lt','rt')
     amount=event.amount if event.amount is not None else 1.
     wrong=np.zeros(len(w),bool); reached=bool(active.any()); over=False
@@ -83,7 +109,9 @@ def measure(event,times,values,profile,angles=None,source='evaluator game stream
         continuous['target_level_occupancy']=metric(occupancy,source=source)
         continuous['target_level_first_entry']=metric(float(left[np.flatnonzero(good)[0]]) if good.any() else None,'s',source,'never attained' if not good.any() else None)
         continuous['target_level_last_exit']=metric(float(left[np.flatnonzero(good)[-1]]+w[np.flatnonzero(good)[-1]]) if good.any() else None,'s',source,'never attained' if not good.any() else None)
-    return dict(occupancy=occupancy,max_bad_s=max((r[2] for r in bad_runs),default=0.),max_internal_interruption_s=max((r[2] for r in bad_runs if r[0]>0 and r[1]<len(w)),default=0.),continuous=continuous,active=bool(active.any()),reached=reached,wrong_direction=bool(wrong.any()),over_level=over)
+    result=dict(occupancy=occupancy,max_bad_s=max((r[2] for r in bad_runs),default=0.),max_internal_interruption_s=max((r[2] for r in bad_runs if r[0]>0 and r[1]<len(w)),default=0.),continuous=continuous,active=bool(active.any()),reached=reached,wrong_direction=bool(wrong.any()),over_level=over)
+    if life_window_s is not None: result['hold']=hold_life(left,good,w,life_window_s,atol)
+    return result
 
 
 def weighted_quantile(values,weights,p):

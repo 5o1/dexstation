@@ -420,3 +420,121 @@ The four clock anomalies are reported separately and do not supply another
 numerical-invalidation rule. The observed onset-error median is 66.667 ms;
 neither task times nor the origin are fitted to that delay. These are draft
 current-plant records, not a frozen valid-run or hardware-transfer claim.
+
+## TIERS: delegated O1 event timing, November 23, 2026
+
+`owner-same-group-tiers-v1` derives from `owner-same-group-draft-v1`; neither
+historical profile nor the default profile selection changes. Its O1 record
+identifies **Claude decision under owner delegation, 2026-11-23**. Section 6.2
+of the specification pins both verified StepMania sources at
+`7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e`: `Player.cpp` lines 109–128
+(default values at 115/118/121/124/127) and `03 Gameplay.lua` lines 191–200
+(default dance/pump/beat W3, with dance Oni W2). These are source defaults,
+not measurements or a claim that the benchmark reproduces StepMania gameplay.
+
+O1 `event_tolerance_s` is now 0.180 in the new profile. `event_tiers_s` contains
+W1/W2/W3/W4/W5 = 0.0225/0.045/0.090/0.135/0.180 seconds;
+`edge_on_time_tier` selects W3. The scorer reads all widths and the on-time
+selector from the profile, and uses the existing absolute floating tolerance.
+`matching.timing_tier` selects the tightest inclusive window without rounding.
+The ordered one-to-one matching algorithm is unchanged.
+
+**Ruling 1:** the original TIERS task's “release within 0.35 s” came from the
+legacy column and was incorrect for B0. B0 uses its event tolerance for the
+release deadline. In the new profile the deadline and start of release
+persistence are scheduled end + W3; onset and release W4/W5 matches remain TP
+but add the existing step failure category `timing_error`. An observed release
+after the deadline can also carry `not_released`, following existing precedence.
+Both historical profiles keep their 0.050 s behavior. The tier profile applies
+the same absolute floating tolerance to the release persistence boundary and
+the inclusive release-edge test, preventing a sub-tolerance overlap from being
+labeled `not_released` after the edge was accepted as on time.
+
+Every B0 epsilon use in `scorer.py` maps to Ruling 1 as follows:
+
+| Use | Role and value in the new profile |
+|---|---|
+| Official game-stream matching; unmatched wrong-sector diagnostic matching | Association, W5; wrong-sector substitutions remain diagnostic only |
+| Context bounds' pre-onset start; ownership, discovery and diagnostic attribution using those bounds | Association/attribution, W5 |
+| Local coverage start, missing-sample intersection and finite-sample preguard | Evidence coverage for association/attribution, W5 |
+| Local required coverage end's scheduled end + epsilon term | Evidence coverage through the release deadline, W3; the existing post-release bound can require a longer tail |
+| Release persistence tail start; offset deadline upper bound | Edge on time, W3 |
+| Offset search lower bound at scheduled onset minus epsilon | Attribution preguard, W5 |
+| Raw-stream extra-edge matching and raw target-extra matching | Association, W5 |
+
+There are no unclassified uses. Matched onsets are included in activation
+discovery even when floating tolerance puts them just beyond the exact preguard
+boundary. At the Ruling 1 checkpoint, scheduled occupancy/interruption and
+angle/amount checks were unchanged; Ruling 2 below supersedes the new-profile
+hold criterion only;
+500 ms simultaneity with overlap and 60 Hz sampling are unchanged. Remaining
+draft choices require separate research. Legacy target discovery end + 0.25 s
+and other-control 0.35 s tail stay in their existing legacy implementation.
+O6 remains `same-group-only-v1`; other-group false activations remain in global
+metrics and flags.
+
+Additive optional schema fields are `actual_events[].timing_tier`,
+`matches[].timing_tier`, and `timing.tier_counts` with separate `onsets` and
+`releases` histograms. Matched edges receive W1–W5; unmatched actual edges get
+null. Historical profiles omit all new fields, so their output shape and scores
+remain unchanged apart from the scorer source provenance. The existing
+`timing_error` category needs no new enum or required field. The schema ID stays
+unchanged because this is an optional extension of the draft contract.
+
+Fast acceptance tests are in `tests/test_benchmark_tiers.py`: signed tier
+boundaries including W3/W5, within and beyond floating tolerance, 60 Hz
+quantization, matched W4/W5 failures for buttons and sticks, profile-driven
+thresholds, release deadlines, changed deterministic one-to-one assignments,
+and old/new report schema validation. The task report outside the repository
+records failing old-code runs, passing checks, the exact profile diff, and
+read-only B3-R rescoring under the station measurement lock. B3-R remains
+numerically invalid under O3; its rescored metrics are diagnostic.
+
+
+## TIERS Ruling 2: judged-head hold life
+
+Owner Ruling 2, November 23, 2026, corrects a definition inconsistency found
+while reading legacy results: at `885a7fd`, repeat 1 has 76/80 `not_held`
+flags (38 primary). Sampled +66.667 ms onsets have the same `max_bad_s`, zero
+internal interruption, and occupancy 0.444444 on a 0.12 s step or 0.944444 on a
+1.2 s step. Scheduled occupancy charges an accepted W3 head a second time.
+This observation concerns the scorer definition, independently of the controller.
+
+Section 6.4 pins the verified StepMania `Player.cpp` lines at
+`7cbaff8ce2dcbede32dd3d6f3f2d8fafeafd674e`: `TW_Hold` 0.250 s at 132–134;
+judged/initiated heads at 1294–1320 and 1357–1375; full-life reset at 1389–1393;
+ordinary hold decay at 1410–1414; LetGo and body completion at 1451–1460 and
+1513–1530. This is the specified full-life, non-checkpoint model. The gamepad
+intentionally retains the W3 release check to detect an extended press;
+StepMania does not separately judge a release edge here.
+
+The tiers profile records `hold={policy: stepmania-life-v1, window_s: 0.250,
+sampling: game_stream}`. Its old `occupancy_min` and `interruption_intervals`
+keys are removed. Historical profiles are unchanged. `measure` retains its
+scheduled diagnostics by default; an optional start clips a second measurement
+from the actual matched head to scheduled release, using exactly the existing
+button/trigger/stick required-state predicate. `metrics.hold_life` starts at
+one, resets on good state, decays by interval duration/window while absent,
+and latches LetGo at zero with the existing floating tolerance. Life is updated
+on clipped causal 60 Hz game intervals, never raw physics samples. A body with
+no positive duration has no absent time; other edge checks remain applicable.
+
+Scheduled angle/amount measurements and under-actuation/direction flag detection
+are unchanged. As before, brief angular/level deviations can remain diagnostic
+flags when the hold criterion passes; that criterion now uses life, without
+reading either retired occupancy parameter in the new-profile path. Wrong-sector
+head substitution cannot initiate hold life. An unmatched head receives `miss`
+and no `not_held`. Extra edges/chatter, O6, simultaneity and W3 release remain
+independent checks; a re-press can restore life without excusing extra edges.
+
+New metrics use the existing extensible `continuous` metric dictionary:
+`hold_start`, `hold_end`, `hold_game_rate`, `hold_final_life`, `hold_min_life`,
+`hold_absent_max`, and `hold_let_go_time`. Missing heads give unavailable start
+and life metrics with explicit reasons. No score schema change is needed.
+Tests in `test_benchmark_hold_life.py` cover the short late-head double penalty,
+249/250/251 ms gaps, life reset and latched depletion, unmatched heads, retired
+parameters, profile-driven windows, and game-versus-physics sampling. The exact
+249/251 ms body gaps use a scheduled end between ticks to clip the final game
+interval; a free-running 60 Hz stream otherwise quantizes gap edges to ticks.
+The task report records the failing run on `885a7fd`, final fast tests, and
+before/after B3-R distributions with the same historical and repeat gates.

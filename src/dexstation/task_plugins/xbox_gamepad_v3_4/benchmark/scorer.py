@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from dexstation.contracts.versions import BENCHMARK_SCORE_REPORT_SCHEMA, BENCHMARK_SIGNAL_INTERPRETATION_PROFILE
 from .inventory import INDICES, FALSE_GROUP, ZONES, combo_tags
-from .matching import expected_events, match, counts
+from .matching import expected_events, match, counts, timing_tier
 from .metrics import metric, measure, nearest_rank, segments, angle_for
 from .profiles import load_profile
 from .signals import game_stream, translate, states, sector
@@ -82,6 +82,11 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
             else: ledger_raw[i,j]=last
     gt,gv,source_times=game_stream(times,ledger_raw,end_s,profile)
     eps=profile['O1']['value']['event_tolerance_s']; tol=profile['O11']['value']['floating_comparison_atol']
+    # Ruling 1: eps is association/attribution (W5). Schedule on-time checks,
+    # including the release deadline, use the profile's on-time tier (W3).
+    windows=profile['O1']['value'].get('event_tiers_s')
+    on_time_eps=windows[profile['O1']['value']['edge_on_time_tier']] if windows else eps
+    hold_spec=profile['O1']['value'].get('hold')
     grid_complete=(times[0]<=0 and times[-1]>=end_s-tol and
                    np.allclose(np.diff(times),1/physics_rate_hz,rtol=0,atol=tol))
     physics_complete=not (set(profile['O3']['value']['required_diagnostics'])-set(telemetry.get('coverage',[])))
@@ -150,6 +155,8 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         a.update(matched_reference_id=r_id,substitution_reference_id=sub_id,
                  diagnostic='matched' if r_id else 'wrong' if a['id'] in substitutions else 'target_extra' if s and s.control==a['control'] else 'other_extra',
                  owner_step_id=s.id if s else None,affected_step_ids=[],false_activation=False,false_group=None,phase=ph)
+        if windows:
+            a['timing_tier']=timing_tier(t-rr[r_id]['time_s'],profile) if r_id else None
         allowed=bool(r_id or any(e.control==a['control'] and e.start_s<=t<e.end_s for e in events))
         # Wrong sector on an active target is wrong_direction, not false press.
         if onset and not allowed:
@@ -190,6 +197,9 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
                 if s.id not in a['affected_step_ids']: a['affected_step_ids'].append(s.id)
     results=[]; result_by_id={}
     for s in events:
+        own_refs=[r for r in refs if r['step_id']==s.id]
+        head_ref=next(r for r in own_refs if r['kind'] in ('down','enter'))
+        head=aa.get(matched_r.get(head_ref['id']))
         m=measure(s,gt,gv,profile,angles)
         raw_m=measure(s,times,ledger_raw,profile,angles,metadata.get('source_stream_label','evaluator physics stream'))
         continuous=dict(m['continuous'])
@@ -197,19 +207,34 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
         continuous['raw_occupancy']=metric(raw_m['occupancy'],'fraction','evaluator physics stream','no observed active interval' if raw_m['occupancy'] is None else None)
         continuous['raw_max_bad']=metric(raw_m['max_bad_s'],'s','evaluator physics stream','no observed active interval' if raw_m['max_bad_s'] is None else None)
         continuous['raw_max_internal_interruption']=metric(raw_m['max_internal_interruption_s'],'s','evaluator physics stream','no observed active interval' if raw_m['max_internal_interruption_s'] is None else None)
+        if hold_spec:
+            hold_good=False
+            continuous['hold_start']=metric(head['time_s'] if head else None,'s',reason='unmatched head; hold not initiated' if head is None else None)
+            continuous['hold_end']=metric(s.end_s,'s')
+            continuous['hold_game_rate']=metric(profile['O2']['value']['game_rate_hz'],'Hz')
+            body=measure(s,gt,gv,profile,angles,start_s=head['time_s'],life_window_s=hold_spec['window_s']) if head else None
+            life=body['hold'] if body else None
+            if life: hold_good=not life['failed']
+            for name,key,unit in (('hold_final_life','final_life','fraction'),('hold_min_life','min_life','fraction'),('hold_absent_max','max_absent_s','s'),('hold_let_go_time','let_go_s','s')):
+                continuous[name]=metric(life[key] if life else None,unit,reason='unmatched head; hold not initiated' if life is None else 'life never depleted' if key=='let_go_s' and life[key] is None else None)
+        else:
+            hold_good=bool(m['occupancy'] is not None and m['occupancy']+tol>=profile['O1']['value']['occupancy_min'] and m['max_bad_s']<=profile['O1']['value']['interruption_intervals']/profile['O2']['value']['game_rate_hz']+tol)
         for aid,rid in timing_substitutions.items():
             if rr[rid]['step_id']==s.id:
                 continuous['timing_substitution_'+rid]=metric(aa[aid]['time_s']-rr[rid]['time_s'],'s','unmatched actual minus reference time')
         for aid,overlap in state_overlaps[s.id].items(): continuous['false_state_overlap_'+aid]=metric(overlap,'s','activation phase retained in actual event ledger')
         flags=set(affected[s.id]); target_extras=extras[s.id]
-        own_refs=[r for r in refs if r['step_id']==s.id]
-        activations=[a for a in actual if a['control']==s.control and a['kind'] in ('down','enter') and bounds[s.id][0]<=a['time_s']<bounds[s.id][1]]
+        if any(r['id'] in matched_r and abs(aa[matched_r[r['id']]]['time_s']-r['time_s'])>on_time_eps+tol for r in own_refs):
+            flags.add('timing_error')
+        activations=[a for a in actual if a['control']==s.control and a['kind'] in ('down','enter') and
+                     (bounds[s.id][0]<=a['time_s']<bounds[s.id][1] or
+                      (windows and a['matched_reference_id'] in {r['id'] for r in own_refs}))]
         analog=s.control in ('ls','rs','lt','rt')
-        if not activations: flags.add('miss')
+        if (hold_spec and head is None) or not activations: flags.add('miss')
         if m['wrong_direction']: flags.add('wrong_direction')
         if analog and m['active'] and not m['reached']: flags.add('under_actuated')
         if m['over_level']: flags.add('wrong_level')
-        if m['occupancy'] is None or m['occupancy']+tol<profile['O1']['value']['occupancy_min'] or m['max_bad_s']>profile['O1']['value']['interruption_intervals']/profile['O2']['value']['game_rate_hz']+tol: flags.add('not_held')
+        if not hold_good and (not hold_spec or head is not None): flags.add('not_held')
         if target_extras: flags.add('extra_on_target')
         if any(rr[rid]['step_id']==s.id for rid in timing_substitutions.values()): flags.add('timing_error')
         if any(r in substitutions.values() for r in [r['id'] for r in own_refs]): flags.add('wrong_direction')
@@ -217,17 +242,19 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
             if r['id'] in matched_r: continue
             if any(a['control']==s.control and a['kind']==r['kind'] and a['sector']==r['sector'] and bounds[s.id][0]<=a['time_s']<bounds[s.id][1] for a in actual): flags.add('timing_error')
         # Local coverage includes the entire scheduled interval and release tail.
-        required_end=max(s.end_s+eps,bounds[s.id][1])
+        required_end=max(s.end_s+on_time_eps,bounds[s.id][1])
         support=bool(available[list(INDICES[s.control])].all())
         local_grid=(times[0]<=s.start_s-eps+tol and times[-1]>=required_end-tol)
         missing=np.where(np.diff(times)>1/physics_rate_hz+tol)[0]
         local_grid=local_grid and not any(times[i]<required_end and times[i+1]>max(0,s.start_s-eps) for i in missing)
         local_finite=finite[(times>=max(0,s.start_s-eps))&(times<=required_end)].all()
         verified=bool(local_grid and local_finite and physics_complete)
-        tail_start=s.end_s+eps; tail_end=bounds[s.id][1]
+        # Use the same inclusive floating boundary as the release edge test.
+        # Historical profiles retain their exact original persistence window.
+        tail_start=s.end_s+on_time_eps+(tol if windows else 0.); tail_end=bounds[s.id][1]
         _,tail_values,tail_w=segments(gt,gv,tail_start,tail_end)
         tail_clean=not len(tail_w) or not states(tail_values,s.control,profile)[0].any()
-        offsets=[a for a in actual if a['control']==s.control and a['kind'] in ('up','exit') and a['time_s']<=s.end_s+eps+tol and a['time_s']>=s.start_s-eps-tol]
+        offsets=[a for a in actual if a['control']==s.control and a['kind'] in ('up','exit') and a['time_s']<=s.end_s+on_time_eps+tol and a['time_s']>=s.start_s-eps-tol]
         if verified and (activations or m['active']) and (not offsets or not tail_clean): flags.add('not_released')
         release='unverified' if not verified else 'not_released' if 'not_released' in flags else 'released'
         cycles=0; unmatched_down=False
@@ -236,9 +263,9 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
             elif unmatched_down: cycles+=1; unmatched_down=False
         policy=profile['O6']['value']['policy']
         violations=flags-({'other_group_false'} if policy=='same-group-only-v1' else set())
-        # Brief angular deviations are flags; occupancy and edge criteria decide
-        # success. Under-level and excessive level have independent hold tests.
-        if m['occupancy'] is not None and m['occupancy']+tol>=profile['O1']['value']['occupancy_min'] and m['max_bad_s']<=profile['O1']['value']['interruption_intervals']/profile['O2']['value']['game_rate_hz']+tol:
+        # Brief angular deviations remain flags; the profile's hold and edge
+        # criteria decide success. Under-level detection remains independent.
+        if hold_good:
             violations.discard('wrong_direction'); violations.discard('wrong_level')
         success=verified and not violations and all(r['id'] in matched_r for r in own_refs)
         # Missing refs that have no late same-label edge still fail as miss or
@@ -354,6 +381,13 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
       summary=dict(official_step_success=rate(success_n if valid else 0,len(events)),valid_only_step_success=rate(success_n,len(events)) if valid else None,macro_step_success=float(np.mean([s['successful_steps']/s['scheduled_steps'] for s in strata if s['dimension']=='combo_primary' and s['scheduled_steps']])) if events else None,group_success=rate(sum(g['success'] for g in groups) if valid else 0,len(groups)),task_success=rate(sum(t['success'] is True for t in task_results) if valid else 0,len(task_results)),clean_episode_success=bool(valid and evidence_complete and success_n==len(events) and count['fp']==0 and count['fn']==0),false_activations=sum(a['false_activation'] for a in actual),target_extra_edges=sum(r['extra_edges'] for r in results),target_extra_cycles=sum(r['extra_cycles'] for r in results),idle_extra_events=len(idle)),strata=strata,physical_diagnostics=phys,sim_to_real=dict(declaration=metadata.get('sim_to_real',profile['report_defaults']['sim_to_real']),gaps=['Hardware speed, force, friction, compliance, sensing and installation calibration not established by signal scoring.']),
       timing=dict(signed_errors_s=errors,signed_median_s=nearest_rank(errors,.5),absolute_median_s=nearest_rank(absolute,.5),absolute_p90_s=nearest_rank(absolute,.9),absolute_p95_s=nearest_rank(absolute,.95),absolute_max_s=max(absolute) if absolute else None,unmatched_references=count['fn'],wall_elapsed_s=metadata.get('wall_elapsed_s',profile['report_defaults']['unavailable_wall_elapsed_s']),simulated_s=end_s,realtime_factor=metadata.get('realtime_factor'),controller_compute=unavailable('s'),command_age=unavailable('s'),deadline_misses=metadata.get('deadline_misses',0),physics_overruns=metadata.get('physics_overruns',0),cue_transcript_artifact=metadata.get('cue_transcript_artifact','unavailable: not supplied')),
       legacy=metadata.get('legacy',[]),artifacts=metadata.get('artifacts',[]),attempts=metadata.get('attempts',dict(budget_id='offline-replay',attempt_index=0,all_run_ids=[run_id],seed_commitment=None,disclosed_seed=None)))
+    if windows:
+        tier_counts={kind:dict.fromkeys(windows,0) for kind in ('onsets','releases')}
+        for pair in report['matches']:
+            pair['timing_tier']=timing_tier(pair['error_s'],profile)
+            kind='onsets' if rr[pair['reference_id']]['kind'] in ('down','enter') else 'releases'
+            tier_counts[kind][pair['timing_tier']]+=1
+        report['timing']['tier_counts']=tier_counts
     if 'official_validity' in metadata:
         if metadata['official_validity'] != 'not official':
             raise ValueError('the optional retrospective declaration must be not official')
