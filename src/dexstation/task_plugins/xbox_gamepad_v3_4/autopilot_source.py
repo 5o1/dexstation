@@ -19,7 +19,10 @@ import time
 import numpy as np
 
 from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND
-from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import BUTTON_ON, channel, false_triggers, score_step, stick_vector, summarize
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_eval import (
+    BUTTON_ON, STATUS_RESULT_FIELDS, channel, false_triggers, score_step, stick_vector, summarize,
+    same_group_controls, false_level, false_allowed, false_window_end, mark_same_group_false,
+)
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, GamepadGeometry, HandModel, load_asset
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_plan import ASSIGNMENT, finger_target
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_tasks import load_tasks, task_steps
@@ -156,6 +159,7 @@ def _last_task_status(tasks, timeline, results, false_events):
     scheduled = task_steps(tasks, index, start)
     return dict(id=task['id'], title=task.get('title', task['id']), cycle=cycle, start=start, end=end,
                 steps=[dict(key=r['step'], **{k: r[k] for k in fields},
+                            **{k: r[k] for k in STATUS_RESULT_FIELDS if k in r},
                             direction=None if s.direction is None else _direction_name(s.direction), amount=s.amount)
                        for r, s in zip(batch, scheduled)],
                 false_triggers=[dict(control=e['control'], time=e['time']) for e in false_events
@@ -199,7 +203,7 @@ def _status_judgments(source, timeline, last_task):
     cursor = getattr(source, '_status_judgment_cursor', -math.inf)
     if (source.history and source.history[-1][0] < cursor) or timeline is None:
         old, cursor = {}, -math.inf
-    tracked, projected = {}, []
+    tracked, projected, schedules = {}, [], {}
     for index, start, items in windows:
         scheduled = task_steps(source.tasks, index, start)
         for step, item in zip(scheduled, items):
@@ -207,7 +211,9 @@ def _status_judgments(source, timeline, last_task):
             close = min(step.end + PRESS_WINDOW_S,
                         min((s.start for s in scheduled if s.control == step.control and s.start > step.start),
                             default=math.inf))
-            tracked[key] = (step, close, old.get(key, dict(judgment='pending', latency_s=None, reason=None)))
+            tracked[key] = (step, close, old.get(key, dict(judgment='pending', latency_s=None, reason=None,
+                                                         failure=None, arm_not_ready=False)))
+            schedules[key] = scheduled
             projected.append((key, item))
     fresh = []
     for t, signals in reversed(source.history):
@@ -216,7 +222,25 @@ def _status_judgments(source, timeline, last_task):
         if t <= now:
             fresh.append((t, signals))
     for t, signals in reversed(fresh):
-        for step, close, result in tracked.values():
+        levels = {name: false_level(signals[None], name, source.controls, source.axes)
+                  for name in source.controls}
+        for key, (step, close, result) in tracked.items():
+            scheduled = schedules[key]
+            if step.start - FALSE_GUARD_S <= t <= false_window_end(step, scheduled):
+                high = result.setdefault('_false_high', {})
+                events = result.setdefault('_false_events', [])
+                for name in sorted(same_group_controls(step.control) & source.controls.keys()):
+                    values, on, off = levels[name]
+                    level = values[0]
+                    if not high.get(name, False) and level >= on:
+                        high[name] = True
+                        if not false_allowed(name, t, scheduled):
+                            events.append(dict(control=name, time=float(t)))
+                    elif high.get(name, False) and level < off:
+                        high[name] = False
+                if events:
+                    mark_same_group_false(result, events)
+                    result['judgment'] = 'err'
             if result['judgment'] == 'pending' and step.start - FALSE_GUARD_S <= t <= close:
                 if _status_crossing(step, signals, source.controls, source.axes):
                     result.update(judgment='hit', latency_s=float(t - step.start))
@@ -225,12 +249,19 @@ def _status_judgments(source, timeline, last_task):
     for key, (_, close, result) in tracked.items():
         if key in final:
             scored = final[key]
-            result.update(judgment='ok' if scored['success'] else 'err',
+            for field in STATUS_RESULT_FIELDS:
+                result.pop(field, None)
+            result.update(judgment='ok' if scored['success'] else 'err', success=scored['success'],
                           latency_s=scored['latency_s'], reason=scored['reason'])
+            result.update({k: scored[k] for k in STATUS_RESULT_FIELDS if k in scored})
         elif result['judgment'] == 'pending' and now > close:
-            result['judgment'] = 'miss'
+            result.update(judgment='miss', failure='miss', reason='signal never crossed the threshold')
     for key, item in projected:
-        item.update(tracked[key][2])
+        result = tracked[key][2]
+        if key not in final:
+            state = getattr(source, '_step_arm_states', {}).get(key)
+            result.update(arm_state=state, arm_not_ready=state is not None and state != 'ready')
+        item.update({k: v for k, v in result.items() if not k.startswith('_')})
     source._status_judgment_cache = {key: value[2] for key, value in tracked.items()}
     source._status_judgment_cursor = cursor
 
@@ -364,6 +395,7 @@ class IkAutopilotSource:
         self.commanded = {}
         self.transit = {}
         self.history = deque()
+        self._step_arm_states = {}
         self.results, self.false_events, self.task_runs = [], [], 0
         self.ik_times = deque(maxlen=4000)
         self.ik_failures = 0
@@ -419,6 +451,7 @@ class IkAutopilotSource:
         started = time.perf_counter()
         commands, labels = [], {}
         steps = self.timeline.steps() if self.timeline.origin is not None and t >= self.timeline.origin - 1. else []
+        self._record_step_arm_states(t, steps)
         for side in SIDES:
             self._plan_mode(side, t, [s for s in steps if s.hand == side])
             self._wrist(side, t, [s for s in steps if s.hand == side])
@@ -587,6 +620,7 @@ class IkAutopilotSource:
     def _start_timeline(self, t):
         self.timeline.start(t + START_DELAY_S)
         self.history.clear()
+        self._step_arm_states = {}
         self.corrections.clear()
 
     def _hand(self, side, t, steps):
@@ -737,6 +771,14 @@ class IkAutopilotSource:
                     self.corrections[step.key] = min(BUTTON_DEEPEN_MAX_M, fix)
 
     # ---- evaluation and status -------------------------------------------------------
+    def _record_step_arm_states(self, t, steps):
+        """Annotation only: snapshot the arm before the first command tick at a step start."""
+        if not hasattr(self, '_step_arm_states'):
+            self._step_arm_states = {}
+        for step in steps:
+            if step.start <= t:
+                self._step_arm_states.setdefault((step.key, step.start), self.arm_state[step.hand])
+
     def _score_task(self, index, start, end):
         window_end = end + .5
         rows = [(t, s) for t, s in self.history if start - .2 <= t <= window_end]
@@ -747,7 +789,8 @@ class IkAutopilotSource:
         times = np.array([t for t, _ in rows])
         signals = np.array([s for _, s in rows])
         steps = task_steps(self.tasks, index, start)
-        results = [score_step(s, steps, times, signals, self.controls, self.axes) for s in steps]
+        results = [score_step(s, steps, times, signals, self.controls, self.axes,
+                              arm_state=getattr(self, '_step_arm_states', {}).get((s.key, s.start))) for s in steps]
         for r in results:
             r['task'] = self.tasks['tasks'][index]['id']
         events = false_triggers(steps, times, signals, self.controls, self.axes, (start, window_end))
@@ -770,6 +813,7 @@ class IkAutopilotSource:
                     play_pose={s: self.modes[s][self.mode[s]]['name'] for s in SIDES}, transitions=self.transitions,
                     tasks_scored=self.task_runs, steps=all_.get('steps', 0), success=all_.get('success', 0),
                     false_triggers=summary['false_triggers'], categories=summary['categories'],
+                    failures=summary['failures'],
                     ik_ms=None if not len(times) else dict(median=float(np.median(times)), p95=float(np.percentile(times, 95)),
                                                            max=float(times.max())),
                     ik_failures=self.ik_failures, now=self.last_t,

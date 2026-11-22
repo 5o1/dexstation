@@ -106,9 +106,9 @@ def test_last_task_uses_actual_score_results_and_only_last_window(source):
     assert (last['id'], last['title'], last['cycle'], last['start'], last['end']) == ('first', 'First task', 0, 10., 12.)
     assert len(last['steps']) == 2
     for step, result in zip(last['steps'], source.results):
-        assert {k: v for k, v in step.items() if k not in ('direction', 'amount', 'judgment')} == dict(key=result['step'], **{k: result[k] for k in
+        assert {k: v for k, v in step.items() if k not in ('direction', 'amount', 'judgment', 'failure', 'false_controls', 'false_times', 'held_until_s', 'release_s', 'measured_direction', 'arm_not_ready', 'arm_state')} == dict(key=result['step'], **{k: result[k] for k in
                            ('hand', 'finger', 'control', 'action', 'start', 'end', 'success', 'reason', 'latency_s')})
-    assert last['steps'][0]['reason'] == 'signal never crossed the threshold'
+    assert last['steps'][0]['reason'] == 'unrequested same-group control pressed'
     assert last['false_triggers'] == [dict(control='b', time=10.3)]
     assert status['false_by_control'] == dict(b=1)
     # The next cycle of the same task replaces the strip, including its false list.
@@ -349,6 +349,75 @@ def test_judgment_projection_preserves_existing_fields_and_control_state(source)
         assert step.pop('judgment') == 'pending'
         assert step.pop('latency_s') is None
         assert step.pop('reason') is None
+        assert step.pop('failure') is None
+        assert step.pop('arm_not_ready') is False
+        assert step.pop('arm_state') is None
     assert actual == expected
     assert (source.results, source.false_events, source.arm_state, source.path_s, source.mode) == before
     json.dumps(status, allow_nan=False)
+
+
+def test_live_same_group_failure_is_immediate_irreversible_and_matches_final(source):
+    source.timeline.start(10.)
+    source._record_step_arm_states(10.2, source.timeline.steps())
+    _sample(source, 10.2, south=1.)
+    assert source.autopilot_status()['timeline']['steps'][0]['judgment'] == 'hit'
+    _sample(source, 10.3, east=.5)
+    live = source.autopilot_status()['timeline']['steps'][0]
+    assert live['judgment'] == 'err' and live['failure'] == 'same_group_false'
+    assert live['false_controls'] == ['b'] and live['false_times'] == [10.3]
+    assert live['arm_not_ready'] is False
+    _sample(source, 10.4, south=1.)
+    assert source.autopilot_status()['timeline']['steps'][0]['failure'] == 'same_group_false'
+    _sample(source, 12.4)
+    source._score_task(0, 10., 12.)
+    final = source.autopilot_status()['last_task']['steps'][0]
+    for field in ('failure', 'false_controls', 'false_times', 'arm_not_ready'):
+        assert final[field] == live[field]
+
+
+def test_live_same_group_after_press_window_and_allowance(source):
+    source.timeline.start(10.)
+    _sample(source, 10.651)
+    missed = source.autopilot_status()['timeline']['steps'][0]
+    assert missed['failure'] == 'miss'
+    _sample(source, 10.7, east=.5)  # In release window, after the press deadline.
+    assert source.autopilot_status()['timeline']['steps'][0]['failure'] == 'same_group_false'
+    source.tasks['tasks'][0]['steps'].append(dict(control='b', hand='right', finger='thumb', action='press', t=.65, duration=.1))
+    source._status_judgment_cache = {}
+    source._status_judgment_cursor = float('-inf')
+    assert source.autopilot_status()['timeline']['steps'][0]['failure'] == 'miss'
+
+
+def test_step_start_arm_state_is_retained_and_final_projection_has_marks(source):
+    source.timeline.start(10.)
+    scheduled = source.timeline.steps()
+    source._record_step_arm_states(10.5, scheduled)
+    source.arm_state['left'] = 'ready'
+    source._record_step_arm_states(10.6, scheduled)
+    _sample(source, 10.6)
+    live = source.autopilot_status()['timeline']['steps'][1]
+    assert live['arm_not_ready'] is True and live['arm_state'] == 'moving'
+    _sample(source, 12.4)
+    source._score_task(0, 10., 12.)
+    final = source.autopilot_status()['last_task']['steps'][1]
+    assert final['failure'] == 'miss' and final['arm_not_ready'] is True
+    assert final['arm_state'] == 'moving'
+
+
+def test_authoritative_final_score_clears_provisional_failure_fields(source):
+    source.timeline.start(10.)
+    _sample(source, 10.3, east=.5)
+    provisional = source.autopilot_status()['timeline']['steps'][0]
+    assert provisional['failure'] == 'same_group_false'
+    _sample(source, 12.4)
+    source._score_task(0, 10., 12.)
+    # Deliberately supply a corrected final result to exercise precedence, even
+    # when it differs from the provisional history retained by status.
+    final = source.results[0]
+    final.update(success=True, failure=None, reason=None)
+    final.pop('false_controls');final.pop('false_times')
+    projected = source.autopilot_status()['last_task']['steps'][0]
+    assert projected['judgment'] == 'ok' and projected['success'] is True
+    assert projected['failure'] is None and projected['reason'] is None
+    assert 'false_controls' not in projected and 'false_times' not in projected
