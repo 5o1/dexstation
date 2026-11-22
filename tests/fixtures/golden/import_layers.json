@@ -131,7 +131,6 @@
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.episode": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.plant": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.legacy_controller": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence": "tasks",

@@ -143,8 +143,8 @@ class PhysicalEvidence:
         clock=self.arrays['physics_clock'][:self.count]
         result['physics_clock_complete'] = bool(np.array_equal(clock[:,0],clock[:,1]) and
             np.all(np.diff(clock[:,1])==1))
-        result['evidence_complete'] = (self.count == result['planned_samples'] and not result['aborted']
-                                       and result['physics_clock_complete'])
+        result['recorded_grid_complete'] = self.count == result['planned_samples'] and not result['aborted']
+        result['evidence_complete'] = result['recorded_grid_complete'] and result['physics_clock_complete']
         (self.output/'execution.json').write_text(json.dumps(result,indent=2)+'\n')
         raw = self.arrays['signals'][:self.count]
         keep = raw[:,0] >= 0
@@ -159,6 +159,7 @@ def load_evidence(output):
     run = json.loads((output/'execution.json').read_text())
     layout = json.loads((output/'physical-layout.json').read_text())
     n = run['captured_samples']
+    run.setdefault('recorded_grid_complete',run['evidence_complete'])
     arrays = {key: np.load(output/(key+'.npy'),mmap_mode='r')[:n] for key in
               ('signals','qpos','qvel','reference','body_pose','force','numerical','contact_min_separation')}
     if (output/'physics_clock.npy').exists():
@@ -171,9 +172,12 @@ def load_evidence(output):
     # Scoring starts at the runner origin. Pre-roll remains archived raw evidence.
     keep = arrays['signals'][:,0] >= 0
     times = arrays['signals'][keep,0]
-    contacts = np.load(output/'contacts.npy', mmap_mode='r')
+    manifold_available=(output/'contacts.npy').exists() and (output/'contact-pairs.json').exists()
+    if not manifold_available and not run['aborted']:
+        raise ValueError('completed run is missing its contact manifold artifacts')
+    contacts = np.load(output/'contacts.npy', mmap_mode='r') if manifold_available else np.empty((0,12))
     pens = []
-    for pair in json.loads((output/'contact-pairs.json').read_text()):
+    for pair in json.loads((output/'contact-pairs.json').read_text()) if manifold_available else []:
         rows = contacts[contacts[:,1] == pair['id']]
         depths = np.zeros(n)
         np.maximum.at(depths, rows[:,0].astype(int), np.maximum(0,-rows[:,2]))
@@ -193,6 +197,11 @@ def load_evidence(output):
     # field interface, including non-finite normals/positions on non-pad pairs.
     telemetry['fields']['nonfinite_physical_state_witness'] = np.where(
         arrays['numerical'][:,1].astype(bool),np.nan,0.)
-    if not run['evidence_complete']:
+    # Ruling 2: clock integrity has its own flag and does not manufacture a
+    # numerical failure or erase diagnostics measured in available samples.
+    if not run['recorded_grid_complete'] or not manifold_available:
         telemetry['coverage'] = []
+    if not manifold_available:
+        telemetry['diagnostics']['contact_manifold_log']=dict(value=None,unit='artifact',
+            source='aborted run',unavailable_reason='contact rows were not finalized; absent is not zero contact')
     return run, layout, arrays, times, arrays['signals'][keep,1:], telemetry

@@ -55,6 +55,8 @@ def run_episode(episode, plant, controller, evidence):
     opaque_groups = {}
     started = time.perf_counter()
     failure, tick, poll = None, 0, 0
+    clock_anomalies=[]
+    clock_detector_available=hasattr(plant,'_ticks') and hasattr(plant,'_requested_time')
     evidence.begin(s, final + 1)
     try:
         evidence.capture(0, -s.pre_roll_s)
@@ -97,7 +99,22 @@ def run_episode(episode, plant, controller, evidence):
             if tick == final:
                 break
             try:
-                plant.step(s.physics_dt)
+                before_tick=getattr(plant,'_ticks',None)
+                try:
+                    # Ruling 2: preserve the existing plant call exactly.
+                    # Counting is read-only; never compensate or re-request.
+                    plant.step(s.physics_dt)
+                finally:
+                    if clock_detector_available:
+                        after_tick=plant._ticks
+                        executed=after_tick-before_tick
+                        if executed!=1:
+                            clock_anomalies.append(dict(call_index=tick+1,
+                                episode_time_s=(tick+1)*s.physics_dt-s.pre_roll_s,
+                                requested_dt_s=s.physics_dt,
+                                requested_cumulative_time_s=plant._requested_time,
+                                before_tick=before_tick,executed_tick_count=after_tick,
+                                expected_substeps=1,executed_substeps=executed))
             except Exception:
                 # Preserve the state that triggered a backend error, including
                 # NaNs. Never call validate() or synthesize neutral evidence.
@@ -111,6 +128,10 @@ def run_episode(episode, plant, controller, evidence):
     result = dict(version=BENCHMARK_RUNNER_VERSION, origin_s=s.pre_roll_s, end_s=s.end_s, planned_samples=final+1,
                   last_tick=tick, aborted=failure is not None, error=failure,
                   condition=asdict(episode.condition), deliveries=deliveries,pre_roll_cues=[],
+                  clock_integrity=dict(status=('anomalies_detected' if clock_anomalies else 'no_anomalies_observed')
+                    if clock_detector_available else 'detector_unavailable',
+                    source='read-only backend _ticks and _requested_time; Ruling 2',
+                    anomalies=clock_anomalies),
                   controller_compute_s=compute, observation_to_command_s=latency,
                   wall_elapsed_s=time.perf_counter()-started,
                   simulated_s=tick*s.physics_dt)

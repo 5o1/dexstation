@@ -376,17 +376,32 @@ Realtime factor uses total integrated duration, including neutral pre-roll;
 the scorer's `simulated_s` denotes the scored interval. Both total duration
 and pre-roll are explicitly carried in physical diagnostics.
 
-The final substep audit found that repeated `backend.step(0.001)` requests
-accumulate floating-point time: over 113867 calls, two calls integrate zero
-substeps and two integrate two. The backend remains unchanged. `LockstepPlant`
-instead requests the difference between the next absolute runner tick and the
-backend's existing requested time; the engine still integrates its unchanged
-fixed 1 ms steps. It verifies exactly one actual substep per runner increment.
-`physics_clock.npy[N,3]` independently records runner tick, backend tick, and
-backend requested time on every capture. A mismatch makes evidence incomplete.
-The fake-scene regression exercises the actual unchanged backend stepping
-method over the full episode length, with both the failing incremental control
-and the corrected absolute requests. Earlier integration series receive an
-external `clock-audit.json`, remain in all attempt denominators, and cannot
-support official validity. New episodes are recorded from a fresh reset; no
-missing intermediate state is synthesized or interpolated.
+## B3 Ruling 2: backend clock ownership and read-only integrity flags
+
+The substep audit found that repeated `backend.step(0.001)` requests accumulate
+floating-point time: over 113867 calls, two calls integrate zero substeps and
+two integrate two. The owner assigns this defect to the backend owner, who
+will fix integer substep counting for every caller after reproduction. The
+required contract is exactly N substeps for each request `dt=N*physics_dt`.
+The B3 caller compensation introduced in `06069b9` is reverted. The runner
+continues to call the existing backend with exactly the original duration;
+it never compensates, re-requests, or changes the plant's stepping policy.
+
+`physics_clock.npy[N,3]` records runner call tick, actual backend tick, and
+backend requested time on each capture. The runner compares `_ticks` before
+and after every call, records every unexpected executed count in
+`execution.json.clock_integrity`, and continues the finite schedule. These
+are clock-integrity flags, separate from O3 numerical validity. Score reports
+carry the anomaly count and each call's time, requested cumulative time,
+executed tick count, and substep count as physical-diagnostic metrics, with a
+hashed full audit artifact. Missing intermediate physical states are never
+interpolated. Declared-call-grid completeness and actual-substep completeness
+remain distinguishable.
+
+The existing three-repeat baseline remains the record of the current plant.
+Ruling 2 does not authorize rerunning it now or disqualifying it solely for
+clock anomalies. A rerun follows the upstream backend fix and new provenance.
+The fake-scene regression compares direct backend calls with runner calls and
+injects unexpected counts to verify detection without changing requests or
+turning a clock flag into a controller abort. It will also pass when the
+backend owner fixes the underlying accumulator. No backend source is edited.

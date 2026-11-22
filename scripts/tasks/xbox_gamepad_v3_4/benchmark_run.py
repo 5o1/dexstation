@@ -15,7 +15,6 @@ import numpy as np
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Condition, Event
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner import Episode, Schedule, run_episode
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.plant import LockstepPlant
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.legacy_controller import ExternalTimeline, LegacyController
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence, load_evidence
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
@@ -127,7 +126,7 @@ def simulate(args):
         save(args.output/'provenance.json',dict(head=head,dirty=dirty,source_hashes=hashes,
             setup_wall_s=time.perf_counter()-setup_at,task_file=str(args.task),
             mechanics_sha256=digest(snapshot),controller_sha256=hashes[str(PLUGIN/'autopilot_source.py')]))
-        result = run_episode(Episode(schedule,condition),LockstepPlant(backend),controller,evidence)
+        result = run_episode(Episode(schedule,condition),backend,controller,evidence)
         print(json.dumps({k:result[k] for k in ('aborted','error','captured_samples','realtime_factor','wall_elapsed_s')}),flush=True)
     finally:
         decisions.close()
@@ -147,9 +146,10 @@ def score(args):
         wall_elapsed_s=run['wall_elapsed_s'],realtime_factor=run['realtime_factor'],
         cue_transcript_artifact=str(args.output/'execution.json'),
         attempts=dict(budget_id='B3-three-repeats',attempt_index=args.repeat,
+                      seed_commitment=None,disclosed_seed=None,
                       all_run_ids=['attempt-1-logger-abort','preflight-repeat-1','preflight-repeat-2',
                                    'preflight-repeat-3','repeat-1','repeat-2','repeat-3',
-                                   'final-repeat-1','final-repeat-2','final-repeat-3']),
+                                   'cancelled-workaround-trial']),
         versions={key:dict(id=identifier,sha256=hashlib.sha256((args.output/file).read_bytes()).hexdigest(),source=str(args.output/file))
             for key,identifier,file in [('controller',provenance['head'],'provenance.json'),
                 ('physics','installed-engine-and-settings','physics-mechanics.json'),
@@ -158,21 +158,37 @@ def score(args):
                 ('task_file','external-task-file','task.json'),
                 ('cue_clock','evaluator-fixed-origin','schedule.json'),
                 ('observation','privileged-simulation','physical-layout.json')]})
+    if run['wall_elapsed_s'] is None:
+        meta.pop('wall_elapsed_s')
+        telemetry['diagnostics']['wall_elapsed_time_available']=dict(value=None,unit='s',
+            source='interrupted run recovery',unavailable_reason='execution finalization was interrupted; report timing zero is the existing offline-profile sentinel, not a measurement')
+    meta['versions']['generator_split']=dict(id='legacy-fixed-catalog',sha256=file_digest(args.output/'task.json'),
+        source='fixed public catalog; no task PRNG or hidden split is claimed')
     horizon=run['condition']['lead_s'] if run['condition']['kind']=='no_preview' else run['condition']['window_s']
     if saved['pre_roll_s']<horizon or min(e.start_s for e in events)<max(horizon,1.):
         meta['official_validity']='not official'
         telemetry['diagnostics']['information_protocol_conformance']=dict(value=None,unit='status',
             source='specification Section 4.2',unavailable_reason='preflight pre-roll/onset does not cover information horizon')
+    clock=run.get('clock_integrity')
     if (args.output/'clock-audit.json').exists():
+        clock=json.loads((args.output/'clock-audit.json').read_text())
+    clock_anomalies=[] if clock is None else clock.get('anomalies',[])
+    telemetry['diagnostics']['clock_integrity_anomalous_calls']=dict(value=len(clock_anomalies),unit='calls',
+        source='Ruling 2; execution.json or clock-audit.json; separate from numerical validity',unavailable_reason=None)
+    for anomaly in clock_anomalies:
+        for key,unit in [('episode_time_s','s'),('requested_cumulative_time_s','s'),
+                         ('executed_tick_count','ticks'),('executed_substeps','substeps')]:
+            telemetry['diagnostics'][f"clock_call_{anomaly['call_index']}_{key}"]=dict(
+                value=anomaly[key],unit=unit,source=anomaly.get('counter_source','read-only observed backend counters')+
+                '; clock-integrity anomaly; not an O3 invalidation',unavailable_reason=None)
+    if (args.output/'trial-status.json').exists():
         meta['official_validity']='not official'
-        telemetry['diagnostics']['physics_clock_audit']=dict(value=None,unit='status',source='clock-audit.json',
-            unavailable_reason='superseded integration: repeated float request increments skipped intermediate substep evidence')
     files=[p for p in args.output.iterdir() if p.name in (
         'execution.json','schedule.json','task.json','adapter.json','physical-layout.json',
         'contact-pairs.json','physics-mechanics.json','provenance.json','source-hashes.json',
         'signals.npy','qpos.npy','qvel.npy','reference.npy','body_pose.npy','force.npy',
         'numerical.npy','contact_min_separation.npy','engine_caps.npy','contacts.npy','game-stream.npz',
-        'physics_clock.npy','clock-audit.json')]
+        'physics_clock.npy','clock-audit.json','trial-status.json')]
     if args.asset_manifest is not None:
         files.append(args.asset_manifest)
         meta['versions']['assets']=dict(id='maintained-asset-clone',sha256=file_digest(args.asset_manifest),source=str(args.asset_manifest))
@@ -184,6 +200,11 @@ def score(args):
             physics_rate_hz=1000,profile=load_profile(name),available=adapter['available'],
             task_mask=adapter['task_mask'],telemetry=telemetry,aborted=run['aborted'],
             tasks=saved['tasks'],angles=saved['angles'],metadata=meta,run_id=args.output.name)
+        if clock_anomalies:
+            report['physical_diagnostics']['recorded_grid_evidence_complete']=dict(
+                value=int(report['evidence_status']=='complete'),unit='boolean',
+                source='pure scorer result on the declared captured grid',unavailable_reason=None)
+            report['evidence_status']='incomplete'
         save(args.output/(name+'.score.json'),report)
     doc = json.loads((args.output/'task.json').read_text())
     if isinstance(doc,dict) and 'schema' in doc:
@@ -202,6 +223,16 @@ def score(args):
             public_sha256=hashlib.sha256(args.public_legacy.read_bytes()).hexdigest(),
             failure_categories_sha256=hashlib.sha256(Path(autopilot_eval.__file__).read_bytes()).hexdigest(),
             summary={key:dict(success=sum(r['success'] for r in rows),scheduled=len(rows)) for key,rows in legacy.items()}))
+        for name in ('owner-same-group-draft-v1','all-false-draft-v1'):
+            target=args.output/(name+'.score.json')
+            report=json.loads(target.read_text())
+            report['legacy']=[dict(variant=variant,revision='sha256:'+file_digest(source),
+                included_tasks=[task['id'] for task in saved['tasks']],
+                report_artifact=str(args.output/'legacy-scores.json'),unavailable_reason=None)
+                for variant,source in [('public',args.public_legacy),('failure_categories',Path(autopilot_eval.__file__))]]
+            report['artifacts'].append(dict(role='legacy_scores',path=str(args.output/'legacy-scores.json'),
+                sha256=file_digest(args.output/'legacy-scores.json')))
+            save(target,report)
     print('Scored '+str(args.output),flush=True)
 
 
