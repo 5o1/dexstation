@@ -21,7 +21,7 @@ DATA = Path(__file__).parents[1]/'src/dexstation/examples/ar5_g20/data/workbench
 def declarations():
     return dict(source='test owner', modes=['simulation'], backends=['sapien'],
         frame_only_links={}, fixed_interfaces=[], adapters={}, material_regions={},
-        contact=dict(source='test estimates', combine='average', anchors={}, pairs=[], encoding_note='test'))
+        contact=dict(source='test estimates', combine='average', asset_materials={}, pairs=[], encoding_note='test'))
 
 
 def declared_spec(tmp_path):
@@ -159,7 +159,10 @@ def test_urdf_followers_have_no_drive_and_keep_authored_coupling(tmp_path):
 def test_contact_estimates_have_an_exact_feasible_encoding():
     module=importlib.import_module('dexstation.model.physics')
     declaration=json.loads(DATA.read_text())['mechanics']['simulation']['contact']
-    encoded=module.material_encoding(declaration)
+    anchor={'controller':dict(static_friction=.5,dynamic_friction=.4,restitution=.05)}
+    encoded=module.material_encoding(declaration, anchor)
+    assert encoded['controller']==anchor['controller']
+    assert encoded['fingertip']==pytest.approx(dict(static_friction=1.1,dynamic_friction=.8,restitution=.55))
     for pair in declaration['pairs']:
         a,b=pair['materials']
         for key in ('static_friction','dynamic_friction','restitution'):
@@ -168,9 +171,9 @@ def test_contact_estimates_have_an_exact_feasible_encoding():
             assert pair[key]['label']=='estimate, literature-based'
             assert len(pair[key]['range'])==2 and pair[key]['source']
     contradictory=deepcopy(declaration)
-    contradictory['anchors']['hard_polymer']=dict(static_friction=5,dynamic_friction=4,restitution=.5)
+    contradictory['pairs'][0]['restitution']['value']=.6  # Derived1.15 is invalid, not clamped.
     with pytest.raises(ValueError,match='no exact'):
-        module.material_encoding(contradictory)
+        module.material_encoding(contradictory,anchor)
 
 
 def test_platform_readback_keeps_unidentified_limits_unknown(tmp_path):

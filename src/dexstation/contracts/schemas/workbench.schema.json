@@ -1003,9 +1003,9 @@
               "required": [
                 "source",
                 "combine",
-                "anchors",
                 "pairs",
-                "encoding_note"
+                "encoding_note",
+                "asset_materials"
               ],
               "additionalProperties": false,
               "properties": {
@@ -1015,32 +1015,6 @@
                 },
                 "combine": {
                   "const": "average"
-                },
-                "anchors": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "static_friction",
-                      "dynamic_friction",
-                      "restitution"
-                    ],
-                    "properties": {
-                      "static_friction": {
-                        "type": "number",
-                        "minimum": 0
-                      },
-                      "dynamic_friction": {
-                        "type": "number",
-                        "minimum": 0
-                      },
-                      "restitution": {
-                        "type": "number",
-                        "minimum": 0
-                      }
-                    }
-                  }
                 },
                 "pairs": {
                   "type": "array",
@@ -1177,6 +1151,50 @@
                 "encoding_note": {
                   "type": "string",
                   "minLength": 1
+                },
+                "asset_materials": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "required": [
+                      "asset_id",
+                      "class_id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "asset_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "class_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "unapplied_estimates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "surface",
+                      "status",
+                      "applied"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "surface": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "applied": {
+                        "const": false
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1203,5 +1221,5 @@
     "mechanics"
   ],
   "additionalProperties": false,
-  "description": "Design \u00a7\u00a74.2, 5.5. Structural validation only; checksums, geometry, side completeness and calibration derivation belong to WP2."
+  "description": "Design §§4.2, 5.5. Structural validation only; checksums, geometry, side completeness and calibration derivation belong to WP2."
 }

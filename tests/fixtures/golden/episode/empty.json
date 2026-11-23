@@ -335,11 +335,10 @@
               null
             ],
             "contact": {
-              "anchors": {
-                "fingertip": {
-                  "dynamic_friction": null,
-                  "restitution": null,
-                  "static_friction": null
+              "asset_materials": {
+                "controller": {
+                  "asset_id": null,
+                  "class_id": null
                 }
               },
               "combine": null,
@@ -378,7 +377,14 @@
                   }
                 }
               ],
-              "source": null
+              "source": null,
+              "unapplied_estimates": [
+                {
+                  "applied": null,
+                  "status": null,
+                  "surface": null
+                }
+              ]
             },
             "fixed_interfaces": [
               {

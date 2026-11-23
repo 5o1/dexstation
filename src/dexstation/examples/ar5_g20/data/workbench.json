@@ -32,7 +32,7 @@
         "sha256": "0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67"
       }
     },
-    "sha256": "204fe10e98f80662a152e0203d3ae7159ae606c44eb15b81e3e921cee031d206"
+    "sha256": "6ecc80d9066331659a9605322454445c509b548c16965f5a0cc21c8d231a5601"
   },
   "world_frame": "world",
   "geometry": {
@@ -1330,18 +1330,11 @@
       "contact": {
         "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9",
         "combine": "average",
-        "anchors": {
-          "fingertip": {
-            "static_friction": 0.8,
-            "dynamic_friction": 0.6,
-            "restitution": 0.3
-          }
-        },
         "pairs": [
           {
             "materials": [
               "fingertip",
-              "hard_polymer"
+              "controller"
             ],
             "static_friction": {
               "value": 0.8,
@@ -1373,45 +1366,22 @@
               "label": "estimate, literature-based",
               "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
             }
-          },
-          {
-            "materials": [
-              "fingertip",
-              "soft_overmold"
-            ],
-            "static_friction": {
-              "value": 1.2,
-              "range": [
-                0.4,
-                2.0
-              ],
-              "status": "estimate",
-              "label": "estimate, literature-based",
-              "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
-            },
-            "dynamic_friction": {
-              "value": 1.0,
-              "range": [
-                0.3,
-                1.6
-              ],
-              "status": "estimate",
-              "label": "estimate, literature-based",
-              "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
-            },
-            "restitution": {
-              "value": 0.3,
-              "range": [
-                0,
-                0.8
-              ],
-              "status": "estimate",
-              "label": "estimate, literature-based",
-              "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
-            }
           }
         ],
-        "encoding_note": "Anchors remove algebraic freedom, not physical measurements. Native per-shape coefficients reproduce central pair values exactly; ranges belong to pairs and are correlated, not standalone material bounds."
+        "encoding_note": "Asset-owned loaded native values anchor the average combine equations. Derive only fingertip = 2*pair target - asset value; never write asset material or offsets. Pair ranges remain correlated, not standalone shape intervals.",
+        "asset_materials": {
+          "controller": {
+            "asset_id": "xbox_one_s",
+            "class_id": "controller"
+          }
+        },
+        "unapplied_estimates": [
+          {
+            "surface": "stick surface class",
+            "status": "not declared by asset (single 'controller' class); overmold estimate not applied",
+            "applied": false
+          }
+        ]
       }
     }
   }

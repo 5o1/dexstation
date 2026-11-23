@@ -1,7 +1,7 @@
 """Public native physics inspection; no hardware, controller or task knowledge."""
 from copy import deepcopy
 
-from dexstation.model.physics import physics_manifest, quantity
+from dexstation.model.physics import physics_manifest, quantity, material_pair_readback
 from dexstation.model.fixture_collision import sapien_shapes
 
 
@@ -63,6 +63,10 @@ def native_physics_readback(backend):
         if getattr(backend, 'right_robot', None) is not None:
             robots['right'] = backend.right_robot
     objects = getattr(backend, 'objects', {})
+    if not objects and getattr(backend, 'gamepad', None) is not None:
+        from types import SimpleNamespace
+        handle = backend.gamepad
+        objects = {handle.asset_id:SimpleNamespace(articulation=handle.articulation, links=handle.articulation.get_links)}
     articulations = {side: articulation_readback(art, models.get(id(art))) for side, art in robots.items()}
     articulations.update({name: articulation_readback(obj.articulation, models.get(id(obj.articulation)))
                          for name, obj in objects.items() if obj.articulation is not None})
@@ -88,16 +92,18 @@ def native_physics_readback(backend):
             sid = f'{owner}:{name}:shape{i}'
             mat = shape.get_physical_material()
             encoding = materials['shapes'].get(sid)
-            status = 'estimate' if encoding else 'unknown'
+            status = encoding['status'] if encoding else 'unknown'
             source = encoding['source'] if encoding else 'native material; physical material pair uncharacterized'
             shapes.append(dict(id=sid, type=type(shape).__name__,
                 contact_offset=quantity(float(shape.contact_offset), 'm', 'native shape contact_offset'),
                 rest_offset=quantity(float(shape.rest_offset), 'm', 'native shape rest_offset'),
                 collision_groups=quantity(list(shape.get_collision_groups()), '1', 'native shape filter words'),
                 material={key: quantity(float(getattr(mat, key)), '1', source, status,
-                    range=encoding['encoding_ranges'][key] if encoding else None,
+                    owner=encoding['owner'] if encoding else 'uncharacterized',
+                    asset_status=encoding.get('asset_status') if encoding else None,
+                    range=encoding['encoding_ranges'].get(key) if encoding else None,
                     range_role=encoding['range_role'] if encoding else 'uncharacterized',
-                    label='estimate, literature-based' if encoding else 'uncharacterized physical material')
+                    label=encoding['label'] if encoding else 'uncharacterized physical material')
                     for key in ('static_friction', 'dynamic_friction', 'restitution')},
                 material_encoding=deepcopy(encoding)))
     return dict(schema='dexstation.physics-readback.v1', backend=backend.name,
@@ -105,7 +111,8 @@ def native_physics_readback(backend):
             backend._ticks*getattr(backend, 'timestep_s', backend.scene.get_timestep()))),
         source='native engine getters after final configuration; physical status is distinct from numerical readback',
         model=physics_manifest(backend.spec), articulations=articulations, bodies=body_records, shapes=shapes,
-        materials=deepcopy(materials), rigid_attachments=deepcopy(getattr(backend, 'rigid_attachment_record', {})),
+        materials=deepcopy(materials), contact_pairs=material_pair_readback(shapes, materials),
+        rigid_attachments=deepcopy(getattr(backend, 'rigid_attachment_record', {})),
         step=quantity(float(backend.scene.get_timestep()), 's', 'native scene timestep'),
         collision_refresh_substeps=quantity(1, '1', 'one collision-generating native step per physics period; unchanged in B1'),
         ccd=dict(scene_enabled=quantity(bool(cfg.enable_ccd), '1', 'native PhysxSystem.get_config'),

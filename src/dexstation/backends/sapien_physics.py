@@ -289,6 +289,8 @@ class CollectionSapienBackend:
                     _pose(sapien, spec.gamepad.root_pose), fixed_root=spec.gamepad.fixed_root,
                     profile=spec.gamepad.profile, attach_visual=False,
                     collision=spec.gamepad.collision)
+                from dexstation.profiles.physics_materials import capture_asset_materials
+                self._standalone_materials = capture_asset_materials(self.gamepad)
             else:
                 for obj in self.object_definitions:
                     if not object_type(obj.type).static:
@@ -297,7 +299,7 @@ class CollectionSapienBackend:
                 self.gamepad = next((o.gamepad for o in self.objects.values() if o.gamepad is not None), None)
                 for obj in self.objects.values():
                     for link in obj.links():
-                        configure_sapien_shapes(link)
+                        configure_sapien_shapes(link, preserve_contact_offsets=getattr(obj, 'asset_materials', None) is not None)
                         configure_category_shapes(link, 'object', collision_options(obj.definition))
         finally:
             if resource_root is not None:
@@ -313,7 +315,7 @@ class CollectionSapienBackend:
         if self.gamepad is not None:
             if self.runtime_scene is None:
                 for link in self.gamepad.articulation.get_links():
-                    configure_sapien_shapes(link, exclude_fixture_gamepad=True)
+                    configure_sapien_shapes(link, exclude_fixture_gamepad=True, preserve_contact_offsets=True)
             self._initial_gamepad_q = dict(self.gamepad.joint_positions())
             if not self.gamepad_collisions:
                 for link in self.gamepad.articulation.get_links():
@@ -327,8 +329,10 @@ class CollectionSapienBackend:
     def _configure_declared_physics(self):
         from dexstation.profiles.physics_materials import configure_native_scene
         extra = [self.gamepad.articulation] if self.runtime_scene is None and self.gamepad is not None else []
+        extra_materials = [(self.gamepad.asset_id, self.gamepad.articulation.get_links(),
+            self._standalone_materials, self.gamepad)] if extra else []
         self.material_record, self.rigid_attachment_record = configure_native_scene(
-            self.scene, self.spec, self.robots, self.objects, self._fixed_actors, extra)
+            self.scene, self.spec, self.robots, self.objects, self._fixed_actors, extra, extra_materials)
 
     def physics_readback(self):
         from dexstation.backends.physics_readback import native_physics_readback

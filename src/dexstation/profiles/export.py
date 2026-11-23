@@ -962,6 +962,7 @@ def load_sapien_scene(root, *, work_dir):
         robot.set_qvel(np.zeros(len(robot.get_active_joints())))
         robots[side] = robot
     gamepad = None
+    asset_handles, asset_materials = {}, {}
     object_specs = [ObjectSpec(**obj) for obj in desc['objects']]
     for obj in object_specs:
         actor, asset = object_type(obj.type).invoke('sapien_export_load', globals(),
@@ -969,6 +970,9 @@ def load_sapien_scene(root, *, work_dir):
         objects[obj.name] = actor
         if asset is not None:
             gamepad = asset
+            from dexstation.profiles.physics_materials import capture_asset_materials
+            asset_handles[obj.name] = asset
+            asset_materials[obj.name] = capture_asset_materials(asset, root / desc['gamepad_resources'])
     masks = collision_masks(object_specs, fixtures)
     for node, actor in actors.items():
         configure_sapien_shapes(actor)
@@ -987,7 +991,7 @@ def load_sapien_scene(root, *, work_dir):
     for name, actor in objects.items():
         links = actor.get_links() if hasattr(actor, 'get_links') else [actor]
         for link in links:
-            configure_sapien_shapes(link)
+            configure_sapien_shapes(link, preserve_contact_offsets=name in asset_handles)
             for shape in sapien_shapes(link):
                 groups = list(shape.get_collision_groups())
                 groups[:2] = masks['object:' + name]
@@ -1007,6 +1011,7 @@ def load_sapien_scene(root, *, work_dir):
         setattr(spec, side+'_arm', arm)
         setattr(spec, side+'_hand', None)
     wrapped = {obj.name: SimpleNamespace(definition=obj,
+        gamepad=asset_handles.get(obj.name), asset_materials=asset_materials.get(obj.name),
         links=lambda actor=objects[obj.name]: actor.get_links() if hasattr(actor, 'get_links') else [actor])
         for obj in object_specs}
     configure_native_scene(scene, spec, robots, wrapped, list(actors.values()))

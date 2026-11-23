@@ -86,9 +86,10 @@ def sapien_shapes(actor):
     return []
 
 
-def configure_sapien_shapes(actor, *, exclude_fixture_gamepad=False):
+def configure_sapien_shapes(actor, *, exclude_fixture_gamepad=False, preserve_contact_offsets=False):
     for shape in sapien_shapes(actor):
-        shape.set_contact_offset(CONTACT_OFFSET)
+        if not preserve_contact_offsets:
+            shape.set_contact_offset(CONTACT_OFFSET)
         if exclude_fixture_gamepad:
             groups = list(shape.get_collision_groups())
             groups[2] |= FIXTURE_GAMEPAD_IGNORE_BIT

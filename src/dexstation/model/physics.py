@@ -114,18 +114,18 @@ def validate_fixed_interfaces(spec):
     return fixed_interfaces(spec)
 
 
-def material_encoding(declaration):
-    """Solve average-combine equations from declared anchors, without fitting.
+def material_encoding(declaration, asset_values=None):
+    """Solve average-combine equations anchored by loaded asset values.
 
-    Each edge requires (a+b)/2=target. The owner supplies anchors to remove the
-    algebraic freedom; anchors are encodings, not measured material constants.
-    Inconsistent or out-of-range systems have no exact supported encoding.
+    The workbench owns pair targets, never the asset's per-shape coefficients.
+    Native validity applies to the derived central encoding; pair uncertainty
+    remains correlated and must not be varied as independent shape intervals.
     """
     if not declaration:
         return {}
     if declaration['combine'] != 'average':
         raise ValueError('unsupported material combine declaration')
-    values = deepcopy(declaration['anchors'])
+    values = deepcopy(asset_values or {})
     pending = list(declaration['pairs'])
     while pending:
         remaining = []
@@ -150,12 +150,13 @@ def material_encoding(declaration):
             else:
                 values[b] = derived
         if len(remaining) == len(pending):
-            raise ValueError('material graph requires a declared anchor in each component')
+            required = ', '.join(r['asset_id'] for r in declaration.get('asset_materials', {}).values())
+            raise ValueError(f'material graph requires a loaded asset declaration: {required}')
         pending = remaining
     for value in values.values():
         if (not all(math.isfinite(v) for v in value.values()) or
             value['dynamic_friction'] < 0 or
-            value['static_friction'] < value['dynamic_friction'] or
+            value['static_friction'] < 0 or
             not 0 <= value['restitution'] <= 1):
             raise ValueError('no exact feasible native material encoding')
     return values
@@ -170,4 +171,35 @@ def physics_manifest(spec):
             source=declaration['source']) for side, links in declaration.get('frame_only_links', {}).items() for link in links],
         fixed_interfaces=fixed_interfaces(spec), adapters=declaration.get('adapters', {}),
         contact=declaration.get('contact', {}),
-        material_encoding=material_encoding(declaration.get('contact', {})))
+        material_encoding={}, encoding_status='requires loaded asset declarations')
+
+
+def material_pair_readback(shapes, materials):
+    """Effective admitted shape-pair coefficients; undeclared pairs stay unknown."""
+    records = {}
+    for i, a in enumerate(shapes):
+        for b in shapes[i+1:]:
+            ea, eb = a.get('material_encoding'), b.get('material_encoding')
+            if not any(e and e.get('owner') == 'platform' for e in (ea, eb)):
+                continue
+            x, y = a['collision_groups']['value'], b['collision_groups']['value']
+            if not ((x[3] >> 16) == (y[3] >> 16) and ((x[0]&y[1]) | (y[0]&x[1])) and
+                    not (x[2]&y[2] and (x[3]&65535) == (y[3]&65535))):
+                continue
+            keys = [e.get('target_key') if e else None for e in (ea, eb)]
+            target = next((p for p in materials.get('pairs', []) if None not in keys and
+                           sorted(p['materials']) == sorted(keys)), None)
+            values = {k:(a['material'][k]['value']+b['material'][k]['value'])/2
+                      for k in ('static_friction','dynamic_friction','restitution')}
+            owners = sorted([a['id'].split(':')[0], b['id'].split(':')[0]])
+            classes = sorted([e['material'] if e else 'uncharacterized native surface' for e in (ea, eb)])
+            key = (tuple(owners), tuple(classes), tuple(values.values()), bool(target))
+            if key not in records:
+                records[key] = dict(surface_owners=owners, material_classes=classes,
+                    effective=values, status='estimate' if target else 'unknown',
+                    label='estimate, literature-based' if target else 'unknown pair',
+                    source=materials.get('source') if target else 'no pair estimate declared for these surfaces',
+                    pair_target=deepcopy(target),
+                    shape_pair_count=0, example_shapes=[a['id'], b['id']])
+            records[key]['shape_pair_count'] += 1
+    return list(records.values())

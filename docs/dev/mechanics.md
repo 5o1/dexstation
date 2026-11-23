@@ -103,19 +103,30 @@ measurements are kept separately from attachment applicability. No adapter shape
 is generated when its original dimensions/solid are unavailable; the declaration
 lists the measurements needed to create a sourced replacement.
 
-The contact declarations apply to the SAPIEN simulation. Task objects own their
-surface-region assignments; generic native code never names their parts. Pair
-central estimates are `(static, dynamic, restitution) = (.8,.6,.3)` for a covered
-fingertip/hard polymer and `(1.2,1.,.3)` for a covered fingertip/soft overmold.
-They are labeled **estimate, literature-based**, with the A2 engineering ranges,
-not calibrated distributions. The retained PhysX average combine has an exact
-encoding: fingertip `(.8,.6,.3)`, hard polymer `(.8,.6,.3)`, and soft overmold
-`(1.6,1.4,.3)`. The workbench anchor removes algebraic freedom; these per-shape
-numbers are numerical encodings of pair estimates, not independent material
-measurements. Inconsistent or infeasible equations are reported rather than
-approximated. Pair uncertainty and native encoding-coordinate bounds are
-separate, correlated quantities; do not vary their endpoints independently.
-MuJoCo does not claim this static/dynamic material representation.
+The workbench owns fingertip regions and pair targets. Assets own their loaded
+surface classes and coefficients. The vendor adapter reads the loaded asset's
+manifest in its resource context, exposes the single `contact_material` entry as
+the asset's `controller` class, and verifies native shapes against that manifest.
+No platform or task configuration restates the asset's numeric coefficients.
+Missing/inconsistent asset declarations are load errors naming the asset.
+
+The fingertip/controller pair target is `(static, dynamic, restitution) =
+(.8,.6,.3)`, labeled **estimate, literature-based**, with the A2 ranges. The
+native average-combine equation derives only the fingertip side:
+`fingertip = 2 * pair_target - loaded_asset_value`. The asset's native values
+remain unchanged; its contact/rest offsets are preserved. With asset values
+(.5,.4,.05), the nominal derived fingertip encoding is (1.1,.8,.55). Invalid
+central encodings are rejected without clamping. Pair uncertainty remains on
+pair targets; it is not an independent per-shape interval.
+
+There is no asset-declared stick/overmold subclass, so the earlier soft-surface
+pair estimate is not applied. Readback retains that omission, the asset owner,
+manifest source/status and the fingertip derivation. Other admitted fingertip
+contacts, including other robot surfaces and the environment, have **unknown
+pair** status and their numerical effective coefficients are read back without
+claiming a literature estimate. In an empty task no unrelated asset is loaded
+solely to instantiate this pair. MuJoCo does not claim this static/dynamic
+material representation.
 
 ```python
 from dexstation.model.mechanics import physics_manifest
@@ -127,7 +138,7 @@ The versioned native snapshot reports each joint's effective drive/velocity limi
 armature, coupling, native solver counts, shape offsets/materials/filter words,
 body recovery caps, actual system configuration, step and executed ticks. Every
 parameter has units and source. Physical status is `sourced`, `estimate` or
-`unknown`; declared velocity enforcement has `representation_pending` status and
+`unknown`; `derived` marks the numerical fingertip encoding. Declared velocity enforcement has `representation_pending` status and
 `pending_package: VEL-REP`. Each joint's `velocity_limit.value` is the native
 getter value; `declared` separately carries the URDF value/source and
 `enforced: false` makes the loader omission visible even when the two values
