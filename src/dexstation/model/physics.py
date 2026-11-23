@@ -68,9 +68,9 @@ def rigid_attachment(spec, side, link, fixture):
 def validate_fixed_interfaces(spec):
     """Reject a declared attachment containing a relative degree of freedom.
 
-    Arm roots are fixed to world in WorkcellSpec. Fixtures may be world-fixed
-    or declared children of a robot link; all edges on the connecting path
-    must be fixed. This inspects topology, never a sampled pose or depth.
+    Arm roots and fixtures are fixed to world in the collision loader. Fixture
+    parent metadata does not attach native bodies to robot links. All edges on
+    the connecting path must be fixed; sampled poses/depths cannot prove this.
     """
     records = fixed_interfaces(spec)
     if not records:
@@ -96,12 +96,7 @@ def validate_fixed_interfaces(spec):
                     edge((side, joint.find('parent').get('link')),
                          (side, joint.find('child').get('link')))
     for fixture in spec.fixtures:
-        if fixture.parent in (None, spec.world_frame):
-            edge(('fixture', fixture.name), ('world',))
-        elif ':' in fixture.parent:
-            component, link = fixture.parent.split(':', 1)
-            side = component.removesuffix('_arm')
-            edge(('fixture', fixture.name), (side, link))
+        edge(('fixture', fixture.name), ('world',))
     for record in records:
         a, b = (record['side'], record['link']), ('fixture', record['fixture'])
         seen, pending = set(), [a]
@@ -112,7 +107,10 @@ def validate_fixed_interfaces(spec):
             seen.add(node)
             pending.extend(graph.get(node, set()) - seen)
         if record['kind'] != 'rigid_attachment' or b not in seen:
-            raise ValueError('rigid attachment must connect bodies through a fixed joint chain')
+            owner = simulation_mechanics(spec).get('source', getattr(spec, 'mechanics_source', None))
+            raise ValueError(f"workcell {spec.name!r}, rigid attachment {record['id']!r} declared by {owner!r}: "
+                f"{record['side']}:{record['link']} and fixture {record['fixture']!r} "
+                'must connect bodies through a fixed joint chain; fixtures are world-static regardless of parent')
     return fixed_interfaces(spec)
 
 

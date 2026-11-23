@@ -1,4 +1,4 @@
-"""Apply authored URDF joint metadata omitted by the native loader."""
+"""Retain authored URDF metadata and apply declared passive-drive roles."""
 from copy import deepcopy
 
 from dexstation.model.physics import joint_model
@@ -7,8 +7,8 @@ from dexstation.model.physics import joint_model
 def apply_joint_model(articulation, model):
     for joint in articulation.get_active_joints():
         record = model.get(joint.name, {})
-        if record.get('velocity') is not None:
-            joint.set_max_velocity(record['velocity'])
+        # Native per-joint velocity clamps interact unstably with mimic tendons.
+        # Keep the declaration for readback; enforcement belongs to VEL-REP.
         if record.get('mimic') is not None:
             joint.set_drive_property(stiffness=0., damping=0., force_limit=0., mode='force')
     return articulation

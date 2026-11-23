@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 import importlib
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace as N
 import xml.etree.ElementTree as ET
@@ -73,6 +74,25 @@ def test_adapter_is_declared_unknown_without_invented_dimensions():
         assert not {'radius','height','mesh','dimensions'} & adapter.keys()
 
 
+@pytest.mark.parametrize('parent', ['left_arm:link1', 'left:link1'])
+def test_parented_fixture_is_world_static_and_moving_attachment_rejected_at_load(tmp_path, monkeypatch, parent):
+    physics = importlib.import_module('dexstation.model.physics')
+    spec = declared_spec(tmp_path)
+    fixture = FixtureSpec('socket','box',(0,0,0,1,0,0,0),True,'design','fixture owner',(.1,.1,.1),parent=parent)
+    spec = replace(spec, fixtures=(fixture,))
+    record = dict(id='assembly',kind='rigid_attachment',side='left',link='base',fixture='socket',source='fixed model',evidence={})
+    spec.mechanics['simulation']['fixed_interfaces']=[record]
+    assert physics.validate_fixed_interfaces(spec)==[record]  # Still world-fixed despite parent metadata.
+    record['link']='link1'
+    def native_load():
+        pytest.fail('invalid declaration reached native construction')
+    monkeypatch.setitem(sys.modules,'sapien',N(physx=N(PhysxCpuSystem=native_load)))
+    backend=importlib.import_module('dexstation.backends.sapien_physics').CollectionSapienBackend
+    with pytest.raises(ValueError,match='fixed joint chain') as caught:
+        backend(spec,work_dir=tmp_path/'physics')
+    assert 'test owner' in str(caught.value) and 'assembly' in str(caught.value)
+
+
 class Joint:
     def __init__(self,name):
         self.name=name;self.type='revolute';self.dof=1
@@ -100,7 +120,7 @@ def small_urdf(tmp_path):
     return path
 
 
-def test_velocity_import_for_load_and_parse_and_length_scaling(tmp_path):
+def test_velocity_declarations_for_load_and_parse_and_length_scaling_are_not_enforced(tmp_path):
     module=importlib.import_module('dexstation.profiles.urdf_import')
     path=small_urdf(tmp_path)
     class Loader:
@@ -109,11 +129,19 @@ def test_velocity_import_for_load_and_parse_and_length_scaling(tmp_path):
         def parse(self,path):return [N(build=lambda:Art(['swing','follower']))],[],[]
     records={};loader=module.DeclaredUrdfLoader(Loader(),records)
     art=loader.load(path)
-    assert [j.velocity for j in art.joints]==[10,3]
+    readback=importlib.import_module('dexstation.backends.physics_readback').articulation_readback
+    def limits(art):
+        assert [j.velocity for j in art.joints]==[100,100]
+        values=[j['velocity_limit'] for j in readback(art,records[id(art)])['joints']]
+        assert all(v['enforced'] is False and v['status']=='representation_pending' and v['pending_package']=='VEL-REP' for v in values)
+        assert all(v['native_status']=='sourced' and v['value']==100 for v in values)
+        assert all(str(path) in v['declared']['source'] for v in values)
+        return [v['declared']['value'] for v in values]
+    assert limits(art)==[10,3]
     builders,_,_=loader.parse(path)
-    assert [j.velocity for j in builders[0].build().joints]==[10,3]
+    assert limits(builders[0].build())==[10,3]
     tree=ET.parse(path);tree.getroot().find("joint[@name='swing']").set('type','prismatic');tree.write(path)
-    assert loader.load(path).joints[0].velocity==20
+    assert limits(loader.load(path))==[20,3]
     assert records
 
 
@@ -152,7 +180,11 @@ def test_platform_readback_keeps_unidentified_limits_unknown(tmp_path):
     read=importlib.import_module('dexstation.backends.physics_readback').articulation_readback(art,model)
     active,passive=read['joints']
     assert active['force_limit']['value']>1e38 and active['force_limit']['status']=='unknown'
-    assert active['velocity_limit']['value']==10 and active['velocity_limit']['source'].endswith('/limit.velocity')
+    assert active['velocity_limit']['value']==100
+    assert active['velocity_limit']['declared']['value']==10
+    assert active['velocity_limit']['declared']['source'].endswith('/limit.velocity')
+    assert active['velocity_limit']['enforced'] is False
+    assert active['velocity_limit']['status']=='representation_pending'
     assert active['velocity_limit']['physical_rating_status']=='unknown'
     assert active['armature']['status']=='unknown'
     assert passive['role']=='passive_follower' and passive['force_limit']['value']==0

@@ -82,14 +82,20 @@ Golden snapshots and payload archives are evidence, not parameter authorities.
 `mechanics.simulation` is owned by the workbench. It declares modes/backends,
 frame-only links, rigid attachments, unresolved adapter geometry and material
 regions. A frame-only link retains its frame and inertial block while composition
-removes its collision shapes. Importers apply every authored movable-joint URDF
-velocity, including loader length scaling for prismatic axes. Authored mimic
+removes its collision shapes. Importers retain every authored movable-joint URDF
+velocity, including loader length scaling for prismatic axes, for readback.
+They leave native max-velocity values unchanged: native per-joint clamps coupled
+to the existing tendons produced nonfinite state. Velocity enforcement and the
+tendon force-law representation are deferred to VEL-REP. Authored mimic
 followers retain the native coupling and have zero drive stiffness, damping and
 force limit; their masses and existing numerical armature remain unchanged.
 The authored coupling ratios still require physical validation.
 
 Rigid attachments are body-pair declarations with `kind: rigid_attachment`.
 Load-time topology validation requires a fixed joint chain between the bodies.
+Fixtures are world-static regardless of their `parent` metadata, matching the
+collision loader. A declaration against a moving link is rejected before native
+construction, with the declaring owner identified in the error.
 Generic collision and workspace-limit consumers exclude only the declared pair;
 there is no penetration tolerance within one rigid assembly. The native ignore
 mask encoding preserves all other body-pair filter decisions. Informational hull
@@ -120,9 +126,13 @@ applied = backend.physics_readback()     # after construction/reset; read only
 The versioned native snapshot reports each joint's effective drive/velocity limits,
 armature, coupling, native solver counts, shape offsets/materials/filter words,
 body recovery caps, actual system configuration, step and executed ticks. Every
-parameter has units, source and `sourced`, `estimate` or `unknown` status. Native
-getter availability is explicit. A sourced URDF velocity is an authored asset
-limit; its physical-rating status remains unknown. Unbounded drive caps and
+parameter has units and source. Physical status is `sourced`, `estimate` or
+`unknown`; declared velocity enforcement has `representation_pending` status and
+`pending_package: VEL-REP`. Each joint's `velocity_limit.value` is the native
+getter value; `declared` separately carries the URDF value/source and
+`enforced: false` makes the loader omission visible even when the two values
+happen to match. Native getter availability is explicit. An authored URDF
+velocity's physical-rating status remains unknown. Unbounded drive caps and
 unidentified hand gains/reflected inertia remain unknown even when their applied
 numerical values are readable. No L20 variant specifications are substituted.
 Missing per-body speculative-CCD getters are unknown, not invented flags.
