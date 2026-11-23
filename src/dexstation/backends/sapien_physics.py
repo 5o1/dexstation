@@ -25,7 +25,9 @@ from dexstation.model.contact import has_robot_contact
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
 from dexstation.model.robot_description import compose_robot_urdf
-from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes
+from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes, sapien_shapes
+from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
+from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import RobotObservation, StepObservation
 from dexstation.profiles.task_objects import load_task_object, collision_options, render_spec
@@ -54,8 +56,8 @@ def _physics_urdf(source, destination):
 
 class _PhysicsLoader:
     """Public-loader adapter for asset URDFs that still contain visual tags."""
-    def __init__(self, loader, directory):
-        object.__setattr__(self, "_loader", loader)
+    def __init__(self, loader, directory, records=None):
+        object.__setattr__(self, "_loader", DeclaredUrdfLoader(loader, records))
         object.__setattr__(self, "_directory", directory)
 
     def __getattr__(self, name):
@@ -78,14 +80,14 @@ class _PhysicsLoader:
 
 
 class _PhysicsScene:
-    def __init__(self, scene, directory):
-        self._scene, self._directory = scene, directory
+    def __init__(self, scene, directory, records=None):
+        self._scene, self._directory, self._records = scene, directory, records
 
     def __getattr__(self, name):
         return getattr(self._scene, name)
 
     def create_urdf_loader(self):
-        return _PhysicsLoader(self._scene.create_urdf_loader(), self._directory)
+        return _PhysicsLoader(self._scene.create_urdf_loader(), self._directory, self._records)
 
 
 def _solver_record(gamepad, robots):
@@ -162,6 +164,8 @@ class CollectionSapienBackend:
         if self.runtime_scene is not None:
             spec = render_spec(self.runtime_scene)
         self.spec = spec
+        validate_fixed_interfaces(spec)
+        self._joint_models = {}
         self.objects = {}
         if spec.right_arm is None or spec.right_hand is None:
             raise ValueError("collection requires both arms and both hands")
@@ -216,7 +220,7 @@ class CollectionSapienBackend:
             arm, hand = getattr(spec, side + "_arm"), getattr(spec, side + "_hand")
             urdf = compose_robot_urdf(spec, self.work_dir / (side + "_robot.urdf"), side)
             urdf = _physics_urdf(urdf, self.work_dir / (side + "_physics.urdf"))
-            loader = self.scene.create_urdf_loader()
+            loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
             loader.fix_root_link = True
             robot = loader.load(str(urdf))
             robot.set_root_pose(_pose(sapien, arm.base_pose))
@@ -241,6 +245,22 @@ class CollectionSapienBackend:
                             force_limit=float(np.finfo(np.float32).max) if values[kind]['force_limit'] is None else float(values[kind]['force_limit'][i]), mode='force')
                         joint.set_armature([float(values[kind]['armature'][i])]);joint.friction=0.
                 self.motion_drives[side]={kind:{k:None if v is None else v.tolist() for k,v in settings.items()} for kind,settings in values.items()}
+            # Configuration cannot recreate a motor on an authored follower.
+            apply_joint_model(robot, self._joint_models[id(robot)])
+            for name in arm.joint_names:
+                self._joint_models[id(robot)][name]['drive_sources'] = {
+                    'stiffness': dict(source=drive['stiffness']['source'], status='sourced'),
+                    'damping': dict(source=drive['damping']['source'], status='estimate')}
+            for name in (prefix+n for n in G20_JOINT_NAMES):
+                profile_source = (f"motion profile {self.motion.profile['name']} hand" if self.motion is not None
+                                  else 'backend HAND_GAINS legacy numerical placeholders')
+                self._joint_models[id(robot)][name]['drive_sources'] = {
+                    key: dict(source=profile_source+'; physical parameter unidentified', status='unknown')
+                    for key in ('stiffness','damping','force_limit','armature')}
+            if self.motion is not None:
+                hand_names = [prefix+n for n in G20_JOINT_NAMES]
+                for key in ('stiffness', 'damping', 'force_limit'):
+                    self.motion_drives[side]['hand'][key] = [float(getattr(self.joints[side][n], key)) for n in hand_names]
             for link in robot.get_links():
                 if self.motion is not None:
                     # Vendor baseline specifies joint PD, not extra world-space body drag.
@@ -265,19 +285,21 @@ class CollectionSapienBackend:
             if self.runtime_scene is None:
                 from xbox_gamepad_physics.robotwin import load_into_scene
                 self.gamepad = load_into_scene(
-                    _PhysicsScene(self.scene, self.work_dir),
+                    _PhysicsScene(self.scene, self.work_dir, self._joint_models),
                     _pose(sapien, spec.gamepad.root_pose), fixed_root=spec.gamepad.fixed_root,
                     profile=spec.gamepad.profile, attach_visual=False,
                     collision=spec.gamepad.collision)
+                from dexstation.profiles.physics_materials import capture_asset_materials
+                self._standalone_materials = capture_asset_materials(self.gamepad)
             else:
                 for obj in self.object_definitions:
                     if not object_type(obj.type).static:
                         self.objects[obj.name] = load_task_object(self.scene, obj,
-                            physics_scene=_PhysicsScene(self.scene, self.work_dir), work_dir=self.work_dir)
+                            physics_scene=_PhysicsScene(self.scene, self.work_dir, self._joint_models), work_dir=self.work_dir)
                 self.gamepad = next((o.gamepad for o in self.objects.values() if o.gamepad is not None), None)
                 for obj in self.objects.values():
                     for link in obj.links():
-                        configure_sapien_shapes(link)
+                        configure_sapien_shapes(link, preserve_contact_offsets=getattr(obj, 'asset_materials', None) is not None)
                         configure_category_shapes(link, 'object', collision_options(obj.definition))
         finally:
             if resource_root is not None:
@@ -293,7 +315,7 @@ class CollectionSapienBackend:
         if self.gamepad is not None:
             if self.runtime_scene is None:
                 for link in self.gamepad.articulation.get_links():
-                    configure_sapien_shapes(link, exclude_fixture_gamepad=True)
+                    configure_sapien_shapes(link, exclude_fixture_gamepad=True, preserve_contact_offsets=True)
             self._initial_gamepad_q = dict(self.gamepad.joint_positions())
             if not self.gamepad_collisions:
                 for link in self.gamepad.articulation.get_links():
@@ -301,7 +323,20 @@ class CollectionSapienBackend:
                         groups = list(shape.get_collision_groups())
                         groups[0] = groups[1] = 0
                         shape.set_collision_groups(groups)
+        self._configure_declared_physics()
         self.reset()
+
+    def _configure_declared_physics(self):
+        from dexstation.profiles.physics_materials import configure_native_scene
+        extra = [self.gamepad.articulation] if self.runtime_scene is None and self.gamepad is not None else []
+        extra_materials = [(self.gamepad.asset_id, self.gamepad.articulation.get_links(),
+            self._standalone_materials, self.gamepad)] if extra else []
+        self.material_record, self.rigid_attachment_record = configure_native_scene(
+            self.scene, self.spec, self.robots, self.objects, self._fixed_actors, extra, extra_materials)
+
+    def physics_readback(self):
+        from dexstation.backends.physics_readback import native_physics_readback
+        return native_physics_readback(self)
 
     @staticmethod
     def _configure(joint, gains):

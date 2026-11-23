@@ -111,6 +111,11 @@ def _scene_xml(parent, spec, work_dir):
 class CollectionMujocoBackend:
     name = "mujoco"
 
+    def physics_readback(self):
+        return dict(schema='dexstation.physics-readback.v1', backend=self.name,
+            status='unknown', source='backend declaration: MuJoCo native inspection not implemented in B1',
+            reason='This backend does not claim the SAPIEN static/dynamic pair-material or native velocity-row readback.')
+
     def __init__(self, spec, *, work_dir=None, render=False, resource_root=None,
                  environment_collisions=True, gamepad_collisions=None, motion_profile=None,
                  export_only=False, runtime_scene=None, fixture_meshes=None):
