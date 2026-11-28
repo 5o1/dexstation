@@ -5,7 +5,7 @@ from dexstation.server.handlers.state import APP_STATE
 
 async def recording_start(request):
     app_state = request.app[APP_STATE]
-    async with app_state.recording_lock:
+    async with app_state.recording_lock, app_state.modes.lock:
         if app_state.modes.status()['capabilities'].get('recording') is False:
             raise server.ApiError(409, 'capability_unavailable', 'Recording unavailable')
         s=app_state.running()
@@ -16,6 +16,7 @@ async def recording_start(request):
         v=request['values']
         if type(v.get('force',False)) is not bool:
             raise server.ApiError(400,'invalid_request','force must be a boolean.')
+        await app_state.modes.active.prepare_recording()
         result=await app_state.manager.command(dict(action='start',client=request['client'],force=v.get('force',False)))
         if not result['accepted']:
             code=result['error_code']

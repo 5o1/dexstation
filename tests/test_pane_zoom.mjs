@@ -287,7 +287,7 @@ test('twin pending: first click starts and subsequent clicks use shared zoom wit
 
 const realState = {mode:'real_robot', capabilities:{'camera.simulation':false, 'camera.bindings':true}};
 const view = (usb_port, name, flags={}) => ({
- usb_port, name, main:false, aux:false, model:'D435', state:'preview',
+ usb_port, name, main:false, aux:false, model:'D435', state:'live', on:true,
  preview_url:'/api/v1/camera/preview.jpg?camera_name='+name, ...flags
 });
 
@@ -298,13 +298,13 @@ test('real views follow binding order, share zoom with the twin and release remo
   schedule:(fn, ms)=>{assert.equal(ms,100);timers.set(++sequence,fn);return sequence;},
   cancel:id=>timers.delete(id)});
  const primary = view('2-6','camera_3',{main:true}), extra = view('2-1','cam_2_1',{aux:true});
- const missing = view('2-2','cam_2_2',{aux:true,state:'disconnected'});
+ const missing = view('2-2','cam_2_2',{aux:true,state:'error',on:false,error:'Disconnected'});
  camera.update({...realState, camera_preview_url:primary.preview_url, real_cameras:[primary, extra, missing]});
  assert.equal(e.main.querySelector('.pane-label').textContent,'camera_3');
  assert.match(e.main.querySelector('img').src,/camera_name=camera_3&t=/);
  const [pane, disconnected] = e.host.children.filter(el=>el.querySelector('img'));
  assert.equal(pane.querySelector('.pane-label').textContent,'cam_2_1');
- assert.equal(disconnected.querySelector('.camera-state').textContent,'disconnected');
+ assert.equal(disconnected.querySelector('.camera-state').textContent,'Disconnected');
  assert.equal(disconnected.querySelector('img').hidden,true);
  const image = pane.querySelector('img');
  image.onload();
@@ -326,10 +326,56 @@ test('real views follow binding order, share zoom with the twin and release remo
  assert.equal(timers.size,0);
  assert.equal(e.main.querySelector('.camera-state').textContent,'Unavailable');
  camera.update({...realState, real_cameras:[], camera_preview_url:null});
- assert.equal(e.main.querySelector('.camera-state').textContent,'Empty');
+ assert.equal(e.main.querySelector('.camera-state').textContent,'Off');
  camera.update({mode:'simulation'});
  assert.equal(e.main.querySelector('.pane-label').textContent,'CAM 3');
  assert.equal(canvas.hidden,false);
+});
+
+test('real pane clicks start just their camera, then only aux clicks zoom', async () => {
+ const e = setup(), calls = [];
+ let finish;
+ const camera = realCameraModule.realCamera(e.main.querySelector('canvas'), {grid:e.grid, action:(name, params)=>{
+  calls.push([name, params]);
+  return new Promise(resolve=>{finish=resolve;});
+ }});
+ const main = view('2-6','camera_3',{main:true, state:'off', on:false});
+ const extra = view('2-1','cam_2_1',{aux:true, state:'off', on:false, still_url:'/still.jpg'});
+ const update = (primary, aux) => camera.update({...realState, session_state:'stopped', real_cameras:[primary, aux]});
+ update(main, extra);
+ const pane = e.host.children.find(el=>el.querySelector('img'));
+ assert.equal(pane.dataset.state,'off');
+ assert.equal(pane.querySelector('img').src,'/still.jpg');
+ assert.equal(e.main.querySelector('.camera-state').textContent,'Off');
+ assert.equal(e.button(pane).hidden,true);
+ e.button(pane).click();
+ assert.equal(pane.classList.contains('enlarged'),false);
+ pane.click();
+ assert.equal(pane.dataset.state,'starting');
+ assert.equal(pane.classList.contains('enlarged'),false);
+ assert.deepEqual(calls,[['camera.set',{usb_port:'2-1',on:true}]]);
+ pane.click();
+ assert.equal(pane.classList.contains('enlarged'),true);
+ update(main,{...extra,state:'starting',on:true});
+ finish({accepted:true});await Promise.resolve();
+ pane.click();
+ assert.equal(pane.classList.contains('enlarged'),false);
+ update(main,{...extra,state:'live',on:true});
+ pane.click();
+ assert.equal(pane.classList.contains('enlarged'),true);
+ assert.equal(pane.querySelector('.camera-state').textContent,'Live');
+ assert.equal(calls.length,1);
+ assert.equal(e.button(e.main).hidden,true);
+ e.main.click();
+ assert.deepEqual(calls[1],['camera.set',{usb_port:'2-6',on:true}]);
+ update({...main,state:'live',on:true},{...extra,state:'live',on:true});
+ finish({accepted:true});await Promise.resolve();
+ e.main.click();
+ assert.equal(e.main.classList.contains('enlarged'),false);
+ assert.equal(calls.length,2);
+ assert.match(e.main.querySelector('img').src,/camera_name=camera_3/);
+ assert.equal(e.doc.querySelectorAll('[title]').length,0);
+ camera.stop();
 });
 
 test('camera picker mirrors server radio and aux state through pending, errors and hotplug', async () => {

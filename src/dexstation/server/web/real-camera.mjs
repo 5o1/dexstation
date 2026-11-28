@@ -1,61 +1,100 @@
 function preview(image, {schedule, cancel, now}) {
- let url = null, timer = null;
+ let url = null, live = false, timer = null;
  function load() {
-  if (url) image.src = `${url}${url.includes('?') ? '&' : '?'}t=${now()}`;
+  if (live) image.src = `${url}${url.includes('?') ? '&' : '?'}t=${now()}`;
  }
  image.onload = image.onerror = () => {
-  if (url && timer === null) timer = schedule(() => {timer = null; load();}, 100);
+  if (live && timer === null) timer = schedule(() => {timer = null; load();}, 100);
  };
- return next => {
+ return (next, poll) => {
   image.hidden = !next;
-  if (next === url) return;
+  if (next === url && poll === live) return;
   if (timer !== null) cancel(timer);
   timer = null;
   url = next;
-  if (url) load(); else image.removeAttribute('src');
+  live = !!next && poll;
+  if (live) load();
+  else if (url) image.src = url;
+  else image.removeAttribute('src');
  };
 }
 
 export function realCamera(canvas, {
- grid, createImage = () => canvas.ownerDocument.createElement('img'),
+ grid, action, createImage = () => canvas.ownerDocument.createElement('img'),
  schedule = setTimeout, cancel = clearTimeout, now = Date.now
 } = {}) {
  const doc = canvas.ownerDocument, mainPane = canvas.parentElement;
- const mainLabel = mainPane?.querySelector('.pane-label'), simLabel = mainLabel?.textContent;
- const simName = mainPane?.getAttribute('aria-label');
- function view(pane, attach) {
-  const image = createImage();
+ const mainLabel = mainPane.querySelector('.pane-label'), simLabel = mainLabel?.textContent;
+ const simName = mainPane.getAttribute('aria-label');
+ function view(pane, attach, zoomable) {
+  const image = createImage(), status = doc.createElement('div'), button = doc.createElement('button');
   image.alt = '';
   Object.assign(image.style, {width:'100%', height:'100%', objectFit:'contain'});
-  const show = preview(image, {schedule, cancel, now});
+  status.className = 'camera-state';
+  button.className = 'camera-start';
+  button.type = 'button';
   attach(image);
-  const status = doc?.createElement('div');
-  if (status) {status.className = 'camera-state'; status.hidden = true; pane.append(status);}
-  show(null);
+  pane.append(status, button);
+
+  const show = preview(image, {schedule, cancel, now});
+  let current = null, active = false, pending = null, error = '';
+  function render() {
+   const state = pending ? 'starting' : error ? 'error' : current?.state || 'off';
+   const on = state === 'starting' || state === 'live';
+   const still = current?.still_url;
+   show(active ? state === 'live' ? current.preview_url : still || null : null, state === 'live');
+   if (active) pane.dataset.state = state;
+   else delete pane.dataset.state;
+   grid?.setZoomEnabled(pane, !active || (zoomable && on));
+   button.hidden = !active || !current || on;
+   button.setAttribute('aria-label', current ? `Start ${current.name}` : 'Start camera');
+   const text = active ? error || (state === 'error' && current?.error) ||
+    (state === 'starting' ? 'Starting' : state === 'live' ? 'Live' : still ? '' : 'Off') : '';
+   if (status.textContent !== text) status.textContent = text;
+   status.hidden = !text;
+  }
+  async function click(event) {
+   if (!active || !current || pending || current.on || event.target.closest('.pane-zoom')) return;
+   event.stopPropagation();
+   const request = pending = {};
+   const port = current.usb_port;
+   error = '';
+   render();
+   try {
+    const reply = await action('camera.set', {usb_port:port, on:true});
+    if (pending === request && reply?.accepted === false) error = reply.error;
+   } catch (failure) {
+    if (pending === request) error = String(failure.message || failure);
+   } finally {
+    if (pending === request) {pending = null; render();}
+   }
+  }
+  pane.addEventListener('click', click);
   return {
-   update(camera, url) {
-    image.alt = camera?.name || 'Real camera';
-    show(url);
-    if (status) {
-     const text = camera?.error || camera?.state || '';
-     if (status.textContent !== text) status.textContent = text;
-     status.hidden = !text;
-    }
+   update(camera, enabled = true) {
+    if (camera?.usb_port !== current?.usb_port) {pending = null; error = '';}
+    if (camera?.on) error = '';
+    current = camera;
+    active = enabled;
+    render();
    },
-   stop() {show(null); image.remove(); status?.remove();}
+   stop() {
+    pending = null;
+    pane.removeEventListener('click', click);
+    show(null, false);
+    image.remove(); status.remove(); button.remove();
+   }
   };
  }
- const main = view(mainPane, image => canvas.after(image));
+ const main = view(mainPane, image => canvas.after(image), false);
  const panes = new Map();
  let order = [];
  function update(state) {
   const real = state.capabilities?.['camera.simulation'] === false;
   const cameras = real ? state.real_cameras || [] : [];
   const primary = cameras.find(camera => camera.main);
-  const url = primary ? (primary.state === 'preview' && !primary.error ? state.camera_preview_url : null)
-    : real && !state.real_cameras && state.session_state === 'running' ? state.camera_preview_url : null;
-  main.update(real ? primary || {state:'Empty'} : null, url || null);
-  canvas.hidden = !!url || (real && Array.isArray(state.real_cameras));
+  main.update(primary, real);
+  canvas.hidden = real;
   if (mainLabel) {
    const label = real ? primary?.name || 'Main view' : simLabel;
    if (mainLabel.textContent !== label) mainLabel.textContent = label;
@@ -71,10 +110,10 @@ export function realCamera(canvas, {
     label.className = 'pane-label';
     label.textContent = camera.name;
     element.append(label);
-    pane = {id, element, ...view(element, image => element.append(image))};
+    pane = {id, element, ...view(element, image => element.append(image), true)};
     panes.set(id, pane);
    }
-   pane.update(camera, camera.state === 'preview' && !camera.error ? camera.preview_url : null);
+   pane.update(camera);
    return pane;
   });
   if (entries.length === order.length && entries.every((pane, i) => pane === order[i])) return;

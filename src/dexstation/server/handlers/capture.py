@@ -86,6 +86,14 @@ async def camera_preview(request):
     pixels=await server.asyncio.to_thread(camera.preview_jpeg, **camera_kwargs(request))
     return web.Response(body=pixels,content_type='image/jpeg',headers={'Cache-Control':'no-store'})
 
+async def camera_still(request):
+    app_state = request.app[APP_STATE]
+    panel = getattr(app_state.modes.modes.get('real_robot'), 'camera_bindings', None)
+    pixels = panel.still_jpeg(request.query.get('camera_name')) if panel is not None else None
+    if pixels is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=pixels, content_type='image/jpeg', headers={'Cache-Control':'no-store'})
+
 def binding_mode(app_state):
     mode = app_state.modes.modes.get('real_robot')
     if mode is None or not mode.capabilities.get('camera.bindings'):

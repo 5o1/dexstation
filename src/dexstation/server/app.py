@@ -563,6 +563,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_post(API_PREFIX + '/cameras/main',capture.camera_main)
     app.router.add_post(API_PREFIX + '/cameras/aux',capture.camera_aux)
     app.router.add_get(API_PREFIX + '/camera/preview.jpg',capture.camera_preview)
+    app.router.add_get(API_PREFIX + '/camera/still.jpg',capture.camera_still)
     app.router.add_get(API_PREFIX + '/camera/photos',capture.camera_photos)
     app.router.add_get(API_PREFIX + '/camera/photos/{name}',capture.camera_photo)
     app.router.add_get(API_PREFIX + '/camera/record/state',capture.camera_record_state)
