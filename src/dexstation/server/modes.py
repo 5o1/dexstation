@@ -5,7 +5,7 @@ from typing import Callable
 
 
 PARTS = ('left_arm', 'right_arm', 'left_hand', 'right_hand')
-ACTION_CAPABILITIES = {'part.set': 'parts.sync', 'twin.set': 'sim_twin'}
+ACTION_CAPABILITIES = {'part.set': 'parts.sync', 'twin.set': 'sim_twin', 'camera.set': 'camera.bindings'}
 
 
 @dataclass
@@ -26,6 +26,9 @@ class Mode:
 
     async def stop(self):
         """Return only after all owned activity is stopped."""
+
+    async def prepare_recording(self):
+        """Prepare mode-owned inputs before the recording command."""
 
 
 class SimulationMode(Mode):

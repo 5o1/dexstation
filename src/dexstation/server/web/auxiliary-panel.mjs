@@ -225,7 +225,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   }
   document.addEventListener('visibilitychange',visibilityChanged);
   if(document.hidden)visibilityChanged();
-  return {stats:video.stats,setPanes,setObservationPanes,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
+  return {stats:video.stats,setPanes,setObservationPanes,setZoomEnabled:zoom.setEnabled,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
     update(value){state=value;update();},setSession(id){session=id;update();},stop(){session=null;video.stop();}};
 }
 
@@ -246,7 +246,9 @@ export function installPaneZoom(root){
   }
   function restore(pane=enlarged){if(pane){if(enlarged===pane)enlarged=null;set(pane,false);}}
   function toggle(pane){
-    const expand=!records.get(pane).layout.enlarged;
+    const record=records.get(pane);
+    if(!record?.enabled)return;
+    const expand=!record.layout.enlarged;
     restore();if(expand){enlarged=pane;set(pane,true);}
   }
   function prepare(pane){
@@ -262,18 +264,28 @@ export function installPaneZoom(root){
       get enlarged(){return pane.classList.contains('enlarged');},
       subscribe(fn){listeners.add(fn);fn(layout.enlarged);return ()=>listeners.delete(fn);}
     };
-    records.set(pane,{button,path,listeners,layout});pane.setAttribute('aria-expanded','false');
+    records.set(pane,{button,path,listeners,layout,enabled:true});pane.setAttribute('aria-expanded','false');
     button.addEventListener('click',event=>{event.stopPropagation();toggle(pane);});
     button.addEventListener('keydown',event=>{
       if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(!event.repeat)toggle(pane);}
     });
     if(pane.classList.contains('video-pane')){pane.tabIndex=0;pane.setAttribute('role','button');}
   }
+  function setEnabled(pane,enabled){
+    prepare(pane);
+    const record=records.get(pane);
+    if(record.enabled===enabled)return;
+    record.enabled=enabled;
+    record.button.hidden=!enabled;
+    pane.tabIndex=enabled?0:-1;
+    if(enabled)pane.setAttribute('role','button');else pane.removeAttribute('role');
+    if(!enabled)restore(pane);
+  }
   for(const pane of root.querySelectorAll('.video-pane, .info-pane, .web-pane'))prepare(pane);
   root.addEventListener('click',event=>{const pane=event.target.closest('.video-pane');if(pane&&records.has(pane))toggle(pane);});
   root.addEventListener('keydown',event=>{
-    if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(pane&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
+    if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(records.get(pane)?.enabled&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
   });
   doc.addEventListener('keydown',event=>{if(event.key==='Escape')restore();});
-  return {prepare,restore,layout(pane){prepare(pane);return records.get(pane).layout;}};
+  return {prepare,restore,setEnabled,layout(pane){prepare(pane);return records.get(pane).layout;}};
 }

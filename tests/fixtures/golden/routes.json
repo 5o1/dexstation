@@ -25,6 +25,10 @@
   ],
   [
     "GET",
+    "/api/v1/camera/still.jpg"
+  ],
+  [
+    "GET",
     "/api/v1/cameras"
   ],
   [
@@ -138,6 +142,10 @@
   [
     "HEAD",
     "/api/v1/camera/status"
+  ],
+  [
+    "HEAD",
+    "/api/v1/camera/still.jpg"
   ],
   [
     "HEAD",

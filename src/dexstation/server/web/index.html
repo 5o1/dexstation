@@ -94,7 +94,11 @@ query.set('theme','research');query.set('source','canonical');history.replaceSta
 const showStreamStatus=streamStatus($('videoStatus'),$('auxiliaryStatus'));
 const video=operatorVideo($('video'),{onStatus:s=>showStreamStatus('main',s)});window.operatorStats=video.stats;
 const auxiliary=auxiliaryPanel($('auxiliaryViews'),$('auxiliaryStatus'),$('viewToolbar'),s=>showStreamStatus('auxiliary',s));window.auxiliaryStats=auxiliary.stats;
-const realMainCamera=realCamera($('video'),{grid:auxiliary});
+const realMainCamera=realCamera($('video'),{grid:auxiliary,action:async(name,params)=>{
+ const reply=await api('/api/v1/action',{action:name,params});
+ show(await api('/api/v1/status'));
+ return reply;
+}});
 const cameraManager=cameraBindings($('cameraPanel'),$('cameraBindings'),$('cameraDevices'),$('cameraBindingError'),$('cameraPanelBody'),api);
 async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
 async function api(path,value){if(path==='/api/v1/action'&&['part.set','twin.set'].includes(value?.action)&&value.params?.on===true&&!['starting','running'].includes(lastState.session_state)){const started=await api('/api/v1/session/start',await selectedSessionOptions());show(started.state);}const r=await fetch(path,value===undefined?{headers:{[CLIENT_HEADER]:'web'}}:{method:'POST',headers:{'Content-Type':'application/json',[CLIENT_HEADER]:'web'},body:JSON.stringify(value)});const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||body.message||r.statusText),{body});return body}
@@ -321,7 +325,7 @@ realMainCamera.update(state);
 cameraManager.update(state);
 const id=state.session_id||'cli';if(active&&simCamera&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
 if((!active||!simCamera)&&videoSession){video.stop();auxiliary.stop();videoSession=null;const canvas=$('video');canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
-if(!simCamera)showStreamStatus('main',state.real_cameras?.find(camera=>camera.main)?.name||'Stream unavailable');
+if(!simCamera)showStreamStatus('main','');
 if(state.error)message(state.error);
 }
 async function episodes(){if(!managed)return;const list=await api('/api/v1/episodes');const signature=JSON.stringify(list);if(signature===listSignature)return;listSignature=signature;$('episodes').replaceChildren();for(const ep of list){const tr=document.createElement('tr');for(const text of [new Date(ep.created_wall_time_ns/1e6).toLocaleString('en-US')+' / '+ep.id,`${ep.duration_s==null?'Unknown':Number(ep.duration_s).toFixed(2)+' s'} / ${ep.rows??'Unknown'} rows${ep.stopped_by==='duration_limit'?' · ended by session time limit':''}`,(ep.notes||[]).map(n=>n.text).join('; '),`${ep.integrity?({pending:'Pending',running:'Checking',passed:'Passed',failed:'Failed'}[ep.integrity.state]||'Unknown'):'Not checked'}${ep.discarded?' · Void':''}`]){const td=document.createElement('td');td.textContent=text;tr.append(td)}const actions=document.createElement('td');for(const [label,fn] of [['Replay',()=>api('/api/v1/session/start',{episode:ep.id})],['Void',()=>api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/void',{reason:'Marked as void via web page'})],['Export LeRobot',async()=>{message('Exporting…');const result=await api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/export',{});message(`Exported: ${result.output}`)}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(async()=>{await fn();await episodes()});actions.append(b)}tr.append(actions);$('episodes').append(tr)}}
