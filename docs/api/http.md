@@ -172,8 +172,8 @@ starts the preview for one bound USB port. Read `real_cameras` in status for its
 `on`, `state` (`off`, `starting`, `live` or `error`), and `still_url` when a
 still is available. Preview works while the robot session is stopped. Leaving
 real mode stops all of its previews, and unbinding stops that camera's preview.
-Real episode recording requires at least one binding and waits for all bound
-cameras to supply frames before starting.
+Real episode recording waits for all bound cameras to supply frames. With no
+bindings, it records empty camera maps.
 
 ## Mechanical parameters
 
