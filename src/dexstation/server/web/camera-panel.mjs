@@ -120,7 +120,7 @@ export function installCameraPanel(doc = document, fetcher = fetch) {
   $('cameraCross').onchange = () => $('cameraGuide').classList.toggle('cross', $('cameraCross').checked);
   async function preview() {
     const start = performance.now();
-    if (mode === 'preview' && $('cameraPanel').open) {
+    if (mode === 'preview' && $('cameraPanel').open && !$('cameraPanelBody')?.hidden) {
       try {
         const r = await fetcher(target('/api/v1/camera/preview.jpg?t=' + Date.now()));
         if (!r.ok) throw Error(cameraFrameError(cameraStatus));

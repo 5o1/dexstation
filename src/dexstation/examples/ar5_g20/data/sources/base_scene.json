@@ -1622,6 +1622,7 @@
       "name": "camera_3",
       "serial": "camera_3",
       "model": "D435 (recorded, physical model unverified)",
+      "start_by_default": true,
       "parent": "world",
       "pose_optical": [
         0.318363773,

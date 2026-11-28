@@ -6,7 +6,7 @@ let callback, cancelled = false;
 const camera=realCamera(canvas,{createImage:()=>image,schedule:fn=>{callback=fn;return 4},cancel:()=>{cancelled=true},now:()=>17});
 camera.update({session_state:'running',capabilities:{'camera.simulation':false},camera_preview_url:'/preview?camera_name=camera_3'});
 assert.equal(image.src,'/preview?camera_name=camera_3&t=17');assert.equal(canvas.hidden,true);assert.equal(image.hidden,false);
-image.onload();callback();
+image.onload();callback();image.onload();
 camera.update({session_state:'running',capabilities:{'camera.simulation':true}});
 assert.equal(cancelled,true);assert.equal(image.src,undefined);assert.equal(canvas.hidden,false);assert.equal(image.hidden,true);
 camera.stop();assert.equal(image.removed,true);
