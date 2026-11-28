@@ -82,8 +82,40 @@ async def camera_status(request):
 
 async def camera_preview(request):
     app_state = request.app[APP_STATE]
-    pixels=await server.asyncio.to_thread(app_state.camera.preview_jpeg, **camera_kwargs(request))
+    camera = getattr(app_state.modes.active, 'camera_bindings', None) or app_state.camera
+    pixels=await server.asyncio.to_thread(camera.preview_jpeg, **camera_kwargs(request))
     return web.Response(body=pixels,content_type='image/jpeg',headers={'Cache-Control':'no-store'})
+
+def binding_mode(app_state):
+    mode = app_state.modes.modes.get('real_robot')
+    if mode is None or not mode.capabilities.get('camera.bindings'):
+        raise server.ApiError(409, 'capability_unavailable', 'Camera bindings unavailable')
+    return mode
+
+async def camera_inventory(request):
+    app_state = request.app[APP_STATE]
+    panel = binding_mode(app_state).camera_bindings
+    return web.json_response(await server.asyncio.to_thread(panel.inventory),
+                             headers={'Cache-Control':'no-store'})
+
+async def change_camera_binding(request, operation):
+    app_state = request.app[APP_STATE]
+    mode = binding_mode(app_state)
+    async with app_state.recording_lock, app_state.modes.lock:
+        active = app_state.modes.active is mode
+        state = app_state.manager.refresh()
+        if active and (app_state.manager.pending_start or
+                       state.get('recording_status', {}).get('state') in ('recording', 'saving', 'checking')):
+            raise server.ApiError(409, 'recording_active', 'Stop recording before changing camera bindings.')
+        inventory = await mode.bind_camera(operation, request['values'], active=active)
+        app_state.event('cameras/'+operation, request['client'], request['values'])
+    return web.json_response(inventory, headers={'Cache-Control':'no-store'})
+
+async def camera_main(request):
+    return await change_camera_binding(request, 'main')
+
+async def camera_aux(request):
+    return await change_camera_binding(request, 'aux')
 
 async def camera_photos(request):
     app_state = request.app[APP_STATE]

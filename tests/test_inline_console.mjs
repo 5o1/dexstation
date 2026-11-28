@@ -53,7 +53,7 @@ async function openConsole({saved={},state=idle(),sourcesByMode}={}){
   retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
  const browser={elements,requests,groups,storage,optionsRead:()=>optionsRead};
  const dependencies={...presentation,sessionControlState,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
-  operatorVideo:()=>({stats:{},connect(){},stop(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
+  operatorVideo:()=>({stats:{},connect(){},stop(){}}),cameraBindings:()=>({update(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
   teleopTable:()=>()=>{},taskCells:()=>({update:async()=>{},sessionOptions:async()=>{optionsRead++;return {autopilot_tasks:'/browser/tasks.json'};}}),
   loadConcept:async panel=>panel.mount(svg)};
  const globals={document:doc,window:{localStorage},localStorage,location:new URL('http://console.test/'),history:{replaceState(){}},

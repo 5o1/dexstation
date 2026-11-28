@@ -9,7 +9,7 @@ Calibration and baseline inputs below are maintained regular-file clones within 
 | `configs/workcell/real_robot_calibration.json` | `calibration/real_robot.json` | `2f9d66c5b384f0e3216fe25a94e1e68f19e7a75be7e65bb32ad988970795d4c3` |
 | `references/vendor_bench_baseline.json` | `sources/baseline.json` | `a6c1f448e0b0c520b652b2cd3d03c16aead9e977784d9a77f2df180c255d9043` |
 | `configs/workcell/vendor_bench_overrides.json` | `sources/overrides.json` | `3f3ef47992f2c152def529471ba1c20dab0ed15221ca51b8b935ceaebe45eebd` |
-| `v3.4 fixture metadata + retained placement` | `sources/base_scene.json` | `accf70608171819e8c0cab04dff4fd79900e719cecad685a12812d78411d4120` |
+| `v3.4 fixture metadata + retained placement and camera start declaration` | `sources/base_scene.json` | `ddb4806c4651c3ea4125c044b92dfe70075e65c20a8b09e661cbc1a8d82636e2` |
 | `references/external_resources.json` | `sources/external_resources.json` | `0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67` |
 
 Generation: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/vendor_bench_scene.py compose --workbench`.

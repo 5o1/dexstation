@@ -64,6 +64,9 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | GET, HEAD | `/api/v1/snapshots` | List native scene snapshots | None |
 | GET, HEAD | `/api/v1/snapshots/{name:.+}` | Snapshot metadata/file list, or raw PNG/JSON download when the name ends in `.png`/`.json` | Path: `name`, including nested `<snapshot>/<file>` |
 | GET, HEAD | `/api/v1/camera/status` | Camera state, devices, and quality information | Query: optional `camera_name` |
+| GET, HEAD | `/api/v1/cameras` | Connected RealSense devices (`cameras`) and missing bound devices (`disconnected`) | None |
+| POST | `/api/v1/cameras/main` | Select the real main view and remove that port from auxiliary views | `usb_port` (connected kernel port or null) |
+| POST | `/api/v1/cameras/aux` | Add a connected, non-main camera or remove a bound auxiliary port | `usb_port` (kernel port), `add` (boolean) |
 | GET, HEAD | `/api/v1/camera/preview.jpg` | Fresh JPEG preview; stale/not started returns 503 | Query: optional `camera_name` |
 | GET, HEAD | `/api/v1/camera/photos` | List calibration photos | Query: optional `camera_name` |
 | GET, HEAD | `/api/v1/camera/photos/{name}` | Download an original photo file | Path: `name`; query: optional `camera_name` |
@@ -88,6 +91,8 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/remote-control` | Toggle remote writes; accepted only from the local web page session (the page itself no longer shows a switch) | `enabled` (boolean) |
 | POST | `/api/v1/view` | Select the fixed main camera; auxiliary views remain independent | `view` (must be `camera_3`) |
 | POST | `/api/v1/glove-overlay` | Set display layers | `layers`: object with boolean `enabled`, `A` (glove skeleton), `C` (tracked G20 links); legacy `B` is ignored |
+
+The station declares `camera.bindings` in real-robot mode. Binding writes are accepted in either mode and update live previews only in real-robot mode. They return `recording_active` (409) during a real recording. Both writes return the same inventory as GET.
 
 The camera action resource matches these five concrete POST paths: `/api/v1/camera/start`, `/api/v1/camera/stop`, `/api/v1/camera/snapshot`, `/api/v1/camera/record/start`, and `/api/v1/camera/record/stop`. Camera status, preview, photos, individual photo, and snapshot accept `?camera_name=<name>`. If omitted, CameraPanel selects the first started camera. Start/stop/record operate on the camera set and do not consume `camera_name`. These routes retain write permissions and do not drive hands or arms. LinkerTA queries and other real-device operations still require separate explicit authorization.
 
