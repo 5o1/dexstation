@@ -98,6 +98,7 @@ means the identifier exists in code/assets but has no separate schema file in
 | `SDL3_LAYOUT_V2_ID` | `sdl3-gamepad-core-v2` | SDL3 layout with exact binary digital channels. |
 | `QTE_DEV_PROFILE` | `qte-v1-dev` | Development-only QTE population and task grid. |
 | `QTE_GENERATOR_VERSION` | `qte-generator-v1` | PCG64 generator and serialized QTE schedule. |
+| `QTE_LEGACY_VERSION` | `qte-legacy-actuation-v1` | Legacy cue translation and rejection record in `legacy-actuation.json`. |
 | `QTE_SCORE_VERSION` | `qte-score-v1` | Raw 1 kHz QTE score report for complete runs. |
 | `QTE_RUNNER_VERSION` | `qte-runner-v1` | Lockstep execution and cue delivery record. |
 | `QTE_STATS_VERSION` | `qte-stats-v1` | Paired episode-cluster percentile bootstrap report. |
