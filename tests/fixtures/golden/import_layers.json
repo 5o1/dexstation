@@ -46,6 +46,7 @@
     "dexstation.examples": "model",
     "dexstation.examples.ar5_g20": "model",
     "dexstation.examples.ar5_g20.compose": "profiles",
+    "dexstation.examples.ar5_g20.fixture": "model",
     "dexstation.examples.ar5_g20.mapping": "model",
     "dexstation.examples.ar5_g20.model": "model",
     "dexstation.inputs": "inputs",

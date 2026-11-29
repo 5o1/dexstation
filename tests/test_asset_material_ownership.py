@@ -57,10 +57,14 @@ def test_asset_shapes_are_never_overwritten_and_fingertips_are_derived():
     assert record['unapplied_estimates'][0]['applied'] is False
 
 
-def test_task_bytes_remain_the_asset_owners_c4bf9e9_version():
-    # Scope guard: task owner c4bf9e9, no platform material redeclaration.
-    p=ROOT/'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
-    assert hashlib.sha256(p.read_bytes()).hexdigest()=='a4f8f3ebbf297b6adc4c41d85b88c7835df7aea9cd24d8f8d4b14eedb44a36aa'
+def test_task_outside_fixture_fields_matches_the_asset_owners_version():
+    # FX35 permits exactly these task fields to change from c4bf9e9.
+    path = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
+    task = json.loads(path.read_text())
+    gamepad = next(obj for obj in task['objects'] if obj['name'] == 'gamepad')
+    del task['title'], task['appearance'], gamepad['initial_pose']
+    protected = json.dumps(task, sort_keys=True, separators=(',', ':')).encode()
+    assert hashlib.sha256(protected).hexdigest() == '00feb4e3f9e1aedb558fe5de9388303422364a761a05902886c71a2b7539f7c4'
 
 
 def test_missing_asset_material_declaration_names_the_asset():
