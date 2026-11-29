@@ -4,7 +4,10 @@
   "type": "object",
   "properties": {
     "format": {
-      "const": "dexhand-episode-v1"
+      "enum": ["dexhand-episode-v1", "dexhand-episode-v2"]
+    },
+    "hand_motor_convention": {
+      "enum": ["physical", "handcore_left5"]
     },
     "episode_id": {
       "type": "string",
@@ -260,6 +263,16 @@
     "session",
     "operator_notes",
     "realtime_metrics"
+  ],
+  "oneOf": [
+    {"properties": {"format": {"const": "dexhand-episode-v1"}}},
+    {
+      "properties": {
+        "format": {"const": "dexhand-episode-v2"},
+        "hand_motor_convention": {"const": "physical"}
+      },
+      "required": ["hand_motor_convention"]
+    }
   ],
   "additionalProperties": false,
   "description": "Design §§7, 12. No operator id. Layer 0 is workbench; optional layer 1 is task. Task id/path consistency, empty having no task layer, clock alignment and integrity are WP4 semantic checks. free-space cannot be recorded."

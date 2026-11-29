@@ -14,8 +14,12 @@ means the identifier exists in code/assets but has no separate schema file in
 
 | Constant | Current value | Schema / current use |
 | --- | --- | --- |
-| `EPISODE_FORMAT` | `dexhand-episode-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Episode index; layer entries also carry recording format IDs. |
-| `REAL_RECORDING_FORMAT` | `dexstation-real-v1` | Real measurements, commands, errors, and camera PNGs; see RW-R below. |
+| `EPISODE_FORMAT` | `dexhand-episode-v2` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Episode index and hand motor convention. |
+| `LEGACY_EPISODE_FORMAT` | `dexhand-episode-v1` | Readable episode index from before the hand motor convention was required. |
+| `REAL_RECORDING_FORMAT` | `dexstation-real-v2` | Real measurements, commands, errors, and camera PNGs; see RW-R below. |
+| `LEGACY_REAL_RECORDING_FORMAT` | `dexstation-real-v1` | Readable RW-R recording from before the hand motor convention was required. |
+| `HAND_MOTOR_PHYSICAL` | `physical` | Physical G20 motor counts used by command rows and episode v2 journals. |
+| `HAND_MOTOR_HANDCORE_LEFT5` | `handcore_left5` | Legacy producer convention for left thumb-roll slot 5. |
 | `WORKBENCH_FORMAT` | `dexhand-workbench-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Workbench layer format, referenced by the episode layer descriptor. |
 | `TASK_SCHEMA` | `dexhand-task-v1` | [task.schema.json](../../src/dexstation/contracts/schemas/task.schema.json): Task profile. |
 | `WORKBENCH_SCHEMA` | `dexhand-workbench-v1` | [workbench.schema.json](../../src/dexstation/contracts/schemas/workbench.schema.json): Workbench profile. |
@@ -114,9 +118,36 @@ inventory nor that reference changes HTTP headers, routes, payloads, or behavior
 See [Python exports](python.md) for the extension import surface and
 [Add a task](../dev/add-a-task.md) for static validation boundaries.
 
+## Hand motor commands and episode version 2
+
+G20 motor counts use the physical endpoints in `dexstation.examples.ar5_g20.mapping`.
+Left and right thumb-roll slot 5 decrease as the angle increases. The
+`handcore_left5` convention differs only in left slot 5, which converts as
+`255 - count` after packet rounding and clipping.
+
+ROS motor producers declare `physical` or `handcore_left5` in
+`JointState.header.frame_id`. The private station launcher declares the
+unmodified legacy publishers through the `_handcore_left5` topic suffix.
+UDP motor producers supply the required `hand_motor_convention` packet field.
+Ingress rejects undeclared motor packets. Radians and arm packets keep their
+existing layouts.
+
+New episode manifests declare `hand_motor_convention: "physical"`. Accepted
+legacy input is recorded in physical counts in the command journal's `raw`
+field. `wire_raw` carries the original ROS fields or UDP datagram. Rejected
+packets retain the received payload and their error. A session can accept both
+declared producer conventions because ingress converts each packet separately.
+
+For v1 episodes with no field, stateful replay treats teleop-sourced raw hand
+motor packets as `handcore_left5`. It converts them during load and preserves
+the original journal on disk. Target rows, converted motor vectors in stored
+motion state, native physics recovery snapshots, and the August slave-action
+NPZ use physical counts or joint radians. They are restored directly. Episodes
+of either version can be replayed in sequence.
+
 ## Real robot episodes (RW-R)
 
-`REAL_RECORDING_FORMAT = dexstation-real-v1` is a separate real-observation format.
+`REAL_RECORDING_FORMAT = dexstation-real-v2` is a separate real-observation format.
 It does not relax the finite measurements required by simulation recordings.
 `episode.json` and `workbench/meta.json` identify the format, input source, backend,
 rollout stage, row count, session identity, start/end times, and receiver boundaries.

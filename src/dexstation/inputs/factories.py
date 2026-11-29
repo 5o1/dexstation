@@ -18,17 +18,12 @@ def udp(context):
 def replay(context):
     a = context.options
     source = CollectionReplay(a.replay, loop=a.loop_replay,
-        stateful=False if context.replay_episode is not None else bool(context.profile))
+        stateful=False if context.replay_episode is not None else bool(context.profile), episode=context.replay_episode)
     pose_recording = bool((context.replay_meta.get('arm_mapping') or {}).get('pose_mapping'))
     if context.replay_episode is not None and context.initial and not pose_recording:
         if a.loop_replay:
             raise ValueError('Stateful replay cannot loop')
-        from dexstation.recording.episode import read_input_events
-        source.motion_journal = read_input_events(a.replay, meta=context.replay_meta)
-        source._record_origin_ns = context.initial['input_clock_origin_ns']
-        source._record_start_s = context.replay_meta['recording_start_sim_time_s']
-        source.received_packets = context.replay_meta.get('receive_start_sequence', 0)
-        source.start = 0.
+        source.enable_motion_journal(context.replay_episode, context.replay_meta, context.initial)
         source.emit_all = True
     if pose_recording:
         # New live input journals contain pose intents. Replay the existing

@@ -3,43 +3,21 @@
 Direction errors use native VectorOptimizer FK/Jacobians/autograd/NLopt. Native
 DexPilotOptimizer supplies fingertip projection, weights and hysteresis.
 """
-import json
-from types import SimpleNamespace, MethodType
+from types import MethodType
 import xml.etree.ElementTree as ET
 import numpy as np
 from dexstation.inputs.retarget_anatomy import ASSETS, FINGERS, PAIRS, anatomical_targets, load_config, robot_geometry
-from dexstation.inputs.retarget_motor_clone import RIGHT_SLOT_FROM_JOINT, logical_qpos_from_dex, trans_to_motor_left, trans_to_motor_right
-
-
-def motor_context(side):
-    if side not in ('left', 'right'):
-        raise ValueError('invalid hand side')
-    mapping = json.loads((ASSETS/'motor_mapping.json').read_text())
-    joints = [j for j in ET.parse(ASSETS/f'g20_{side}.urdf').getroot().findall('joint') if j.get('type') != 'fixed']
-    limits = [(float(j.find('limit').get('lower')), float(j.find('limit').get('upper'))) for j in joints]
-    # Original config uses the YAML string "None"; normalize only that spelling.
-    def values(prefix):
-        return [None if v == 'None' else v for v in mapping[f'{prefix}_{side}_g20']]
-    suffix = 'l' if side == 'left' else 'r'
-    return SimpleNamespace(**{f'hand_numjoints_{suffix}': 20,
-        f'sourcedataindex_{suffix}': values('commandsourcedataindex'),
-        f'urdfdataindex_{suffix}': values('urdfdataindex'),
-        f'dataminvalue_{suffix}': values('commandlower'),
-        f'datamaxvalue_{suffix}': values('commandupper'),
-        f'hand_lower_limits_{suffix}': [v[0] for v in limits],
-        f'hand_upper_limits_{suffix}': [v[1] for v in limits]})
+from dexstation.control.protocol import PHYSICAL
+from dexstation.examples.ar5_g20.mapping import (
+    G20_COMMAND_LOWER, THUMB_ROLL_MOTOR_SLOT, joint_positions_to_motor_positions,
+)
 
 
 def motor_values(qpos, joint_names, side):
     qpos = np.asarray(qpos)
     if not np.isfinite(qpos).all():
         raise ValueError('nonfinite retarget output')
-    logical = logical_qpos_from_dex(qpos, joint_names, side)
-    fn = trans_to_motor_left if side == 'left' else trans_to_motor_right
-    result = fn(motor_context(side), logical)
-    if len(result) != 20 or not all(0 <= v <= 255 for v in result):
-        raise ValueError('invalid motor command')
-    return result
+    return joint_positions_to_motor_positions(side, qpos, joint_names, quantize=True)
 
 
 def command_fields(positions):
@@ -78,6 +56,8 @@ def combine_objectives(direction, pinch, weight):
 
 
 class AnatomicalRetargeter:
+    hand_motor_convention = PHYSICAL
+
     def __init__(self, side, config=None):
         # Imports remain lazy: anatomy/recording/unit tests need only NumPy.
         import torch
@@ -140,6 +120,13 @@ class AnatomicalRetargeter:
 
     def step(self, nodes, dt):
         qpos, reference = self.solve(nodes)
-        raw = motor_values(qpos, self.joint_names, self.side)
+        raw = np.asarray(motor_values(qpos, self.joint_names, self.side))
+        # Use physical signed travel around the open endpoint for left roll.
+        # Its origin also preserves the filter's historical round-to-even ties.
+        slot = THUMB_ROLL_MOTOR_SLOT
+        origin = G20_COMMAND_LOWER['left'][slot] if self.side == 'left' else 0
+        raw[slot] -= origin
         self.previous = filter_motors(raw, self.previous, dt, self.config['output_filter'])
-        return command_fields(np.rint(self.previous).tolist()), qpos, reference
+        positions = np.rint(self.previous)
+        positions[slot] += origin
+        return command_fields(positions.tolist()), qpos, reference

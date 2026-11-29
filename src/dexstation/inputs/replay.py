@@ -2,9 +2,9 @@
 import importlib
 import copy
 from contextlib import nullcontext
+from dataclasses import asdict, replace
 import json
 import math
-from dataclasses import asdict
 import queue
 import threading
 import time
@@ -13,8 +13,9 @@ from pathlib import Path
 import numpy as np
 
 from dexstation.runtime.health import InputHealth
-from dexstation.control.commands import ArmCommand, HandCommand, hand_command_from_packet, teleop_hand_packet
-from dexstation.control.protocol import HandCommandPacket
+from dexstation.control.commands import ArmCommand, HandCommand, hand_command_from_packet, physical_hand_packet
+from dexstation.control.protocol import HANDCORE_LEFT5, PHYSICAL, HandCommandPacket, decode, encode
+from dexstation.examples.ar5_g20.mapping import THUMB_ROLL_MOTOR_SLOT
 from dexstation.model.constants import SIDES
 from dexstation.recording.episode import read_episode
 
@@ -24,6 +25,48 @@ def ros_command_topics(prefix=""):
             for side in SIDES
             for kind, topic in (("hand", f"/cb_{side}_hand_control_cmd"),
                                 ("arm", f"/{side}_arm_joint_control"))}
+
+
+def legacy_hand_topic(topic):
+    """ROS remap target explicitly declaring an unmodified HandCore publisher."""
+    return f"{topic}_{HANDCORE_LEFT5}"
+
+
+def physical_ros_raw(raw, packet):
+    # Preserve the wire sample, including fractions and signed zeros, in the
+    # original ROS fields. Only the left roll needs a canonical recorded count.
+    if packet.hand == 'left':
+        positions = list(raw['position'])
+        positions[THUMB_ROLL_MOTOR_SLOT] = packet.position[THUMB_ROLL_MOTOR_SLOT]
+        return dict(raw, position=positions)
+    return raw
+
+
+def replay_input_event(event, convention, source_kind):
+    """Convert only a recorded legacy teleop motor packet into a physical event."""
+    if (convention != HANDCORE_LEFT5 or source_kind not in ('ros2', 'udp', 'teleop')
+            or event.get('source') == 'real_robot' or event.get('error')):
+        return event
+    channel = event['channel']
+    converted = event.get('converted_command')
+    if channel not in ('left_hand', 'right_hand') or not converted or converted.get('motor_positions') is None:
+        return event
+    raw = event['raw']
+    if 'datagram_hex' in raw:
+        packet = decode(bytes.fromhex(raw['datagram_hex']))
+        if not isinstance(packet, HandCommandPacket) or packet.format != 'motor':
+            return event
+        packet = physical_hand_packet(replace(packet, hand_motor_convention=convention))
+        physical_raw = dict(datagram_hex=encode(packet).hex())
+    elif 'position' in raw:
+        packet = physical_hand_packet(decode(encode(HandCommandPacket(
+            channel.split('_')[0], 'motor', raw['name'], raw['position'],
+            raw['velocity'], raw['effort'], converted['stamp'], convention))))
+        physical_raw = physical_ros_raw(raw, packet)
+    else:
+        return event  # Synthetic command events already store accepted physical targets.
+    command = hand_command_from_packet(packet)
+    return dict(event, raw=physical_raw, wire_raw=raw, converted_command=asdict(command))
 
 
 def snapshot_input_events(source):
@@ -118,14 +161,17 @@ class Ros2Source:
                 qos_module = importlib.import_module("rclpy.qos")
                 qos = qos_module.QoSProfile(depth=qos_depth, reliability=getattr(
                     qos_module.ReliabilityPolicy, self.reliability[kind].upper()))
-            def callback(s, k):
+            def callback(s, k, convention=None):
                 if k == 'arm' and self.publisher_checks:
                     def arm(msg, info=None):
                         # rclpy passes MessageInfo only from Iron on; Humble calls arm(msg).
                         self._receive_arm(s, msg, info)
                     return arm
-                return lambda msg: self._receive(s, k, msg)
+                return lambda msg: self._receive(s, k, msg, convention)
             self.subscriptions.append(node.create_subscription(joint_state_type, topic, callback(side, kind), qos))
+            if kind == 'hand':
+                self.subscriptions.append(node.create_subscription(
+                    joint_state_type, legacy_hand_topic(topic), callback(side, kind, HANDCORE_LEFT5), qos))
         if self._rclpy is not None:
             for topic in ('/manus_glove_0', '/manus_glove_1'):
                 self.subscriptions.append(node.create_subscription(
@@ -284,12 +330,12 @@ class Ros2Source:
             if not self._closing:
                 self._thread_error = exc
 
-    def _receive(self, side, kind, msg):
+    def _receive(self, side, kind, msg, convention=None):
         with self._lock:
-            self._receive_locked(side, kind, msg)
+            self._receive_locked(side, kind, msg, convention)
 
-    def _receive_locked(self, side, kind, msg):
-        from dexstation.control.protocol import ArmCommandPacket, encode, decode
+    def _receive_locked(self, side, kind, msg, convention=None):
+        from dexstation.control.protocol import ArmCommandPacket
         received_mono, received_wall = time.monotonic_ns(), time.time_ns()
         received_clock = self.clock()
         header = getattr(msg, "header", None)
@@ -309,10 +355,15 @@ class Ros2Source:
             if kind == "hand":
                 if len(raw["position"]) != 20:
                     raise ValueError("expected 20 hand motors")
-                # Convert a separate copy. Preserve original binary64 values in raw.
-                packet = teleop_hand_packet(decode(encode(HandCommandPacket(side, "motor", raw["name"],
-                                      raw["position"], raw["velocity"], raw["effort"], stamp))))
+                declared = getattr(header, 'frame_id', None)
+                if convention is not None and declared and declared != convention:
+                    raise ValueError('hand motor declaration conflicts with the ROS topic')
+                convention = convention if convention is not None else declared
+                packet = physical_hand_packet(decode(encode(HandCommandPacket(side, "motor", raw["name"],
+                    raw["position"], raw["velocity"], raw["effort"], stamp, convention))))
                 command = hand_command_from_packet(packet)
+                if convention == HANDCORE_LEFT5:
+                    event.update(raw=physical_ros_raw(raw, packet), wire_raw=raw)
             else:
                 if len(raw['position']) != 7 or not all(math.isfinite(v) for v in raw['position']):
                     raise ValueError('expected 7 finite arm positions')
@@ -375,7 +426,7 @@ class Ros2Source:
 
 class CollectionReplay:
     """Replay final slave targets directly. Optional loops preserve original rate."""
-    def __init__(self, path, *, loop=False, stateful=None):
+    def __init__(self, path, *, loop=False, stateful=None, episode=None):
         path = Path(path)
         self.loop = loop
         self.decode_errors = 0
@@ -393,18 +444,14 @@ class CollectionReplay:
         self.emit_all = bool(stateful)
         self._emitted_index = -1
         if path.is_dir():
-            meta, rows = read_episode(path)
+            episode = read_episode(path) if episode is None else episode
+            meta, rows = episode
             enabled=bool(meta.get('motion_initial_state')) if stateful is None else stateful
             if enabled:
                 if not meta.get('motion_initial_state'):
                     raise ValueError('This episode has no motion state snapshot; use legacy target replay')
                 if loop:raise ValueError('Stateful replay cannot loop; use legacy for target-only looping')
-                from dexstation.recording.episode import read_input_events
-                self.motion_journal=read_input_events(path,meta=meta)
-                self._record_origin_ns=meta['motion_initial_state']['input_clock_origin_ns']
-                self._record_start_s=meta['recording_start_sim_time_s']
-                self.received_packets=meta.get('receive_start_sequence',0)
-                self.start=0.
+                self.enable_motion_journal(episode, meta, meta['motion_initial_state'])
             fps = float(meta["fps"])
             if not np.isfinite(fps) or fps <= 0:
                 raise ValueError("episode control fps must be positive")
@@ -449,6 +496,16 @@ class CollectionReplay:
         self.times -= self.times[0]
         self.cycle_s = float(self.times[-1] + np.median(np.diff(self.times)))
         if self.emit_all:self.start=0.
+
+    def enable_motion_journal(self, episode, meta, initial):
+        source = meta.get('input_source', meta.get('session', {}).get('input_source'))
+        source_kind = source.get('kind') if isinstance(source, dict) else source
+        convention = meta.get('hand_motor_convention', HANDCORE_LEFT5)
+        self.motion_journal = [replay_input_event(event, convention, source_kind) for event in episode.inputs]
+        self._record_origin_ns = initial.get('workbench', initial)['input_clock_origin_ns']
+        self._record_start_s = meta['recording_start_sim_time_s']
+        self.received_packets = meta.get('receive_start_sequence', 0)
+        self.start = 0.
 
     def poll(self, now):
         if self.motion_journal is not None:
@@ -550,7 +607,7 @@ class CollectionUdpSource:
     def decode_errors(self):
         return self.source.decode_errors
 
-    def _receive(self, data, command, error):
+    def _receive(self, data, command, error, physical_data):
         if command is not None:
             event = command_event(command, self.received_packets)
         else:
@@ -566,6 +623,8 @@ class CollectionUdpSource:
                 if kind and side in SIDES:event['channel']=side+'_'+kind
             except (ValueError, AttributeError):pass
         event.update(raw=dict(datagram_hex=data.hex()), error=error)
+        if physical_data is not None:
+            event.update(raw=dict(datagram_hex=physical_data.hex()), wire_raw=event['raw'])
         self.received_packets += 1
         self._events.append(event)
         if event['channel'] in ('left_arm','right_arm','left_hand','right_hand'):

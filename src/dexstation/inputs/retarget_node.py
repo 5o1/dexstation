@@ -49,6 +49,7 @@ def main(argv=None):
             errors.pop(side, None)
             message = JointState()
             message.header.stamp = node.get_clock().now().to_msg()
+            message.header.frame_id = engines[side].hand_motor_convention
             for field, data in fields.items():
                 setattr(message, field, data)
             publishers[side].publish(message)

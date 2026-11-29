@@ -531,6 +531,8 @@ def supervise(run, *, prepare_environment=None, command_factory=None,
 
 def probe(run):
     """Observe real messages, never infer raw MANUS readiness from retarget Hz."""
+    from dexstation.control.protocol import HANDCORE_LEFT5, PHYSICAL
+    from dexstation.inputs.replay import legacy_hand_topic, ros_command_topics
     import rclpy
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from rosidl_runtime_py.utilities import get_message
@@ -543,12 +545,17 @@ def probe(run):
         if kind not in seen or seen[kind] < generation:
             seen[kind] = time.monotonic()
             write_json(run/'observed.json', seen)
-    def subscribe(topic, message_type, kind):
+    def subscribe(topic, message_type, kind, convention=None):
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT if kind == 'linkerta' else ReliabilityPolicy.RELIABLE)
-        subscriptions.append(node.create_subscription(message_type, topic, lambda msg: receive(kind,msg), qos))
+        def observed(msg):
+            if convention != PHYSICAL or msg.header.frame_id == PHYSICAL:
+                receive(kind, msg)
+        subscriptions.append(node.create_subscription(message_type, topic, observed, qos))
         topics.add(topic)
     for side in ('left','right'):
-        subscribe(f'/cb_{side}_hand_control_cmd',JointState,'retarget')
+        topic = ros_command_topics()[side+'_hand']
+        subscribe(topic, JointState, 'retarget', PHYSICAL)
+        subscribe(legacy_hand_topic(topic), JointState, 'retarget', HANDCORE_LEFT5)
         subscribe(f'/{side}_arm_joint_control',JointState,'linkerta')
     try:
         while rclpy.ok():

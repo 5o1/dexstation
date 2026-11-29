@@ -11,7 +11,7 @@ from typing import Protocol, runtime_checkable
 
 from dexstation.contracts.backend import StepObservation
 
-from dexstation.contracts.versions import EPISODE_FORMAT, WORKBENCH_FORMAT
+from dexstation.contracts.versions import EPISODE_FORMAT, HAND_MOTOR_PHYSICAL, WORKBENCH_FORMAT
 FILES = {"episode": "episode.json", "meta": "meta.json", "steps": "steps.jsonl",
          "commands": "commands.jsonl", "events": "events.jsonl", "integrity": "integrity.json"}
 WORKBENCH_ROW_KEYS = ("step", "sim_time_s", "wall_time_ns", "hand_q", "arm_q", "palm_pose_world",
@@ -79,7 +79,8 @@ class MemoryEpisodeWriter:
             raise ValueError("Non-empty task needs a recording format")
         self.episode = Episode(EpisodeLayer(WORKBENCH_FORMAT),
                                EpisodeLayer(task_format) if task_id != "empty" else None,
-                               {"format": EPISODE_FORMAT, "task_id": task_id, "status": "recording", "rows": 0})
+                               {"format": EPISODE_FORMAT, "hand_motor_convention": HAND_MOTOR_PHYSICAL,
+                                "task_id": task_id, "status": "recording", "rows": 0})
         self.closed = False
 
     def append(self, obs: StepObservation, command_state: dict, *, applied_monotonic_ns, input_sequences,
