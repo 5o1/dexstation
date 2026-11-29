@@ -7,12 +7,13 @@ assets/robots/hands/linker_hand/g20_{left,right}/linkerhand_g20_{left,right}.urd
 Conversion basis: linkerhand/handcore.py:236-265 and utils.py:147-152.
 MIT, Copyright (c) 2024 Linker Robotics; full notice in THIRD_PARTY_NOTICES.md.
 
-Project configuration: endpoint directions and left-thumb teleop reversal define
-motor decoding; the default motor pose supplies reserved slots during encoding.
+The endpoints define physical motor counts. The default motor pose supplies
+reserved slots during encoding.
 Equal input endpoints select the output lower endpoint. Nonfinite inputs retain
 the historical scalar clamp behavior; this API adds no finite-value validation.
 """
 from collections.abc import Mapping, Sequence
+from math import trunc
 
 from dexstation.examples.ar5_g20.model import G20_JOINT_NAMES as _CANONICAL_JOINT_NAMES
 
@@ -188,7 +189,7 @@ G20_MIMIC_JOINTS = {'right': {'thumb_ip': ('thumb_mcp', 1.03),
           'pinky_dip': ('pinky_pip', 0.89)}}
 
 JOINT_FROM_LOGICAL_SLOT = dict(zip(LOGICAL_SLOT_FROM_JOINT.values(), LOGICAL_SLOT_FROM_JOINT))
-TELEOP_MOTOR_REVERSE = {"left": (5,), "right": ()}
+THUMB_ROLL_MOTOR_SLOT = 5
 if tuple(G20_JOINT_NAMES) != _CANONICAL_JOINT_NAMES:
     raise RuntimeError("station G20 joint order differs from dexstation.examples.ar5_g20.model")
 
@@ -212,12 +213,12 @@ def _scale(value, in_lower, in_upper, out_lower, out_upper):
     return numerator / span + out_lower
 
 
-def teleop_motor_positions(hand: str, motor_positions: Sequence[float]) -> list[float]:
-    """Apply the project's left-thumb convention to a teleop motor packet."""
+def convert_handcore_left5(hand: str, motor_positions: Sequence[float]) -> list[float]:
+    """Convert HandCore's legacy left thumb-roll slot into physical counts."""
     _validate_hand(hand)
     result = list(map(float, motor_positions))
-    for slot in TELEOP_MOTOR_REVERSE[hand]:
-        result[slot] = 255.0 - result[slot]
+    if hand == "left":
+        result[THUMB_ROLL_MOTOR_SLOT] = G20_COMMAND_LOWER[hand][THUMB_ROLL_MOTOR_SLOT] - result[THUMB_ROLL_MOTOR_SLOT]
     return result
 
 
@@ -260,8 +261,9 @@ def apply_mimic_joint_positions(hand: str, joint_positions: Sequence[float],
 
 
 def joint_positions_to_motor_positions(hand: str, joint_positions: Sequence[float] | Mapping[str, float],
-                                       joint_names: Sequence[str] = G20_JOINT_NAMES) -> list[float]:
-    """Encode float motor values; integer truncation belongs to HandCore's API."""
+                                       joint_names: Sequence[str] = G20_JOINT_NAMES, *,
+                                       quantize: bool = False) -> list[float]:
+    """Encode physical motor values, optionally using retarget command quantization."""
     _validate_hand(hand)
     entries = joint_positions.items() if isinstance(joint_positions, Mapping) else zip(joint_names, joint_positions)
     positions = {name: float(value) for name, value in entries}
@@ -273,6 +275,11 @@ def joint_positions_to_motor_positions(hand: str, joint_positions: Sequence[floa
         name = JOINT_FROM_LOGICAL_SLOT[slot]
         low, high = G20_JOINT_LIMITS[hand][name]
         radians = _clamp(positions.get(name, 0.0), low, high)
-        result[motor] = _clamp(_scale(radians, low, high, float(start), float(end)),
-                               min(start, end), max(start, end))
+        if quantize and hand == "left" and motor == THUMB_ROLL_MOTOR_SLOT:
+            # Truncate travel from the open endpoint to preserve the existing
+            # integer bins even at floating-point boundaries.
+            result[motor] = float(start + trunc(_scale(radians, low, high, 0., float(end - start))))
+        else:
+            value = _clamp(_scale(radians, low, high, float(start), float(end)), min(start, end), max(start, end))
+            result[motor] = float(trunc(value)) if quantize else value
     return result

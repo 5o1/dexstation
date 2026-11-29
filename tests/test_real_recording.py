@@ -18,7 +18,9 @@ def test_real_recording_fields_images_and_unknowns(tmp_path):
     for name,image in result['cameras'].items():
         assert (writer.path/image['path']).read_bytes()==b'png-'+name.encode()
         assert image['metadata']['name']==name
-    assert json.loads((writer.path/'episode.json').read_text())['format']=='dexstation-real-v1'
+    manifest = json.loads((writer.path/'episode.json').read_text())
+    assert manifest['format'] == 'dexstation-real-v2'
+    assert manifest['hand_motor_convention'] == 'physical'
 
 
 def test_command_minus_measured_preserves_partial_unknowns():

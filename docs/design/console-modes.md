@@ -133,7 +133,7 @@ Shared status fields every mode fills:
   measurements are null. Active code requires explicit station configuration
   and separate rollout authorization. Part actions, status, custom recording,
   and deferred view ownership use small backend hooks in the controller.
-- Real episodes use `dexstation-real-v1`, documented in
+- Real episodes use `dexstation-real-v2`, documented in
   [formats](../api/formats.md#real-robot-episodes-rw-r). Mode stop waits for the
   session to release its writer and twin children, then stops its camera service.
 - The twin module and station-only `scripts/render_twin_still.py` are implemented.

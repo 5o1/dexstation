@@ -4,6 +4,14 @@ import json
 import math
 from dataclasses import asdict, dataclass, field
 
+from dexstation.contracts.versions import HAND_MOTOR_HANDCORE_LEFT5 as HANDCORE_LEFT5, HAND_MOTOR_PHYSICAL as PHYSICAL
+
+
+def require_hand_motor_convention(convention):
+    if convention not in (PHYSICAL, HANDCORE_LEFT5):
+        raise ValueError(f"hand motor producer must declare hand_motor_convention as {PHYSICAL!r} or {HANDCORE_LEFT5!r}; got {convention!r}")
+    return convention
+
 
 @dataclass(frozen=True)
 class HandCommandPacket:
@@ -14,6 +22,7 @@ class HandCommandPacket:
     velocity: list[float]
     effort: list[float]
     stamp: float
+    hand_motor_convention: str | None = None
     type: str = field(default="command", init=False)
 
 
@@ -108,10 +117,15 @@ def _normalize(packet):
         positions = _numbers(packet.position, "position", minimum=20 if packet.format == "motor" else None)
         if packet.format == "motor":
             positions = [float(min(max(round(value), 0), 255)) for value in positions[:20]]
+        convention = packet.hand_motor_convention
+        if convention is not None:
+            if packet.format != "motor":
+                raise ValueError("hand_motor_convention requires motor format")
+            require_hand_motor_convention(convention)
         return HandCommandPacket(
             _side(packet.hand, "hand"), packet.format, _strings(packet.name, "name"), positions,
             _numbers(packet.velocity, "velocity"), _numbers(packet.effort, "effort"),
-            _number(packet.stamp, "stamp"),
+            _number(packet.stamp, "stamp"), convention,
         )
     if isinstance(packet, GloveTipsPacket):
         return GloveTipsPacket(
@@ -149,10 +163,12 @@ def decode(data):
     packet_type = payload["type"]
     if packet_type == "command":
         keys = ("type", "hand", "format", "name", "position", "velocity", "effort", "stamp")
+        if "hand_motor_convention" in payload:
+            keys += ("hand_motor_convention",)
         _object(payload, keys, packet_type)
         packet = HandCommandPacket(payload["hand"], payload["format"], payload["name"],
                                    payload["position"], payload["velocity"], payload["effort"],
-                                   payload["stamp"])
+                                   payload["stamp"], payload.get("hand_motor_convention"))
     elif packet_type == "glove_tips":
         keys = ("type", "hand", "palm", "thumb", "index", "stamp")
         _object(payload, keys, packet_type)
@@ -185,5 +201,7 @@ def encode(packet):
     payload = asdict(packet)
     if isinstance(packet, ArmCommandPacket) and packet.representation == "slave-target-rad":
         payload.pop("representation")
+    if isinstance(packet, HandCommandPacket) and packet.hand_motor_convention is None:
+        payload.pop("hand_motor_convention")
     payload = {"type": payload.pop("type"), **payload}
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")

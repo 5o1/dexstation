@@ -35,6 +35,6 @@ Fetching verifies pinned files; it does not extract archives, derive models, or 
 
 The [architecture](docs/dev/architecture.md), [plugin guide](docs/dev/add-a-task.md), and [HTTP API](docs/api/http.md) describe the implemented interfaces. Plugins use the five stable entry-point groups: `dexstation.sources`, `dexstation.backends`, `dexstation.object_types`, `dexstation.channel_types`, and `dexstation.tasks`. Public extension types are exported by [`dexstation.api`](docs/api/python.md).
 
-The API remains `/api/v1`. Episodes keep `dexhand-episode-v1`; workbench recordings keep `dexhand-workbench-rec-v1`; gamepad recordings keep `xbox-gamepad-rec-v1`; raw glove recordings keep `manus-cdr-jsonl-v1`. These identifiers are data compatibility contracts. `dexstation-recover` repairs interrupted recordings while retaining a backup. Optional LeRobot v3 export requires known input targets.
+The API is `/api/v1`. New episodes use `dexhand-episode-v2` with an explicit hand motor convention. The reader supports v1 recordings. See the [format inventory](docs/api/formats.md) for layer and input formats. `dexstation-recover` repairs interrupted recordings while retaining a backup. Optional LeRobot v3 export requires known input targets.
 
 Run hardware-free checks with `PYTHONPATH=src python -m pytest tests`. See [CONTRIBUTING.md](CONTRIBUTING.md), [MIT license](LICENSE), and [third-party notices](THIRD_PARTY_NOTICES.md).

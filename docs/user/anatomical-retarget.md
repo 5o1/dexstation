@@ -2,7 +2,7 @@
 
 The public input example selects `manus_anatomical`. It uses the owned anatomical vector and DexPilot objectives, with the packaged G20 reference models and motor conversion. Input and output remain the bimanual AR5/G20 v1 contract; hand output uses 20 motor values in the existing ROS `JointState` payload.
 
-The ROS node subscribes to `/manus_glove_0` and `/manus_glove_1` and publishes `/cb_left_hand_control_cmd` and `/cb_right_hand_control_cmd`. Prepare independently installed compatible `rclpy`, `sensor_msgs`, and `manus_ros2_msgs` packages, and configure `ROS_DOMAIN_ID` for your environment. The node contains no device SDK or CAN driver.
+The ROS node subscribes to `/manus_glove_0` and `/manus_glove_1` and publishes `/cb_left_hand_control_cmd` and `/cb_right_hand_control_cmd`. Each motor message declares `physical` in `JointState.header.frame_id`. Prepare independently installed compatible `rclpy`, `sensor_msgs`, and `manus_ros2_msgs` packages, and configure `ROS_DOMAIN_ID` for your environment. The node contains no device SDK or CAN driver.
 
 ```bash
 PYTHONPATH=src python -m dexstation.inputs.retarget_node --method manus_anatomical

@@ -5,7 +5,8 @@ from pathlib import Path
 import time
 
 from dexstation.recording.session import Session
-from dexstation.contracts.versions import REAL_RECORDING_FORMAT
+from dexstation.contracts.versions import LEGACY_REAL_RECORDING_FORMAT, REAL_RECORDING_FORMAT
+from dexstation.control.protocol import PHYSICAL
 
 
 FORMAT = REAL_RECORDING_FORMAT
@@ -23,7 +24,8 @@ class RealEpisodeWriter:
     def __init__(self, path, meta):
         self.path = Path(path)
         (self.path/'workbench').mkdir(parents=True)
-        self.meta = dict(meta, format=FORMAT, rows=0, status='recording', created_wall_time_ns=time.time_ns())
+        self.meta = dict(meta, format=FORMAT, hand_motor_convention=PHYSICAL,
+                         rows=0, status='recording', created_wall_time_ns=time.time_ns())
         self.steps = (self.path/'workbench'/'steps.jsonl').open('w')
         self.inputs = (self.path/'inputs.jsonl').open('w')
         self.events = (self.path/'events.jsonl').open('w')
@@ -129,8 +131,10 @@ def check_real_integrity(path):
         meta = json.loads((path/'episode.json').read_text())
         rows = [json.loads(line) for line in (path/'workbench/steps.jsonl').read_text().splitlines()]
         inputs = [json.loads(line) for line in (path/'inputs.jsonl').read_text().splitlines()]
-        if meta['format'] != FORMAT or meta['status'] != 'complete' or not rows or len(rows) != meta['rows']:
+        if meta['format'] not in (LEGACY_REAL_RECORDING_FORMAT, FORMAT) or meta['status'] != 'complete' or not rows or len(rows) != meta['rows']:
             raise ValueError('real episode is incomplete or row count differs')
+        if meta['format'] == FORMAT and meta.get('hand_motor_convention') != PHYSICAL:
+            raise ValueError(f"{FORMAT} requires hand_motor_convention={PHYSICAL!r}")
         previous = meta['recording_start_sim_time_s']
         for index, row in enumerate(rows):
             if row['step'] != index or row['sim_time_s'] <= previous:

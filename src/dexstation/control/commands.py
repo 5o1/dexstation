@@ -3,13 +3,15 @@
 import dataclasses
 import math
 from dataclasses import dataclass
+from typing import ClassVar
 
 from dexstation.examples.ar5_g20 import mapping as g20_mapping
-from dexstation.control.protocol import ArmCommandPacket, HandCommandPacket
+from dexstation.control.protocol import ArmCommandPacket, HandCommandPacket, PHYSICAL, require_hand_motor_convention
 
 
 @dataclass(frozen=True)
 class HandCommand:
+    hand_motor_convention: ClassVar[str] = PHYSICAL
     side: str
     joint_positions: dict[str, float]
     stamp: float
@@ -47,18 +49,24 @@ def _finite(value, label):
     return value
 
 
-def teleop_hand_packet(packet):
-    """A teleop hand packet with motor values in the real hand's convention (g20_mapping.TELEOP_MOTOR_REVERSE)."""
-    if not isinstance(packet, HandCommandPacket) or packet.format != "motor":
+def physical_hand_packet(packet):
+    """Normalize a declared ingress packet; joint-radians bypass motor conversion."""
+    if packet.format != "motor":
         return packet
-    return dataclasses.replace(packet, position=g20_mapping.teleop_motor_positions(packet.hand, packet.position))
+    convention = require_hand_motor_convention(packet.hand_motor_convention)
+    if convention == PHYSICAL:
+        return packet
+    return dataclasses.replace(packet, hand_motor_convention=PHYSICAL,
+                               position=g20_mapping.convert_handcore_left5(packet.hand, packet.position))
 
 
 def hand_command_from_packet(packet, *, reject_limits=False):
-    """Convert a station hand packet to all 21 G20 joint positions."""
+    """Decode a physical motor vector or named radians to all 21 G20 joints."""
     if not isinstance(packet, HandCommandPacket):
         raise TypeError("packet must be a HandCommandPacket")
     if packet.format == "motor":
+        if packet.hand_motor_convention not in (None, PHYSICAL):
+            raise ValueError("normalize the hand motor packet at ingress before decoding")
         values = g20_mapping.motor_positions_to_joint_positions(packet.hand, packet.position)
     elif packet.format == "joint-radians":
         if len(packet.name) != len(packet.position):

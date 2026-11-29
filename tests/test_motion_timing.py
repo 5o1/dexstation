@@ -184,6 +184,7 @@ def test_replay_physics_and_view_use_the_recorded_scene(monkeypatch,tmp_path):
  seen={};clock=[2.]
  class Source:
   health=InputHealth();decode_errors=0
+  def enable_motion_journal(self, episode, meta, initial):pass
   def poll(self,now):return []
   def drain_events(self):return []
   def boundary(self):return [],0
