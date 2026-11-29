@@ -9,6 +9,12 @@ import pytest
 from dexstation.model import spec
 
 
+def assert_spec_round_trip(reloaded, expected):
+    assert replace(reloaded, cameras=expected.cameras) == expected
+    for actual, camera in zip(reloaded.cameras, expected.cameras, strict=True):
+        # Loading normalizes the quaternion again, which can change its last bit.
+        np.testing.assert_allclose(actual.pose_optical, camera.pose_optical, rtol=0, atol=1e-15)
+        assert replace(actual, pose_optical=camera.pose_optical) == camera
 
 
 def test_station_spec_and_pose_composition(tmp_path):
@@ -24,7 +30,7 @@ def test_station_spec_and_pose_composition(tmp_path):
     np.testing.assert_allclose(spec.hand_root_in_world(workcell, tip), expected)
     output = tmp_path / "spec.json"
     spec.dump_spec(workcell, output)
-    assert spec.load_spec(output) == workcell
+    assert_spec_round_trip(spec.load_spec(output), workcell)
 
 
 
@@ -68,4 +74,4 @@ def test_gamepad_is_optional_and_empty_scene_round_trips(tmp_path, explicit_null
     assert 'gamepad' not in spec.spec_to_dict(workcell)
     output = tmp_path / 'empty.json'
     spec.dump_spec(workcell, output)
-    assert spec.load_spec(output) == workcell
+    assert_spec_round_trip(spec.load_spec(output), workcell)

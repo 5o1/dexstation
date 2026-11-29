@@ -41,7 +41,8 @@ def test_six_independent_native_cameras_and_extrinsics(tmp_path,monkeypatch,nati
     monkeypatch.setattr(render_review,'create_spec_camera',lambda backend,definition:Camera(definition.name,definition.intrinsics.width,definition.intrinsics.height))
     intr=IntrinsicsSpec(1280,720,800,800,640,360,(), 'pinhole')
     spec=SimpleNamespace(name='frozen-test',left_arm=SimpleNamespace(joint_names=['l'+str(i) for i in range(7)]),right_arm=SimpleNamespace(joint_names=['r'+str(i) for i in range(7)]),gamepad=SimpleNamespace(root_pose=(0,0,0,1,0,0,0)),
-                         cameras=[CameraSpec('camera_3','','','world',(0,0,0,1,0,0,0),intr,'test','fake')])
+                         cameras=[CameraSpec(name,'','','world',(0,0,0,1,0,0,0),intr,'estimated','fake')
+                                  for name in ('camera_3','cam_2_1')])
     pose=SimpleNamespace(to_transformation_matrix=lambda:np.eye(4))
     articulation=SimpleNamespace(get_active_joints=lambda:[SimpleNamespace(name='stick')],set_qpos=lambda q:None,get_root_pose=lambda:pose)
     backend=SimpleNamespace(spec=spec,scene=scene,gamepad=SimpleNamespace(articulation=articulation),fixtures=[SimpleNamespace(name='fixture',get_pose=lambda:pose)],set_review_state=lambda state:None)
