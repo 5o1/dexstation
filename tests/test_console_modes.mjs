@@ -65,7 +65,7 @@ test('twin cell shows no still, file still, starting, live, off and action error
  assert.equal(host.dataset.state,'no-still');assert.equal(image.src,undefined);
  state.mode_status.twin.still_available=true;notify();assert.equal(host.dataset.state,'still');assert.equal(image.src,'/test.png');assert.equal(image.hidden,false);
  image.onerror();assert.equal(host.dataset.state,'no-still');
- const pending=button.onclick();assert.equal(host.dataset.state,'starting');await pending;assert.deepEqual(calls,[['twin.set',{on:true}]]);
+ const pending=button.onclick();assert.equal(host.dataset.state,'waiting');await pending;assert.deepEqual(calls,[['twin.set',{on:true}]]);
  state.mode_status.twin={on:true,session_state:'starting'};notify();assert.equal(host.dataset.state,'starting');assert(image.hidden&&canvas.hidden);
  state.session_id='session-1';state.mode_status.twin.session_state='running';notify();assert.equal(host.dataset.state,'live');assert.equal(canvas.hidden,false);assert.deepEqual(streams.at(-1),['connect','session-1']);
  await button.onclick();assert.deepEqual(calls,[['twin.set',{on:true}]]);

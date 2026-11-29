@@ -1,13 +1,14 @@
 """Dual-arm collection adapter, with an explicitly renderer-free CPU path.
 
-Only drive targets are changed during replay. Initial qpos assignment is limited
-to reset. This separate adapter leaves the existing direction-pad task intact.
+Only drive targets are changed during replay. Initial qpos assignment is shared
+by reset and measured-pose initialization.
 """
 from __future__ import annotations
 
 from dexstation.contracts.versions import SAPIEN_SNAPSHOT_VERSION
 import math
 from fractions import Fraction
+from numbers import Real
 import copy
 import os
 from pathlib import Path
@@ -30,6 +31,7 @@ from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_mode
 from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import RobotObservation, StepObservation
+from dexstation.contracts.measured_state import MeasuredPose, MeasurementError
 from dexstation.profiles.task_objects import load_task_object, collision_options, render_spec
 
 PHYSICS_DT = 0.001
@@ -119,6 +121,21 @@ def _world_pose(link):
     if values[3] < 0:
         values[3:] *= -1
     return values
+
+
+def _part_joints(spec, side):
+    prefix = "right_" if side == "right" else ""
+    return {
+        side + "_arm": getattr(spec, side + "_arm").joint_names,
+        side + "_hand": tuple(prefix + name for name in G20_JOINT_NAMES),
+    }
+
+
+def _set_robot_pose(robot, joints, q, v, targets):
+    robot.set_qpos(q)
+    robot.set_qvel(v)
+    for name, value in targets.items():
+        joints[name].set_drive_target(float(value))
 
 
 def _observe_object_pose(backend, obj, channel, raw):
@@ -344,17 +361,102 @@ class CollectionSapienBackend:
                                  force_limit=gains["force_limit"], mode="force")
         joint.set_armature([gains["armature"]])
 
+    def required_parts(self) -> tuple[str, ...]:
+        return tuple(part for side in self.robots for part in _part_joints(self.spec, side))
+
     def _reset_robot_pose(self):
         for side in SIDES:
-            arm, hand = getattr(self.spec, side + "_arm"), getattr(self.spec, side + "_hand")
-            prefix = "right_" if side == "right" else ""
-            targets = dict(zip(arm.joint_names, arm.home_q))
-            targets.update(zip((prefix + n for n in G20_JOINT_NAMES), hand.home_q))
-            robot = self.robots[side]
-            robot.set_qpos(np.asarray([targets[n] for n in self.joint_order[side]]))
-            robot.set_qvel(np.zeros(len(self.joint_order[side])))
-            for name, value in targets.items():
-                self.joints[side][name].set_drive_target(float(value))
+            targets = {
+                name: value
+                for part, names in _part_joints(self.spec, side).items()
+                for name, value in zip(names, getattr(self.spec, part).home_q)
+            }
+            q = np.asarray([targets[n] for n in self.joint_order[side]])
+            _set_robot_pose(self.robots[side], self.joints[side], q, np.zeros_like(q), targets)
+
+    def initialize(self, pose: MeasuredPose) -> None:
+        """Install the measured state at the articulation's scalar precision."""
+        required = self.required_parts()
+        measurements = {}
+        for measurement in pose.parts:
+            part = measurement.part
+            if part not in required:
+                raise MeasurementError(part, 'part: unexpected measurement')
+            if part in measurements:
+                raise MeasurementError(part, 'part: duplicate measurement')
+            measurements[part] = measurement
+        for part in required:
+            if part not in measurements:
+                raise MeasurementError(part, 'part: missing measurement')
+
+        previous, seeds, references = {}, {}, {}
+        for side, robot in self.robots.items():
+            q = robot.get_qpos().copy()
+            order = self.joint_order[side]
+            targets, owners = {}, {}
+            for part, names in _part_joints(self.spec, side).items():
+                measurement = measurements[part]
+                if len(measurement.joints) != len(set(measurement.joints)):
+                    raise MeasurementError(part, 'joints: duplicate joint name')
+                if len(measurement.joints) != len(measurement.q):
+                    raise MeasurementError(part, 'q: length differs from joints')
+                if len(measurement.joints) != len(measurement.provenance):
+                    raise MeasurementError(part, 'provenance: length differs from joints')
+                if not measurement.stationary:
+                    raise MeasurementError(part, 'stationary: missing evidence')
+                values = dict(zip(measurement.joints, measurement.q))
+                for name, provenance in zip(measurement.joints, measurement.provenance):
+                    if name not in names:
+                        raise MeasurementError(part, f'joints.{name}: unexpected joint')
+                    if provenance not in ('measured', 'derived'):
+                        raise MeasurementError(part, f'provenance.{name}: expected measured or derived')
+                for name in names:
+                    if name not in values:
+                        raise MeasurementError(part, f'q.{name}: missing joint')
+                    value = values[name]
+                    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real) or not math.isfinite(value):
+                        raise MeasurementError(part, f'q.{name}: expected a finite radian value')
+                    with np.errstate(over='ignore'):
+                        targets[name] = q.dtype.type(value)
+                    if not math.isfinite(targets[name]):
+                        raise MeasurementError(part, f'q.{name}: radian value exceeds articulation precision')
+                    owners[name] = part
+                references[part] = [float(targets[name]) for name in names]
+            previous[side] = (q, robot.get_qvel().copy(), {
+                name: self._drive_target(side, name) for name in order
+            })
+            seeds[side] = (np.asarray([targets[name] for name in order]), targets, owners)
+
+        motion_state = self.motion.snapshot() if self.motion is not None else None
+        updated = []
+        try:
+            for side, (q, targets, owners) in seeds.items():
+                updated.append(side)
+                robot = self.robots[side]
+                _set_robot_pose(robot, self.joints[side], q, np.zeros_like(q), targets)
+                actual = robot.get_qpos()
+                velocity = robot.get_qvel()
+                for index, name in enumerate(self.joint_order[side]):
+                    part = owners[name]
+                    drive = self._drive_target(side, name)
+                    if actual[index] != q[index]:
+                        raise MeasurementError(part, f'q.{name}: articulation readback differs from seed')
+                    if drive != targets[name]:
+                        raise MeasurementError(part, f'drive_target.{name}: readback differs from seed')
+                    if velocity[index] != 0:
+                        raise MeasurementError(part, f'qvel.{name}: stationary velocity readback is nonzero')
+            if self.motion is not None:
+                self.motion.reset(references)
+        except Exception:
+            for side in updated:
+                _set_robot_pose(self.robots[side], self.joints[side], *previous[side])
+            if self.motion is not None:
+                self.motion.restore(motion_state)
+            raise
+        self.applied_reference = references
+
+    def _drive_target(self, side, name):
+        return float(np.asarray(self.joints[side][name].get_drive_target()).item())
 
     def reset(self):
         self._ticks = 0
