@@ -28,6 +28,7 @@
     "dexstation.contracts": "contracts",
     "dexstation.contracts.backend": "contracts",
     "dexstation.contracts.limits": "contracts",
+    "dexstation.contracts.measured_state": "contracts",
     "dexstation.contracts.profiles": "contracts",
     "dexstation.contracts.recording": "contracts",
     "dexstation.contracts.services": "contracts",
