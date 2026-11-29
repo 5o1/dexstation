@@ -34,6 +34,10 @@ def read_period(value):
     return exact
 
 
+def first_tick_after(time):
+    return Fraction(math.floor(time * PHYSICS_HZ) + 1, PHYSICS_HZ)
+
+
 @dataclass(frozen=True)
 class QteTrial:
     id: str
@@ -50,6 +54,7 @@ class QteTrial:
     eps_theta_rad: float | None = None
     eps_r: float | None = None
     stratum: tuple = ()
+    gap_before_s: float | None = None
 
     def __post_init__(self):
         if not isinstance(self.id, str) or not self.id or self.control not in INDICES:
@@ -60,6 +65,8 @@ class QteTrial:
             raise ValueError("stratum must be a tuple of labels and numeric values")
         if self.reveal_time_exact < 0 or seconds(self.lead_L) < 0:
             raise ValueError("trial reveal and lead must be nonnegative")
+        if self.gap_before_s is not None and seconds(self.gap_before_s) < 0:
+            raise ValueError("gap before trial must be nonnegative")
         if seconds(self.T_w) <= 0 or read_period(self.T_s) <= 0:
             raise ValueError("response window and game-read period must be positive")
         if self.kind == "press_n":
@@ -97,6 +104,10 @@ class QteTrial:
         return seconds(self.t_c) + seconds(self.T_w)
 
     @property
+    def requirement_end_exact(self):
+        return self.close_time_exact + seconds(self.t or 0)
+
+    @property
     def decision_time_exact(self):
         return self.close_time_exact + max(seconds(self.t or 0), read_period(self.T_s))
 
@@ -110,9 +121,9 @@ class QteTrial:
 
 
 def validate_timeline(trials):
-    """Reject overlapping closed windows and reused evaluator identities."""
+    """Check the timing and identity invariants shared by all QTE schedules."""
     if len({trial.id for trial in trials}) != len(trials):
         raise ValueError("trial IDs must be unique")
     for previous, trial in zip(trials, trials[1:]):
-        if seconds(trial.t_c) <= previous.decision_time_exact:
-            raise ValueError("each window must open after the previous decision point")
+        if seconds(trial.t_c) <= previous.requirement_end_exact:
+            raise ValueError("each window must open after the previous requirement end")
