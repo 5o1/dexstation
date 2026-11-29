@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dexstation.runtime.health import InputHealth
+from dexstation.runtime.health import InputHealth, STALE_S
 from dexstation.control.commands import ArmCommand, HandCommand, hand_command_from_packet, physical_hand_packet
 from dexstation.control.protocol import HANDCORE_LEFT5, PHYSICAL, HandCommandPacket, decode, encode
 from dexstation.examples.ar5_g20.mapping import THUMB_ROLL_MOTOR_SLOT
@@ -99,7 +99,7 @@ class Ros2Source:
     recorder drains events; control polling never consumes or discards them.
     """
     def __init__(self, mapper, *, node=None, joint_state_type=None, spin_once=None,
-                 stale_after_s=.25, clock=time.monotonic, packet_sink=None,
+                 stale_after_s=STALE_S, clock=time.monotonic, packet_sink=None,
                  topic_prefix="", qos_depth=128, reliability=None, retarget='manus_anatomical', status_type=None, geometry_provider=None):
         if qos_depth < 100:
             raise ValueError("ROS command QoS must buffer at least 100 messages per channel")
@@ -334,6 +334,17 @@ class Ros2Source:
         with self._lock:
             self._receive_locked(side, kind, msg, convention)
 
+    def arm_sample_time_ns(self, event):
+        """Translate the verified acquisition time into the local monotonic clock."""
+        received_ns = event['received_monotonic_ns']
+        if not self.publisher_checks:
+            return received_ns  # injected decoder fixtures without a ROS graph
+        from dexstation.inputs.linkerta_reader import measurement_age_ns
+        header = event['header']
+        age_ns = measurement_age_ns(header['frame_id'], **header['stamp'],
+                                    wall_ns=event['received_wall_time_ns'], max_age_s=self.stale_after_s)
+        return received_ns - age_ns
+
     def _receive_locked(self, side, kind, msg, convention=None):
         from dexstation.control.protocol import ArmCommandPacket
         received_mono, received_wall = time.monotonic_ns(), time.time_ns()
@@ -351,6 +362,7 @@ class Ros2Source:
                      raw=raw, converted_command=None, error=None)
         self.received_packets += 1
         packet = command = None
+        sample_clock = received_clock
         try:
             if kind == "hand":
                 if len(raw["position"]) != 20:
@@ -367,6 +379,8 @@ class Ros2Source:
             else:
                 if len(raw['position']) != 7 or not all(math.isfinite(v) for v in raw['position']):
                     raise ValueError('expected 7 finite arm positions')
+                age_ns = received_mono - self.arm_sample_time_ns(event)
+                sample_clock -= age_ns / 10**9
                 command = self.mapper.command(side, raw["position"], stamp)
                 packet = ArmCommandPacket(side, raw["position"], stamp, "master-deg")
             event["converted_command"] = asdict(command)
@@ -376,13 +390,14 @@ class Ros2Source:
         if kind == 'arm':
             if event['error']:
                 self.arm_errors[side] = event['error']
+                self.latest.pop(('arm', side), None)
             else:
                 self.arm_errors.pop(side, None)
         self.health.receive(event["channel"], error=event["error"] is not None)
         self._events.put_nowait(event)
         self.latest_events[event['channel']] = event
         if command is not None:
-            self.latest[(kind, side)] = (received_clock, command, event["sequence"])
+            self.latest[(kind, side)] = (sample_clock, command, event["sequence"])
             if self.packet_sink:
                 self.packet_sink(packet)
 

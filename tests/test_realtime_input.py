@@ -207,7 +207,7 @@ def test_ros_sides_stale_independently_and_linkerta_reason_reaches_health():
     source.close()
 
 
-def test_arm_endpoint_gid_is_required_and_foreign_publisher_immediately_removes_input():
+def test_arm_endpoint_gid_is_required_and_foreign_publisher_immediately_removes_input(monkeypatch):
     from dexstation.inputs.replay import Ros2Source, snapshot_input_events
     from dexstation.inputs.arm_mapping import ArmMapper
     from dexstation.inputs.linkerta_reader import READER_NODE
@@ -220,7 +220,7 @@ def test_arm_endpoint_gid_is_required_and_foreign_publisher_immediately_removes_
         def get_publishers_info_by_topic(self,topic):return graph['left' if 'left' in topic else 'right']
         def destroy_node(self):pass
     source=Ros2Source(ArmMapper({s:[0.]*7 for s in ('left','right')}),node=Node(),joint_state_type=object,clock=lambda:clock[0])
-    msg=SimpleNamespace(name=[],position=[0.]*7)
+    msg=encoder_message(monkeypatch)
     cb=callbacks['/left_arm_joint_control']
     cb(msg,N(publisher_gid=b'own'))
     assert len(source.poll(clock[0]))==1
@@ -241,7 +241,7 @@ def test_arm_endpoint_gid_is_required_and_foreign_publisher_immediately_removes_
     source.close()
 
 
-def test_arm_without_message_info_checks_publishers_per_message_and_survives_close():
+def test_arm_without_message_info_checks_publishers_per_message_and_survives_close(monkeypatch):
     # ROS 2 Humble's rclpy calls subscription callbacks with the message only.
     from dexstation.inputs.replay import Ros2Source
     from dexstation.inputs.arm_mapping import ArmMapper
@@ -257,7 +257,7 @@ def test_arm_without_message_info_checks_publishers_per_message_and_survives_clo
             return graph['left' if 'left' in topic else 'right']
         def destroy_node(self):destroyed[0]=True
     source=Ros2Source(ArmMapper({s:[0.]*7 for s in ('left','right')}),node=Node(),joint_state_type=object,clock=lambda:clock[0])
-    msg=SimpleNamespace(name=[],position=[0.]*7)
+    msg=encoder_message(monkeypatch)
     cb=callbacks['/left_arm_joint_control']
     cb(msg)
     assert len(source.poll(clock[0]))==1
@@ -275,6 +275,14 @@ def test_arm_without_message_info_checks_publishers_per_message_and_survives_clo
     source.close()
     clock[0]+=5.
     source.health.snapshot()  # status after close must not touch the destroyed node
+
+
+def encoder_message(monkeypatch):
+    import time
+    from dexstation.inputs.linkerta_reader import MEASUREMENT_FRAME
+    monkeypatch.setattr(time, 'time_ns', lambda: 10**18)
+    return SimpleNamespace(name=[], position=[0.]*7,
+        header=SimpleNamespace(frame_id=MEASUREMENT_FRAME, stamp=SimpleNamespace(sec=10**9, nanosec=0)))
 
 
 def test_manus_hand_command_needs_fresh_glove_data():

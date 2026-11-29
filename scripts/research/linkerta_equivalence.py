@@ -243,6 +243,10 @@ def run_adapter(module, case):
 
     class Message:
         def __init__(self):
+            self.header = SimpleNamespace(stamp=SimpleNamespace(sec=0, nanosec=0))
+
+    class Status:
+        def __init__(self):
             self.header = SimpleNamespace(stamp=None)
 
     class Node:
@@ -255,6 +259,9 @@ def run_adapter(module, case):
 
             def publish(message):
                 values = dict(vars(message), header=dict(vars(message.header)))
+                stamp = values['header']['stamp']
+                if isinstance(stamp, SimpleNamespace):
+                    values['header']['stamp'] = dict(vars(stamp))
                 calls.append(('publish', topic, values))
             return SimpleNamespace(publish=publish)
 
@@ -283,7 +290,8 @@ def run_adapter(module, case):
 
     def reader(**kwargs):
         calls.append(('reader', kwargs))
-        return SimpleNamespace(step=step, close=lambda: calls.append('close'))
+        return SimpleNamespace(step=step, joint_receipt_times=lambda _arm: (now[0],) * 7,
+                               close=lambda: calls.append('close'))
 
     def create(name, **kwargs):
         calls.append(('node', name, kwargs))
@@ -303,11 +311,13 @@ def run_adapter(module, case):
     import dexstation.config.site as site
     with patch.dict('sys.modules', {'rclpy': ros, 'rclpy.qos': qos,
                     'sensor_msgs.msg': SimpleNamespace(JointState=Message),
-                    'std_msgs.msg': SimpleNamespace(String=Message)}), \
+                    'std_msgs.msg': SimpleNamespace(String=Status)}), \
             patch.object(site, 'resolve_can_interface', lambda role: 'fakecan'), \
             patch.object(adapter, 'LinkertaReader', reader), \
             patch.object(adapter, 'status_key', module.status_key), \
-            patch.object(adapter.time, 'monotonic', lambda: now[0]):
+            patch.object(adapter.time, 'monotonic', lambda: now[0]), \
+            patch.object(adapter.time, 'monotonic_ns', lambda: round(now[0] * 1e9)), \
+            patch.object(adapter.time, 'time_ns', lambda: 10**18 + round(now[0] * 1e9)):
         result = outcome(adapter.main)
     return [result, encode(calls)]
 
@@ -351,7 +361,9 @@ def run_foreign_receiver(module, case):
             patch.object(collection_sources.time, 'time_ns', lambda: 1000000000000 + int(now[0] * 1e9)):
         for instant, publishers, gid, values in trials:
             now[0], graph['left'] = instant, publishers
-            message = SimpleNamespace(name=[], position=values)
+            sec, nanosec = divmod(collection_sources.time.time_ns(), 10**9)
+            message = SimpleNamespace(name=[], position=values, header=SimpleNamespace(
+                frame_id=linkerta_reader.MEASUREMENT_FRAME, stamp=SimpleNamespace(sec=sec, nanosec=nanosec)))
             result = outcome(lambda: callbacks['/left_arm_joint_control'](
                 message, SimpleNamespace(publisher_gid=gid)))
             records.append([result, encode([asdict(command) for command in source.poll(now[0])]),
