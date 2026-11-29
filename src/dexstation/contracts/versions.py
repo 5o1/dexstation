@@ -81,6 +81,12 @@ GAMEPAD_CHANNEL_KIND = "gamepad_sdl3_core_v1"
 BENCHMARK_RUNNER_VERSION = "benchmark-runner-draft-v1"
 BENCHMARK_PHYSICAL_FORMAT = "benchmark-physical-draft-v1"
 BENCHMARK_SELF_DISTANCE_FORMAT = "benchmark-self-distance-draft-v1"
+SDL3_LAYOUT_V2_ID = "sdl3-gamepad-core-v2"
+QTE_DEV_PROFILE = "qte-v1-dev"
+QTE_GENERATOR_VERSION = "qte-generator-v1"
+QTE_SCORE_VERSION = "qte-score-v1"
+QTE_RUNNER_VERSION = "qte-runner-v1"
+QTE_STATS_VERSION = "qte-stats-v1"
 LEROBOT_CODEBASE_VERSION = "v3.0"
 WORKBENCH_MANIFEST_VERSION = 1
 MOTION_PROFILE_VERSION = 2
@@ -99,6 +105,12 @@ VERSIONS = {
     "benchmark_runner": BENCHMARK_RUNNER_VERSION,
     "benchmark_physical": BENCHMARK_PHYSICAL_FORMAT,
     "benchmark_self_distance": BENCHMARK_SELF_DISTANCE_FORMAT,
+    "sdl3_layout_v2": SDL3_LAYOUT_V2_ID,
+    "qte_dev_profile": QTE_DEV_PROFILE,
+    "qte_generator": QTE_GENERATOR_VERSION,
+    "qte_score": QTE_SCORE_VERSION,
+    "qte_runner": QTE_RUNNER_VERSION,
+    "qte_stats": QTE_STATS_VERSION,
     "episode": EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
     "real_recording": REAL_RECORDING_FORMAT,
