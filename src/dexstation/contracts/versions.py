@@ -4,9 +4,13 @@ Values describe independent existing contracts; this table does not establish a
 new compatibility policy or change the versions serialized by any producer.
 """
 
-EPISODE_FORMAT = "dexhand-episode-v1"
+LEGACY_EPISODE_FORMAT = "dexhand-episode-v1"
+EPISODE_FORMAT = "dexhand-episode-v2"
 WORKBENCH_FORMAT = "dexhand-workbench-rec-v1"
-REAL_RECORDING_FORMAT = "dexstation-real-v1"
+LEGACY_REAL_RECORDING_FORMAT = "dexstation-real-v1"
+REAL_RECORDING_FORMAT = "dexstation-real-v2"
+HAND_MOTOR_PHYSICAL = "physical"
+HAND_MOTOR_HANDCORE_LEFT5 = "handcore_left5"
 TASK_SCHEMA = "dexhand-task-v1"
 WORKBENCH_SCHEMA = "dexhand-workbench-v1"
 SCENE_FORMAT = "dexhand-scene-v1"
@@ -112,8 +116,10 @@ VERSIONS = {
     "qte_runner": QTE_RUNNER_VERSION,
     "qte_stats": QTE_STATS_VERSION,
     "episode": EPISODE_FORMAT,
+    "legacy_episode": LEGACY_EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
     "real_recording": REAL_RECORDING_FORMAT,
+    "legacy_real_recording": LEGACY_REAL_RECORDING_FORMAT,
     "task": TASK_SCHEMA,
     "workbench": WORKBENCH_SCHEMA,
     "scene": SCENE_FORMAT,

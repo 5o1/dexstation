@@ -288,7 +288,7 @@ def test_manus_hand_command_needs_fresh_glove_data():
         def destroy_node(self): pass
     source = Ros2Source(ArmMapper({s: [0.]*7 for s in ('left', 'right')}), node=Node(), joint_state_type=object, clock=lambda: clock[0])
     source.hand_requires_glove = True  # as with the real MANUS glove subscriptions
-    hand = N(name=[], position=[0.]*20)
+    hand = N(name=[], position=[0.]*20, header=N(frame_id='handcore_left5', stamp=N(sec=1, nanosec=0)))
     cb = callbacks['/cb_left_hand_control_cmd']
     cb(hand)
     assert source.poll(clock[0]) == []  # no glove data has ever arrived

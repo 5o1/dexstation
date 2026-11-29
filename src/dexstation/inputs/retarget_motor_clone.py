@@ -30,6 +30,10 @@ SOFTWARE.
 
 """
 from __future__ import annotations
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import xml.etree.ElementTree as ET
 import numpy as np
 
 RIGHT_SLOT_FROM_JOINT = {'thumb_cmc_pitch': 18,
@@ -103,3 +107,24 @@ def scale_value(original_value, a_min, a_max, b_min, b_max):
 
 def is_within_range(value, min_value, max_value):
     return min(max_value, max(min_value, value))
+
+
+def motor_context(side):
+    if side not in ('left', 'right'):
+        raise ValueError('invalid hand side')
+    """Legacy HandCore configuration for the offline station evaluator."""
+    assets = Path(__file__).with_name("retarget_assets")
+    mapping = json.loads((assets/'motor_mapping.json').read_text())
+    joints = [j for j in ET.parse(assets/f'g20_{side}.urdf').getroot().findall('joint') if j.get('type') != 'fixed']
+    limits = [(float(j.find('limit').get('lower')), float(j.find('limit').get('upper'))) for j in joints]
+    # Original config uses the YAML string "None"; normalize only that spelling.
+    def values(prefix):
+        return [None if v == 'None' else v for v in mapping[f'{prefix}_{side}_g20']]
+    suffix = 'l' if side == 'left' else 'r'
+    return SimpleNamespace(**{f'hand_numjoints_{suffix}': 20,
+        f'sourcedataindex_{suffix}': values('commandsourcedataindex'),
+        f'urdfdataindex_{suffix}': values('urdfdataindex'),
+        f'dataminvalue_{suffix}': values('commandlower'),
+        f'datamaxvalue_{suffix}': values('commandupper'),
+        f'hand_lower_limits_{suffix}': [v[0] for v in limits],
+        f'hand_upper_limits_{suffix}': [v[1] for v in limits]})

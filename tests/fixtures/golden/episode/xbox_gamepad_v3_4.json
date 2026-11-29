@@ -20,6 +20,7 @@
       "episode_id": null,
       "format": null,
       "fps": null,
+      "hand_motor_convention": null,
       "identity": {
         "backend": {
           "name": null,

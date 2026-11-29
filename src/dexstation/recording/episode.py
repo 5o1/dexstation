@@ -18,6 +18,8 @@ import numpy as np
 
 from dexstation.contracts.backend import RobotObservation, StepObservation
 from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FILES, WORKBENCH_ROW_KEYS, Episode, EpisodeLayer
+from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT
+from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
 
 from dexstation.model.constants import SIDES
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
@@ -238,7 +240,8 @@ class EpisodeWriter:
             if key in self.meta:
                 session[key] = self.meta[key]
         session["scene_variant"] = "full"
-        manifest = dict(format=EPISODE_FORMAT, episode_id=self.path.parent.name + "~" + self.path.name,
+        manifest = dict(format=EPISODE_FORMAT, hand_motor_convention=PHYSICAL,
+            episode_id=self.path.parent.name + "~" + self.path.name,
             status=self.meta["status"], rows=self.meta["rows"], fps=self.meta["fps"], layers=self.layers,
             clock={"step": "record index from 0, identical in every layer",
                    "sim_time_s": "physics time of the completed step, identical in every layer",
@@ -351,8 +354,12 @@ def _read_layers(path, *, prefix=False):
     if not (path / FILES["episode"]).is_file():
         raise ValueError("expected layered episode.json; old formats are archived")
     manifest = json.loads((path / FILES["episode"]).read_text(encoding="utf-8"))
-    if manifest.get("format") != EPISODE_FORMAT:
-        raise ValueError(f"expected {EPISODE_FORMAT}; old formats are archived")
+    if manifest.get("format") not in (LEGACY_EPISODE_FORMAT, EPISODE_FORMAT):
+        raise ValueError(f"expected {LEGACY_EPISODE_FORMAT} or {EPISODE_FORMAT}")
+    if manifest["format"] == EPISODE_FORMAT and manifest.get("hand_motor_convention") != PHYSICAL:
+        raise ValueError(f"{EPISODE_FORMAT} requires hand_motor_convention={PHYSICAL!r}")
+    if "hand_motor_convention" in manifest:
+        require_hand_motor_convention(manifest["hand_motor_convention"])
     layers = manifest["layers"]
     if not 1 <= len(layers) <= 2 or layers[0] != {"name": "workbench", "format": WORKBENCH_FORMAT, "path": "workbench/"}:
         raise ValueError("invalid workbench layer")

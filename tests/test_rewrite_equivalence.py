@@ -48,6 +48,8 @@ def evaluate(case, modules=MODULES):
             result = [mapper.command(*command) for command in args]
             if case.get('metadata'):
                 result = [result, mapper.metadata()]
+        elif case['function'] == 'teleop_motor_positions' and module is g20_mapping:
+            result = module.convert_handcore_left5(*args, **kwargs)
         elif case['function'].startswith('trans_to_motor_'):
             result = getattr(module, case['function'])(SimpleNamespace(**kwargs), *args)
         else:

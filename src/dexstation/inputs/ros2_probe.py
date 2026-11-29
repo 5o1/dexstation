@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 from dexstation.inputs.replay import Ros2Source, ros_command_topics
+from dexstation.control.protocol import PHYSICAL
 from dexstation.inputs.arm_mapping import ArmMapper
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.recording.episode import EpisodeWriter, Observation, read_episode, as_step_observation
@@ -86,9 +87,10 @@ def check_ros2(output, *, duration=2., replay=None, backend_name=None, control_h
                                 values[-1]=-0.0  # assert binary64 preservation, including signed zero
                             msg=JointState(); ns=time.time_ns()
                             msg.header.stamp.sec=ns//10**9;msg.header.stamp.nanosec=ns%10**9
-                            msg.header.frame_id=str(i);msg.position=values
+                            msg.header.frame_id=PHYSICAL if kind == "hand" else str(i)
+                            msg.position=values
                             msg.name=[f"joint_{j}" for j in range(len(values))]
-                            entry=dict(channel=key,index=i,header=dict(stamp=dict(sec=ns//10**9,nanosec=ns%10**9),frame_id=str(i)),
+                            entry=dict(channel=key,index=i,header=dict(stamp=dict(sec=ns//10**9,nanosec=ns%10**9),frame_id=msg.header.frame_id),
                                        values=values,published_monotonic_ns=time.monotonic_ns(),published_wall_time_ns=time.time_ns())
                             pub.publish(msg);published.append(entry);stream.write(json.dumps(entry)+"\n")
             except Exception as exc:
@@ -131,15 +133,18 @@ def check_ros2(output, *, duration=2., replay=None, backend_name=None, control_h
         recording=read_episode(episode)
         meta,rows=recording.meta,recording.workbench.rows;events=recording.inputs
         (output/"applications.jsonl").write_text("".join(json.dumps(a)+"\n" for a in applications))
-        expected={(e["channel"],e["index"]):e for e in published}
+        def sample_key(event):
+            stamp = event["header"]["stamp"]
+            return event["channel"], stamp["sec"], stamp["nanosec"]
+        expected = {sample_key(event): event for event in published}
         event_map={e["sequence"]:e for e in events}
         per_channel={};all_receive=[];all_apply=[]
         for key in topics:
             tx=[e for e in published if e["channel"]==key];rx=[e for e in events if e["channel"]==key]
-            ids=[int(e["header"]["frame_id"]) for e in rx]
+            ids=[expected[sample_key(e)]["index"] for e in rx]
             exact=(ids==list(range(count))) and all(np.asarray(e["raw"]["position"],np.float64).tobytes()==np.asarray(tx[i]["values"],np.float64).tobytes() and e["header"]==tx[i]["header"] for i,e in enumerate(rx))
-            receive=[(e["received_monotonic_ns"]-expected[(key,int(e["header"]["frame_id"]))]["published_monotonic_ns"])/1e6 for e in rx]
-            apply=[(a["applied_monotonic_ns"]-expected[(key,int(event_map[a["sequence"]]["header"]["frame_id"]))]["published_monotonic_ns"])/1e6 for a in applications if a["channel"]==key]
+            receive=[(e["received_monotonic_ns"]-expected[sample_key(e)]["published_monotonic_ns"])/1e6 for e in rx]
+            apply=[(a["applied_monotonic_ns"]-expected[sample_key(event_map[a["sequence"]])]["published_monotonic_ns"])/1e6 for a in applications if a["channel"]==key]
             all_receive.extend(receive);all_apply.extend(apply)
             monotonic=all(b["received_wall_time_ns"]>=a["received_wall_time_ns"] and (b["header"]["stamp"]["sec"],b["header"]["stamp"]["nanosec"])>(a["header"]["stamp"]["sec"],a["header"]["stamp"]["nanosec"]) for a,b in zip(rx,rx[1:]))
             hz=(count-1)*1e9/(tx[-1]["published_monotonic_ns"]-tx[0]["published_monotonic_ns"])

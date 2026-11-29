@@ -61,7 +61,7 @@ def test_subscriber_only_and_stale():
     clock = [10.]
     mapper = ArmMapper({s: [0.] * 7 for s in ("left", "right")})
     source = Ros2Source(mapper, node=Node(), joint_state_type=object, clock=lambda: clock[0])
-    assert len(callbacks) == 4
+    assert len(callbacks) == 6
     msg = SimpleNamespace(position=[0.] * 7, name=[])
     callbacks["/right_arm_joint_control"](msg)
     assert len(source.poll(10.)) == 1
@@ -195,7 +195,7 @@ def test_raw_input_events_roundtrip_separate_from_protocol_values(tmp_path):
     source = Ros2Source(ArmMapper({s:[0.]*7 for s in ("left","right")}), node=Node(), joint_state_type=object)
     raw = [127.125, -0.] + [0.] * 18
     message = SimpleNamespace(position=raw, name=[], velocity=[], effort=[],
-                              header=SimpleNamespace(stamp=SimpleNamespace(sec=123, nanosec=456), frame_id="sample"))
+                              header=SimpleNamespace(stamp=SimpleNamespace(sec=123, nanosec=456), frame_id="physical"))
     for _ in range(3):
         callbacks["/cb_left_hand_control_cmd"](message)
     assert len(source.poll(source.clock())) == 1  # latest control, all three events retained

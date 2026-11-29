@@ -3,8 +3,7 @@
 Station values pinned from linkerhand_retarget config/hand_config.yml (g20). A decode that
 disagreed with them reversed the left thumb roll disc and finger side swing (2026-11-04,
 the maintained reference configuration). Since 2026-11-12 the sim decodes left motor 5 as
-the real hand does, and teleop values are mirrored on that slot first (TELEOP_MOTOR_REVERSE),
-so the teleop path still inverts HandCore exactly.
+the real hand does. Declared HandCore packets convert that slot before decoding.
 """
 import unittest
 
@@ -19,13 +18,12 @@ STATION_COMMAND = {
 
 
 class StationInverseTests(unittest.TestCase):
-    def test_command_tables_match_station_except_mirrored_teleop_slots(self):
+    def test_command_tables_match_station_except_legacy_left_thumb_roll(self):
         for hand, (lower, upper) in STATION_COMMAND.items():
-            mirrored = set(g.TELEOP_MOTOR_REVERSE[hand])
+            mirrored = {5} if hand == "left" else set()
             for m in range(g.G20_MOTOR_COUNT):
                 expected = (upper[m], lower[m]) if m in mirrored else (lower[m], upper[m])
                 self.assertEqual((g.G20_COMMAND_LOWER[hand][m], g.G20_COMMAND_UPPER[hand][m]), expected, (hand, m))
-        self.assertEqual(g.TELEOP_MOTOR_REVERSE, {"left": (5,), "right": ()})
 
 
     def test_round_trip_through_station_encode(self):
@@ -42,7 +40,7 @@ class StationInverseTests(unittest.TestCase):
                     expected[name] = q
                     motors[m] = lower[m] + (q - lo) / (hi - lo) * (upper[m] - lower[m])
                 decoded = dict(zip(g.G20_JOINT_NAMES, g.motor_positions_to_joint_positions(
-                    hand, g.teleop_motor_positions(hand, motors))))
+                    hand, g.convert_handcore_left5(hand, motors))))
                 for name, q in expected.items():
                     self.assertAlmostEqual(decoded[name], q, places=6, msg=f"{hand} {name} frac={frac}")
 

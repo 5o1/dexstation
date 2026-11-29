@@ -4,8 +4,8 @@ import json
 import ipaddress
 import socket
 
-from dexstation.control.commands import ArmCommand, HandCommand, arm_command_from_packet, hand_command_from_packet, teleop_hand_packet
-from dexstation.control.protocol import ArmCommandPacket, HandCommandPacket, decode
+from dexstation.control.commands import HandCommand, arm_command_from_packet, hand_command_from_packet, physical_hand_packet
+from dexstation.control.protocol import HANDCORE_LEFT5, ArmCommandPacket, HandCommandPacket, decode, encode
 
 
 def _key(command):
@@ -43,11 +43,15 @@ class UdpSource:
                 self.rejected_packets += 1
                 continue
             self.received_packets += 1
+            physical_data = None
             try:
                 packet = decode(data)
                 if isinstance(packet, HandCommandPacket):
-                    command = hand_command_from_packet(teleop_hand_packet(packet),
+                    physical = physical_hand_packet(packet)
+                    command = hand_command_from_packet(physical,
                         reject_limits=getattr(self.arm_mapper, 'reject_hand_limits', False))
+                    if packet.hand_motor_convention == HANDCORE_LEFT5:
+                        physical_data = encode(physical)
                 elif isinstance(packet, ArmCommandPacket):
                     command = arm_command_from_packet(packet, self.arm_mapper)
                 else:
@@ -55,10 +59,10 @@ class UdpSource:
             except (TypeError, ValueError) as exc:
                 self.decode_errors += 1
                 if self.event_sink:
-                    self.event_sink(data, None, str(exc))
+                    self.event_sink(data, None, str(exc), None)
                 continue
             if self.event_sink:
-                self.event_sink(data, command, None)
+                self.event_sink(data, command, None, physical_data)
             self._newest[_key(command)] = (float(now), command)
         stale = [key for key, (received, _command) in self._newest.items()
                  if now - received > self.stale_after_s]

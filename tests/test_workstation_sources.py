@@ -17,7 +17,7 @@ def test_udp_drains_newest_holds_and_expires():
     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         for stamp, value in [(1.0, 255), (2.0, 0)]:
-            packet = HandCommandPacket("left", "motor", [], [value] * 20, [], [], stamp)
+            packet = HandCommandPacket("left", "motor", [], [value] * 20, [], [], stamp, "handcore_left5")
             sender.sendto(encode(packet), source.bound_address)
         sender.sendto(b"bad", source.bound_address)
         commands = source.poll(10.0)
@@ -43,7 +43,7 @@ def test_udp_allowlist_counts_rejections_before_decoding(allowed, accepted):
     source = UdpSource("127.0.0.1", 0, stale_after_s=.2, allow_source=allowed)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
         try:
-            sender.sendto(encode(HandCommandPacket("left", "motor", [], [128]*20, [], [], 1)),
+            sender.sendto(encode(HandCommandPacket("left", "motor", [], [128]*20, [], [], 1, "physical")),
                           source.bound_address)
             sender.sendto(b"invalid JSON", source.bound_address)
             assert bool(source.poll(10)) == accepted
