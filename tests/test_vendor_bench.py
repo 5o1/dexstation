@@ -34,5 +34,5 @@ def test_camera_start_default_is_authored_in_source():
     workbench, _, _ = split_profiles(source, load('sources/baseline.json'),
         load('sources/overrides.json'), load('calibration/teleop.json'), {})
     assert {camera['name']: camera['real']['start_by_default'] for camera in workbench['cameras']} == {
-        'camera_3': False, 'camera_other': True}
+        'camera_3': False, 'cam_2_1': False, 'camera_other': True}
     assert all('start_by_default' not in camera['sim'] for camera in workbench['cameras'])
