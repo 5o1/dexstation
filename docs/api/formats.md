@@ -95,6 +95,12 @@ means the identifier exists in code/assets but has no separate schema file in
 | `BENCHMARK_RUNNER_VERSION` | `benchmark-runner-draft-v1` | Benchmark draft pending freeze (B4). Evaluator-owned finite lockstep execution manifest. |
 | `BENCHMARK_PHYSICAL_FORMAT` | `benchmark-physical-draft-v1` | Benchmark draft pending freeze (B4). Per-substep physical arrays and coordinate/shape ledger. |
 | `BENCHMARK_SELF_DISTANCE_FORMAT` | `benchmark-self-distance-draft-v1` | Benchmark draft pending freeze (B4). Offline filtered-pair diagnostic and exemption ledger. |
+| `SDL3_LAYOUT_V2_ID` | `sdl3-gamepad-core-v2` | SDL3 layout with exact binary digital channels. |
+| `QTE_DEV_PROFILE` | `qte-v1-dev` | Development-only QTE population and task grid. |
+| `QTE_GENERATOR_VERSION` | `qte-generator-v1` | PCG64 generator and serialized QTE schedule. |
+| `QTE_SCORE_VERSION` | `qte-score-v1` | Raw 1 kHz QTE score report for complete runs. |
+| `QTE_RUNNER_VERSION` | `qte-runner-v1` | Lockstep execution and cue delivery record. |
+| `QTE_STATS_VERSION` | `qte-stats-v1` | Paired episode-cluster percentile bootstrap report. |
 
 The [site schema](../../src/dexstation/contracts/schemas/site.schema.json) validates
 configuration without declaring a separate serialized version identifier.

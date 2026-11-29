@@ -144,9 +144,12 @@ that "From frame to frame in a game application, state should be retrieved"
 ([Getting Started][xinput-start]). A press or release shorter than the read
 period \(T_s\) can therefore be missed or merged, depending on the read phase.
 
-For every counted rising edge \(a\in R_c\cap W\), require both:
-- the control stays high on every sample in \([a,a+T_s)\);
-- the control was low on every sample in \([a-T_s,a)\).
+Let \(\Delta=1\) ms be the sample interval and \(m_s=\lceil T_s/\Delta\rceil\),
+because a run of \(m_s\) samples lasts at least one game-read period and is
+therefore observable at any read phase. For every counted rising edge
+\(a\in R_c\cap W\) at sample index \(k_a\), require both:
+- the control is high on samples \(k_a,\ldots,k_a+m_s-1\);
+- the control is low on samples \(k_a-m_s,\ldots,k_a-1\).
 
 An in-window rising edge that violates this is `short_pulse` or `short_gap`,
 and the trial fails, because some read phase would count a different number.
@@ -173,12 +176,15 @@ required cadence, release deadline or per-press target time. An edge outside
 ### 3.2 Button/trigger hold-t
 
 Let \(a=\min(R_c\cap W)\), the **first** in-window rising edge. The control
-must have been low on every sample in \([a-T_s,a)\); otherwise the trial is
-`short_gap`. The hold counts consecutive high samples from \(a\):
+must have been low on the \(m_s\) samples preceding its sample index \(k_a\);
+otherwise the trial fails with `short_gap`. The hold counts consecutive high
+samples from \(a\):
 
 \[
 S_{hold}=\mathbf1[a\text{ exists and }b_{c,k}=1\text{ for every sample }
-a\le s_k<a+t]\cdot\mathbf1[\text{no wrong-control edge in }W].
+a\le s_k<a+t]\cdot
+\mathbf1[\text{the }m_s\text{ samples preceding }k_a\text{ are low}]\cdot
+\mathbf1[\text{no wrong-control edge in }W].
 \]
 
 Release after \(a+t\) does not matter. Late release is not an error, and no
@@ -246,7 +252,7 @@ platform declaration in separate fields.
 | `satisfied` / `failed` | The trial predicate of §3.1–3.3 holds / does not hold. |
 | `wrong_control_edges` | Rising edges inside \(W\) on any declared button-class control other than the target: buttons, D-pad directions, stick clicks, LT/RT. Any such edge fails the trial, which is the strictest common game behavior (issue 44). Edges outside every window are diagnostics. Channel identities and timestamps are kept. |
 | `extra_edges` / `insufficient_edges` / `not_initiated` | Press-n count above / below \(n\) / no in-window onset. |
-| `short_pulse` / `short_gap` | An in-window press, or the release before it, is shorter than \(T_s\) (§3.1). |
+| `short_pulse` / `short_gap` | An in-window press, or the release before it, lasts fewer than \(m_s=\lceil T_s/\Delta\rceil\) samples (§3.1). |
 | `interrupted_hold` / `out_of_band` | The first button/trigger hold ends before \(t\) / the first stick hold leaves its band before \(t\). |
 | `unavailable` platform validity | No platform declaration matches this run. This is not a physical task-failure diagnosis. |
 

@@ -624,3 +624,24 @@ valid basis for robot signal quality and was influenced by controller defects.
 Only its independently justified matched-head start survives. W1–W5, W3
 on-time onset/release, W5 association, ±22.5°, ±0.125, O3, and O6 are retained.
 The independent audit of those rules is outside HOLD-C.
+
+## QTE benchmark
+
+The QTE implementation lives in `benchmark/qte/` under the Xbox gamepad task
+plugin. `score_trials` uses the raw 1 kHz asset stream and the declared signal
+contract. Its timing checks use the rational game-read period and the same
+minimum number of samples for a press and its preceding release. The runner
+records cue delivery at controller polls, with the original response window
+and the actual delivered lead preserved in the execution record.
+
+`qte-v1-dev` describes disclosed development episodes. The loaded asset
+determines which controls are scheduled. PCG64 generates a schedule before the
+first cue is delivered. The controller receives public cue fields and plant
+observations. Paired comparisons use `paired_cluster_bootstrap` with matched
+episode and trial IDs.
+
+`scripts/tasks/xbox_gamepad_v3_4/qte_run.py` runs one simulated development
+episode. It accepts a null controller or a controller factory in
+`module:factory` form. Provide the workbench, asset resources, seed, and a new
+output path. The output includes the profile, generated schedule, raw signals,
+cue transcript, provenance, and score.
