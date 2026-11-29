@@ -663,3 +663,23 @@ The run records the result for each delivered cue in `legacy-actuation.json`,
 keyed by opaque cue ID. A scheduled cue was submitted to the source. The raw
 device evidence determines its physical outcome. Unsupported, rejected, and
 source-error cues remain in the QTE score.
+
+### Owner-reviewed QTE schedule
+
+`qte-v1` is the default as of the November 30, 2026 owner review. The Python
+profile loader and the QTE command's omitted `--profile` both select it.
+To reproduce a disclosed development schedule, explicitly load
+`qte-v1-dev.json`. Canonical schedule hashes for seed 242 and seeds 1–30
+match the public `main` baseline at `8833a1c`.
+
+Ruling 1 gives the shared timeline validator two checks. IDs must be unique,
+and each next window must open strictly after the preceding requirement end.
+The generator checks each profile's exact spacing. The recording still covers
+the last decision point, and the scorer can evaluate a final press across the
+next opening using the raw samples and window-specific rising edges.
+
+The selected episode gap is recorded on the schedule and on trials after
+the first. The first trial records the delay before the earliest reveal.
+When a later window's preview would reveal before one second, the generator
+shifts the entire schedule by whole physics ticks to preserve the trial
+spacing. The 30-episode pilot size is recorded for statistical planning.

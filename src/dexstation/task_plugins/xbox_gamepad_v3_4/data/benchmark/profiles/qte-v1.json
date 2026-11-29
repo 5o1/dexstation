@@ -1,0 +1,65 @@
+{
+  "id": "qte-v1",
+  "source": "QTE §6, owner approval on 2026-11-30",
+  "status": "owner-reviewed 2026-11-30",
+  "grid": {
+    "source": "QTE §4, issue 38",
+    "columns": ["difficulty", "T_w_seconds", "n_or_t_seconds"],
+    "value": {
+      "single_press": [
+        ["easy", 2, 1], ["intermediate", 1, 1], ["fast", 0.33, 1],
+        ["demo", 0.20, 1], ["demo", 0.10, 1]
+      ],
+      "repeated_press": [
+        ["easy", 2, 6], ["intermediate", 2, 10], ["fast", 2, 16],
+        ["demo", 2, 20], ["demo", 10, 100], ["specialist", 2, 29]
+      ],
+      "button_hold": [
+        ["easy", 2, 0.25], ["intermediate", 1, 1], ["fast", 0.33, 5],
+        ["demo", 0.10, 7.5], ["endurance", 2, 26]
+      ],
+      "stick_hold": [
+        ["easy", 2, 0.25], ["intermediate", 1, 1], ["fast", 0.33, 1.5],
+        ["demo", 0.10, 2]
+      ],
+      "timed_press": [
+        ["easy", 0.20, 1], ["intermediate", 0.14, 1], ["fast", 0.075, 1],
+        ["demo", 0.050, 1]
+      ]
+    }
+  },
+  "lead_grid": {"source": "QTE §4", "value": [0, 0.2, 0.5, 0.8, 1.0]},
+  "primary_reactive_lead_s": {"source": "QTE §4", "value": 0},
+  "primary_timed_lead_s": {"source": "QTE §4", "value": 0.5},
+  "read_periods": {"source": "QTE §3.1, issue 40", "value": ["1/30", "1/60"]},
+  "demo_read_period": {"source": "QTE §3.1, issue 40", "value": "1/30"},
+  "trigger_press_point": {"source": "QTE §1.1, issue 33", "value": 0.5},
+  "stick_bands": {
+    "source": "QTE §4, issues 38 and 39",
+    "columns": ["directions", "eps_theta_degrees", "eps_r"],
+    "value": {
+      "easy": [4, 45, null],
+      "intermediate": [8, 22.5, null],
+      "fast": [8, 22.5, 0.10],
+      "demo": [8, 22.5, 0.10]
+    }
+  },
+  "stick_radii": {"source": "QTE §4", "value": [0.50, 0.75, 1.00]},
+  "endurance_evidence": {"source": "QTE §§4.1 and 9", "value": "weak evidence"},
+  "population": {
+    "spacing_rule": {"source": "QTE §6, QTE-GAP Q1", "value": "requirement_end"},
+    "gap_strata_s": {"source": "QTE-GAP Q1, QTE §6", "value": [0, 1.134]},
+    "same_control_repeat_probability": {"source": "QTE-GAP Q4, QTE §6", "value": 0.42},
+    "sampling": {"source": "QTE §6", "value": "uniform_cells_with_replacement"},
+    "aggregate": {"source": "QTE §6", "value": "uniform_cells"},
+    "trials_per_episode": {"source": "QTE-GAP Q2, QTE §6", "value": 13},
+    "first_reveal_s": {"source": "QTE §6", "value": 1.0},
+    "recording_tail_s": {"source": "QTE §§2 and 6", "value": 0},
+    "control_hz": {"source": "QTE §6", "value": 60},
+    "pilot_episodes": {"source": "QTE §§6 and 7", "value": 30},
+    "start_poses": {
+      "source": "QTE §6",
+      "value": [{"id": "composed_scene_home", "probability": 1}]
+    }
+  }
+}

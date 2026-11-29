@@ -1,41 +1,169 @@
 """Evaluator schedules and public disclosure on the exact 1 ms clock."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from fractions import Fraction
+import hashlib
+import json
+import math
+from unittest.mock import Mock
 
+import numpy as np
 import pytest
 
+from dexstation.contracts.versions import QTE_DEV_PROFILE, QTE_PROFILE, QTE_REQUIREMENT_END_SPACING
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import generator
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.cues import QteRevelation
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import (
-    QteSchedule, _conditions, generate, load_profile,
+    PROFILE_DIRECTORY, QteSchedule, _conditions, generate, load_profile,
 )
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import NullController, run_qte_episode
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial, seconds
 
 
 CAPABILITIES_1708 = CHANNELS[:21]
 
+# Full records from main at 8833a1c5893b39ed9b7a313b2d0bc6abe51f6afd.
+MAIN_NUMPY_VERSION = "2.5.4"
+MAIN_SCHEDULE_SHA256 = {
+    242: "0c5edd6a0bdd9c34a708729e6c1a5821d54fc2eda5b4f8bdb220cf7ef54cbfc9",
+    1: "975a62ff9acdc9089471af282d779b58a3326bc30552e5bee5bf6fb8288bf335",
+    2: "de2bf9d8abfd3c0371a7d65be2b7142074ef94c4b5c4ed76e4e7e25b47292d1c",
+    3: "5f6aef46fff3afe3e6eefa9f2cc8ad98f542772cc1fc90563ed7d8efbe4a9e52",
+    4: "e56aef74ee49e7414170c6f5cf72f61ea659bb87d27431e2773810d56b15d6da",
+    5: "b70e34452b64ae728d98baa764e9e81ac1f7e08299f4ca9a3cc3a6d9e5aee1d0",
+    6: "157efab228f319e7a60f2f5b088fac012da0829e587ea8cf516a086f3b8b155e",
+    7: "4c6d9b82013fb23587231f23b1f30f0aacd0a467ba5ca123d6a3ff19824a02a1",
+    8: "46c4927c5ca602b00d1cb653a8af658574bada0c18af0568025d0b8c3c5b728e",
+    9: "eafa694771d5260cbb8b17aaec2aad73c986a80be168c0b65d2b696d56a669b4",
+    10: "9199153a7b568b8e68f3bfc4f27de9a1828b65b46f0f4a88b764a26b4279481f",
+    11: "ad0a88a11c35b4e8d33863424c6f52812bf7f0561308b4a7beb38627bcc16b73",
+    12: "b1cfe84715e7b161163e0b6d2905c185ef0e647423232bd8dc671b187c0a7717",
+    13: "39c76b8bbb84bab10b1270e6b461e1e068ed735626651e470c15d78957a5db36",
+    14: "af92ed7f2ec0124aa0e5ec06e38fa758a325569c18b6c3607360cf7b2c444f31",
+    15: "bf2fa61a62148afcce7726d1b397e20ad200c6481d3f987a27c6902976680972",
+    16: "3def3d58d19e69d67c2e7463ac52355a1915f8fe2e7358e74a5c22d525668073",
+    17: "d447dbc756bbd450da50a09f399606f4aa5b17ea711e29629052706f01891242",
+    18: "0b2a7b44022aec5274bf38a0288687e2ffcff3c6f001ecfb8c31e4c05ebf3789",
+    19: "4159d1ade6d8f6720194af1ce7aeb77aba2db3a5ecfa09efb69d0b22afd38b9e",
+    20: "f3cab74314b7ee960ae25eb566e1d4b1f19910476312f4b6d503f78e99a2779d",
+    21: "04f9cebf1077a9e19ac55a873baa3df5494309d45dd8a3562380b3ec6744a8fa",
+    22: "f6ffa704c7f119a5fe7c50fabb2c742cd0494c4239a63afe25663610331e2095",
+    23: "a1d060130d2a740f047de7379f058349559379c7d46cacad2ac3d8989a2be2f7",
+    24: "770a338ffbf6caf377db3f9c628b4da20be69d595ad99f9031a652821f16c079",
+    25: "c7e03c2cc8812cc7c9a6fc5a72db8d3c80e3dab061c3bbdf29a6d1b38f91f13a",
+    26: "74cf0f14837bf3b09543948d6aeabad205ae0067dc5e44f71c2ac3982e2c5d1c",
+    27: "82f7ecf8c96d36ef6580f6a9cc8d21a089d6acf502724bbbad2adeefbaf1ce7e",
+    28: "8845a84981797351207f5c0315fe7e9f4ff24ece6e30465b5e627a0f0732bef2",
+    29: "c1aa388c11c457227a7995a2ba5ddd2b44a4f54a1db8b71d2f6bed7f59f65ce1",
+    30: "e88978ed08dec74576c8509e29e53717ef48f3e4d654825d6cabbe915b90f209",
+}
 
-def test_generator_reproducibility_timing_and_asset_capabilities():
-    # 1708 has no misc1 (Share). The same PCG64 seed uses the same cell
-    # indices. A positive gap after each decision point separates windows.
-    profile = load_profile(CAPABILITIES_1708)
-    schedule = generate(242, profile, "development")
-    assert schedule == generate(242, profile, "development")
-    assert schedule.seed == 242 and schedule.profile_id == "qte-v1-dev"
-    assert len(schedule.trials) == 3
-    assert schedule.trials[0].reveal_time_exact >= 1
+
+@pytest.mark.parametrize("seed, expected_hash", MAIN_SCHEDULE_SHA256.items())
+def test_dev_schedule_matches_main(seed, expected_hash):
+    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{QTE_DEV_PROFILE}.json")
+    schedule = generate(seed, profile, "development")
+    record = schedule.to_record()
+    assert record["prng"] == {"name": "PCG64", "numpy_version": np.__version__}
+    # NumPy's runtime version is provenance. Fix it to the baseline version
+    # when hashing so a supported NumPy release can verify the schedule bytes.
+    record["prng"]["numpy_version"] = MAIN_NUMPY_VERSION
+    encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(encoded).hexdigest() == expected_hash
     for previous, trial in zip(schedule.trials, schedule.trials[1:]):
-        assert trial.t_c > previous.decision_point
-    assert schedule.end_s >= max(trial.decision_point for trial in schedule.trials)
-    cells = list(_conditions(profile.record, ("a", "lt", "ls")))
-    assert schedule.available_channels == CAPABILITIES_1708
-    assert all(t.control != "share" for t in schedule.trials)
-    for seed in range(10):
-        assert all(t.control != "share" for t in generate(seed, profile, "development").trials)
-    assert {cell["lead_L"] for cell in cells} == {0, .2, .5, .8, 1.0}
-    assert {cell["T_s"] for cell in cells} == {Fraction(1, 30), Fraction(1, 60)}
+        expected = previous.decision_time_exact + Fraction(1, 10) + seconds(trial.lead_L)
+        assert seconds(trial.t_c) == Fraction(math.ceil(expected * 1000), 1000)
+
+
+def test_v1_schedule_spacing_gap_metadata_and_recording_horizon():
+    profile = load_profile(CAPABILITIES_1708)
+    assert profile.record["id"] == QTE_PROFILE
+    assert profile.record["population"]["pilot_episodes"]["value"] == 30
+    coverage = set()
+    preview_reorders_reveals = False
+    for seed in range(30):
+        schedule = generate(seed, profile, "development")
+        assert schedule == generate(seed, profile, "development")
+        assert schedule.profile_id == QTE_PROFILE
+        assert schedule.start_pose == "composed_scene_home"
+        assert schedule.spacing_rule == QTE_REQUIREMENT_END_SPACING
+        assert schedule.available_channels == CAPABILITIES_1708
+        assert len(schedule.trials) == 13
+        assert all(trial.control != "share" for trial in schedule.trials)
+        earliest = min(trial.reveal_time_exact for trial in schedule.trials)
+        assert earliest >= 1
+        assert seconds(schedule.trials[0].gap_before_s) == earliest
+        preview_reorders_reveals |= earliest < schedule.trials[0].reveal_time_exact
+        record = schedule.to_record()
+        assert record["gap_before_s"] == schedule.gap_before_s
+        assert record["trials"][0]["gap_before_s"] == float(earliest)
+        gap = seconds(schedule.gap_before_s)
+        for previous, trial, row in zip(schedule.trials, schedule.trials[1:], record["trials"][1:]):
+            coverage.add((previous.kind, gap))
+            requirement_end = seconds(previous.t_c) + seconds(previous.T_w) + seconds(previous.t or 0)
+            assert previous.requirement_end_exact == requirement_end
+            expected = Fraction(math.floor(requirement_end * 1000) + 1, 1000) + gap
+            assert seconds(trial.t_c) == expected
+            assert row["gap_before_s"] == trial.gap_before_s == schedule.gap_before_s
+        last_decision = max(trial.decision_time_exact for trial in schedule.trials)
+        assert seconds(schedule.end_s) == Fraction(math.ceil(last_decision * 1000), 1000)
+    assert coverage == {(kind, gap) for kind in ("press_n", "hold_t")
+                        for gap in (0, Fraction(1134, 1000))}
+    assert preview_reorders_reveals
+
+
+@pytest.mark.parametrize("profile_id, builder, rule", [
+    (QTE_DEV_PROFILE, "_decision_spaced_trials", "decision_point"),
+    (QTE_PROFILE, "_requirement_spaced_trials", "requirement_end"),
+])
+def test_generator_rejects_opening_that_does_not_match_profile(monkeypatch, profile_id, builder, rule):
+    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{profile_id}.json")
+    build_trials = getattr(generator, builder)
+
+    def delay_last_opening(*args):
+        trials = build_trials(*args)
+        last = trials[-1]
+        trials[-1] = replace(last, t_c=float(seconds(last.t_c) + Fraction(1, 1000)))
+        return trials
+
+    monkeypatch.setattr(generator, builder, delay_last_opening)
+    with pytest.raises(ValueError, match=rule):
+        generate(242, profile, "development")
+
+
+def test_v1_same_control_repeat_rate_and_branch_choices(monkeypatch):
+    profile = load_profile(CAPABILITIES_1708)
+    make_generator = np.random.Generator
+    draws = []
+
+    def record_generator(bit_generator):
+        rng = make_generator(bit_generator)
+
+        def record_draw():
+            draw = rng.random()
+            draws.append(draw)
+            return draw
+
+        return Mock(wraps=rng, random=record_draw)
+
+    monkeypatch.setattr(np.random, "Generator", record_generator)
+    target_pairs = 20_000
+    pairs = repeats = 0
+    for seed in range(math.ceil(target_pairs / 12)):
+        draws.clear()
+        trials = generate(seed, profile, "development").trials
+        assert len(draws) == len(trials) - 1
+        for previous, trial, draw in zip(trials, trials[1:], draws):
+            same_control = previous.control == trial.control
+            assert same_control == (draw < .42)
+            if pairs < target_pairs:
+                pairs += 1
+                repeats += same_control
+    rate = repeats / pairs
+    print(f"Same-control transitions: {repeats}/{pairs} ({rate:.5f})")
+    assert pairs == target_pairs
+    assert rate == pytest.approx(.42, abs=.01)
 
 
 def test_grid_keeps_demanding_rows_and_exact_stick_strata():
@@ -56,6 +184,8 @@ def test_grid_keeps_demanding_rows_and_exact_stick_strata():
             None if difficulty in ("easy", "intermediate") else .10
         }
     # QTE §3.4: timed presses only exist with positive lead; other rows keep L=0.
+    assert {cell["lead_L"] for cell in cells} == {0, .2, .5, .8, 1.0}
+    assert {cell["T_s"] for cell in cells} == {Fraction(1, 30), Fraction(1, 60)}
     timed = {cell["lead_L"] for cell in cells if cell["stratum"][1] == "timed_press"}
     assert timed == {.2, .5, .8, 1.0}
     assert 0 in {cell["lead_L"] for cell in cells if cell["stratum"][1] == "single_press"}

@@ -101,6 +101,9 @@ means the identifier exists in code/assets but has no separate schema file in
 | `BENCHMARK_SELF_DISTANCE_FORMAT` | `benchmark-self-distance-draft-v1` | Benchmark draft pending freeze (B4). Offline filtered-pair diagnostic and exemption ledger. |
 | `SDL3_LAYOUT_V2_ID` | `sdl3-gamepad-core-v2` | SDL3 layout with exact binary digital channels. |
 | `QTE_DEV_PROFILE` | `qte-v1-dev` | Development-only QTE population and task grid. |
+| `QTE_PROFILE` | `qte-v1` | Default QTE population and task grid, owner-reviewed 2026-11-30. |
+| `QTE_DECISION_POINT_SPACING` | `decision_point` | Historical spacing rule declared by the development profile's `decision_gap_s`. |
+| `QTE_REQUIREMENT_END_SPACING` | `requirement_end` | Spacing rule declared by `qte-v1`. The schedule's `gap_before_s` records the episode gap. Trial conditions record the same gap after trial one, which records the initial reveal interval. |
 | `QTE_GENERATOR_VERSION` | `qte-generator-v1` | PCG64 generator and serialized QTE schedule. |
 | `QTE_LEGACY_VERSION` | `qte-legacy-actuation-v1` | Legacy cue translation and rejection record in `legacy-actuation.json`. |
 | `QTE_SCORE_VERSION` | `qte-score-v1` | Raw 1 kHz QTE score report for complete runs. |
