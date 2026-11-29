@@ -21,6 +21,7 @@ from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FIL
 from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT
 from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
+from dexstation.examples.ar5_g20.fixture import GAMEPAD_FIXTURE_TASK, LEGACY_FIXTURE_VERSION
 
 from dexstation.model.constants import SIDES
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
@@ -358,12 +359,16 @@ def _read_jsonl(path, *, prefix=False):
 
 
 def read_episode_manifest(path):
-    """Read the index and resolve the model id on historical recordings."""
+    """Read the index and resolve model and fixture ids on historical recordings."""
     manifest = json.loads((Path(path) / FILES["episode"]).read_text(encoding="utf-8"))
-    workbench = manifest.get("identity", {}).get("workbench")
+    identity = manifest.get("identity", {})
+    workbench = identity.get("workbench")
     if workbench is not None:
         workbench.setdefault("hand_model", manifest.get("hand_model", LEGACY_G20_HAND_MODEL))
     manifest.setdefault("hand_model", workbench["hand_model"] if workbench is not None else LEGACY_G20_HAND_MODEL)
+    task = identity.get("task", {})
+    if task.get("id") == GAMEPAD_FIXTURE_TASK:
+        task.setdefault("fixture_version", LEGACY_FIXTURE_VERSION)
     return manifest
 
 

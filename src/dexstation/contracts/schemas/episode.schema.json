@@ -144,6 +144,10 @@
         "task": {
           "type": "object",
           "properties": {
+            "fixture_version": {
+              "type": "string",
+              "minLength": 1
+            },
             "id": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"

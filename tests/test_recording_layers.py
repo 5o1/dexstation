@@ -208,8 +208,10 @@ def test_frozen_profiles_and_manifest_identity(tmp_path):
     path=saved(tmp_path/'ep','xbox_gamepad_v3_4')
     episode=read_episode(path)
     from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
+    from dexstation.examples.ar5_g20.fixture import LEGACY_FIXTURE_VERSION
     expected = metadata('xbox_gamepad_v3_4')['identity']
     expected['workbench']['hand_model'] = LEGACY_G20_HAND_MODEL
+    expected['task']['fixture_version'] = LEGACY_FIXTURE_VERSION
     assert episode.meta['identity'] == expected
     assert episode.meta['hand_model'] == LEGACY_G20_HAND_MODEL
     update_json(path/'task/xbox_gamepad_v3_4/meta.json',lambda m:m.update(task_profile_text='changed'))

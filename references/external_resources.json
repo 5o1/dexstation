@@ -879,6 +879,27 @@
           "bytes": 22790
         }
       ]
+    },
+    {
+      "id": "gamepad_fixture_v3_5",
+      "group": "simulation",
+      "kind": "files",
+      "repository": "https://github.com/5o1/gamepad_fixture",
+      "revision": "b19b3e961e53da15c737bf873a4be3f02406dd6b",
+      "tag": "v3.5.0",
+      "license": "MIT; see LICENSE in simulation URDF archive",
+      "destination": "external/gamepad_fixture_v3_5",
+      "derived_destination": "assets/derived/gamepad_fixture_out_v3_5",
+      "fixture_version": "gamepad-fixture-v3.5.0@b19b3e961e53da15c737bf873a4be3f02406dd6b",
+      "purpose": "Fixed visual URDF and metre meshes for the v3.5 fixture task",
+      "files": [
+        {
+          "path": "simulation_URDF_v3.5.0.zip",
+          "url": "https://github.com/5o1/gamepad_fixture/releases/download/v3.5.0/simulation_URDF_v3.5.0.zip",
+          "sha256": "4afe360419fcd52917233cf38dd9079205cd198af67b0aa4b61e4ded59bde519",
+          "bytes": 11581794
+        }
+      ]
     }
   ]
 }

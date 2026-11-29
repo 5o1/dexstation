@@ -28,6 +28,7 @@ from dexstation.contracts.profiles import CameraPair, ChannelSpec, EMPTY_TASK, O
 from dexstation.config.paths import resolve_workspace_path, package_path
 from dexstation.model.mount_geometry import j1_offset_deg
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
+from dexstation.examples.ar5_g20.fixture import fixture_version
 from dexstation.config.site import repository_root
 from dexstation.model.spec import compose as compose_pose, pose_to_matrix, spec_from_dict
 
@@ -421,6 +422,9 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         sha256={key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in (
             ('teleop', teleop_path), ('real_robot', real_path))})
     scene_content = dict(scene=json.loads(scene_text), objects=[o.__dict__ for o in objects], seed=actual_seed)
+    fixture = fixture_version(task['id'], objects)
+    if fixture is not None:
+        scene_content['fixture_version'] = fixture
     if 'joint_sections_sha256' in robots:
         scene_content['joint_sections_sha256'] = robots['joint_sections_sha256']
     identity = dict(workbench={k: workbench['manifest'][k] for k in ('name', 'revision', 'sha256')},
@@ -429,6 +433,8 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         code=_code_identity(),
         scene_sha256=_digest(scene_content))
     identity['workbench']['hand_model'] = hand_model
+    if fixture is not None:
+        identity['task']['fixture_version'] = fixture
     if 'joint_sections_sha256' in robots:
         identity['workbench']['joint_sections_sha256'] = robots['joint_sections_sha256']
     return RuntimeScene(spec, deepcopy(dict(workbench)), deepcopy(dict(task)), tuple(objects), channels,

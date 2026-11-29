@@ -28,6 +28,10 @@ def derive(reference, placement, asset_prefix, version):
     if any(part['part_id'] == 'base_aluminum' for part in parts):
         proxies.remove('base_acrylic')
         proxies.add('base_aluminum')
+    if version == 'v3.5.0':
+        # The former cradle proxy is now split between the frame and hub.
+        proxies.remove('pad_back')
+        proxies.add('cradle_hub')
     if not proxies <= {part['part_id'] for part in parts}:
         raise ValueError('A selected collision proxy is missing')
     world_from_fixture = np.array(placement['world_from_fixture'], dtype=float)
@@ -52,8 +56,11 @@ def derive(reference, placement, asset_prefix, version):
         uri = asset_prefix.rstrip('/') + '/' + part['stl']
         for proxy in ([True, False] if name in proxies else [False]):
             entry_name = ('v3_proxy_' if proxy else 'v3_visual_') + name
+            visual_source = f'{version} frozen visual reference'
+            if version != 'v3.5.0':
+                visual_source += '; owner-edited slider preserved'
             source = (f'Exact {version} metre STL triangles; invisible static proxy; unchanged fixture/gamepad pair filter'
-                      if proxy else f'{version} frozen visual reference; owner-edited slider preserved')
+                      if proxy else visual_source)
             entries.append(dict(name=entry_name, type='static',
                 geometry=dict(fixture_type='mesh', mesh=uri),
                 initial_pose=dict(frame='world', pose=pose),

@@ -29,10 +29,10 @@
       "external_resources": {
         "name": "sources/external_resources.json",
         "variant": "composition-input",
-        "sha256": "cfe3f57ea6ef2e091ffe9a28ca8935ea29121950d379a056dba14bbce0db74c5"
+        "sha256": "22aac481d25fe0231aad661df4564d9dcd94fd96dcb4b6aed620632968a62688"
       }
     },
-    "sha256": "162e5f0762e9f233404e3992357414c9fe9f89975939538fbd744f3ceaafde39"
+    "sha256": "213361090075d39603fb255de4a8f7a81df168812e59ee8ba2eff2551dd6a549"
   },
   "world_frame": "world",
   "geometry": {

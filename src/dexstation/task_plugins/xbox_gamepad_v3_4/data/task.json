@@ -2,7 +2,7 @@
   "schema": "dexhand-task-v1",
   "id": "xbox_gamepad_v3_4",
   "version": "1.0",
-  "title": "Xbox gamepad on fixture v3.4",
+  "title": "Xbox gamepad on fixture v3.5",
   "workbenches": [
     "ar5_08_g20_bench_bimanual"
   ],
@@ -28,9 +28,9 @@
       "initial_pose": {
         "frame": "world",
         "pose": [
-          0.6649622227161496,
+          0.6661289489051073,
           0.6252000000000001,
-          0.9876608653492692,
+          0.988827591538227,
           -0.6532814824381882,
           -0.2705980500730985,
           0.2705980500730985,
@@ -68,7 +68,7 @@
   "real_robot": {
     "twin_objects": "nominal"
   },
-  "appearance": "configs/appearance/station_v3_4_fixture.json",
+  "appearance": "configs/appearance/station_v3_5_fixture.json",
   "initial_robot_state": {
     "hand_q": {
       "right": [
