@@ -107,6 +107,7 @@
     "dexstation.runtime.loop": "runtime",
     "dexstation.runtime.plugins": "config",
     "dexstation.runtime.provenance": "config",
+    "dexstation.runtime.real_stop": "runtime",
     "dexstation.server": "server",
     "dexstation.server.app": "server",
     "dexstation.server.handlers": "server",

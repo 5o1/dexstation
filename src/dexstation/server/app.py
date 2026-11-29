@@ -19,6 +19,7 @@ from uuid import uuid4
 from dexstation.server.input_journal import InputStateJournal
 from dexstation.config.site import site_value, workspace_root, repository_root, data_root
 from dexstation.runtime.controller import CollectionOptions, run_managed, compose_options, scene_from_episode, TaskRuntime, backend_availability
+from dexstation.runtime.real_stop import RealStop
 from dexstation.runtime.health import HardwareLease, HardwareConflict, HardwareLockUnavailable, detect_safety, require_loopback, DISK_MIN_BYTES, SAFETY_INTERVAL_S
 from dexstation.recording.episode import read_episode_manifest
 from dexstation.recording.integrity import discard_episode, read_integrity
@@ -148,6 +149,7 @@ class SessionManager:
         self.root.mkdir(parents=True, exist_ok=True)
         self.ctx = mp.get_context('spawn')
         self.worker = self.controls = self.stop_event = self.statuses = None
+        self.real_stop = None
         self.latest = dict(session_state='idle', recording_status=dict(state='idle'))
         self.port = None
         self.output = None
@@ -359,7 +361,11 @@ class SessionManager:
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
                                        motion_profile=options.motion_profile, retarget=options.retarget)
             self.pending_start = False
-            self.worker = self.ctx.Process(target=run_managed, args=(options,self.controls,self.stop_event,self.statuses,self.services))
+            self.real_stop = RealStop(self.ctx, output) if options.backend == 'real' else None
+            args = (options, self.controls, self.stop_event, self.statuses, self.services)
+            if self.real_stop is not None:
+                args += (self.real_stop,)
+            self.worker = self.ctx.Process(target=run_managed, args=args)
             previous = {key:os.environ.get(key) for key in ('ROS_DOMAIN_ID','ROS_LOCALHOST_ONLY')}
             try:
                 if chain:
@@ -574,7 +580,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
-    for path,handler in [('retarget/switch',inputs.retarget_switch),('signal-source/switch',inputs.signal_source_switch),('session/start',session.start),('session/stop',session.stop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),
+    for path,handler in [('retarget/switch',inputs.retarget_switch),('signal-source/switch',inputs.signal_source_switch),('session/start',session.start),('session/stop',session.stop),('real/halt',session.halt),('real/estop',session.estop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),
                          ('notes',recording.notes),('episodes/{id}/void',recording.void),('episodes/{id}/export',recording.export),('remote-control',status.remote),('view',inputs.view),('glove-overlay',inputs.glove_overlay)]:
         app.router.add_post(API_PREFIX + '/'+path,handler)
     return app

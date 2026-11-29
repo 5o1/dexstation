@@ -17,10 +17,11 @@
 <fieldset id="taskStartSettings"><span id="taskSessionControls"></span></fieldset>
 </form>
 <div class="session-actions"><button class="icon-button" aria-label="Start session" data-tooltip="Start session" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
-<button class="icon-button" aria-label="Stop session" data-tooltip="Stop session" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<button class="icon-button" aria-label="Stop session" data-tooltip="Stop session" id="endSession" type="button"><span hidden>急停</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
 </div>
+<div id="realStopBanner" role="alert" hidden></div>
 <div class="control-row tools-row" aria-label="Recording and tools">
 <div id="recordingGroup" role="group" aria-label="Recording"><div id="recording" role="status">Idle</div>
 <button class="icon-button" aria-label="Record (R)" data-tooltip="Record (R)" id="startRecord" data-action="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg></button><button class="icon-button" aria-label="Stop recording (S)" data-tooltip="Stop recording (S)" id="stopRecord" data-action="stop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
@@ -62,7 +63,6 @@
 <script type="module" src="/camera-panel.mjs"></script>
 <details class="drawer tool-popover events-popover" name="collection-tools"><summary class="icon-button" aria-label="Events / episodes" data-tooltip="Events / episodes" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg></summary><div class="drawer-body"><h2>Events / episodes</h2>
 <p id="notesState"></p><details open><summary>Recent control events</summary><ol id="recentEvents"></ol></details><section id="library"><h2>Episodes</h2><table><thead><tr><th>Time / ID</th><th>Duration / Rows</th><th>Notes</th><th>Integrity / Void</th><th>Actions</th></tr></thead><tbody id="episodes"></tbody></table></section>
-<p id="stopHint"></p>
 </div></details>
 <div id="viewToolbar" role="group" aria-label="Positioning view controls"></div>
 <div class="status-strip" aria-label="Stream and system status"><span class="status-text" id="videoStatus"></span><span class="status-text" id="auxiliaryStatus">Waiting for simulation</span><div class="status-text" id="metrics">Stream idle</div><div class="status-text" id="disk"></div><div class="status-text" id="integrity"></div></div>
@@ -78,7 +78,7 @@
 <footer><div id="health"></div><div id="clamps"></div>
 </footer>
 <script type="module">
-import {sessionControlState} from '/session-controls.mjs';
+import {sessionControlState,sessionStopControls} from '/session-controls.mjs';
 import {modeTabs} from '/console-modes.mjs';
 import {operatorVideo} from '/web/video.mjs';
 import {realCamera, cameraBindings} from '/real-camera.mjs';
@@ -111,7 +111,7 @@ const tabs=modeTabs($('modeSwitch'),{action:async(mode)=>{const result=await api
 tabs.update(config);
 configureTaskSelection($('task'),config);
 $('task').onchange=()=>show(lastState);
-$('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed;$('stopHint').textContent=`Software stop: ${config.estop_hint}`;
+$('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed;
 let gloveLayers={enabled:true,A:true,C:true};
 try{const saved=JSON.parse(localStorage.getItem('collection.gloveLayers'));for(const key of Object.keys(gloveLayers))if(typeof saved?.[key]==='boolean')gloveLayers[key]=saved[key];}catch{}
 async function sendGloveLayers(){await api('/api/v1/glove-overlay',{layers:gloveLayers});}
@@ -146,12 +146,12 @@ $('gloveCancel').onclick=()=>action(async()=>{const result=await api('/api/v1/gl
 function createGloveAudio(host){
  let enabled=true,context=null,lastCue=null,activated=false;
  try{enabled=host.localStorage.getItem('collection.gloveSound')!=='off';}catch{}
- function unlock(){
-  if(!enabled)return;activated=true;
+ function unlock(force=false){
+  if(!enabled&&!force)return;activated=true;
   try{const AC=host.AudioContext||host.webkitAudioContext;if(AC&&!context)context=new AC();context?.resume()?.catch(()=>{});}catch{}
  }
- function beep(start=false){
-  if(!enabled||!context)return;
+ function beep(start=false,force=false){
+  if((!enabled&&!force)||!context)return;
   try{const tone=context.createOscillator(),gain=context.createGain();tone.frequency.value=start?1046:660;gain.gain.value=.08;tone.connect(gain);gain.connect(context.destination);tone.start();tone.stop(context.currentTime+.09);}catch{}
  }
  function speak(text,alreadyCued=false){
@@ -163,7 +163,7 @@ function createGloveAudio(host){
    utterance.onerror=()=>{if(!alreadyCued)beep();};synth.speak(utterance);
   }catch{if(!alreadyCued)beep();}
  }
- return {get enabled(){return enabled;},unlock,speak,setEnabled(value){enabled=value;try{host.localStorage.setItem('collection.gloveSound',enabled?'on':'off');}catch{}if(enabled)unlock();else host.speechSynthesis?.cancel();},
+ return {get enabled(){return enabled;},unlock,beep,speak,setEnabled(value){enabled=value;try{host.localStorage.setItem('collection.gloveSound',enabled?'on':'off');}catch{}if(enabled)unlock();else host.speechSynthesis?.cancel();},
   update(g){
    const cue=g.phase==='countdown'?`countdown:${Math.ceil(g.remaining_s||0)}`:g.phase==='recording'?`step:${g.step}`:g.phase==='completed'?'completed':null;
    const key=cue?`${g.id}:${cue}`:null;if(!key||key===lastCue)return;
@@ -240,7 +240,20 @@ sessionRow.addEventListener('change',()=>{if(!settingsBound){for(const [key,cont
 /* service-controls */
 function offerCan(error){throw error;}
 $('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{gloveAudio.unlock();const values=await selectedSessionOptions();try{await api('/api/v1/session/start',values);videoSession=null;}catch(error){offerCan(error,values);}})};
-$('endSession').onclick=()=>action(async()=>{video.stop();auxiliary.stop();await api('/api/v1/session/stop',{});videoSession=null;await episodes()})}
+}
+const stopControls=sessionStopControls({
+ request:api,now:()=>performance.timeOrigin+performance.now(),
+ unlock:()=>gloveAudio.unlock(true),cue:level=>gloveAudio.beep(level==='estop',true),
+ banner:(text,level)=>{const el=$('realStopBanner');el.textContent=text;el.hidden=!text;el.dataset.level=level||'';},
+ button:({disabled,estop})=>{
+  const el=$('endSession');el.disabled=disabled;el.classList.toggle('estop',estop);
+  el.querySelector('span').hidden=!estop;el.querySelector('svg').style.display=estop?'none':'';
+  el.setAttribute('aria-label',estop?'急停':'Stop session');
+  if(estop)delete el.dataset.tooltip;else el.dataset.tooltip='Stop session';
+ },
+ stop:()=>action(async()=>{video.stop();auxiliary.stop();await api('/api/v1/session/stop',{});videoSession=null;await episodes();})
+});
+$('endSession').onclick=()=>stopControls.click(lastState,managed);
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=()=>action(async()=>{await api(button.dataset.action==='note'?'/api/v1/notes':'/api/v1/recording/'+button.dataset.action,button.dataset.action==='note'?{text:$('note').value}:{});if(button.dataset.action==='note')$('note').value=''});
 document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const key=e.key.toLowerCase();if(key==='r')$('startRecord').click();if(key==='s')$('stopRecord').click();if(key==='n'){e.preventDefault();$('note').focus()}});
 const labels={idle:'Idle',recording:'Recording',saving:'Saving',checking:'Checking',saved:'Saved',failed:'Failed'};
@@ -307,7 +320,7 @@ $('snapshotStart').disabled=!active||busy;$('snapshotCancel').hidden=snap.state!
 $('snapshotStatus').classList.toggle('countdown',snap.state==='countdown');
 $('snapshotStatus').textContent=snap.state==='countdown'?`Snapshot in ${Math.ceil(snap.remaining_s||0)} s${snap.label?' · '+snap.label:''}`:snap.state==='capturing'?'Capturing all views…':snap.state==='saved'?`Snapshot saved: ${snap.name}`:snap.state==='failed'?`Snapshot failed: ${snap.error}`:snap.state==='cancelled'?'Snapshot cancelled':'Snapshot idle';
 const snapKey=JSON.stringify([snap.id,snap.state]);if(snap.state==='saved'&&snapKey!==snapshotSignature){snapshotSignature=snapKey;savedSnapshots().catch(message);}
-showSessionChip($('sessionStatus'),state);$('launch').disabled=managed&&['starting','running','stopping'].includes(state.session_state);$('endSession').disabled=!managed||!['starting','running','stopping'].includes(state.session_state);
+showSessionChip($('sessionStatus'),state);$('launch').disabled=managed&&['starting','running','stopping'].includes(state.session_state);stopControls.update(state,managed);
 $('startRecord').disabled=state.capabilities?.recording===false||!active||['recording','saving','checking'].includes(recording.state);$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
 const check=state.integrity||recording.integrity;
 $('integrity').dataset.episodeId=check?.episode_id||'';$('integrity').dataset.state=check?.state||'pending';

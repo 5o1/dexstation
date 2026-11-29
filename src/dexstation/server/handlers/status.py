@@ -43,7 +43,7 @@ async def config(request):
         autopilot_tasks=server.task_set_files(),
         glove_recording_defaults=dict(duration_s=sum(d for _, d in server.PROTOCOL),countdown_s=5),
         snapshot_defaults=dict(delay_s=app_state.snapshots.default_delay,width=app_state.snapshots.width,height=app_state.snapshots.height,max_bytes=app_state.snapshots.max_bytes),
-        estop_hint=app_state.services.estop_hint, **discovery))
+        **discovery))
 
 async def status(request):
     app_state = request.app[APP_STATE]
@@ -100,6 +100,9 @@ async def presence(request, handler):
 async def contract(request,handler):
     app_state = request.app[APP_STATE]
     is_api=request.path.startswith(server.API_PREFIX + '/')
+    direct_stop=request.path in (server.API_PREFIX + '/real/halt', server.API_PREFIX + '/real/estop')
+    if direct_stop:
+        request['stop_received_ns'] = server.time.monotonic_ns()
     values=dict(request.query)
     who=request.headers.get('X-Dexstation-Client',request.headers.get('X-Gamepad-VLA-Client','')).strip()
     result=None
@@ -131,7 +134,7 @@ async def contract(request,handler):
     except CanPreflightError as exc:
         result=web.json_response(dict(error='linkerta_can_unavailable', can=exc.can),status=409)
     except server.ApiError as exc:
-        result=web.json_response(dict(error_code=exc.code,message=exc.message,state=app_state.snapshot(),safety=app_state.safety),status=exc.status)
+        result=web.json_response(dict(error_code=exc.code,message=exc.message,state=None if direct_stop else app_state.snapshot(),safety=app_state.safety),status=exc.status)
     except SourceModeError as exc:
         result=web.json_response(dict(error_code=exc.code,message=str(exc),state=app_state.snapshot(),safety=app_state.safety),status=400)
     except (ValueError,KeyError,TypeError,server.queue.Full) as exc:
@@ -159,7 +162,8 @@ async def contract(request,handler):
         app_state.audit.write(server.json.dumps(dict(wall_time_ns=server.time.time_ns(),endpoint=request.path,method=request.method,
             parameters=({'role':'linkerta'} if request.path==server.API_PREFIX + '/can/bring-up' else values),client=who or 'unspecified',result=dict(http_status=result.status,
                 error_code=body.get('error_code') if isinstance(body,dict) else None,
-                session_state=app_state.manager.refresh().get('session_state'),episode_id=app_state.snapshot()['episode_id'])),ensure_ascii=False)+'\n')
+                session_state=None if direct_stop else app_state.manager.refresh().get('session_state'),
+                episode_id=None if direct_stop else app_state.snapshot()['episode_id'])),ensure_ascii=False)+'\n')
     return result
 
 async def stop_idle(app_state):
