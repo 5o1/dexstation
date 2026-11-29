@@ -1,5 +1,7 @@
 # Gamepad benchmark specification
 
+**Superseded by [QTE benchmark specification](qte-benchmark.md), for owner review.** The QTE document replaces this document's proposed task timing, hold rules, observer, strata, statistics, and ownership boundaries under issues 28–38. This document and its profiles remain historical references for reproducing earlier results; its freeze-candidate status and benchmark-side physical-validity rules do not govern the QTE proposal. This documentation update does not change the existing implementation or declare the replacement frozen.
+
 **Status — freeze candidate**, November 23, 2026. Specification ID
 `gamepad-benchmark-freeze-candidate-v2`. Owner option C in §6.4 governs
 `owner-same-group-frozen-candidate-v2`; Section 12 retains v1 decisions wherever they differ from
