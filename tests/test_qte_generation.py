@@ -55,6 +55,10 @@ def test_grid_keeps_demanding_rows_and_exact_stick_strata():
         assert {cell["eps_r"] for cell in stick_cells} == {
             None if difficulty in ("easy", "intermediate") else .10
         }
+    # QTE §3.4: timed presses only exist with positive lead; other rows keep L=0.
+    timed = {cell["lead_L"] for cell in cells if cell["stratum"][1] == "timed_press"}
+    assert timed == {.2, .5, .8, 1.0}
+    assert 0 in {cell["lead_L"] for cell in cells if cell["stratum"][1] == "single_press"}
     assert any(cell["control"] == "share" for cell in _conditions(profile.record, ("share",)))
     with pytest.raises(ValueError, match="capability"):
         load_profile(None)

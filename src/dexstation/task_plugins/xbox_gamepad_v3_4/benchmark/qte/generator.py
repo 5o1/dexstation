@@ -87,7 +87,9 @@ def _conditions(record, controls):
                 else:
                     targets = ({},)
                 for target in targets:
-                    for lead in leads:
+                    # QTE §3.4: a timed press is press-n with L > 0, so the
+                    # zero-lead reactive condition does not exist for that row.
+                    for lead in (value for value in leads if family != "timed_press" or value > 0):
                         for period in periods:
                             yield dict(control=control, kind="press_n" if press else "hold_t",
                                        T_w=window, n=requirement if press else None,
