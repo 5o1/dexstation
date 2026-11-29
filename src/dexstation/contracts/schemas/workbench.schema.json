@@ -452,6 +452,14 @@
           ],
           "additionalProperties": false
         },
+        "hand_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "joint_sections_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
         "hand_mapping": {
           "type": "string",
           "minLength": 1

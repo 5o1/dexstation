@@ -175,6 +175,8 @@ def compose_scene(base_scene, baseline, overrides, teleop_reference):
         hand = dict(base_scene[f'{side}_hand'])
         hand['mount'] = list(baseline['hands'][side]['mount'])
         hand['mount_status'] = 'unverified'
+        if 'hands' in overrides:
+            hand['urdf'] = overrides['hands'][side]
         scene[f'{side}_hand'] = hand
     scene['gamepad'] = dict(base_scene['gamepad'], release=overrides['gamepad_release'])
     scene['notes'] = list(overrides['notes'])
@@ -194,6 +196,8 @@ def split_profiles(base_scene, baseline, overrides, teleop_reference, gamepad_ta
         intent='both arms horizontal, pointing world +x',
         q_at_teleop_reference_mount={side: list(base_scene[f'{side}_arm']['home_q']) for side in SIDES}),
         hand_mapping='station-g20-20261014', motion_model='motion_assets/station.json')
+    if 'hands' in overrides:
+        robots.update({key: overrides['hands'][key] for key in ('hand_model', 'joint_sections_sha256')})
     for side in SIDES:
         arm, hand = scene[f'{side}_arm'], scene[f'{side}_hand']
         robots[f'{side}_arm'] = {k: deepcopy(arm[k]) for k in ('urdf', 'base_link', 'tip_link', 'joint_names')}

@@ -1,4 +1,5 @@
 """The physical convention at retarget, live ingress and stateful replay."""
+from dataclasses import asdict
 import json
 import socket
 from types import SimpleNamespace
@@ -6,6 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, L25_G20_HAND_MODEL
+from dexstation.control.commands import hand_command_from_packet
+from dexstation.control.protocol import HandCommandPacket
 from dexstation.inputs.replay import CollectionReplay, CollectionUdpSource, Ros2Source
 from dexstation.inputs.retarget_runtime import AnatomicalRetargeter, motor_values
 from dexstation.recording.episode import EpisodeWriter
@@ -115,12 +119,16 @@ def test_old_and_new_journals_replay_to_same_physical_commands(tmp_path, transpo
     physical_raw = (dict(datagram_hex=json.dumps(dict(json.loads(wire_datagram(18., 'physical')),
         position=expected, stamp=5.)).encode().hex()) if transport == 'udp'
         else dict(raw, position=expected))
-    for label, event_raw in (('old', raw), ('new', physical_raw)):
+    legacy_q = asdict(hand_command_from_packet(
+        HandCommandPacket('left', 'motor', [], expected, [], [], 5.), hand_model=LEGACY_G20_HAND_MODEL))
+    for label, event_raw in (('old', raw), ('new', physical_raw), ('l25', physical_raw)):
         path = tmp_path/label
         writer = EpisodeWriter(path, dict(input_source={'kind': transport},
+            hand_model=L25_G20_HAND_MODEL if label == 'l25' else LEGACY_G20_HAND_MODEL,
             motion_initial_state={'input_clock_origin_ns': 10},
             recording_start_sim_time_s=0.))
-        event = dict(physical, raw=event_raw, scheduled_sim_time_s=0.)
+        event = dict(physical, raw=event_raw, scheduled_sim_time_s=0.,
+                     converted_command=physical['converted_command'] if label == 'l25' else legacy_q)
         if transport == 'udp' and label == 'old':
             data = json.loads(bytes.fromhex(event_raw['datagram_hex']))
             event['raw'] = dict(datagram_hex=json.dumps(dict(data, stamp=5.)).encode().hex())
@@ -135,6 +143,7 @@ def test_old_and_new_journals_replay_to_same_physical_commands(tmp_path, transpo
         if label == 'old':
             manifest.update(format='dexhand-episode-v1')
             manifest.pop('hand_motor_convention', None)
+            manifest.pop('hand_model')
             manifest_path.write_text(json.dumps(manifest))
         else:
             assert manifest['format'] == 'dexhand-episode-v2'
@@ -145,5 +154,9 @@ def test_old_and_new_journals_replay_to_same_physical_commands(tmp_path, transpo
         if label == 'old':
             assert replay.drain_events()[0]['wire_raw'] == event['raw']
             baseline = command
-        else:
+        elif label == 'new':
             assert command == baseline
+        else:
+            assert command.joint_positions['thumb_cmc_roll'] == baseline.joint_positions['thumb_cmc_roll']
+            assert command.joint_positions['index_mcp_roll'] == -baseline.joint_positions['index_mcp_roll']
+            assert command.joint_positions['thumb_ip'] != baseline.joint_positions['thumb_ip']

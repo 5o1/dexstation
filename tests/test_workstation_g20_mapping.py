@@ -34,15 +34,16 @@ def test_motor_endpoints_follow_side_directions():
             lower, upper = mapping.G20_JOINT_LIMITS[side][name]
             command_lower = mapping.G20_COMMAND_LOWER[side][motor_index]
             command_upper = mapping.G20_COMMAND_UPPER[side][motor_index]
+            if name in mapping.G20_L25_AXIS_FLIPS[side]:
+                lower, upper = upper, lower
             assert endpoints[command_lower][joint_index] == lower
             assert endpoints[command_upper][joint_index] == upper
 
 
-def test_side_specific_thumb_mimic_multiplier():
+def test_vendor_thumb_mimic_multiplier():
     values = [0.0] * 21
     values[mapping.G20_JOINT_NAMES.index("thumb_mcp")] = 0.5
     left = mapping.apply_mimic_joint_positions("left", values)
     right = mapping.apply_mimic_joint_positions("right", values)
     thumb_ip = mapping.G20_JOINT_NAMES.index("thumb_ip")
-    assert left[thumb_ip] == 0.51
-    assert right[thumb_ip] == 0.515
+    assert left[thumb_ip] == right[thumb_ip] == 0.5071

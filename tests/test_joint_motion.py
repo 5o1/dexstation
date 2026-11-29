@@ -14,6 +14,7 @@ import pytest
 from dexstation.inputs.arm_mapping import ArmMapper, HIGH_DEG, LOW_DEG
 from dexstation.control.commands import ArmCommand, hand_command_from_packet
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
+from dexstation.examples.ar5_g20.model import L25_G20_HAND_MODEL
 from dexstation.control.joint_motion import JointMotion, load_profile, resolve_profile
 from dexstation.control.protocol import HandCommandPacket
 from dexstation.model.station_math import ASSETS, StationMath
@@ -93,12 +94,14 @@ def test_model_limits_intersect_mapping_config_and_margin(native):
     assert m.filtered['left_arm'][5]<=expected+1e-12
 
 def test_hand_quantization_and_coupled_speed_bound(native):
-    m=model(native);packet=HandCommandPacket('right','motor',[],[100.9]*20,[],[],0)
+    current = spec()
+    current.hand_model = L25_G20_HAND_MODEL
+    m=JointMotion(current,'station');packet=HandCommandPacket('right','motor',[],[100.9]*20,[],[],0)
     m.accept([hand_command_from_packet(packet)])
     expected=hand_command_from_packet(HandCommandPacket('right','motor',[],[100.]*20,[],[],0))
     np.testing.assert_allclose(m.requested['right_hand'],list(expected.joint_positions.values()))
     p=copy.deepcopy(m.profile);p['hand']['max_speed_rad_s']=.5
-    m=JointMotion(spec(),p,cache=None);m.accept([hand_command_from_packet(packet)])
+    m=JointMotion(current,p,cache=None);m.accept([hand_command_from_packet(packet)])
     old=np.zeros(21)
     for i in range(100):
         q=np.array([m.advance_to(i*.001)[0].joint_positions[n] for n in G20_JOINT_NAMES])

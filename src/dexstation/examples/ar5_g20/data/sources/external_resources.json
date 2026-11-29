@@ -840,6 +840,45 @@
           "bytes": 53904144
         }
       ]
+    },
+    {
+      "id": "g20_l25_joints",
+      "group": "simulation",
+      "kind": "files",
+      "repository": "https://github.com/linker-bot/linker-sim-assets",
+      "revision": "d0224b8da58802fe7cb2e35dcc9771693c4543b6",
+      "license": "No license file published at this upstream pin. Only joint parameters are derived from the component.",
+      "destination": "assets/linkerhand_l25_d0224b8d",
+      "derived": "assets/derived/g20_l25_d0224b8d",
+      "derivation": "scripts/derive_g20_l25_hands.py",
+      "geometry_resource": "g20_pbr",
+      "hand_model": "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1",
+      "joint_sections_sha256": "acf62e24c1880161242e54e6fbc5c3332d2d79344400c126167b21fd7f3cfca2",
+      "purpose": "Use vendor L25 joint origins, axes and mimic values with G20 PBR links, meshes and limits. Express each flipped joint limit in the new axis convention.",
+      "geometry_urdfs": {
+        "left": {
+          "path": "g20_pbr_description/urdf/g20_left.urdf",
+          "sha256": "45e22c23c5cf3c103058f2e66c52cfa5a0f70ec8292b4880b0787f3db1d534cf"
+        },
+        "right": {
+          "path": "g20_pbr_description/urdf/g20_right.urdf",
+          "sha256": "ec0f750f7660831244f69ecdd3e1f919fa03093514066aaead07ee620ab268ea"
+        }
+      },
+      "files": [
+        {
+          "path": "left/hand.urdf",
+          "url": "https://raw.githubusercontent.com/linker-bot/linker-sim-assets/d0224b8da58802fe7cb2e35dcc9771693c4543b6/src/linker_robot_assets/assets/components/hands/linkerhand_l25/variants/left/hand.urdf",
+          "sha256": "f769c8d7f8d137c9ecef09b30d6e94255f1b10173a683c86e978105d3245472f",
+          "bytes": 22951
+        },
+        {
+          "path": "right/hand.urdf",
+          "url": "https://raw.githubusercontent.com/linker-bot/linker-sim-assets/d0224b8da58802fe7cb2e35dcc9771693c4543b6/src/linker_robot_assets/assets/components/hands/linkerhand_l25/variants/right/hand.urdf",
+          "sha256": "e310525744420ef071956dff136816c120aa4042d17f791058a9031a0c96290e",
+          "bytes": 22790
+        }
+      ]
     }
   ],
   "optional_repositories": [

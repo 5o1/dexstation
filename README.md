@@ -29,7 +29,7 @@ export DEXSTATION_SITE_CONFIG="$PWD/site.local.json"
 dexstation-server --host 127.0.0.1 --port 8780
 ```
 
-Fetching verifies pinned files; it does not extract archives, derive models, or install environments. Prepare the gamepad release resources with its upstream build tools and configure `simulation.resources`; `scripts/derive_ar5_08_arms.py` prepares the paired arm description. See [resource notes](references/robot_assets.md) and [collection usage](docs/user/collection.md). `linker-sim-assets` has **no license file published upstream** at the recorded pins; users must arrange the right to use its assets. AR5 remains on that source. Fresh-machine rendering and physical calibration have not been validated by this release assembly.
+Fetching verifies pinned files; it does not extract archives, derive models, or install environments. Prepare the gamepad release resources with its upstream build tools and configure `simulation.resources`; `scripts/derive_ar5_08_arms.py` and `scripts/derive_g20_l25_hands.py` prepare the paired arm and hand descriptions. See [resource notes](references/robot_assets.md) and [collection usage](docs/user/collection.md). `linker-sim-assets` has **no license file published upstream** at the recorded pins; users must arrange the right to use its assets. The AR5 arms and L25 joint parameters use that source. Fresh-machine rendering and physical calibration have not been validated by this release assembly.
 
 ## Interfaces and data
 

@@ -37,7 +37,7 @@ class StationInverseTests(unittest.TestCase):
                     name = g.G20_JOINT_NAMES[g.G20_URDF_INDEX[hand][m]]
                     lo, hi = g.G20_JOINT_LIMITS[hand][name]
                     q = lo + frac * (hi - lo)
-                    expected[name] = q
+                    expected[name] = -q if name in g.G20_L25_AXIS_FLIPS[hand] else q
                     motors[m] = lower[m] + (q - lo) / (hi - lo) * (upper[m] - lower[m])
                 decoded = dict(zip(g.G20_JOINT_NAMES, g.motor_positions_to_joint_positions(
                     hand, g.convert_handcore_left5(hand, motors))))

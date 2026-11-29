@@ -4,6 +4,7 @@ from concurrent.futures import ProcessPoolExecutor
 import multiprocessing as mp
 from dataclasses import asdict
 import importlib.metadata
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
 import json
 import os
 from pathlib import Path
@@ -82,7 +83,11 @@ class Session:
         self.meta["controller_placeholders"] = {kind: dict(getattr(module, kind, {})) for kind in ("HAND_GAINS", "ARM_GAINS")}
         self.meta["physics_timestep_s"] = (float(backend.timestep_s) if self.runtime_scene else
                                          get_backend(backend.name).timestep(backend))
+        self.meta["hand_model"] = getattr(spec, "hand_model", None) or LEGACY_G20_HAND_MODEL
         if self.runtime_scene:
+            joint_hash = self.runtime_scene.identity['workbench'].get('joint_sections_sha256')
+            if joint_hash is not None:
+                self.meta["joint_sections_sha256"] = joint_hash
             self.meta.update(identity=self.runtime_scene.identity, solver_record=backend.solver_record,
                              timestep_source=backend.timestep_source)
         if getattr(backend, "gamepad_solver", None) is not None:

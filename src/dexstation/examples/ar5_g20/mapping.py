@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from math import trunc
 
 from dexstation.examples.ar5_g20.model import G20_JOINT_NAMES as _CANONICAL_JOINT_NAMES
+from dexstation.examples.ar5_g20.model import L25_G20_HAND_MODEL
 
 G20_MOTOR_COUNT = 20
 
@@ -177,7 +178,7 @@ G20_JOINT_LIMITS = {'right': {'thumb_cmc_roll': (0.0, 1.39),
           'pinky_pip': (0.0, 1.74),
           'pinky_dip': (0.0, 1.55)}}
 
-G20_MIMIC_JOINTS = {'right': {'thumb_ip': ('thumb_mcp', 1.03),
+_LEGACY_MIMIC_JOINTS = {'right': {'thumb_ip': ('thumb_mcp', 1.03),
            'index_dip': ('index_pip', 0.89),
            'middle_dip': ('middle_pip', 0.89),
            'ring_dip': ('ring_pip', 0.89),
@@ -187,6 +188,21 @@ G20_MIMIC_JOINTS = {'right': {'thumb_ip': ('thumb_mcp', 1.03),
           'middle_dip': ('middle_pip', 0.89),
           'ring_dip': ('ring_pip', 0.89),
           'pinky_dip': ('pinky_pip', 0.89)}}
+
+G20_MIMIC_JOINTS = {
+    side: {name: (leader, 1.0142 if name == 'thumb_ip' else 0.7879)
+           for name, (leader, _) in mimics.items()}
+    for side, mimics in _LEGACY_MIMIC_JOINTS.items()
+}
+G20_L25_AXIS_FLIPS = {
+    'left': frozenset(('index_mcp_roll', 'middle_mcp_roll', 'ring_mcp_roll', 'pinky_mcp_roll')),
+    'right': frozenset(),
+}
+
+
+def mimic_joints(hand, hand_model=L25_G20_HAND_MODEL):
+    return (G20_MIMIC_JOINTS if hand_model == L25_G20_HAND_MODEL else _LEGACY_MIMIC_JOINTS)[hand]
+
 
 JOINT_FROM_LOGICAL_SLOT = dict(zip(LOGICAL_SLOT_FROM_JOINT.values(), LOGICAL_SLOT_FROM_JOINT))
 THUMB_ROLL_MOTOR_SLOT = 5
@@ -222,21 +238,23 @@ def convert_handcore_left5(hand: str, motor_positions: Sequence[float]) -> list[
     return result
 
 
-def _apply_mimic(hand, logical_qpos):
-    for name, (driver, ratio) in G20_MIMIC_JOINTS[hand].items():
+def _apply_mimic(hand, logical_qpos, hand_model):
+    for name, (driver, ratio) in mimic_joints(hand, hand_model).items():
         logical_qpos[LOGICAL_SLOT_FROM_JOINT[name]] = _clamp(
             logical_qpos[LOGICAL_SLOT_FROM_JOINT[driver]] * ratio,
             *G20_JOINT_LIMITS[hand][name])
 
 
 def motor_positions_to_joint_positions(hand: str, motor_positions: Sequence[float],
-                                       joint_names: Sequence[str] = G20_JOINT_NAMES) -> list[float]:
+                                       joint_names: Sequence[str] = G20_JOINT_NAMES, *,
+                                       hand_model: str | None = L25_G20_HAND_MODEL) -> list[float]:
     """Decode the 16 active motor slots, then fill the five coupled URDF joints."""
     _validate_hand(hand)
     count = len(motor_positions)
     if count < G20_MOTOR_COUNT:
         raise ValueError(f"G20 motor command requires {G20_MOTOR_COUNT} values, got {count}")
     logical = [0.0 for _ in LOGICAL_SLOT_FROM_JOINT]
+    flips = G20_L25_AXIS_FLIPS[hand] if hand_model == L25_G20_HAND_MODEL else ()
     channels = zip(G20_COMMAND_SOURCE_INDEX[hand], G20_URDF_INDEX[hand],
                    G20_COMMAND_LOWER[hand], G20_COMMAND_UPPER[hand])
     for motor, (slot, joint, start, end) in enumerate(channels):
@@ -244,30 +262,34 @@ def motor_positions_to_joint_positions(hand: str, motor_positions: Sequence[floa
             continue
         bounded = _clamp(float(motor_positions[motor]), min(start, end), max(start, end))
         name = G20_JOINT_NAMES[joint]
-        logical[slot] = _scale(bounded, float(start), float(end), *G20_JOINT_LIMITS[hand][name])
-    _apply_mimic(hand, logical)
+        old_q = _scale(bounded, float(start), float(end), *G20_JOINT_LIMITS[hand][name])
+        logical[slot] = -old_q if name in flips else old_q
+    _apply_mimic(hand, logical, hand_model)
     return [_clamp(logical[LOGICAL_SLOT_FROM_JOINT[name]], *G20_JOINT_LIMITS[hand][name])
             for name in joint_names]
 
 
 def apply_mimic_joint_positions(hand: str, joint_positions: Sequence[float],
-                                joint_names: Sequence[str] = G20_JOINT_NAMES) -> list[float]:
+                                joint_names: Sequence[str] = G20_JOINT_NAMES, *,
+                                hand_model: str | None = L25_G20_HAND_MODEL) -> list[float]:
     """Return the requested named order with coupled joints recomputed."""
     _validate_hand(hand)
     positions = dict(zip(joint_names, map(float, joint_positions)))
-    for name, (driver, ratio) in G20_MIMIC_JOINTS[hand].items():
+    for name, (driver, ratio) in mimic_joints(hand, hand_model).items():
         positions[name] = _clamp(positions.get(driver, 0.0) * ratio, *G20_JOINT_LIMITS[hand][name])
     return [_clamp(positions.get(name, 0.0), *G20_JOINT_LIMITS[hand][name]) for name in joint_names]
 
 
 def joint_positions_to_motor_positions(hand: str, joint_positions: Sequence[float] | Mapping[str, float],
                                        joint_names: Sequence[str] = G20_JOINT_NAMES, *,
-                                       quantize: bool = False) -> list[float]:
+                                       quantize: bool = False,
+                                       hand_model: str | None = L25_G20_HAND_MODEL) -> list[float]:
     """Encode physical motor values, optionally using retarget command quantization."""
     _validate_hand(hand)
     entries = joint_positions.items() if isinstance(joint_positions, Mapping) else zip(joint_names, joint_positions)
     positions = {name: float(value) for name, value in entries}
     result = G20_DEFAULT_MOTOR_POSITION.copy()
+    flips = G20_L25_AXIS_FLIPS[hand] if hand_model == L25_G20_HAND_MODEL else ()
     for motor, (slot, start, end) in enumerate(zip(G20_COMMAND_SOURCE_INDEX[hand],
                                                 G20_COMMAND_LOWER[hand], G20_COMMAND_UPPER[hand])):
         if None in (slot, start, end):
@@ -275,6 +297,8 @@ def joint_positions_to_motor_positions(hand: str, joint_positions: Sequence[floa
         name = JOINT_FROM_LOGICAL_SLOT[slot]
         low, high = G20_JOINT_LIMITS[hand][name]
         radians = _clamp(positions.get(name, 0.0), low, high)
+        if name in flips:
+            radians = -radians
         if quantize and hand == "left" and motor == THUMB_ROLL_MOTOR_SLOT:
             # Truncate travel from the open endpoint to preserve the existing
             # integer bins even at floating-point boundaries.

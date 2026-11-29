@@ -71,7 +71,7 @@ SOFTWARE.
     </inertial>
   </link>
   <joint name="thumb_cmc_pitch" type="revolute">
-    <origin xyz="0.0088264 0.024243 0.0005" rpy="0 -1.0647 -1.9199" />
+    <origin xyz="0.0088264 0.024243 0.0005" rpy="0 -0.91 -1.9199" />
     <parent link="thumb_metacarpals_base2" />
     <child link="thumb_metacarpals" />
     <axis xyz="0 1 0" />
@@ -104,7 +104,7 @@ SOFTWARE.
     <child link="thumb_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.29" effort="1" velocity="100" />
-    <mimic joint="thumb_mcp" multiplier="1.03" offset="0" />
+    <mimic joint="thumb_mcp" multiplier="1.0142" offset="0" />
   </joint>
   <link name="index_metacarpals">
     <inertial>
@@ -161,7 +161,7 @@ SOFTWARE.
     <child link="index_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="1" velocity="100" />
-    <mimic joint="index_pip" multiplier="0.89" offset="0" />
+    <mimic joint="index_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="middle_metacarpals">
     <inertial>
@@ -218,7 +218,7 @@ SOFTWARE.
     <child link="middle_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="1" velocity="100" />
-    <mimic joint="middle_pip" multiplier="0.89" offset="0" />
+    <mimic joint="middle_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="ring_metacarpals">
     <inertial>
@@ -275,7 +275,7 @@ SOFTWARE.
     <child link="ring_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="1" velocity="100" />
-    <mimic joint="ring_pip" multiplier="0.89" offset="0" />
+    <mimic joint="ring_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="pinky_metacarpals">
     <inertial>
@@ -332,7 +332,7 @@ SOFTWARE.
     <child link="pinky_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="1" velocity="100" />
-    <mimic joint="pinky_pip" multiplier="0.89" offset="0" />
+    <mimic joint="pinky_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="thumb_tip" />
   <joint name="thumb_tip_fixed" type="fixed">

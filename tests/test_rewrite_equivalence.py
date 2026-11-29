@@ -11,6 +11,7 @@ import pytest
 from dexstation.inputs import arm_mapping
 from dexstation.examples.ar5_g20 import mapping as g20_mapping
 from dexstation.inputs import retarget_motor_clone
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
 from dexstation.model import station_math
 
 MODULES = dict(arm=arm_mapping, g20=g20_mapping, slots=retarget_motor_clone, math=station_math)
@@ -52,6 +53,9 @@ def evaluate(case, modules=MODULES):
             result = module.convert_handcore_left5(*args, **kwargs)
         elif case['function'].startswith('trans_to_motor_'):
             result = getattr(module, case['function'])(SimpleNamespace(**kwargs), *args)
+        elif module is g20_mapping and case['function'] in (
+                'motor_positions_to_joint_positions', 'apply_mimic_joint_positions', 'joint_positions_to_motor_positions'):
+            result = getattr(module, case['function'])(*args, **kwargs, hand_model=LEGACY_G20_HAND_MODEL)
         else:
             result = getattr(module, case['function'])(*args, **kwargs)
         return encode(result)

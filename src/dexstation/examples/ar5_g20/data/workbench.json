@@ -19,7 +19,7 @@
       "overrides": {
         "name": "sources/overrides.json",
         "variant": "composition-input",
-        "sha256": "3f3ef47992f2c152def529471ba1c20dab0ed15221ca51b8b935ceaebe45eebd"
+        "sha256": "ca93d39ef5629441fb041d82687c9b45b2381d84bf953d62eb41f63024bd4d1d"
       },
       "base_scene": {
         "name": "sources/base_scene.json",
@@ -29,10 +29,10 @@
       "external_resources": {
         "name": "sources/external_resources.json",
         "variant": "composition-input",
-        "sha256": "0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67"
+        "sha256": "cfe3f57ea6ef2e091ffe9a28ca8935ea29121950d379a056dba14bbce0db74c5"
       }
     },
-    "sha256": "43b83a7f83bb8d9dda1f7750426cdef99b0092bf7c5016ad5e92cf411dfeccea"
+    "sha256": "162e5f0762e9f233404e3992357414c9fe9f89975939538fbd744f3ceaafde39"
   },
   "world_frame": "world",
   "geometry": {
@@ -1035,6 +1035,8 @@
       }
     },
     "hand_mapping": "station-g20-20261014",
+    "hand_model": "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1",
+    "joint_sections_sha256": "acf62e24c1880161242e54e6fbc5c3332d2d79344400c126167b21fd7f3cfca2",
     "motion_model": "motion_assets/station.json",
     "left_arm": {
       "urdf": "workspace://assets/derived/ar5_08_d0224b8d/left_arm.urdf",
@@ -1058,7 +1060,7 @@
       "base_orientation": "calibration/real_robot.json"
     },
     "left_hand": {
-      "urdf": "workspace://assets/g20_pbr_description_v0.1.1/g20_pbr_description/urdf/g20_left.urdf",
+      "urdf": "workspace://assets/derived/g20_l25_d0224b8d/g20_left.urdf",
       "root_link": "hand_base_link",
       "mount": [
         0.0,
@@ -1095,7 +1097,7 @@
       "base_orientation": "calibration/real_robot.json"
     },
     "right_hand": {
-      "urdf": "workspace://assets/g20_pbr_description_v0.1.1/g20_pbr_description/urdf/g20_right.urdf",
+      "urdf": "workspace://assets/derived/g20_l25_d0224b8d/g20_right.urdf",
       "root_link": "hand_base_link",
       "mount": [
         0.0,

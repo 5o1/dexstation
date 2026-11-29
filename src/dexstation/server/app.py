@@ -20,6 +20,7 @@ from dexstation.server.input_journal import InputStateJournal
 from dexstation.config.site import site_value, workspace_root, repository_root, data_root
 from dexstation.runtime.controller import CollectionOptions, run_managed, compose_options, scene_from_episode, TaskRuntime, backend_availability
 from dexstation.runtime.health import HardwareLease, HardwareConflict, HardwareLockUnavailable, detect_safety, require_loopback, DISK_MIN_BYTES, SAFETY_INTERVAL_S
+from dexstation.recording.episode import read_episode_manifest
 from dexstation.recording.integrity import discard_episode, read_integrity
 from dexstation.contracts.services import CameraConflict, InputConflict, ForeignPublisherError
 from dexstation.config.service_defaults import configured_services
@@ -98,7 +99,7 @@ def task_set_files(task_id=None, source=None):
 
 
 def episode_metadata(path):
-    manifest=json.loads((path/'episode.json').read_text())
+    manifest=read_episode_manifest(path)
     workbench=json.loads((path/'workbench/meta.json').read_text())
     return dict(workbench, **manifest, **manifest.get('session', {}))
 

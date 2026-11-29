@@ -1,4 +1,7 @@
 """Canonical G20 joint order, preserved from the station-derived model definition."""
+LEGACY_G20_HAND_MODEL = "g20-pbr-v0.1.1"
+L25_G20_HAND_MODEL = "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1"
+
 G20_JOINT_NAMES = (
     "thumb_cmc_roll", "thumb_cmc_yaw", "thumb_cmc_pitch", "thumb_mcp", "thumb_ip",
     "index_mcp_roll", "index_mcp_pitch", "index_pip", "index_dip",
