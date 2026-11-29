@@ -532,7 +532,9 @@ def supervise(run, *, prepare_environment=None, command_factory=None,
 def probe(run):
     """Observe real messages, never infer raw MANUS readiness from retarget Hz."""
     from dexstation.control.protocol import HANDCORE_LEFT5, PHYSICAL
+    from dexstation.inputs.linkerta_reader import measurement_age_ns
     from dexstation.inputs.replay import legacy_hand_topic, ros_command_topics
+    from dexstation.runtime.health import STALE_S
     import rclpy
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from rosidl_runtime_py.utilities import get_message
@@ -548,6 +550,13 @@ def probe(run):
     def subscribe(topic, message_type, kind, convention=None):
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT if kind == 'linkerta' else ReliabilityPolicy.RELIABLE)
         def observed(msg):
+            if kind == 'linkerta':
+                header = msg.header
+                try:
+                    measurement_age_ns(header.frame_id, header.stamp.sec, header.stamp.nanosec,
+                                       time.time_ns(), STALE_S)
+                except ValueError:
+                    return
             if convention != PHYSICAL or msg.header.frame_id == PHYSICAL:
                 receive(kind, msg)
         subscriptions.append(node.create_subscription(message_type, topic, observed, qos))

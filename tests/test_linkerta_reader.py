@@ -168,14 +168,13 @@ def test_ros_adapter_silent_then_measured_qos_names_and_low_rate_status(monkeypa
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     published={};qoses={}
     class Message:
-        def __init__(self):self.header=N(stamp=None)
+        def __init__(self):self.header=N(stamp=N(sec=0, nanosec=0))
     class Node:
         def declare_parameter(self,name,default):return N(value=default)
         def create_publisher(self,typ,topic,qos):
             published[topic]=[];qoses[topic]=qos
             return N(publish=published[topic].append)
         def create_timer(self,period,callback):self.tick=callback
-        def get_clock(self):return N(now=lambda:N(to_msg=lambda:'stamp'))
         def get_logger(self):return N(error=lambda msg:None)
         def destroy_node(self):pass
     node=Node()
@@ -184,10 +183,24 @@ def test_ros_adapter_silent_then_measured_qos_names_and_low_rate_status(monkeypa
         assert published['/left_arm_joint_control']==[]
         assert len(published['/linkerta/status']) == 2
         state.update(up=True,operstate='up',reason=None)
-        bus.frames=[frame(0x65,[0]*4),frame(0x66,[0]*3)]
+        bus.frames=[frame(0x65,[0]*4)]
+        node.tick()
+        assert not published['/left_arm_joint_control']
+        now[0] += .01
+        bus.frames=[frame(0x66,[0]*3)]
+        node.tick()
+        now[0] += .01
+        node.tick()
+        bus.frames=[frame(0x65,[0]*4)]
+        node.tick()
+        assert len(published['/left_arm_joint_control']) == 1
+        now[0] += .01
+        bus.frames=[frame(0x66,[0]*3)]
         node.tick()
     monkeypatch.setattr(module,'LinkertaReader',lambda **kw:reader)
     monkeypatch.setattr(module.time,'monotonic',lambda:now[0])
+    monkeypatch.setattr(module.time,'monotonic_ns',lambda:round(now[0]*10**9))
+    monkeypatch.setattr(module.time,'time_ns',lambda:10**18 + round(now[0]*10**9))
     monkeypatch.setattr('dexstation.config.site.resolve_can_interface',lambda *a,**kw:'fakecan')
     monkeypatch.setitem(sys.modules,'rclpy',N(init=lambda:None,create_node=lambda *a,**kw:node,spin=spin,shutdown=lambda:None))
     monkeypatch.setitem(sys.modules,'rclpy.qos',N(QoSProfile=lambda **kw:kw,ReliabilityPolicy=N(BEST_EFFORT='best'),HistoryPolicy=N(KEEP_LAST='last')))
@@ -195,6 +208,9 @@ def test_ros_adapter_silent_then_measured_qos_names_and_low_rate_status(monkeypa
     monkeypatch.setitem(sys.modules,'std_msgs.msg',N(String=Message))
     module.main()
     left=published['/left_arm_joint_control']
-    assert len(left)==1 and left[0].name==[f'joint{i}' for i in range(61,68)]
+    assert len(left)==2
+    assert all(msg.name==[f'joint{i}' for i in range(61,68)] and msg.position==[0.]*7 for msg in left)
+    assert [(msg.header.frame_id, msg.header.stamp.sec, msg.header.stamp.nanosec) for msg in left] == [
+        ('linkerta_encoder', 1000000010, 500000000), ('linkerta_encoder', 1000000010, 520000000)]
     assert qoses['/left_arm_joint_control']==dict(depth=1,reliability='best',history='last')
     assert json.loads(published['/linkerta/status'][-1].data)['sides']['left']['publishing']

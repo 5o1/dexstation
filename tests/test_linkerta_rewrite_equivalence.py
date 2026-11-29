@@ -16,8 +16,12 @@ replay = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(replay)
 with gzip.open(ROOT / 'tests/fixtures/linkerta_equivalence/4dbb537.json.gz', 'rt') as stream:
     FIXTURE = json.load(stream)
+with gzip.open(ROOT / 'tests/fixtures/linkerta_equivalence/w2-measurement-stamps.json.gz', 'rt') as stream:
+    MEASUREMENT_EXPECTATIONS = json.load(stream)
 
 
 @pytest.mark.parametrize('record', FIXTURE['records'], ids=lambda r: r['case']['name'])
 def test_baseline_exact(record):
-    assert replay.execute(linkerta_reader, record['case']) == record['expected']
+    case = record['case']
+    expected = MEASUREMENT_EXPECTATIONS.get(case['name'], record['expected'])
+    assert replay.execute(linkerta_reader, case) == expected
