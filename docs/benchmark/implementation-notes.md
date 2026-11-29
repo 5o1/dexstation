@@ -645,3 +645,21 @@ episode. It accepts a null controller or a controller factory in
 `module:factory` form. Provide the workbench, asset resources, seed, and a new
 output path. The output includes the profile, generated schedule, raw signals,
 cue transcript, provenance, and score.
+
+### QTE legacy development baseline
+
+Select the legacy IK autopilot with `qte_run.py --controller legacy`. Its
+external-clock timeline starts at evaluator time zero and learns each cue at
+delivery. A repeated press uses half-period pulses spaced by `T_w / n`. A
+single press lasts the greater of half the window and 0.2 seconds. Holds run
+from `t_c` through `t_c + T_w + t`. Trigger steps use full amount. Stick holds
+use the cue radius and the cosine and sine of its angle. Positive Y matches the
+legacy catalog's up direction.
+
+The adapter checks the translated steps against the existing legacy catalog
+constraints, including its 0.08-second same-finger gap. The validation horizon
+can include a late release. The evaluator recording horizon stays fixed.
+The run records the result for each delivered cue in `legacy-actuation.json`,
+keyed by opaque cue ID. A scheduled cue was submitted to the source. The raw
+device evidence determines its physical outcome. Unsupported, rejected, and
+source-error cues remain in the QTE score.

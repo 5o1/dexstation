@@ -145,6 +145,7 @@
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.cues": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.decode": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.legacy": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.score": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.stats": "tasks",
