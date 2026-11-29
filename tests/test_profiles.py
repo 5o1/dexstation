@@ -56,7 +56,7 @@ def test_empty_is_builtin_identity_and_default_hands_are_open(workbench, monkeyp
     scene = compose(workbench, load_task('empty'), 'sapien', seed=1)
     assert not scene.channels and not scene.cells and not scene.actions and not scene.objects
     assert not any(scene.spec.left_hand.home_q) and not any(scene.spec.right_hand.home_q)
-    assert len(scene.cameras) == 1 and scene.cameras[0].name == 'camera_3'
+    assert [camera.name for camera in scene.cameras] == ['camera_3', 'cam_2_1']
 
 
 def test_static_fixture_collision_preserves_proxies_and_visuals(workbench):

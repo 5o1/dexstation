@@ -5,7 +5,7 @@ from typing import Callable
 
 
 PARTS = ('left_arm', 'right_arm', 'left_hand', 'right_hand')
-ACTION_CAPABILITIES = {'part.set': 'parts.sync', 'twin.set': 'sim_twin'}
+ACTION_CAPABILITIES = {'part.set': 'parts.sync', 'twin.set': 'sim_twin', 'camera.set': 'camera.bindings'}
 
 
 @dataclass
@@ -26,6 +26,9 @@ class Mode:
 
     async def stop(self):
         """Return only after all owned activity is stopped."""
+
+    async def prepare_recording(self):
+        """Prepare mode-owned inputs before the recording command."""
 
 
 class SimulationMode(Mode):
@@ -52,10 +55,10 @@ class SimulationMode(Mode):
     async def start_session(self, params, client):
         return await self.session.start(params)
 
-    def resolve_session_options(self, params):
+    def resolve_session_options(self, params, *, mode=None):
         from dexstation.server.app import resolve_start_options, describe_session_options
         options = resolve_start_options(params, default_values=getattr(self.session, 'default_values', {}),
-                                        episode=getattr(self.session, 'episode', None))
+                                        episode=getattr(self.session, 'episode', None), mode=mode)
         options.validate(getattr(self.session, 'services', None))
         return describe_session_options(options, episode=params.get('episode'))
 

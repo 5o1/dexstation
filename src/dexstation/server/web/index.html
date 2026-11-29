@@ -58,7 +58,7 @@
 </fieldset>
 <fieldset><legend>RGB-D recording</legend>
 <button type="button" id="cameraRecordStart">Start RGB-D recording</button><button type="button" id="cameraRecordStop">Stop and save recording</button><pre id="cameraReport"></pre>
-</fieldset></div></details>
+</fieldset></div><div class="drawer-body" id="cameraBindings" hidden><table aria-label="Connected cameras"><tbody id="cameraDevices"></tbody></table><div id="cameraBindingError" role="alert"></div></div></details>
 <script type="module" src="/camera-panel.mjs"></script>
 <details class="drawer tool-popover events-popover" name="collection-tools"><summary class="icon-button" aria-label="Events / episodes" data-tooltip="Events / episodes" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg></summary><div class="drawer-body"><h2>Events / episodes</h2>
 <p id="notesState"></p><details open><summary>Recent control events</summary><ol id="recentEvents"></ol></details><section id="library"><h2>Episodes</h2><table><thead><tr><th>Time / ID</th><th>Duration / Rows</th><th>Notes</th><th>Integrity / Void</th><th>Actions</th></tr></thead><tbody id="episodes"></tbody></table></section>
@@ -81,7 +81,7 @@
 import {sessionControlState} from '/session-controls.mjs';
 import {modeTabs} from '/console-modes.mjs';
 import {operatorVideo} from '/web/video.mjs';
-import {realCamera} from '/real-camera.mjs';
+import {realCamera, cameraBindings} from '/real-camera.mjs';
 import {numericText,showRecording,showSessionChip,selectTitles,streamStatus,writeSessionControl} from '/overlay/header-presentation.mjs';
 import {auxiliaryPanel} from '/auxiliary-panel.mjs';
 import {teleopTable} from '/teleop-table.mjs';
@@ -92,9 +92,14 @@ const $=id=>document.getElementById(id), query=new URLSearchParams(location.sear
 const showTeleop=teleopTable($('teleopTables'),$('teleopSummary'));showTeleop({});
 query.set('theme','research');query.set('source','canonical');history.replaceState(null,'',`/?${query}`);
 const showStreamStatus=streamStatus($('videoStatus'),$('auxiliaryStatus'));
-const realMainCamera=realCamera($('video'));
 const video=operatorVideo($('video'),{onStatus:s=>showStreamStatus('main',s)});window.operatorStats=video.stats;
 const auxiliary=auxiliaryPanel($('auxiliaryViews'),$('auxiliaryStatus'),$('viewToolbar'),s=>showStreamStatus('auxiliary',s));window.auxiliaryStats=auxiliary.stats;
+const realMainCamera=realCamera($('video'),{grid:auxiliary,action:async(name,params)=>{
+ const reply=await api('/api/v1/action',{action:name,params});
+ show(await api('/api/v1/status'));
+ return reply;
+}});
+const cameraManager=cameraBindings($('cameraPanel'),$('cameraBindings'),$('cameraDevices'),$('cameraBindingError'),$('cameraPanelBody'),api);
 async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
 async function api(path,value){if(path==='/api/v1/action'&&['part.set','twin.set'].includes(value?.action)&&value.params?.on===true&&!['starting','running'].includes(lastState.session_state)){const started=await api('/api/v1/session/start',await selectedSessionOptions());show(started.state);}const r=await fetch(path,value===undefined?{headers:{[CLIENT_HEADER]:'web'}}:{method:'POST',headers:{'Content-Type':'application/json',[CLIENT_HEADER]:'web'},body:JSON.stringify(value)});const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||body.message||r.statusText),{body});return body}
 function message(e){$('message').textContent=String(e)}
@@ -273,11 +278,10 @@ function showInputLamps(state){
 }
 function showSessionSettings(state){
  if(!settingsBound)for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
- const binding=sessionControlState(state,operatorChoices);
- const source=binding.active?(state.session_options?.source??state.source):binding.values.source;
- binding.values.source=typeof source==='string'&&source.trim()&&(binding.active||config.sources.includes(source))?source:
-  config.sources.includes(operatorChoices.source)?operatorChoices.source:config.sources.includes(d.source)?d.source:config.sources[0];
- for(const option of [...$('source').options])if(!option.value||(!config.sources.includes(option.value)&&option.value!==binding.values.source))option.remove();
+ const binding=sessionControlState(state,operatorChoices,config);
+ if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){
+  $('source').replaceChildren();options('source',binding.sources,binding.values.source);
+ }
  for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);control.disabled=binding.disabled;}
  $('taskStartSettings').disabled=binding.disabled;
  $('replayLabel').hidden=binding.values.source!=='replay';settingsBound=binding.active;
@@ -318,9 +322,10 @@ const stream=state.stream;numericText($('metrics'),stream?`${stream.fps.toFixed(
 
 const simCamera=state.capabilities?.['camera.simulation']!==false;
 realMainCamera.update(state);
+cameraManager.update(state);
 const id=state.session_id||'cli';if(active&&simCamera&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
 if((!active||!simCamera)&&videoSession){video.stop();auxiliary.stop();videoSession=null;const canvas=$('video');canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
-if(!simCamera)showStreamStatus('main',state.camera_preview_url?'Camera 3':'Stream unavailable');
+if(!simCamera)showStreamStatus('main','');
 if(state.error)message(state.error);
 }
 async function episodes(){if(!managed)return;const list=await api('/api/v1/episodes');const signature=JSON.stringify(list);if(signature===listSignature)return;listSignature=signature;$('episodes').replaceChildren();for(const ep of list){const tr=document.createElement('tr');for(const text of [new Date(ep.created_wall_time_ns/1e6).toLocaleString('en-US')+' / '+ep.id,`${ep.duration_s==null?'Unknown':Number(ep.duration_s).toFixed(2)+' s'} / ${ep.rows??'Unknown'} rows${ep.stopped_by==='duration_limit'?' · ended by session time limit':''}`,(ep.notes||[]).map(n=>n.text).join('; '),`${ep.integrity?({pending:'Pending',running:'Checking',passed:'Passed',failed:'Failed'}[ep.integrity.state]||'Unknown'):'Not checked'}${ep.discarded?' · Void':''}`]){const td=document.createElement('td');td.textContent=text;tr.append(td)}const actions=document.createElement('td');for(const [label,fn] of [['Replay',()=>api('/api/v1/session/start',{episode:ep.id})],['Void',()=>api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/void',{reason:'Marked as void via web page'})],['Export LeRobot',async()=>{message('Exporting…');const result=await api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/export',{});message(`Exported: ${result.output}`)}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(async()=>{await fn();await episodes()});actions.append(b)}tr.append(actions);$('episodes').append(tr)}}

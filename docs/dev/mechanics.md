@@ -76,3 +76,79 @@ in their existing paths.
 Refresh the workbench manifest with `scripts/rehash_workbench.py`, and scene and
 episode goldens through `DEXSTATION_UPDATE_GOLDEN=1` as described in testing.md.
 Golden snapshots and payload archives are evidence, not parameter authorities.
+
+## Simulation geometry, coupling, materials, and native readback
+
+`mechanics.simulation` is owned by the workbench. It declares modes/backends,
+frame-only links, rigid attachments, unresolved adapter geometry and material
+regions. A frame-only link retains its frame and inertial block while composition
+removes its collision shapes. Importers retain every authored movable-joint URDF
+velocity, including loader length scaling for prismatic axes, for readback.
+They leave native max-velocity values unchanged: native per-joint clamps coupled
+to the existing tendons produced nonfinite state. Velocity enforcement and the
+tendon force-law representation are deferred to VEL-REP. Authored mimic
+followers retain the native coupling and have zero drive stiffness, damping and
+force limit; their masses and existing numerical armature remain unchanged.
+The authored coupling ratios still require physical validation.
+
+Rigid attachments are body-pair declarations with `kind: rigid_attachment`.
+Load-time topology validation requires a fixed joint chain between the bodies.
+Fixtures are world-static regardless of their `parent` metadata, matching the
+collision loader. A declaration against a moving link is rejected before native
+construction, with the declaring owner identified in the error.
+Generic collision and workspace-limit consumers exclude only the declared pair;
+there is no penetration tolerance within one rigid assembly. The native ignore
+mask encoding preserves all other body-pair filter decisions. Informational hull
+measurements are kept separately from attachment applicability. No adapter shape
+is generated when its original dimensions/solid are unavailable; the declaration
+lists the measurements needed to create a sourced replacement.
+
+The workbench owns fingertip regions and pair targets. Assets own their loaded
+surface classes and coefficients. The vendor adapter reads the loaded asset's
+manifest in its resource context, exposes the single `contact_material` entry as
+the asset's `controller` class, and verifies native shapes against that manifest.
+No platform or task configuration restates the asset's numeric coefficients.
+Missing/inconsistent asset declarations are load errors naming the asset.
+
+The fingertip/controller pair target is `(static, dynamic, restitution) =
+(.8,.6,.3)`, labeled **estimate, literature-based**, with the A2 ranges. The
+native average-combine equation derives only the fingertip side:
+`fingertip = 2 * pair_target - loaded_asset_value`. The asset's native values
+remain unchanged; its contact/rest offsets are preserved. With asset values
+(.5,.4,.05), the nominal derived fingertip encoding is (1.1,.8,.55). Invalid
+central encodings are rejected without clamping. Pair uncertainty remains on
+pair targets; it is not an independent per-shape interval.
+
+There is no asset-declared stick/overmold subclass, so the earlier soft-surface
+pair estimate is not applied. Readback retains that omission, the asset owner,
+manifest source/status and the fingertip derivation. Other admitted fingertip
+contacts, including other robot surfaces and the environment, have **unknown
+pair** status and their numerical effective coefficients are read back without
+claiming a literature estimate. In an empty task no unrelated asset is loaded
+solely to instantiate this pair. MuJoCo does not claim this static/dynamic
+material representation.
+
+```python
+from dexstation.model.mechanics import physics_manifest
+intended = physics_manifest(scene.spec)  # owner declarations, no native engine
+applied = backend.physics_readback()     # after construction/reset; read only
+```
+
+The versioned native snapshot reports each joint's effective drive/velocity limits,
+armature, coupling, native solver counts, shape offsets/materials/filter words,
+body recovery caps, actual system configuration, step and executed ticks. Every
+parameter has units and source. Physical status is `sourced`, `estimate` or
+`unknown`; `derived` marks the numerical fingertip encoding. Declared velocity enforcement has `representation_pending` status and
+`pending_package: VEL-REP`. Each joint's `velocity_limit.value` is the native
+getter value; `declared` separately carries the URDF value/source and
+`enforced: false` makes the loader omission visible even when the two values
+happen to match. Native getter availability is explicit. An authored URDF
+velocity's physical-rating status remains unknown. Unbounded drive caps and
+unidentified hand gains/reflected inertia remain unknown even when their applied
+numerical values are readable. No L20 variant specifications are substituted.
+Missing per-body speculative-CCD getters are unknown, not invented flags.
+
+This API does not itself declare a run physically valid. Fake and physical
+hardware backends report inspection availability without creating physics or
+querying devices. The HTTP/server interface and task/benchmark behavior are not
+changed by this readback contract.

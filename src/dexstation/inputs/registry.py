@@ -30,6 +30,7 @@ class SourceEntry:
     capabilities: SourceCapabilities = SourceCapabilities()
     validate: Callable | None = None
     api_order: int = 100
+    modes: tuple[str, ...] = ('simulation',)
 
 
 @dataclass
@@ -57,6 +58,8 @@ def validate_source_entry(entry):
         raise ValueError('source validator must be callable')
     if type(entry.api_order) is not int:
         raise ValueError('source API order must be an integer')
+    if not isinstance(entry.modes, tuple) or not entry.modes or any(not isinstance(mode, str) or not mode.strip() for mode in entry.modes):
+        raise ValueError('source modes must be a nonempty tuple of mode IDs')
 
 
 def register_source(entry):
@@ -72,15 +75,15 @@ def register_task_sources():
             register_source(entry)
 
 
-def source_entries(*, api=False):
+def source_entries(*, api=False, mode=None):
     register_task_sources()
     discover_plugins('dexstation.sources')
-    entries = tuple(_ENTRIES.values())
+    entries = tuple(entry for entry in _ENTRIES.values() if mode is None or mode in entry.modes)
     return tuple(sorted(entries, key=lambda e: e.api_order)) if api else entries
 
 
-def source_names(*, api=False):
-    return tuple(e.name for e in source_entries(api=api))
+def source_names(*, api=False, mode=None):
+    return tuple(e.name for e in source_entries(api=api, mode=mode))
 
 
 def get_source(name):
@@ -94,7 +97,17 @@ def source_capabilities(name):
     return get_source(name).capabilities
 
 
+class SourceModeError(ValueError):
+    code = 'source_mode_incompatible'
+
+
+def validate_source_mode(name, mode):
+    if mode not in get_source(name).modes:
+        raise SourceModeError(f'Source {name!r} is not compatible with mode {mode!r}.')
+
+
 def validate_source(options):
+    validate_source_mode(options.source, 'real_robot' if options.backend == 'real' else 'simulation')
     entry = get_source(options.source)
     if entry.validate:
         entry.validate(options)
@@ -107,9 +120,12 @@ def _require_replay(options):
 
 register_source(SourceEntry('ros2', lazy_factory('dexstation.inputs.factories', 'ros2'),
     SourceCapabilities(hardware_lease=True, teleop_calibration=True, motion_profile='station',
-        real_robot_mirror=True, latest_input=True, ros_topics=True, input_chain=True, health_gate=True, glove_recording=True), api_order=0))
+        real_robot_mirror=True, latest_input=True, ros_topics=True, input_chain=True, health_gate=True, glove_recording=True), api_order=0,
+    modes=('simulation', 'real_robot')))
 register_source(SourceEntry('udp', lazy_factory('dexstation.inputs.factories', 'udp'),
-    SourceCapabilities(teleop_calibration=True, motion_profile='station', latest_input=True), api_order=2))
+    SourceCapabilities(teleop_calibration=True, motion_profile='station', latest_input=True), api_order=2,
+    modes=('simulation', 'real_robot')))
 register_source(SourceEntry('replay', lazy_factory('dexstation.inputs.factories', 'replay'),
-    SourceCapabilities(clock='simulation', replay=True), validate=_require_replay, api_order=1))
+    SourceCapabilities(clock='simulation', replay=True), validate=_require_replay, api_order=1,
+    modes=('simulation', 'real_robot')))
 register_group('dexstation.sources', register_source)

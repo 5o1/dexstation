@@ -24,6 +24,8 @@ def _absolute_meshes(element, base_dir):
 
 def compose_robot_urdf(spec, path, side="left"):
     """Write one URDF: the spec's arm chain (base..tip) with the G20 hand fixed at the mount."""
+    from dexstation.model.physics import frame_only_links
+    frame_links = set(frame_only_links(spec, side))
     if side == "right":
         spec = replace(spec, left_arm=spec.right_arm, left_hand=spec.right_hand)
     arm_urdf, hand_urdf = Path(spec.left_arm.urdf), Path(spec.left_hand.urdf)
@@ -67,5 +69,9 @@ def compose_robot_urdf(spec, path, side="left"):
     ET.SubElement(joint, "child", link=("right_" if side == "right" else "") + spec.left_hand.root_link)
     ET.SubElement(joint, "origin", xyz=" ".join(f"{v:.9g}" for v in mount[:3, 3]),
                   rpy=" ".join(f"{v:.9g}" for v in matrix_to_rpy(mount[:3, :3])))
+    for link in robot.findall('link'):
+        if link.get('name') in frame_links:
+            for collision in list(link.findall('collision')):
+                link.remove(collision)
     Path(path).write_text(ET.tostring(robot, encoding="unicode"))
     return Path(path)

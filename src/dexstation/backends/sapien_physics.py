@@ -1,13 +1,14 @@
 """Dual-arm collection adapter, with an explicitly renderer-free CPU path.
 
-Only drive targets are changed during replay. Initial qpos assignment is limited
-to reset. This separate adapter leaves the existing direction-pad task intact.
+Only drive targets are changed during replay. Initial qpos assignment is shared
+by reset and measured-pose initialization.
 """
 from __future__ import annotations
 
 from dexstation.contracts.versions import SAPIEN_SNAPSHOT_VERSION
 import math
 from fractions import Fraction
+from numbers import Real
 import copy
 import os
 from pathlib import Path
@@ -25,9 +26,12 @@ from dexstation.model.contact import has_robot_contact
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
 from dexstation.model.robot_description import compose_robot_urdf
-from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes
+from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes, sapien_shapes
+from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
+from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import RobotObservation, StepObservation
+from dexstation.contracts.measured_state import MeasuredPose, MeasurementError
 from dexstation.profiles.task_objects import load_task_object, collision_options, render_spec
 
 PHYSICS_DT = 0.001
@@ -54,8 +58,8 @@ def _physics_urdf(source, destination):
 
 class _PhysicsLoader:
     """Public-loader adapter for asset URDFs that still contain visual tags."""
-    def __init__(self, loader, directory):
-        object.__setattr__(self, "_loader", loader)
+    def __init__(self, loader, directory, records=None):
+        object.__setattr__(self, "_loader", DeclaredUrdfLoader(loader, records))
         object.__setattr__(self, "_directory", directory)
 
     def __getattr__(self, name):
@@ -78,14 +82,14 @@ class _PhysicsLoader:
 
 
 class _PhysicsScene:
-    def __init__(self, scene, directory):
-        self._scene, self._directory = scene, directory
+    def __init__(self, scene, directory, records=None):
+        self._scene, self._directory, self._records = scene, directory, records
 
     def __getattr__(self, name):
         return getattr(self._scene, name)
 
     def create_urdf_loader(self):
-        return _PhysicsLoader(self._scene.create_urdf_loader(), self._directory)
+        return _PhysicsLoader(self._scene.create_urdf_loader(), self._directory, self._records)
 
 
 def _solver_record(gamepad, robots):
@@ -117,6 +121,21 @@ def _world_pose(link):
     if values[3] < 0:
         values[3:] *= -1
     return values
+
+
+def _part_joints(spec, side):
+    prefix = "right_" if side == "right" else ""
+    return {
+        side + "_arm": getattr(spec, side + "_arm").joint_names,
+        side + "_hand": tuple(prefix + name for name in G20_JOINT_NAMES),
+    }
+
+
+def _set_robot_pose(robot, joints, q, v, targets):
+    robot.set_qpos(q)
+    robot.set_qvel(v)
+    for name, value in targets.items():
+        joints[name].set_drive_target(float(value))
 
 
 def _observe_object_pose(backend, obj, channel, raw):
@@ -162,6 +181,8 @@ class CollectionSapienBackend:
         if self.runtime_scene is not None:
             spec = render_spec(self.runtime_scene)
         self.spec = spec
+        validate_fixed_interfaces(spec)
+        self._joint_models = {}
         self.objects = {}
         if spec.right_arm is None or spec.right_hand is None:
             raise ValueError("collection requires both arms and both hands")
@@ -216,7 +237,7 @@ class CollectionSapienBackend:
             arm, hand = getattr(spec, side + "_arm"), getattr(spec, side + "_hand")
             urdf = compose_robot_urdf(spec, self.work_dir / (side + "_robot.urdf"), side)
             urdf = _physics_urdf(urdf, self.work_dir / (side + "_physics.urdf"))
-            loader = self.scene.create_urdf_loader()
+            loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
             loader.fix_root_link = True
             robot = loader.load(str(urdf))
             robot.set_root_pose(_pose(sapien, arm.base_pose))
@@ -241,6 +262,22 @@ class CollectionSapienBackend:
                             force_limit=float(np.finfo(np.float32).max) if values[kind]['force_limit'] is None else float(values[kind]['force_limit'][i]), mode='force')
                         joint.set_armature([float(values[kind]['armature'][i])]);joint.friction=0.
                 self.motion_drives[side]={kind:{k:None if v is None else v.tolist() for k,v in settings.items()} for kind,settings in values.items()}
+            # Configuration cannot recreate a motor on an authored follower.
+            apply_joint_model(robot, self._joint_models[id(robot)])
+            for name in arm.joint_names:
+                self._joint_models[id(robot)][name]['drive_sources'] = {
+                    'stiffness': dict(source=drive['stiffness']['source'], status='sourced'),
+                    'damping': dict(source=drive['damping']['source'], status='estimate')}
+            for name in (prefix+n for n in G20_JOINT_NAMES):
+                profile_source = (f"motion profile {self.motion.profile['name']} hand" if self.motion is not None
+                                  else 'backend HAND_GAINS legacy numerical placeholders')
+                self._joint_models[id(robot)][name]['drive_sources'] = {
+                    key: dict(source=profile_source+'; physical parameter unidentified', status='unknown')
+                    for key in ('stiffness','damping','force_limit','armature')}
+            if self.motion is not None:
+                hand_names = [prefix+n for n in G20_JOINT_NAMES]
+                for key in ('stiffness', 'damping', 'force_limit'):
+                    self.motion_drives[side]['hand'][key] = [float(getattr(self.joints[side][n], key)) for n in hand_names]
             for link in robot.get_links():
                 if self.motion is not None:
                     # Vendor baseline specifies joint PD, not extra world-space body drag.
@@ -265,19 +302,21 @@ class CollectionSapienBackend:
             if self.runtime_scene is None:
                 from xbox_gamepad_physics.robotwin import load_into_scene
                 self.gamepad = load_into_scene(
-                    _PhysicsScene(self.scene, self.work_dir),
+                    _PhysicsScene(self.scene, self.work_dir, self._joint_models),
                     _pose(sapien, spec.gamepad.root_pose), fixed_root=spec.gamepad.fixed_root,
                     profile=spec.gamepad.profile, attach_visual=False,
                     collision=spec.gamepad.collision)
+                from dexstation.profiles.physics_materials import capture_asset_materials
+                self._standalone_materials = capture_asset_materials(self.gamepad)
             else:
                 for obj in self.object_definitions:
                     if not object_type(obj.type).static:
                         self.objects[obj.name] = load_task_object(self.scene, obj,
-                            physics_scene=_PhysicsScene(self.scene, self.work_dir), work_dir=self.work_dir)
+                            physics_scene=_PhysicsScene(self.scene, self.work_dir, self._joint_models), work_dir=self.work_dir)
                 self.gamepad = next((o.gamepad for o in self.objects.values() if o.gamepad is not None), None)
                 for obj in self.objects.values():
                     for link in obj.links():
-                        configure_sapien_shapes(link)
+                        configure_sapien_shapes(link, preserve_contact_offsets=getattr(obj, 'asset_materials', None) is not None)
                         configure_category_shapes(link, 'object', collision_options(obj.definition))
         finally:
             if resource_root is not None:
@@ -293,7 +332,7 @@ class CollectionSapienBackend:
         if self.gamepad is not None:
             if self.runtime_scene is None:
                 for link in self.gamepad.articulation.get_links():
-                    configure_sapien_shapes(link, exclude_fixture_gamepad=True)
+                    configure_sapien_shapes(link, exclude_fixture_gamepad=True, preserve_contact_offsets=True)
             self._initial_gamepad_q = dict(self.gamepad.joint_positions())
             if not self.gamepad_collisions:
                 for link in self.gamepad.articulation.get_links():
@@ -301,7 +340,20 @@ class CollectionSapienBackend:
                         groups = list(shape.get_collision_groups())
                         groups[0] = groups[1] = 0
                         shape.set_collision_groups(groups)
+        self._configure_declared_physics()
         self.reset()
+
+    def _configure_declared_physics(self):
+        from dexstation.profiles.physics_materials import configure_native_scene
+        extra = [self.gamepad.articulation] if self.runtime_scene is None and self.gamepad is not None else []
+        extra_materials = [(self.gamepad.asset_id, self.gamepad.articulation.get_links(),
+            self._standalone_materials, self.gamepad)] if extra else []
+        self.material_record, self.rigid_attachment_record = configure_native_scene(
+            self.scene, self.spec, self.robots, self.objects, self._fixed_actors, extra, extra_materials)
+
+    def physics_readback(self):
+        from dexstation.backends.physics_readback import native_physics_readback
+        return native_physics_readback(self)
 
     @staticmethod
     def _configure(joint, gains):
@@ -309,17 +361,102 @@ class CollectionSapienBackend:
                                  force_limit=gains["force_limit"], mode="force")
         joint.set_armature([gains["armature"]])
 
+    def required_parts(self) -> tuple[str, ...]:
+        return tuple(part for side in self.robots for part in _part_joints(self.spec, side))
+
     def _reset_robot_pose(self):
         for side in SIDES:
-            arm, hand = getattr(self.spec, side + "_arm"), getattr(self.spec, side + "_hand")
-            prefix = "right_" if side == "right" else ""
-            targets = dict(zip(arm.joint_names, arm.home_q))
-            targets.update(zip((prefix + n for n in G20_JOINT_NAMES), hand.home_q))
-            robot = self.robots[side]
-            robot.set_qpos(np.asarray([targets[n] for n in self.joint_order[side]]))
-            robot.set_qvel(np.zeros(len(self.joint_order[side])))
-            for name, value in targets.items():
-                self.joints[side][name].set_drive_target(float(value))
+            targets = {
+                name: value
+                for part, names in _part_joints(self.spec, side).items()
+                for name, value in zip(names, getattr(self.spec, part).home_q)
+            }
+            q = np.asarray([targets[n] for n in self.joint_order[side]])
+            _set_robot_pose(self.robots[side], self.joints[side], q, np.zeros_like(q), targets)
+
+    def initialize(self, pose: MeasuredPose) -> None:
+        """Install the measured state at the articulation's scalar precision."""
+        required = self.required_parts()
+        measurements = {}
+        for measurement in pose.parts:
+            part = measurement.part
+            if part not in required:
+                raise MeasurementError(part, 'part: unexpected measurement')
+            if part in measurements:
+                raise MeasurementError(part, 'part: duplicate measurement')
+            measurements[part] = measurement
+        for part in required:
+            if part not in measurements:
+                raise MeasurementError(part, 'part: missing measurement')
+
+        previous, seeds, references = {}, {}, {}
+        for side, robot in self.robots.items():
+            q = robot.get_qpos().copy()
+            order = self.joint_order[side]
+            targets, owners = {}, {}
+            for part, names in _part_joints(self.spec, side).items():
+                measurement = measurements[part]
+                if len(measurement.joints) != len(set(measurement.joints)):
+                    raise MeasurementError(part, 'joints: duplicate joint name')
+                if len(measurement.joints) != len(measurement.q):
+                    raise MeasurementError(part, 'q: length differs from joints')
+                if len(measurement.joints) != len(measurement.provenance):
+                    raise MeasurementError(part, 'provenance: length differs from joints')
+                if not measurement.stationary:
+                    raise MeasurementError(part, 'stationary: missing evidence')
+                values = dict(zip(measurement.joints, measurement.q))
+                for name, provenance in zip(measurement.joints, measurement.provenance):
+                    if name not in names:
+                        raise MeasurementError(part, f'joints.{name}: unexpected joint')
+                    if provenance not in ('measured', 'derived'):
+                        raise MeasurementError(part, f'provenance.{name}: expected measured or derived')
+                for name in names:
+                    if name not in values:
+                        raise MeasurementError(part, f'q.{name}: missing joint')
+                    value = values[name]
+                    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real) or not math.isfinite(value):
+                        raise MeasurementError(part, f'q.{name}: expected a finite radian value')
+                    with np.errstate(over='ignore'):
+                        targets[name] = q.dtype.type(value)
+                    if not math.isfinite(targets[name]):
+                        raise MeasurementError(part, f'q.{name}: radian value exceeds articulation precision')
+                    owners[name] = part
+                references[part] = [float(targets[name]) for name in names]
+            previous[side] = (q, robot.get_qvel().copy(), {
+                name: self._drive_target(side, name) for name in order
+            })
+            seeds[side] = (np.asarray([targets[name] for name in order]), targets, owners)
+
+        motion_state = self.motion.snapshot() if self.motion is not None else None
+        updated = []
+        try:
+            for side, (q, targets, owners) in seeds.items():
+                updated.append(side)
+                robot = self.robots[side]
+                _set_robot_pose(robot, self.joints[side], q, np.zeros_like(q), targets)
+                actual = robot.get_qpos()
+                velocity = robot.get_qvel()
+                for index, name in enumerate(self.joint_order[side]):
+                    part = owners[name]
+                    drive = self._drive_target(side, name)
+                    if actual[index] != q[index]:
+                        raise MeasurementError(part, f'q.{name}: articulation readback differs from seed')
+                    if drive != targets[name]:
+                        raise MeasurementError(part, f'drive_target.{name}: readback differs from seed')
+                    if velocity[index] != 0:
+                        raise MeasurementError(part, f'qvel.{name}: stationary velocity readback is nonzero')
+            if self.motion is not None:
+                self.motion.reset(references)
+        except Exception:
+            for side in updated:
+                _set_robot_pose(self.robots[side], self.joints[side], *previous[side])
+            if self.motion is not None:
+                self.motion.restore(motion_state)
+            raise
+        self.applied_reference = references
+
+    def _drive_target(self, side, name):
+        return float(np.asarray(self.joints[side][name].get_drive_target()).item())
 
     def reset(self):
         self._ticks = 0

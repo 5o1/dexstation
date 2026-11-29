@@ -1622,23 +1622,24 @@
       "name": "camera_3",
       "serial": "camera_3",
       "model": "D435 (recorded, physical model unverified)",
+      "start_by_default": true,
       "parent": "world",
       "pose_optical": [
-        0.318363773,
-        0.652165064,
-        1.458461886,
-        0.289882696,
-        -0.649380498,
-        0.64928106,
-        -0.269642534
+        0.203643,
+        0.656402,
+        1.336753,
+        0.234581929,
+        -0.674244663,
+        0.6662656,
+        -0.21553562
       ],
       "intrinsics": {
         "width": 1280,
         "height": 720,
-        "fx": 906.561,
-        "fy": 905.986,
-        "cx": 647.896,
-        "cy": 362.233,
+        "fx": 906.560791015625,
+        "fy": 905.986328125,
+        "cx": 647.8956298828125,
+        "cy": 362.2329406738281,
         "distortion": [
           0,
           0,
@@ -1649,7 +1650,41 @@
         "model": "none"
       },
       "status": "estimated",
-      "source": "references/calibration/2026-10-23-ego-upright/ (second photo, position_mid_2, after a small camera adjustment): single upright ChArUco image, 20 corners, reprojection median 0.24 px. K/D unchanged."
+      "source": "references/calibration/2026-11-29-flat-board/ single flat image, 20 corners, reprojection median 0.42 px, front-edge check 5.8 px median, placement assumed flush and centred."
+    },
+    {
+      "name": "cam_2_1",
+      "serial": "cam_2_1",
+      "model": "D435",
+      "start_by_default": false,
+      "parent": "world",
+      "pose_optical": [
+        0.319622,
+        -0.124346,
+        1.375984,
+        0.437811887,
+        -0.893997934,
+        0.094832653,
+        -0.009757757
+      ],
+      "intrinsics": {
+        "width": 1280,
+        "height": 720,
+        "fx": 911.2889404296875,
+        "fy": 911.1940307617188,
+        "cx": 633.2020263671875,
+        "cy": 363.0613708496094,
+        "distortion": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "model": "none"
+      },
+      "status": "estimated",
+      "source": "references/calibration/2026-11-29-flat-board/ single flat image, 20 corners, reprojection median 0.12 px, front-edge check 1.4 px median, placement assumed flush and centred."
     }
   ],
   "appearance": "../../appearance/station_v3_4_fixture.json"

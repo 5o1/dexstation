@@ -25,6 +25,14 @@
   ],
   [
     "GET",
+    "/api/v1/camera/still.jpg"
+  ],
+  [
+    "GET",
+    "/api/v1/cameras"
+  ],
+  [
+    "GET",
     "/api/v1/config"
   ],
   [
@@ -137,6 +145,14 @@
   ],
   [
     "HEAD",
+    "/api/v1/camera/still.jpg"
+  ],
+  [
+    "HEAD",
+    "/api/v1/cameras"
+  ],
+  [
+    "HEAD",
     "/api/v1/config"
   ],
   [
@@ -230,6 +246,14 @@
   [
     "POST",
     "/api/v1/camera/{action}"
+  ],
+  [
+    "POST",
+    "/api/v1/cameras/aux"
+  ],
+  [
+    "POST",
+    "/api/v1/cameras/main"
   ],
   [
     "POST",

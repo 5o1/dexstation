@@ -849,6 +849,356 @@
               }
             }
           }
+        },
+        "simulation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "modes",
+            "backends",
+            "frame_only_links",
+            "fixed_interfaces",
+            "adapters",
+            "material_regions",
+            "contact"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "modes": {
+              "type": "array",
+              "items": {
+                "const": "simulation"
+              },
+              "minItems": 1
+            },
+            "backends": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "frame_only_links": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "fixed_interfaces": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "kind",
+                  "side",
+                  "link",
+                  "fixture",
+                  "source",
+                  "evidence"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "const": "rigid_attachment"
+                  },
+                  "side": {
+                    "enum": [
+                      "left",
+                      "right"
+                    ]
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "fixture": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evidence": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "adapters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "source",
+                  "required_measurements"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "unknown"
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "required_measurements": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "material_regions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "links",
+                    "material",
+                    "source"
+                  ],
+                  "properties": {
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "material": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            },
+            "contact": {
+              "type": "object",
+              "required": [
+                "source",
+                "combine",
+                "pairs",
+                "encoding_note",
+                "asset_materials"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "combine": {
+                  "const": "average"
+                },
+                "pairs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "materials",
+                      "static_friction",
+                      "dynamic_friction",
+                      "restitution"
+                    ],
+                    "properties": {
+                      "materials": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "static_friction": {
+                        "type": "object",
+                        "required": [
+                          "value",
+                          "range",
+                          "status",
+                          "label",
+                          "source"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "value": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "range": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "status": {
+                            "const": "estimate"
+                          },
+                          "label": {
+                            "const": "estimate, literature-based"
+                          },
+                          "source": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "dynamic_friction": {
+                        "type": "object",
+                        "required": [
+                          "value",
+                          "range",
+                          "status",
+                          "label",
+                          "source"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "value": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "range": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "status": {
+                            "const": "estimate"
+                          },
+                          "label": {
+                            "const": "estimate, literature-based"
+                          },
+                          "source": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "restitution": {
+                        "type": "object",
+                        "required": [
+                          "value",
+                          "range",
+                          "status",
+                          "label",
+                          "source"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "value": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "range": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "status": {
+                            "const": "estimate"
+                          },
+                          "label": {
+                            "const": "estimate, literature-based"
+                          },
+                          "source": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "encoding_note": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "asset_materials": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "required": [
+                      "asset_id",
+                      "class_id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "asset_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "class_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "unapplied_estimates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "surface",
+                      "status",
+                      "applied"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "surface": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "applied": {
+                        "const": false
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -871,5 +1221,5 @@
     "mechanics"
   ],
   "additionalProperties": false,
-  "description": "Design \u00a7\u00a74.2, 5.5. Structural validation only; checksums, geometry, side completeness and calibration derivation belong to WP2."
+  "description": "Design §§4.2, 5.5. Structural validation only; checksums, geometry, side completeness and calibration derivation belong to WP2."
 }

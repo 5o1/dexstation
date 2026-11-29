@@ -9,7 +9,7 @@ Calibration and baseline inputs below are maintained regular-file clones within 
 | `configs/workcell/real_robot_calibration.json` | `calibration/real_robot.json` | `2f9d66c5b384f0e3216fe25a94e1e68f19e7a75be7e65bb32ad988970795d4c3` |
 | `references/vendor_bench_baseline.json` | `sources/baseline.json` | `a6c1f448e0b0c520b652b2cd3d03c16aead9e977784d9a77f2df180c255d9043` |
 | `configs/workcell/vendor_bench_overrides.json` | `sources/overrides.json` | `3f3ef47992f2c152def529471ba1c20dab0ed15221ca51b8b935ceaebe45eebd` |
-| `v3.4 fixture metadata + retained placement` | `sources/base_scene.json` | `accf70608171819e8c0cab04dff4fd79900e719cecad685a12812d78411d4120` |
+| `v3.4 fixture metadata and camera declarations` | `sources/base_scene.json` | `413af2c68a7abbe631411efc7e56cf549df14af08c87e762433bd604925af982` |
 | `references/external_resources.json` | `sources/external_resources.json` | `0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67` |
 
 Generation: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/vendor_bench_scene.py compose --workbench`.
@@ -21,6 +21,13 @@ External URDF/mesh assets are not copied, opened or hashed by this package; thei
 This package has not validated physical geometry, rendering, contact, hardware connectivity, or real-time replay. Those session-start checks belong to WP3/WP5/WP8a per reviewer ruling 4.
 
 ## Calibration reference
+
+`camera_3` and `cam_2_1` use the 2026-11-29 flat-board calibration from
+`references/calibration/2026-11-29-flat-board/`. The tabletop front-edge check
+gave 5.8 px median for `camera_3` (sloped across the measured spans, equivalent
+to +6.7 mm median if only X placement is in error) and 1.4 px for `cam_2_1`
+(−1.3 mm). Their signs disagree for a shared board translation. Both declarations
+retain the poses from the assumed flush and centred placement.
 
 `calibration/master_linkerta_range.json` contains reference measurements used in master-mapping design, not loaded by `workbench.json`. Raw recordings and maintenance records remain private. Numerical reference values are unchanged and require validation for another setup.
 

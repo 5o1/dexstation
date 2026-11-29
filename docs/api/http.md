@@ -64,7 +64,11 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | GET, HEAD | `/api/v1/snapshots` | List native scene snapshots | None |
 | GET, HEAD | `/api/v1/snapshots/{name:.+}` | Snapshot metadata/file list, or raw PNG/JSON download when the name ends in `.png`/`.json` | Path: `name`, including nested `<snapshot>/<file>` |
 | GET, HEAD | `/api/v1/camera/status` | Camera state, devices, and quality information | Query: optional `camera_name` |
+| GET, HEAD | `/api/v1/cameras` | Connected RealSense devices (`cameras`) and missing bound devices (`disconnected`) | None |
+| POST | `/api/v1/cameras/main` | Select the real main view and remove that port from auxiliary views | `usb_port` (connected kernel port or null) |
+| POST | `/api/v1/cameras/aux` | Add a connected, non-main camera or remove a bound auxiliary port | `usb_port` (kernel port), `add` (boolean) |
 | GET, HEAD | `/api/v1/camera/preview.jpg` | Fresh JPEG preview; stale/not started returns 503 | Query: optional `camera_name` |
+| GET, HEAD | `/api/v1/camera/still.jpg` | Last JPEG retained when a real view stopped; returns 404 until a still exists | Query: `camera_name` |
 | GET, HEAD | `/api/v1/camera/photos` | List calibration photos | Query: optional `camera_name` |
 | GET, HEAD | `/api/v1/camera/photos/{name}` | Download an original photo file | Path: `name`; query: optional `camera_name` |
 | GET, HEAD | `/api/v1/camera/record/state` | Return upstream recording state/quality report unchanged | None |
@@ -80,7 +84,7 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/signal-source/switch` | Switch driving signal in a running ROS2 session | `source` (`teleop` or `real_robot`) |
 | POST | `/api/v1/session/start` | Start a profile-based simulation or replay session | `backend`, `source`, `workbench`, `task`, `seed`, `scene_variant`, `replay`, `episode`, `duration_s`/`duration`, `rate_hz`, `loop_replay`, `ros_topic_prefix`, `arm_startup`, `motion_profile`, `retarget`, `autopilot_tasks`, `diagnostics`; see below |
 | POST | `/api/v1/session/stop` | Stop this service's simulation and registered inputs; safe to repeat | None |
-| POST | `/api/v1/recording/start` | Begin an episode after input-health checks | `note` (optional), `force` (boolean, default false; explicit authorization required) |
+| POST | `/api/v1/recording/start` | Begin an episode after input-health checks. Real recording also starts and checks all bound cameras. | `note` (optional), `force` (boolean, default false; explicit authorization required) |
 | POST | `/api/v1/recording/stop` | Return episode_id immediately; save and check asynchronously | None |
 | POST | `/api/v1/notes` | Append a note | `text` (string) |
 | POST | `/api/v1/episodes/{id}/void` | Mark an episode void while preserving original data; reject active recordings | Path: `id`; body: `reason` (default empty) |
@@ -89,7 +93,11 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/view` | Select the fixed main camera; auxiliary views remain independent | `view` (must be `camera_3`) |
 | POST | `/api/v1/glove-overlay` | Set display layers | `layers`: object with boolean `enabled`, `A` (glove skeleton), `C` (tracked G20 links); legacy `B` is ignored |
 
-The camera action resource matches these five concrete POST paths: `/api/v1/camera/start`, `/api/v1/camera/stop`, `/api/v1/camera/snapshot`, `/api/v1/camera/record/start`, and `/api/v1/camera/record/stop`. Camera status, preview, photos, individual photo, and snapshot accept `?camera_name=<name>`. If omitted, CameraPanel selects the first started camera. Start/stop/record operate on the camera set and do not consume `camera_name`. These routes retain write permissions and do not drive hands or arms. LinkerTA queries and other real-device operations still require separate explicit authorization.
+The station declares `camera.bindings` in real-robot mode. Binding writes are accepted in either mode and update live previews only in real-robot mode. They return `recording_active` (409) during a real recording. Both writes return the same inventory as GET.
+
+The camera action resource accepts `/api/v1/camera/start`, `/api/v1/camera/stop`, `/api/v1/camera/snapshot`, `/api/v1/camera/record/start` and `/api/v1/camera/record/stop` as POST paths. Camera status, preview, photos, individual photo and snapshot accept `?camera_name=<name>`. Omit the name to select the first started camera.
+
+In real-robot mode, preview, snapshot and saved photo routes use the station's bound cameras, including names assigned through USB bindings. Snapshot requires a live preview and returns `camera_busy` (409) for an off bound camera. Use `camera.set` to start a real camera device and the session recording controls to record an episode. The calibration start, stop and RGB-D recording writes return `capability_unavailable` (409) while the station's real camera bindings are active. All writes use the platform's standard write permissions.
 
 ### Auxiliary WebSocket allocation
 
@@ -158,8 +166,16 @@ request was queued, not that device startup has completed. Read the shared
 accepted input is delivered, and `error` with the reason if startup fails.
 The private mode correlates each part's request and outcome independently, so
 rapid clicks do not depend on the manager's single latest control acknowledgement.
-Camera startup runs independently of the part action; camera failures appear in
-status. Session/mode stop waits for owned startup work and releases its devices.
+
+### Real camera previews
+
+`POST /api/v1/action {"action":"camera.set","params":{"usb_port":"2-1","on":true}}`
+starts the preview for one bound USB port. Read `real_cameras` in status for its
+`on`, `state` (`off`, `starting`, `live` or `error`), and `still_url` when a
+still is available. Preview works while the robot session is stopped. Leaving
+real mode stops all of its previews, and unbinding stops that camera's preview.
+Real episode recording waits for all bound cameras to supply frames. With no
+bindings, it records empty camera maps.
 
 ## Mechanical parameters
 

@@ -3,12 +3,14 @@ import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import test from 'node:test';
 import {taskCells} from '../src/dexstation/server/web/task-cells.mjs';
+import * as realCameraModule from '../src/dexstation/server/web/real-camera.mjs';
 
 // Resolve the browser route to its real module without rewriting either source.
 const routes=registerHooks({resolve(specifier,context,nextResolve){
  return nextResolve(specifier==='/web/video.mjs'?new URL('../src/dexstation/render/web/video.mjs',import.meta.url).href:specifier,context);
 }});
 const {auxiliaryPanel}=await import('../src/dexstation/server/web/auxiliary-panel.mjs');
+const {twinPanel}=await import('../src/dexstation/server/web/twin-panel.mjs');
 routes.deregister();
 const css=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
 
@@ -17,6 +19,8 @@ class Element {
   this.tagName=tag.toUpperCase();this.ownerDocument=doc;this.children=[];this.attrs={};this.dataset={};this.style={};this.listeners={};this.hidden=false;this.clientWidth=1440;this.clientHeight=900;this.text='';
   this.classList={contains:x=>this.className.split(/\s+/).includes(x),add:(...xs)=>{this.className=[...new Set([...this.className.split(/\s+/).filter(Boolean),...xs])].join(' ');},remove:x=>{this.className=this.className.split(/\s+/).filter(y=>y!==x).join(' ');},toggle:(x,on)=>on?this.classList.add(x):this.classList.remove(x)};
  }
+ after(node){const parent=this.parentElement;node.remove();node.parentElement=parent;parent.children.splice(parent.children.indexOf(this)+1,0,node);}
+ contains(node){return node===this||this.children.some(child=>child.contains(node));}
  get className(){return this.attrs.class||'';}set className(x){this.attrs.class=x;}
  append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
  prepend(node){node.remove();node.parentElement=this;this.children.unshift(node);}
@@ -24,8 +28,10 @@ class Element {
  replaceChildren(...nodes){for(const node of [...this.children])node.remove();this.text='';this.append(...nodes);}
  replaceWith(node){const parent=this.parentElement,index=parent.children.indexOf(this);this.remove();node.remove();node.parentElement=parent;parent.children.splice(index,0,node);}
  set textContent(x){this.replaceChildren();this.text=String(x);}get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
+ removeAttribute(k){delete this.attrs[k];if(k==="src")delete this.src;}
  setAttribute(k,v){this.attrs[k]=String(v);}getAttribute(k){return this.attrs[k]??null;}hasAttribute(k){return k in this.attrs;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=this.listeners[k]?.filter(x=>x!==fn);}
+ getRootNode(){return this.parentElement?.getRootNode() ?? this;}
  attachShadow(){assert.ok(!this.shadowRoot,'shadow root cannot be attached twice');this.shadowRoot=new Element('shadow-root',this.ownerDocument);this.shadowRoot.host=this;return this.shadowRoot;}
  matches(selector){return selector.split(',').some(part=>{part=part.trim();return part.startsWith('.')?this.classList.contains(part.slice(1)):part.startsWith('[data-core-pane=')?this.dataset.corePane===part.match(/"(.*?)"/)[1]:part==='[title]'?this.hasAttribute('title'):this.tagName===part.toUpperCase();});}
  closest(selector){return this.matches(selector)?this:this.parentElement?.closest(selector);}
@@ -210,4 +216,237 @@ test('linger: repeated hidden status and visibility events neither stop nor exte
  assert.ok(e.sockets.every(s=>!s.closed));
  t.mock.timers.tick(600);
  assert.ok(e.sockets.every(s=>s.closed));
+});
+
+async function mountedTwin(twin, action = async () => ({accepted:true})) {
+ const env=setup(), calls=[];
+ const definition=env.core.find(p=>p.id==='sim_twin');
+ const cells=taskCells(env.make('div'),{grid:env.grid,
+  request:async(path,values)=>{
+   if(path==='/api/v1/action'){calls.push(values);return action(values);}
+   return {cells:[],panes:[definition]};
+  },
+  importModule:async()=>({mount(root,api){
+   twinPanel(root,api,{videoFactory:()=>({stop(){},connect(){}})});
+  }})
+ });
+ const update=next=>cells.update({mode:'real_robot',capabilities:{sim_twin:true},
+  session_id:'session-1',task:{id:'fixture'},mode_status:{twin:next}});
+ await update(twin);
+ const pane=env.grid.host('sim_twin'), content=pane.shadowRoot.querySelector('.content');
+ return {...env,cells,calls,update,pane,start:content.querySelector('button')};
+}
+const settleTwin=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('twin off: whole-area click starts once without enlarging',async()=>{
+ const e=await mountedTwin({on:false});
+ e.start.click();await settleTwin();
+ assert.deepEqual(e.calls,[{action:'twin.set',params:{on:true}}]);
+ assert.equal(e.pane.classList.contains('enlarged'),false);
+ e.cells.unmount();
+});
+
+for(const session_state of ['starting','running']){
+ test(`twin ${session_state}: four area clicks use shared zoom, button, Escape and one-at-a-time`,async()=>{
+  const e=await mountedTwin({on:true,session_state});
+  for(const enlarged of [true,false,true,false]){
+   e.start.click();await settleTwin();
+   assert.equal(e.grid.layout('sim_twin').enlarged,enlarged);
+   assert.equal(e.button(e.pane).getAttribute('aria-pressed'),String(enlarged));
+  }
+  e.start.click();assert.equal(e.pane.classList.contains('enlarged'),true);
+  e.doc.dispatch('keydown',{key:'Escape'});assert.equal(e.pane.classList.contains('enlarged'),false);
+  e.button(e.pane).click();assert.equal(e.pane.classList.contains('enlarged'),true);
+  e.main.querySelector('canvas').click();
+  assert.equal(e.pane.classList.contains('enlarged'),false);assert.equal(e.main.classList.contains('enlarged'),true);
+  e.start.click();assert.equal(e.pane.classList.contains('enlarged'),true);assert.equal(e.main.classList.contains('enlarged'),false);
+  assert.equal(e.pane.querySelectorAll('.pane-zoom').length,1);
+  assert.deepEqual(e.calls,[]);
+  e.cells.unmount();
+ });
+}
+
+test('twin pending: first click starts and subsequent clicks use shared zoom without another start',async()=>{
+ let finish;
+ const e=await mountedTwin({on:false},()=>new Promise(resolve=>{finish=resolve;}));
+ e.start.click();
+ assert.equal(e.pane.classList.contains('enlarged'),false);
+ assert.equal(e.start.disabled,false);
+ for(const enlarged of [true,false,true,false]){
+  e.start.click();assert.equal(e.grid.layout('sim_twin').enlarged,enlarged);
+ }
+ assert.deepEqual(e.calls,[{action:'twin.set',params:{on:true}}]);
+ await e.update({on:true,session_state:'starting'});
+ finish({accepted:true});await settleTwin();
+ e.start.click();assert.equal(e.grid.layout('sim_twin').enlarged,true);
+ assert.equal(e.calls.length,1);
+ await e.update({on:false});
+ assert.equal(e.pane.classList.contains('video-pane'),false);
+ e.cells.unmount();
+});
+
+const realState = {mode:'real_robot', capabilities:{'camera.simulation':false, 'camera.bindings':true}};
+const view = (usb_port, name, flags={}) => ({
+ usb_port, name, main:false, aux:false, model:'D435', state:'live', on:true,
+ preview_url:'/api/v1/camera/preview.jpg?camera_name='+name, ...flags
+});
+
+test('real views follow binding order, share zoom with the twin and release removed cells', () => {
+ const e = setup(), canvas = e.main.querySelector('canvas'), timers = new Map();
+ let time = 0, sequence = 0;
+ const camera = realCameraModule.realCamera(canvas, {grid:e.grid, now:()=>++time,
+  schedule:(fn, ms)=>{assert.equal(ms,100);timers.set(++sequence,fn);return sequence;},
+  cancel:id=>timers.delete(id)});
+ const primary = view('2-6','camera_3',{main:true}), extra = view('2-1','cam_2_1',{aux:true});
+ const missing = view('2-2','cam_2_2',{aux:true,state:'error',on:false,error:'Disconnected'});
+ camera.update({...realState, camera_preview_url:primary.preview_url, real_cameras:[primary, extra, missing]});
+ assert.equal(e.main.querySelector('.pane-label').textContent,'camera_3');
+ assert.match(e.main.querySelector('img').src,/camera_name=camera_3&t=/);
+ const [pane, disconnected] = e.host.children.filter(el=>el.querySelector('img'));
+ assert.equal(pane.querySelector('.pane-label').textContent,'cam_2_1');
+ assert.equal(disconnected.querySelector('.camera-state').textContent,'Disconnected');
+ assert.equal(disconnected.querySelector('img').hidden,true);
+ const image = pane.querySelector('img');
+ image.onload();
+ assert.equal(timers.size,1);
+ const refresh = timers.values().next().value;
+ timers.clear(); refresh();
+ assert.match(image.src,/camera_name=cam_2_1&t=3$/);
+ image.onload();
+ pane.click(); assert.equal(pane.classList.contains('enlarged'),true);
+ const twin = e.grid.host('sim_twin');
+ e.button(twin).click();
+ assert.equal(pane.classList.contains('enlarged'),false);
+ assert.equal(twin.classList.contains('enlarged'),true);
+ e.grid.setPanes(e.definitions);
+ assert.equal(pane.parentElement,e.host);
+ camera.update({...realState, camera_preview_url:missing.preview_url,
+  real_cameras:[{...missing,main:true,aux:false,error:'Unavailable'}]});
+ assert.equal(e.host.children.filter(el=>el.querySelector('img')).length,0);
+ assert.equal(timers.size,0);
+ assert.equal(e.main.querySelector('.camera-state').textContent,'Unavailable');
+ camera.update({...realState, real_cameras:[], camera_preview_url:null});
+ assert.equal(e.main.querySelector('.camera-state').textContent,'Off');
+ camera.update({mode:'simulation'});
+ assert.equal(e.main.querySelector('.pane-label').textContent,'CAM 3');
+ assert.equal(canvas.hidden,false);
+});
+
+test('real pane clicks start just their camera, then only aux clicks zoom', async () => {
+ const e = setup(), calls = [];
+ let finish;
+ const camera = realCameraModule.realCamera(e.main.querySelector('canvas'), {grid:e.grid, action:(name, params)=>{
+  calls.push([name, params]);
+  return new Promise(resolve=>{finish=resolve;});
+ }});
+ const main = view('2-6','camera_3',{main:true, state:'off', on:false});
+ const extra = view('2-1','cam_2_1',{aux:true, state:'off', on:false, still_url:'/still.jpg'});
+ const update = (primary, aux) => camera.update({...realState, session_state:'stopped', real_cameras:[primary, aux]});
+ update(main, extra);
+ const pane = e.host.children.find(el=>el.querySelector('img'));
+ assert.equal(pane.dataset.state,'off');
+ assert.equal(pane.querySelector('img').src,'/still.jpg');
+ assert.equal(e.main.querySelector('.camera-state').textContent,'Off');
+ assert.equal(e.button(pane).hidden,true);
+ e.button(pane).click();
+ assert.equal(pane.classList.contains('enlarged'),false);
+ pane.click();
+ assert.equal(pane.dataset.state,'starting');
+ assert.equal(pane.classList.contains('enlarged'),false);
+ assert.deepEqual(calls,[['camera.set',{usb_port:'2-1',on:true}]]);
+ pane.click();
+ assert.equal(pane.classList.contains('enlarged'),true);
+ update(main,{...extra,state:'starting',on:true});
+ finish({accepted:true});await Promise.resolve();
+ pane.click();
+ assert.equal(pane.classList.contains('enlarged'),false);
+ update(main,{...extra,state:'live',on:true});
+ pane.click();
+ assert.equal(pane.classList.contains('enlarged'),true);
+ assert.equal(pane.querySelector('.camera-state').textContent,'Live');
+ assert.equal(calls.length,1);
+ assert.equal(e.button(e.main).hidden,true);
+ e.main.click();
+ assert.deepEqual(calls[1],['camera.set',{usb_port:'2-6',on:true}]);
+ update({...main,state:'live',on:true},{...extra,state:'live',on:true});
+ finish({accepted:true});await Promise.resolve();
+ e.main.click();
+ assert.equal(e.main.classList.contains('enlarged'),false);
+ assert.equal(calls.length,2);
+ assert.match(e.main.querySelector('img').src,/camera_name=camera_3/);
+ assert.equal(e.doc.querySelectorAll('[title]').length,0);
+ camera.stop();
+});
+
+test('camera picker mirrors server radio and aux state through pending, errors and hotplug', async () => {
+ const e = setup(), drawer = e.make('details'), icon = e.make('summary'), body = e.make('div');
+ const list = e.make('tbody'), alert = e.make('div'), legacy = e.make('div'), outside = e.make('div');
+ e.doc.append(drawer,outside);drawer.append(icon,body,legacy);body.append(list,alert);
+ icon.onclick = () => {drawer.open = !drawer.open;drawer.dispatch('toggle');};
+ let data = {cameras:[view('2-6','camera_3',{main:true}),view('2-1','cam_2_1',{aux:true})],
+  disconnected:[view('2-2','cam_2_2',{aux:true,state:'disconnected'})]};
+ const requests = [];
+ let write, refresh;
+ const manager = realCameraModule.cameraBindings(drawer,body,list,alert,legacy,async (path, values) => {
+  if (!values) return data;
+  requests.push([path,values]);
+  return new Promise((resolve,reject)=>{write={resolve,reject};});
+ },{schedule:fn=>{refresh=fn;return 2;},cancel:()=>{refresh=null;}});
+ const controls = row => list.children[row].children.at(-1).children;
+ manager.update(realState);
+ assert.equal(legacy.hidden,true);
+ icon.click();await settleTwin();
+ assert.equal(drawer.open,true);
+ assert.equal(controls(0)[0].checked,true);
+ assert.equal(controls(0)[1].disabled,true);
+ assert.equal(controls(1)[0].name,controls(0)[0].name);
+ assert.equal(controls(1)[1].textContent,'−');
+ assert.ok(list.children[2].classList.contains('camera-disconnected'));
+ assert.match(list.children[2].textContent,/disconnected/);
+ assert.equal(controls(2)[0].disabled,true);
+ assert.equal(controls(2)[1].disabled,false);
+
+ const select = controls(1)[0].onchange();
+ assert.equal(controls(1)[0].disabled,true);
+ assert.equal(controls(1)[1].disabled,true);
+ assert.equal(controls(0)[0].checked,true);
+ data = {...data,cameras:[view('2-6','camera_3'),view('2-1','cam_2_1',{main:true})]};
+ write.resolve(data);await select;await settleTwin();
+ assert.deepEqual(requests[0],['/api/v1/cameras/main',{usb_port:'2-1'}]);
+ assert.equal(controls(0)[0].checked,false);
+ assert.equal(controls(0)[1].disabled,false);
+ assert.equal(controls(1)[0].checked,true);
+ assert.equal(controls(1)[1].textContent,'+');
+ assert.equal(controls(1)[1].disabled,true);
+ const remove = controls(2)[1].onclick();
+ data = {...data,disconnected:[]};
+ write.resolve(data);await remove;await settleTwin();
+ assert.deepEqual(requests[1],['/api/v1/cameras/aux',{usb_port:'2-2',add:false}]);
+ assert.equal(list.children.length,2);
+
+ manager.update({...realState,recording_status:{state:'recording'}});
+ assert.ok(list.children.every((_,i)=>controls(i).every(el=>el.disabled)));
+ manager.update(realState);
+ const add = controls(0)[1].onclick();
+ write.reject(Error('Stop recording before changing camera bindings.'));
+ await add;await settleTwin();
+ assert.deepEqual(requests[2],['/api/v1/cameras/aux',{usb_port:'2-6',add:true}]);
+ assert.match(list.children[0].textContent,/Stop recording/);
+ assert.equal(controls(0)[1].textContent,'+');
+ const addAgain = controls(0)[1].onclick();
+ data = {...data,cameras:[view('2-6','camera_3',{aux:true}),data.cameras[1]]};
+ write.resolve(data);await addAgain;await settleTwin();
+ assert.equal(controls(0)[1].textContent,'−');
+ data = {...data,cameras:[...data.cameras,view('2-3','cam_2_3')]};
+ await refresh();
+ assert.equal(list.children.length,3);
+ data = {...data,cameras:data.cameras.slice(0,2)};
+ await refresh();
+ assert.equal(list.children.length,2);
+ assert.equal(drawer.querySelectorAll('[title]').length,0);
+ outside.click();assert.equal(drawer.open,false);
+ icon.click();await settleTwin();assert.equal(drawer.open,true);
+ icon.click();assert.equal(drawer.open,false);
+ manager.update({mode:'simulation'});
+ assert.equal(legacy.hidden,false);
 });

@@ -269,6 +269,148 @@
         1,
         1
       ]
+    },
+    "simulation": {
+      "source": "MECH-2 B1 owner ruling 2026-11-23; B1 fix 1 rigid attachment",
+      "modes": [
+        "simulation"
+      ],
+      "backends": [
+        "sapien"
+      ],
+      "frame_only_links": {
+        "left": [
+          "AR5_left_5_08L_W4C4A6_tcp"
+        ],
+        "right": [
+          "AR5_right_5_08R_W4C4A6_tcp"
+        ]
+      },
+      "fixed_interfaces": [
+        {
+          "id": "right-arm-column-bolted-interface",
+          "kind": "rigid_attachment",
+          "side": "right",
+          "link": "AR5_right_5_08R_W4C4A6_base",
+          "fixture": "station_column_mount_right",
+          "source": "linker-sim-assets d0224b8da58802fe7cb2e35dcc9771693c4543b6 workstation.urdf: mount_arm_right_to_base_base_mount fixed xyz=0 rpy=0; MECH-2 A2 geometry and B1 fix 1 reviewer ruling",
+          "evidence": {
+            "signed_hull_plane_depth_m": 0.00031832830630562213,
+            "status": "sourced",
+            "source": "MECH-2 A2 geometry_probe.json: mount vertex 1, maximum normalized convex-hull face-plane value = -0.3183283063 mm at archived reset; informational, not maximum MTD or a tolerance"
+          }
+        }
+      ],
+      "adapters": {
+        "left": {
+          "status": "unknown",
+          "source": "Pinned vendor workstation.urdf has a 0.0205 m fixed transform but no matching adapter collision solid; L6/O6 flange is a different hand interface",
+          "required_measurements": [
+            "mating face separation and recess depths",
+            "outer profile at both faces and between them",
+            "coaxial offsets and angular clocking",
+            "bolt circles, hole diameters, countersinks, thread/depth and dowels on both sides",
+            "central cable bore, slots, reliefs and cable keep-out",
+            "material and mass if an inertial body is required"
+          ]
+        },
+        "right": {
+          "status": "unknown",
+          "source": "Pinned vendor workstation.urdf has a 0.0205 m fixed transform but no matching adapter collision solid; L6/O6 flange is a different hand interface",
+          "required_measurements": [
+            "mating face separation and recess depths",
+            "outer profile at both faces and between them",
+            "coaxial offsets and angular clocking",
+            "bolt circles, hole diameters, countersinks, thread/depth and dowels on both sides",
+            "central cable bore, slots, reliefs and cable keep-out",
+            "material and mass if an inertial body is required"
+          ]
+        }
+      },
+      "material_regions": {
+        "left": [
+          {
+            "links": [
+              "thumb_distal",
+              "index_distal",
+              "middle_distal",
+              "ring_distal",
+              "pinky_distal"
+            ],
+            "material": "fingertip",
+            "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9; covered distal collision shapes; cover chemistry unverified"
+          }
+        ],
+        "right": [
+          {
+            "links": [
+              "right_thumb_distal",
+              "right_index_distal",
+              "right_middle_distal",
+              "right_ring_distal",
+              "right_pinky_distal"
+            ],
+            "material": "fingertip",
+            "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9; covered distal collision shapes; cover chemistry unverified"
+          }
+        ]
+      },
+      "contact": {
+        "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9",
+        "combine": "average",
+        "pairs": [
+          {
+            "materials": [
+              "fingertip",
+              "controller"
+            ],
+            "static_friction": {
+              "value": 0.8,
+              "range": [
+                0.2,
+                1.6
+              ],
+              "status": "estimate",
+              "label": "estimate, literature-based",
+              "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
+            },
+            "dynamic_friction": {
+              "value": 0.6,
+              "range": [
+                0.2,
+                1.2
+              ],
+              "status": "estimate",
+              "label": "estimate, literature-based",
+              "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
+            },
+            "restitution": {
+              "value": 0.3,
+              "range": [
+                0,
+                0.8
+              ],
+              "status": "estimate",
+              "label": "estimate, literature-based",
+              "source": "estimate, literature-based; MECH-2 A2 section 14.5; https://doi.org/10.1007/s11012-023-01719-5; https://doi.org/10.1038/s41598-023-37215-9"
+            }
+          }
+        ],
+        "encoding_note": "Asset-owned loaded native values anchor the average combine equations. Derive only fingertip = 2*pair target - asset value; never write asset material or offsets. Pair ranges remain correlated, not standalone shape intervals.",
+        "asset_materials": {
+          "controller": {
+            "asset_id": "xbox_one_s",
+            "class_id": "controller"
+          }
+        },
+        "unapplied_estimates": [
+          {
+            "surface": "stick surface class",
+            "status": "not declared by asset (single 'controller' class); overmold estimate not applied",
+            "applied": false
+          }
+        ]
+      }
     }
   }
 }

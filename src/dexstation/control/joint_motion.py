@@ -100,7 +100,7 @@ class JointMotion:
         self.admission=None
         self.reset()
 
-    def reset(self):
+    def reset(self, positions=None):
         self.ticks=0  # index of NEXT control update
         self.ramp_start=None
         self.active=set()
@@ -109,8 +109,9 @@ class JointMotion:
         self.input_commands={};self.input_sequences={}
         for side in ('left','right'):
             for kind,count in (('arm',7),('hand',21)):
-                key=side+'_'+kind;home=vector(getattr(self.spec,key).home_q,count,key)
-                self.requested[key]=home.copy();self.accepted_goal[key]=home.copy();self.reference[key]=home.copy();self.filtered[key]=home.copy();self.velocity[key]=np.zeros(count)
+                key=side+'_'+kind
+                initial = vector(getattr(self.spec, key).home_q if positions is None else positions[key], count, key)
+                self.requested[key]=initial.copy();self.accepted_goal[key]=initial.copy();self.reference[key]=initial.copy();self.filtered[key]=initial.copy();self.velocity[key]=np.zeros(count)
 
     def bounds(self,key):
         if key.endswith('_arm'):

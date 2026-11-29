@@ -130,20 +130,20 @@ export function auxiliaryVideo(panes,onStatus,makeVideo=operatorVideo,createCanv
 }
 
 export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value) {
-  const panes=new Map();let session=null,state={},saved=null,legacy=true;
+  const panes=new Map(), observations=new Map();let session=null,state={},saved=null,legacy=true;
   let hiddenTimer=null,hiddenExpired=false;
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
   const choices=new Map();
   const workspace=root.parentElement,main=workspace.querySelector('.view'),zoom=installPaneZoom(workspace);
   function place(element,[x,y,w,h]){Object.assign(element.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});}
   function layout(){
-    const visible=[...panes.values()].filter(p=>!p.element.hidden).map(p=>p.definition);
+    const visible=[...panes.values(),...observations.values()].filter(p=>!p.element.hidden).map(p=>p.definition);
     const container=workspace.parentElement;
     const occupied=[...container.children].filter(e=>e!==workspace).reduce((sum,e)=>sum+e.getBoundingClientRect().height,0);
     const plan=paneLayout(container.clientWidth,Math.max(1,container.clientHeight-occupied),visible);
     Object.assign(workspace.style,{flex:'none',width:plan.extent[0]+'px',height:plan.extent[1]+'px'});
     place(main,plan.main);
-    plan.panes.forEach(p=>place(panes.get(p.id).element,p.rect));
+    plan.panes.forEach(p=>place((panes.get(p.id)||observations.get(p.id)).element,p.rect));
     workspace.dataset.layout=`${plan.columns}x${plan.rows}`;
     subscription.update(panes.values());
   }
@@ -197,6 +197,18 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
     }
     update();
   }
+  function setObservationPanes(entries){
+    const ids=new Set(entries.map(({id})=>id));
+    for(const [id,{element}] of observations){
+      if(ids.has(id))continue;
+      zoom.restore(element);observer.unobserve(element);element.remove();observations.delete(id);
+    }
+    entries.forEach(({id,element},index)=>{
+      if(!observations.has(id)){root.append(element);zoom.prepare(element);observer.observe(element);}
+      observations.set(id,{element,definition:{id,weight:101+index}});
+    });
+    layout();
+  }
   const observer=new ResizeObserver(layout);observer.observe(workspace.parentElement);
   for(const sibling of workspace.parentElement.children)if(sibling!==workspace)observer.observe(sibling);
   document.defaultView?.addEventListener('resize',()=>subscription.update(panes.values()));
@@ -213,7 +225,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   }
   document.addEventListener('visibilitychange',visibilityChanged);
   if(document.hidden)visibilityChanged();
-  return {stats:video.stats,setPanes,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
+  return {stats:video.stats,setPanes,setObservationPanes,setZoomEnabled:zoom.setEnabled,host(id){return panes.get(id).element;},layout(id){return zoom.layout(panes.get(id).element);},
     update(value){state=value;update();},setSession(id){session=id;update();},stop(){session=null;video.stop();}};
 }
 
@@ -234,7 +246,9 @@ export function installPaneZoom(root){
   }
   function restore(pane=enlarged){if(pane){if(enlarged===pane)enlarged=null;set(pane,false);}}
   function toggle(pane){
-    const expand=!records.get(pane).layout.enlarged;
+    const record=records.get(pane);
+    if(!record?.enabled)return;
+    const expand=!record.layout.enlarged;
     restore();if(expand){enlarged=pane;set(pane,true);}
   }
   function prepare(pane){
@@ -250,18 +264,28 @@ export function installPaneZoom(root){
       get enlarged(){return pane.classList.contains('enlarged');},
       subscribe(fn){listeners.add(fn);fn(layout.enlarged);return ()=>listeners.delete(fn);}
     };
-    records.set(pane,{button,path,listeners,layout});pane.setAttribute('aria-expanded','false');
+    records.set(pane,{button,path,listeners,layout,enabled:true});pane.setAttribute('aria-expanded','false');
     button.addEventListener('click',event=>{event.stopPropagation();toggle(pane);});
     button.addEventListener('keydown',event=>{
       if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(!event.repeat)toggle(pane);}
     });
     if(pane.classList.contains('video-pane')){pane.tabIndex=0;pane.setAttribute('role','button');}
   }
+  function setEnabled(pane,enabled){
+    prepare(pane);
+    const record=records.get(pane);
+    if(record.enabled===enabled)return;
+    record.enabled=enabled;
+    record.button.hidden=!enabled;
+    pane.tabIndex=enabled?0:-1;
+    if(enabled)pane.setAttribute('role','button');else pane.removeAttribute('role');
+    if(!enabled)restore(pane);
+  }
   for(const pane of root.querySelectorAll('.video-pane, .info-pane, .web-pane'))prepare(pane);
   root.addEventListener('click',event=>{const pane=event.target.closest('.video-pane');if(pane&&records.has(pane))toggle(pane);});
   root.addEventListener('keydown',event=>{
-    if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(pane&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
+    if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(records.get(pane)?.enabled&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
   });
   doc.addEventListener('keydown',event=>{if(event.key==='Escape')restore();});
-  return {prepare,restore,layout(pane){prepare(pane);return records.get(pane).layout;}};
+  return {prepare,restore,setEnabled,layout(pane){prepare(pane);return records.get(pane).layout;}};
 }

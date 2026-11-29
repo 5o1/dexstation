@@ -1,6 +1,8 @@
 import {operatorVideo} from '/web/video.mjs';
 
 export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
+ // The shell mounts this module in a pane's shadow root and owns all zoom state.
+ const pane = root.getRootNode?.().host;
  const doc = root.ownerDocument, image = doc.createElement('img'), canvas = doc.createElement('canvas'),
   label = doc.createElement('span'), button = doc.createElement('button');
  image.alt = 'Simulation twin';button.type = 'button';button.setAttribute('aria-label','Simulation twin');
@@ -18,27 +20,34 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
    still = availableStill;imageFailed = false;
    if (still) image.src = still;else image.removeAttribute('src');
   }
-  const live = capable && twin.on && twin.session_state === 'running';
-  image.hidden = !capable || twin.on || !still || imageFailed;
-  canvas.hidden = !live;button.disabled = !capable || busy;
+  const live = capable && twin.on && ['live','running'].includes(twin.session_state);
+  const waiting = busy || twin.session_state === 'waiting';
+  const failure = error || (!busy && twin.error);
+  image.hidden = !capable || live || !still || imageFailed;
+  canvas.hidden = !live;button.disabled = !capable;
+  pane?.classList.toggle('video-pane',capable && (busy || !!twin.on));
   button.setAttribute('aria-pressed',String(!!twin.on));
-  label.textContent = error || twin.error || (busy || twin.on && !live ? 'Starting' : live ? 'Live' : !still || imageFailed ? 'No still' : '');
-  root.dataset.state = error || twin.error ? 'error' : busy ? 'starting' : live ? 'live' : twin.on ? 'starting' : !still || imageFailed ? 'no-still' : 'still';
+  label.textContent = failure || (live ? 'Live' : waiting ? twin.reason || 'Acquiring a stationary measured pose' :
+   twin.on ? 'Starting' : !still || imageFailed ? 'No still' : '');
+  root.dataset.state = failure ? 'error' : live ? 'live' : waiting ? 'waiting' : twin.on ? 'starting' : !still || imageFailed ? 'no-still' : 'still';
   const id = live ? latest.session_id : null;
   if (id !== connected) {video.stop();connected = id;if (id) video.connect(id);}
  }
  image.onerror = () => {imageFailed = true;update();};
- button.onclick = async () => {
-  if (busy || !latest.capabilities?.sim_twin) return;
+ button.onclick = async event => {
+  if (!latest.capabilities?.sim_twin) return;
+  // Starting/live clicks bubble to installPaneZoom, exactly like camera clicks.
+  if (busy || latest.mode_status?.twin?.on) return;
+  event?.stopPropagation();
   busy = true;error = '';update();
   try {
-   const reply = await api.action('twin.set',{on:!latest.mode_status?.twin?.on});
+   const reply = await api.action('twin.set',{on:true});
    if (reply?.accepted === false) error = reply.error || 'Twin failed';
   } catch (failure) {error = String(failure.message || failure);}
   finally {busy = false;update();}
  };
  api.subscribe(() => {latest = api.status();update();});
- return {unmount(){video.stop();}};
+ return {unmount(){pane?.classList.remove('video-pane');video.stop();}};
 }
 
 let panel;

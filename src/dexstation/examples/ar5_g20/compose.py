@@ -205,8 +205,9 @@ def split_profiles(base_scene, baseline, overrides, teleop_reference, gamepad_ta
     for camera in scene['cameras']:
         cameras.append(dict(name=camera['name'], real=dict(
             port_key=f'camera.usb_ports.{camera["name"]}', model=camera['model'],
-            start_by_default=camera['name'] == 'camera_3'),
-            sim={k: deepcopy(v) for k, v in camera.items() if k not in ('name', 'serial', 'model')}))
+            start_by_default=camera.get('start_by_default', False)),
+            sim={k: deepcopy(v) for k, v in camera.items()
+                 if k not in ('name', 'serial', 'model', 'start_by_default')}))
     station, fixtures = [], []
     for fixture in scene['fixtures']:
         if not fixture['name'].startswith(('v3_proxy_', 'v3_visual_')):

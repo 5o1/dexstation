@@ -29,6 +29,7 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joi
 from dexstation.model.kinematics import _origin, axis_angle_to_matrix
 from dexstation.config.paths import resolve_workspace_path
 from dexstation.model.robot_description import compose_robot_urdf
+from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
 from dexstation.model.spec import matrix_to_pose, pose_to_matrix
 
 POSE_CONVENTION = 'world_from_frame:[x,y,z,qw,qx,qy,qz];m;rad'
@@ -716,7 +717,7 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
             calibration_files[name] = json.loads(source.read_text())
     description = dict(format=SCENE_FORMAT, world_frame=scene.spec.world_frame, robots=robots,
         table=spec['table'], fixtures=spec['fixtures'], objects=objects, cameras=[asdict(c) for c in scene.cameras],
-        physics=scene.workbench['physics'], fingertip_offsets=offsets)
+        physics=scene.workbench['physics'], fingertip_offsets=offsets, mechanics=spec.get('mechanics'))
     for robot in robots.values():
         robot.pop('path')
     resource_handlers = {}
@@ -787,8 +788,11 @@ def _inventory_articulation(obj, description, root):
 
 def sapien_inventory(description, root):
     joints = []
+    actuators = []
     for side, robot in description['robots'].items():
-        joints += [side + ':' + j.get('name') for j in ET.parse(root / robot['urdf']).getroot().findall('joint') if j.get('type') != 'fixed']
+        declared = ET.parse(root / robot['urdf']).getroot().findall('joint')
+        joints += [side + ':' + j.get('name') for j in declared if j.get('type') != 'fixed']
+        actuators += [side + ':' + j.get('name') for j in declared if j.get('type') != 'fixed' and j.find('mimic') is None]
     objects = {}
     gamepad_drives = []
     for obj in description['objects']:
@@ -796,7 +800,7 @@ def sapien_inventory(description, root):
         joints += [obj['name'] + ':' + name for name in names]
         gamepad_drives += [obj['name'] + ':' + name for name in drives]
         objects[obj['name']] = links
-    return dict(joints=joints, actuators=[j for j in joints if j.split(':')[0] in SIDES] + gamepad_drives, objects=objects)
+    return dict(joints=joints, actuators=actuators + gamepad_drives, objects=objects)
 
 
 def _pose_error(actual, reference):
@@ -861,7 +865,7 @@ def _limit_check(root, bundle, reference):
 
 def _load_export_articulation(scene, obj, root, desc, work_dir, sapien, physics_scene, physics_urdf):
     pose = sapien.Pose(obj.initial_pose_world[:3], obj.initial_pose_world[3:])
-    loader = scene.create_urdf_loader()
+    loader = physics_scene.create_urdf_loader()
     loader.fix_root_link = obj.extra['fixed_root']
     source = physics_urdf(root / obj.geometry['urdf'], work_dir / (obj.name + '.urdf'))
     actor = loader.load(str(source))
@@ -939,7 +943,7 @@ def load_sapien_scene(root, *, work_dir):
     for side, definition in desc['robots'].items():
         source = root / definition['urdf']
         physics = _physics_urdf(source, work_dir / (side + '.urdf'))
-        loader = scene.create_urdf_loader()
+        loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
         robot = loader.load(str(physics))
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
@@ -952,10 +956,13 @@ def load_sapien_scene(root, *, work_dir):
                 gains = HAND_GAINS
             CollectionSapienBackend._configure(joint, gains)
             joint.set_drive_target(definition['home_q'][joint.name])
+        from dexstation.model.physics import joint_model
+        apply_joint_model(robot, joint_model(physics))
         robot.set_qpos([definition['home_q'][joint.name] for joint in robot.get_active_joints()])
         robot.set_qvel(np.zeros(len(robot.get_active_joints())))
         robots[side] = robot
     gamepad = None
+    asset_handles, asset_materials = {}, {}
     object_specs = [ObjectSpec(**obj) for obj in desc['objects']]
     for obj in object_specs:
         actor, asset = object_type(obj.type).invoke('sapien_export_load', globals(),
@@ -963,6 +970,9 @@ def load_sapien_scene(root, *, work_dir):
         objects[obj.name] = actor
         if asset is not None:
             gamepad = asset
+            from dexstation.profiles.physics_materials import capture_asset_materials
+            asset_handles[obj.name] = asset
+            asset_materials[obj.name] = capture_asset_materials(asset, root / desc['gamepad_resources'])
     masks = collision_masks(object_specs, fixtures)
     for node, actor in actors.items():
         configure_sapien_shapes(actor)
@@ -981,11 +991,30 @@ def load_sapien_scene(root, *, work_dir):
     for name, actor in objects.items():
         links = actor.get_links() if hasattr(actor, 'get_links') else [actor]
         for link in links:
-            configure_sapien_shapes(link)
+            configure_sapien_shapes(link, preserve_contact_offsets=name in asset_handles)
             for shape in sapien_shapes(link):
                 groups = list(shape.get_collision_groups())
                 groups[:2] = masks['object:' + name]
                 shape.set_collision_groups(groups)
+    from types import SimpleNamespace
+    from dexstation.profiles.physics_materials import configure_native_scene
+    spec = SimpleNamespace(world_frame=desc['world_frame'], fixtures=tuple(fixtures), mechanics=desc.get('mechanics'))
+    for side in SIDES:
+        definition = desc['robots'].get(side)
+        arm = None
+        if definition:
+            path = root / definition['urdf']
+            tree = ET.parse(path).getroot()
+            children = {j.find('child').get('link') for j in tree.findall('joint')}
+            base = next(link.get('name') for link in tree.findall('link') if link.get('name') not in children)
+            arm = SimpleNamespace(urdf=str(path), base_link=base, tip_link=base)
+        setattr(spec, side+'_arm', arm)
+        setattr(spec, side+'_hand', None)
+    wrapped = {obj.name: SimpleNamespace(definition=obj,
+        gamepad=asset_handles.get(obj.name), asset_materials=asset_materials.get(obj.name),
+        links=lambda actor=objects[obj.name]: actor.get_links() if hasattr(actor, 'get_links') else [actor])
+        for obj in object_specs}
+    configure_native_scene(scene, spec, robots, wrapped, list(actors.values()))
     return scene, robots, objects, gamepad
 
 
@@ -995,7 +1024,9 @@ def _sapien_actual_inventory(robots, objects, gamepad_names):
     gamepad_joints = [name + ':' + j.name for name, obj in objects.items()
         if name in gamepad_names
         for j in obj.get_active_joints()]
-    return dict(joints=joints + task_joints, actuators=list(joints) + gamepad_joints, objects={name:
+    actuators = [side + ':' + j.name for side, robot in robots.items() for j in robot.get_active_joints()
+                 if j.stiffness != 0 or j.damping != 0 or j.force_limit != 0]
+    return dict(joints=joints + task_joints, actuators=actuators + gamepad_joints, objects={name:
         [link.name for link in obj.get_links()] if hasattr(obj, 'get_links') else [name]
         for name, obj in objects.items()})
 

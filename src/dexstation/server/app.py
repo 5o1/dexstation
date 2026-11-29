@@ -26,7 +26,7 @@ from dexstation.config.service_defaults import configured_services
 from dexstation.inputs.glove_recording import WebGloveRecording, GloveRecordingConflict, PROTOCOL
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_entries
-from dexstation.inputs.registry import source_names, source_capabilities
+from dexstation.inputs.registry import source_names, source_capabilities, validate_source_mode
 from dexstation.runtime.plugins import plugin_status, task_plugin, task_plugins
 from dexstation.contracts.versions import API_PREFIX
 
@@ -55,7 +55,7 @@ def describe_session_options(options, *, episode=None):
                  for key in SESSION_OPTION_KEYS for value in (getattr(options, key),)}, episode=episode)
 
 
-def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0):
+def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0, mode=None):
     """Resolve accepted request fields once for simulation and mode adapters."""
     v = dict(defaults(), **(default_values or {}))
     v.update(values)
@@ -70,6 +70,7 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
             task=meta.get('identity',{}).get('task',{}).get('id','empty'),rate_hz=int(meta['fps']),
             duration=meta['rows']/float(meta['fps']), loop_replay=False)
         replay = v['replay']
+    validate_source_mode(v['source'], mode or ('real_robot' if v['backend'] == 'real' else 'simulation'))
     tasks = v.get(source_capabilities(v['source']).task_set_option) if source_capabilities(v['source']).task_set_option else None
     if tasks is not None and str(tasks) not in task_set_files(v['task'], v['source']):
         raise ValueError('unknown task set; choose one listed by the station configuration')
@@ -558,7 +559,11 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get(API_PREFIX + '/snapshots',capture.scene_snapshots)
     app.router.add_get(API_PREFIX + '/snapshots/{name:.+}',capture.scene_snapshot_file)
     app.router.add_get(API_PREFIX + '/camera/status',capture.camera_status)
+    app.router.add_get(API_PREFIX + '/cameras',capture.camera_inventory)
+    app.router.add_post(API_PREFIX + '/cameras/main',capture.camera_main)
+    app.router.add_post(API_PREFIX + '/cameras/aux',capture.camera_aux)
     app.router.add_get(API_PREFIX + '/camera/preview.jpg',capture.camera_preview)
+    app.router.add_get(API_PREFIX + '/camera/still.jpg',capture.camera_still)
     app.router.add_get(API_PREFIX + '/camera/photos',capture.camera_photos)
     app.router.add_get(API_PREFIX + '/camera/photos/{name}',capture.camera_photo)
     app.router.add_get(API_PREFIX + '/camera/record/state',capture.camera_record_state)

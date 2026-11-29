@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from dexstation.contracts.validation import _validate
+from dexstation.model.physics import physics_manifest, simulation_mechanics
 
 _DEFAULT = Path(__file__).parents[1] / 'examples/ar5_g20/data/workbench.json'
 _SCHEMA = Path(__file__).parents[1] / 'contracts/schemas/workbench.schema.json'

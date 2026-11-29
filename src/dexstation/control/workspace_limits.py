@@ -439,13 +439,14 @@ def _cluster_pair_distance(left, right, cap, metrics, temporal=None):
 
 class RobotGeometry:
     def __init__(self, spec, side):
+        from dexstation.model.physics import frame_only_links
         self.arm = getattr(spec, side+'_arm')
         self.hand = getattr(spec, side+'_hand')
         self.chain = SerialChain(self.arm.urdf, self.arm.tip_link)
         self.base = pose_to_matrix(self.arm.base_pose)
         self.mount = pose_to_matrix(self.hand.mount)
         self.arm_points = {name: points for name, points in _link_points(self.arm.urdf).items()
-                           if name != self.arm.base_link}
+                           if name != self.arm.base_link and name not in frame_only_links(spec, side)}
         self.hand_points = _link_points(self.hand.urdf)
         self.hand_chains = [SerialChain(self.hand.urdf, finger+'_distal')
                             for finger in ('thumb', 'index', 'middle', 'ring', 'pinky')]
@@ -564,6 +565,8 @@ def _pair_distance(a, b, cap):
 
 class WorkspaceLimits:
     def __init__(self, parameters, scene, *, cache_dir=None):
+        from dexstation.model.physics import validate_fixed_interfaces
+        validate_fixed_interfaces(scene.spec)
         self.parameters = copy.deepcopy(parameters)
         self.scene = scene
         from dexstation.model.mechanics import command_limits
@@ -724,7 +727,8 @@ class WorkspaceLimits:
                 low, high = points.min(0), points.max(0)
                 robot = self.robots[surface.side]
                 for obstacle in self.obstacles+self.keep_out:
-                    if surface.name == robot.chain.joints[0]['child'] and obstacle.name.split('#')[0] == 'station_column_mount_'+surface.side:
+                    from dexstation.model.physics import rigid_attachment
+                    if rigid_attachment(self.scene.spec, surface.side, surface.name, obstacle.name.split('#')[0]):
                         continue
                     if np.any(low > obstacle.hi+self.margin) or np.any(high < obstacle.lo-self.margin):
                         continue

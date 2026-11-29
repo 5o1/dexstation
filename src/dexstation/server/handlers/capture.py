@@ -68,8 +68,11 @@ async def scene_snapshot_file(request):
         raise web.HTTPNotFound()
 
 def camera_kwargs(request):
-    app_state = request.app[APP_STATE]
     return dict(camera_name=request.query['camera_name']) if 'camera_name' in request.query else {}
+
+def active_camera(app_state):
+    panel = getattr(app_state.modes.active, 'camera_bindings', None)
+    return app_state.camera if panel is None else panel
 
 async def camera_module(request):
     app_state = request.app[APP_STATE]
@@ -82,30 +85,80 @@ async def camera_status(request):
 
 async def camera_preview(request):
     app_state = request.app[APP_STATE]
-    pixels=await server.asyncio.to_thread(app_state.camera.preview_jpeg, **camera_kwargs(request))
+    camera = active_camera(app_state)
+    pixels=await server.asyncio.to_thread(camera.preview_jpeg, **camera_kwargs(request))
     return web.Response(body=pixels,content_type='image/jpeg',headers={'Cache-Control':'no-store'})
+
+async def camera_still(request):
+    app_state = request.app[APP_STATE]
+    panel = getattr(app_state.modes.modes.get('real_robot'), 'camera_bindings', None)
+    pixels = panel.still_jpeg(request.query.get('camera_name')) if panel is not None else None
+    if pixels is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=pixels, content_type='image/jpeg', headers={'Cache-Control':'no-store'})
+
+def binding_mode(app_state):
+    mode = app_state.modes.modes.get('real_robot')
+    if mode is None or not mode.capabilities.get('camera.bindings'):
+        raise server.ApiError(409, 'capability_unavailable', 'Camera bindings unavailable')
+    return mode
+
+async def camera_inventory(request):
+    app_state = request.app[APP_STATE]
+    panel = binding_mode(app_state).camera_bindings
+    return web.json_response(await server.asyncio.to_thread(panel.inventory),
+                             headers={'Cache-Control':'no-store'})
+
+async def change_camera_binding(request, operation):
+    app_state = request.app[APP_STATE]
+    mode = binding_mode(app_state)
+    async with app_state.recording_lock, app_state.modes.lock:
+        active = app_state.modes.active is mode
+        state = app_state.manager.refresh()
+        if active and (app_state.manager.pending_start or
+                       state.get('recording_status', {}).get('state') in ('recording', 'saving', 'checking')):
+            raise server.ApiError(409, 'recording_active', 'Stop recording before changing camera bindings.')
+        inventory = await mode.bind_camera(operation, request['values'], active=active)
+        app_state.event('cameras/'+operation, request['client'], request['values'])
+    return web.json_response(inventory, headers={'Cache-Control':'no-store'})
+
+async def camera_main(request):
+    return await change_camera_binding(request, 'main')
+
+async def camera_aux(request):
+    return await change_camera_binding(request, 'aux')
 
 async def camera_photos(request):
     app_state = request.app[APP_STATE]
-    return web.json_response(await server.asyncio.to_thread(app_state.camera.photos, **camera_kwargs(request)))
+    camera = active_camera(app_state)
+    return web.json_response(await server.asyncio.to_thread(camera.photos, **camera_kwargs(request)))
 
 async def camera_photo(request):
     app_state = request.app[APP_STATE]
     try:
-        path=app_state.camera.photo(request.match_info['name'], **camera_kwargs(request))
+        path=active_camera(app_state).photo(request.match_info['name'], **camera_kwargs(request))
     except FileNotFoundError:
         raise web.HTTPNotFound()
     return web.FileResponse(path)
 
 async def camera_write(request):
     app_state = request.app[APP_STATE]
-    action=request.match_info['action']
-    methods={'start':app_state.camera.start,'stop':app_state.camera.stop,'snapshot':app_state.camera.snapshot,
-             'record/start':app_state.camera.record_start,'record/stop':app_state.camera.record_stop}
-    method=methods.get(action)
-    if method is None:raise web.HTTPNotFound()
-    args=(request['values'].get('label',''),) if action=='snapshot' else ()
-    value=await server.asyncio.to_thread(method,*args,**(camera_kwargs(request) if action=='snapshot' else {}))
+    action = request.match_info['action']
+    async with app_state.modes.lock:
+        camera = active_camera(app_state)
+        if action == 'snapshot':
+            value = await server.asyncio.to_thread(camera.snapshot, request['values'].get('label', ''),
+                                                   **camera_kwargs(request))
+        else:
+            if camera is not app_state.camera:
+                raise server.ApiError(409, 'capability_unavailable',
+                                      'Use camera.set for real camera previews and the session recording controls.')
+            methods = {'start':camera.start, 'stop':camera.stop,
+                       'record/start':camera.record_start, 'record/stop':camera.record_stop}
+            method = methods.get(action)
+            if method is None:
+                raise web.HTTPNotFound()
+            value = await server.asyncio.to_thread(method)
     app_state.event('camera/'+action,request['client'],request['values'])
     # Recording responses remain exactly as returned by the station tool.
     return web.json_response(value,headers={'Cache-Control':'no-store'})
