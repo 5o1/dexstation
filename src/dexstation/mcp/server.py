@@ -16,6 +16,7 @@ from dexstation.contracts.versions import API_PREFIX
 
 BOTH = ('simulation', 'real_robot')
 SIMULATION = ('simulation',)
+REAL_ROBOT = ('real_robot',)
 SUMMARY_FIELDS = ('mode', 'session_state', 'session_id', 'sim_time_s', 'error',
                   'service_code', 'recording_status', 'input_health', 'mode_status')
 
@@ -66,6 +67,13 @@ TOOLS = (
                          duration_s=dict(type='number'), replay=dict(type='string'),
                          autopilot_tasks=dict(type='string')), ('source',)),
     ToolDeclaration('stop_session', SIMULATION, 'sim_write', 'Stop the simulation session.', {}),
+    ToolDeclaration('list_cameras', BOTH, 'read', 'Read the platform camera inventory and USB bindings.', {}),
+    ToolDeclaration('camera_start', REAL_ROBOT, 'hardware',
+                    'Starts a camera device at the specified bound USB port.',
+                    dict(usb_port=dict(type='string')), ('usb_port',)),
+    ToolDeclaration('camera_snapshot', REAL_ROBOT, 'hardware',
+                    'Save an original PNG and matching camera metadata from a live bound camera.',
+                    dict(camera_name=dict(type='string'), label=dict(type='string')), ('camera_name',)),
     ToolDeclaration('camera_frame', BOTH, 'read',
                     'Read camera preview JPEG or an existing original photo (real); never starts a camera.',
                     dict(source=dict(type='string', enum=['real', 'preview'], default='preview'),
@@ -105,14 +113,15 @@ class Adapter:
     async def get(self, path, *, params=None):
         return (await self.request('GET', path, params=params)).json()
 
-    async def post(self, path, payload):
-        return (await self.request('POST', path, payload=payload)).json()
+    async def post(self, path, payload, *, params=None):
+        return (await self.request('POST', path, payload=payload, params=params)).json()
 
-    async def image(self, path, *, params=None):
+    async def image(self, path, *, params=None, allowed_types=('image/jpeg', 'image/png')):
         response = await self.request('GET', path, params=params)
         mime = response.headers.get('content-type', '').split(';')[0].strip().lower()
-        if mime not in ('image/jpeg', 'image/png'):
-            raise ResponseError(dict(error_code='adapter_image_type', message=f'Expected JPEG/PNG, received {mime}'))
+        if mime not in allowed_types:
+            expected = '/'.join(value.split('/')[1].upper() for value in allowed_types)
+            raise ResponseError(dict(error_code='adapter_image_type', message=f'Expected {expected}, received {mime}'))
         return types.ImageContent(type='image', data=base64.b64encode(response.content).decode('ascii'), mimeType=mime)
 
     async def status(self, arguments, state):
@@ -135,6 +144,21 @@ class Adapter:
 
     async def stop_session(self, arguments, state):
         return result(await self.post('/session/stop', {}))
+
+    async def list_cameras(self, arguments, state):
+        return result(await self.get('/cameras'))
+
+    async def camera_start(self, arguments, state):
+        return result(await self.post('/action', dict(action='camera.set',
+            params=dict(usb_port=arguments['usb_port'], on=True))))
+
+    async def camera_snapshot(self, arguments, state):
+        params = dict(camera_name=arguments['camera_name'])
+        payload = dict(label=arguments['label']) if 'label' in arguments else {}
+        shot = await self.post('/camera/snapshot', payload, params=params)
+        path = '/camera/photos/' + quote(shot['name'] + '.png', safe='')
+        image = await self.image(path, params=params, allowed_types=('image/png',))
+        return types.CallToolResult(content=[text(shot['metadata']), image])
 
     async def camera_frame(self, arguments, state):
         params = {key: arguments[key] for key in ('camera_name',) if key in arguments}

@@ -48,6 +48,9 @@ publishes the same declarations. Both modes means `simulation` and `real_robot`.
 | `config(section?)` | Full configuration or a top-level section such as `mechanics` | Both | `read` |
 | `start_sim_session(source, task?, seed?, duration_s?, replay?, autopilot_tasks?)` | POST `/session/start` | `simulation` | `sim_write` |
 | `stop_session()` | POST `/session/stop` | `simulation` | `sim_write` |
+| `list_cameras()` | Read the camera inventory and USB bindings | Both | `read` |
+| `camera_start(usb_port)` | Start a camera device at a bound USB port | `real_robot` | `hardware` |
+| `camera_snapshot(camera_name, label?)` | Save and return an original PNG with matching camera metadata | `real_robot` | `hardware` |
 | `camera_frame(source?, photo?, camera_name?)` | Return preview JPEG or an existing original photo as an MCP image | Both | `read` |
 | `sim_snapshot(cameras?)` | Start a render job, await its files, return PNG images and metadata | `simulation` | `sim_write` |
 | `list_snapshots()` | List published snapshots | Both | `read` |
@@ -62,6 +65,13 @@ Configuration sections retain their original JSON shape.
 Session arguments are sent unchanged; omitted optional values use platform defaults.
 `replay` and `autopilot_tasks` are paths understood by the platform, not local files
 read by the adapter.
+
+`list_cameras` returns the station inventory from `GET /cameras`. Use a bound
+row's `usb_port` with `camera_start`, which sends the `camera.set` action with
+`on: true`. The action can return `starting` while the camera initializes.
+Wait for the named camera to go live before calling `camera_snapshot`. The
+snapshot returns the platform's same-frame calibration metadata as JSON
+followed by the saved PNG. An off camera returns the platform's error.
 
 `camera_frame` defaults to `source="preview"`, reading `/camera/preview.jpg`.
 `source="real"` downloads an already saved original PNG through
@@ -104,7 +114,7 @@ preview and execute tools must use platform HTTP routes and keep all business
 logic there. Reads of already served HTTP resources apply to both modes.
 New hardware contact, such as arm SDK connections, CAN queries or starting and
 stopping devices, requires owner authorization and an `effect: hardware`
-declaration. Version 1 registers no hardware tools or device-starting routes.
+declaration.
 
 ## Tests without a station
 

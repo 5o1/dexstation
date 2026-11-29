@@ -95,7 +95,9 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 
 The station declares `camera.bindings` in real-robot mode. Binding writes are accepted in either mode and update live previews only in real-robot mode. They return `recording_active` (409) during a real recording. Both writes return the same inventory as GET.
 
-The camera action resource matches these five concrete POST paths: `/api/v1/camera/start`, `/api/v1/camera/stop`, `/api/v1/camera/snapshot`, `/api/v1/camera/record/start`, and `/api/v1/camera/record/stop`. Camera status, preview, photos, individual photo, and snapshot accept `?camera_name=<name>`. If omitted, CameraPanel selects the first started camera. Start/stop/record operate on the camera set and do not consume `camera_name`. These routes retain write permissions and do not drive hands or arms. LinkerTA queries and other real-device operations still require separate explicit authorization.
+The camera action resource accepts `/api/v1/camera/start`, `/api/v1/camera/stop`, `/api/v1/camera/snapshot`, `/api/v1/camera/record/start` and `/api/v1/camera/record/stop` as POST paths. Camera status, preview, photos, individual photo and snapshot accept `?camera_name=<name>`. Omit the name to select the first started camera.
+
+In real-robot mode, preview, snapshot and saved photo routes use the station's bound cameras, including names assigned through USB bindings. Snapshot requires a live preview and returns `camera_busy` (409) for an off bound camera. Use `camera.set` to start a real camera device and the session recording controls to record an episode. The calibration start, stop and RGB-D recording writes return `capability_unavailable` (409) while the station's real camera bindings are active. All writes use the platform's standard write permissions.
 
 ### Auxiliary WebSocket allocation
 
