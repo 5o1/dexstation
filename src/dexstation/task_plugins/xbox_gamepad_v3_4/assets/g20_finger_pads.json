@@ -10,13 +10,13 @@
  "source": {
   "package": "g20_pbr_description v0.1.1 collision meshes",
   "sha256": {
-   "g20_left.urdf": "45e22c23c5cf3c103058f2e66c52cfa5a0f70ec8292b4880b0787f3db1d534cf",
+   "g20_left.urdf": "9c75e92a19ad2145ed74a284ced5c8924393c37a8b1fc111d572f4311bd5078a",
    "left/thumb_distal.STL": "0812eea8d86179c70f00070e3142595e1b5cea231a5c606c78744041d7acd9ba",
    "left/index_distal.STL": "130639135efbb5cd2773c18b481fcea45afe3bfd5dc8279a28a18a6b518779db",
    "left/middle_distal.STL": "a6143d000a38c7b60231b55b9e209161c7726a0410f5a7e5c48c0f41f067a006",
    "left/ring_distal.STL": "c82b0efd00e191a019927cf5590135f8b4d9b2c9228abfb68b12f3e0257c42aa",
    "left/pinky_distal.STL": "2d31ac67d0c2573758f0da2de4c3b773494a262845cc63659f2816bfd1fda10a",
-   "g20_right.urdf": "ec0f750f7660831244f69ecdd3e1f919fa03093514066aaead07ee620ab268ea",
+   "g20_right.urdf": "ec0cd8688c8aa30e736d53d425ff6883b02b60c009f3fda06940369bbb4a30c0",
    "right/thumb_distal.STL": "026dd2fac43c4461c5a90561ef29039f4a08802c0e47e5c422ecac2f34babe1e",
    "right/index_distal.STL": "324aa4b852e0c469bfc0c0bb9b19e0ccffc7dcb401d6a678481340588465fa26",
    "right/middle_distal.STL": "688be3d9dd7fda49a8f9dbba824fedef5cf427c94e2e9e1ea96834eafbf6945a",
