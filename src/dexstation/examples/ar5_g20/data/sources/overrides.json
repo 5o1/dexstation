@@ -14,6 +14,12 @@
       "source": "linker-sim-assets d0224b8d arms/ar5_08/variants/right, derived by scripts/derive_ar5_08_arms.py"
     }
   },
+  "hands": {
+    "hand_model": "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1",
+    "joint_sections_sha256": "acf62e24c1880161242e54e6fbc5c3332d2d79344400c126167b21fd7f3cfca2",
+    "left": "workspace://assets/derived/g20_l25_d0224b8d/g20_left.urdf",
+    "right": "workspace://assets/derived/g20_l25_d0224b8d/g20_right.urdf"
+  },
   "replaced_fixtures": [
     "station_column",
     "station_column_top_mount",
@@ -40,9 +46,9 @@
     },
     {
       "field": "left_hand.urdf / right_hand.urdf",
-      "vendor": "components/hands/linkerhand_l25 (same meshes; thumb_cmc_pitch origin, left finger roll axes, DIP mimic 0.7879 and limits differ)",
-      "ours": "g20_pbr_description v0.1.1 = public linkerhand-urdf L25 parameters, as on the original workstation",
-      "evidence": "Retargeting and the G20 motor mapping are built on the public parameters; user decision 2026-11-11 to keep them until a real-hand comparison."
+      "vendor": "components/hands/linkerhand_l25 at d0224b8d supplies the joint origins, axes and mimic values",
+      "ours": "g20_pbr_description v0.1.1 supplies links, inertials, collision, visuals and physical limits; left finger-roll bounds are expressed on the reversed axes",
+      "evidence": "Variant A of the stationary two-camera comparison was approved on 2026-11-30. The retarget URDFs use the same movable joint sections."
     },
     {
       "field": "table top surface",
@@ -60,6 +66,6 @@
     "Composed by scripts/vendor_bench_scene.py: vendor baseline (references/vendor_bench_baseline.json, linker-sim-assets d0224b8d ar5_08_l25_bench_bimanual) + deviations (configs/workcell/vendor_bench_overrides.json) + the gamepad_fixture_v3_3.json layers the vendor model lacks.",
     "From the vendor: table extents (15 mm plate, top 767.2 mm), column (60 mm deep), mount plates and crossbar, frame/legs/casters/panels/shelves as collision parts, arm base positions, hand mounts (20.5 mm, +/-90 deg), arm models 08L/08R (J6/J7 +/-60 deg).",
     "Station controllers report AR5-5_0.8L-W4C1C5 (left) and AR5-5_0.8R-W4C1C5 (right), 2026-11-11; at q=(0,90,+/-90,0,0,0,0) the controller flange pose equals the 08L/08R tcp FK.",
-    "Arm base orientation, hand models and every layer the vendor model lacks (gamepad, fixture v3.3, camera_3 and its calibration, home_q, floor, backdrop, appearance) are unchanged from gamepad_fixture_v3_3.json; see its notes for their provenance."
+    "Arm base orientation and every layer the vendor model lacks (gamepad, fixture v3.3, camera_3 and its calibration, home_q, floor, backdrop, appearance) are unchanged from gamepad_fixture_v3_3.json; see its notes for their provenance."
   ]
 }

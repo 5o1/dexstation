@@ -60,14 +60,14 @@ def physical_hand_packet(packet):
                                position=g20_mapping.convert_handcore_left5(packet.hand, packet.position))
 
 
-def hand_command_from_packet(packet, *, reject_limits=False):
+def hand_command_from_packet(packet, *, reject_limits=False, hand_model=g20_mapping.L25_G20_HAND_MODEL):
     """Decode a physical motor vector or named radians to all 21 G20 joints."""
     if not isinstance(packet, HandCommandPacket):
         raise TypeError("packet must be a HandCommandPacket")
     if packet.format == "motor":
         if packet.hand_motor_convention not in (None, PHYSICAL):
             raise ValueError("normalize the hand motor packet at ingress before decoding")
-        values = g20_mapping.motor_positions_to_joint_positions(packet.hand, packet.position)
+        values = g20_mapping.motor_positions_to_joint_positions(packet.hand, packet.position, hand_model=hand_model)
     elif packet.format == "joint-radians":
         if len(packet.name) != len(packet.position):
             raise ValueError("joint-radians name and position lengths differ")
@@ -85,7 +85,7 @@ def hand_command_from_packet(packet, *, reject_limits=False):
                     raise ValueError(f'hand joint limit: {name}; rejected, never clipped')
         independent_values = [by_name.get(name, 0.0) for name in g20_mapping.G20_JOINT_NAMES]
         values = g20_mapping.apply_mimic_joint_positions(
-            packet.hand, independent_values, g20_mapping.G20_JOINT_NAMES)
+            packet.hand, independent_values, g20_mapping.G20_JOINT_NAMES, hand_model=hand_model)
     else:
         raise ValueError(f"unsupported hand command format {packet.format!r}")
     return HandCommand(packet.hand, dict(zip(g20_mapping.G20_JOINT_NAMES, values)),

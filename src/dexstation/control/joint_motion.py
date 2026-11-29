@@ -14,7 +14,7 @@ from dexstation.control.commands import ArmCommand, HandCommand, command_from_ev
 from dexstation.model.constants import LOW_DEG, HIGH_DEG
 from dexstation.inputs.registry import source_names, get_source
 from dexstation.backends.registry import backend_names, get_backend
-from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS, apply_mimic_joint_positions, motor_positions_to_joint_positions
+from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions, mimic_joints, motor_positions_to_joint_positions
 from dexstation.model.station_math import ASSETS, StationMath
 
 
@@ -93,6 +93,7 @@ class JointMotion:
         self.profile=load_profile(profile)
         self.math=StationMath(cache)
         self.spec=spec
+        self.hand_model = getattr(spec, "hand_model", None)
         self.limits=copy.deepcopy(limits) if limits is not None else None
         self._arm_drives={}
         from dexstation.model.mechanics import command_limits
@@ -155,8 +156,8 @@ class JointMotion:
                 if self.profile['hand']['motor_quantization'] and command.motor_positions is not None:
                     motors=vector(command.motor_positions,20,'hand motors')
                     if np.any((motors<0)|(motors>255)):raise ValueError('hand motors outside 0..255')
-                    target=np.asarray(motor_positions_to_joint_positions(command.side,np.trunc(motors)))
-                target=np.clip(apply_mimic_joint_positions(command.side,target),*self.bounds(key))
+                    target=np.asarray(motor_positions_to_joint_positions(command.side, np.trunc(motors), hand_model=self.hand_model))
+                target=np.clip(apply_mimic_joint_positions(command.side, target, hand_model=self.hand_model),*self.bounds(key))
             else:raise TypeError('expected arm or hand command')
             self.requested[key]=target;self.active.add(key)
 
@@ -211,10 +212,10 @@ class JointMotion:
                     if speed is None:value=target.copy()
                     else:
                         speed=vector(speed,21,'hand speed')
-                        for child,(parent,ratio) in G20_MIMIC_JOINTS[key.split('_')[0]].items():
+                        for child,(parent,ratio) in mimic_joints(key.split('_')[0], self.hand_model).items():
                             i,j=G20_JOINT_NAMES.index(parent),G20_JOINT_NAMES.index(child);speed[i]=min(speed[i],speed[j]/abs(ratio))
                         value=old+np.clip(target-old,-speed*.001,speed*.001)
-                    value=np.asarray(apply_mimic_joint_positions(key.split('_')[0],value))
+                    value=np.asarray(apply_mimic_joint_positions(key.split('_')[0], value, hand_model=self.hand_model))
                 value=np.clip(value,*self.bounds(key));self.velocity[key]=(value-old)/.001;self.reference[key]=value
                 cutoff=(arm if key.endswith('_arm') else hand).get('filter_hz')
                 if cutoff is None or cutoff>=1000:self.filtered[key]=value.copy()

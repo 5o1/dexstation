@@ -26,7 +26,7 @@ import numpy as np
 from dexstation.backends.observation import Observation
 from dexstation.backends.clock import advance_requested_time
 from dexstation.control.commands import ArmCommand, HandCommand
-from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS
+from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, mimic_joints
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, DeclaredUrdfScene, apply_joint_model
 from dexstation.model.physics import validate_fixed_interfaces
@@ -259,7 +259,7 @@ class SapienBackend:
                 if shape.get_collision_groups()[2] & (ROBOT_IGNORE_BIT | RIGHT_ROBOT_IGNORE_BIT)]
             if overlap:
                 raise RuntimeError('gamepad shapes use the robot ignore bit; collisions would be lost')
-        self._mimic = G20_MIMIC_JOINTS["left"]
+        self._mimic = mimic_joints("left", getattr(self.spec, "hand_model", None))
         self._configure_declared_physics()
         self.time = 0.0
         self.reset()

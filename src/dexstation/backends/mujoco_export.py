@@ -20,7 +20,7 @@ from dexstation.model.physics_utils import project_inertia_tensor, resolve_asset
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.model.contact import has_robot_contact
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
-from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, G20_MIMIC_JOINTS, apply_mimic_joint_positions
+from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions, mimic_joints
 from dexstation.config.paths import resolve_workspace_path
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.model.fixture_collision import add_mujoco_fixture, CONTACT_OFFSET
@@ -167,16 +167,18 @@ class CollectionMujocoBackend:
         equality = ET.SubElement(xml, 'equality')
         actuator = ET.SubElement(xml, 'actuator')
         self._hand_names, self._arm_names = {}, {}
+        self._hand_model = getattr(spec, "hand_model", None)
+        self._mimics = {side: mimic_joints(side, self._hand_model) for side in SIDES}
         for side in SIDES:
             local = 'right_' if side == 'right' else ''
             hand_names = [side + '_' + local + n for n in G20_JOINT_NAMES]
             arm_names = [side + '_' + n for n in getattr(spec, side + '_arm').joint_names]
             self._hand_names[side], self._arm_names[side] = hand_names, arm_names
-            for child, (source, multiplier) in G20_MIMIC_JOINTS[side].items():
+            for child, (source, multiplier) in self._mimics[side].items():
                 ET.SubElement(equality, 'joint', name=side + '_mimic_' + child,
                     joint1=side + '_' + local + child, joint2=side + '_' + local + source,
                     polycoef=f'0 {multiplier} 0 0 0')
-            independent = [n for n in G20_JOINT_NAMES if n not in G20_MIMIC_JOINTS[side]]
+            independent = [n for n in G20_JOINT_NAMES if n not in self._mimics[side]]
             from dexstation.model.mechanics import arm_drive
             drive = arm_drive(spec, side, armature=ARM_GAINS['armature'])
             arm_gains = [(n, dict(ARM_GAINS, kp=drive['stiffness']['values'][i],
@@ -306,7 +308,7 @@ class CollectionMujocoBackend:
                         joint = self.model.joint(name)
                         self.model.dof_armature[joint.dofadr[0]] = values[kind]['armature'][i]
                         self.model.dof_frictionloss[joint.dofadr[0]] = 0.
-                        if kind == 'hand' and G20_JOINT_NAMES[i] in G20_MIMIC_JOINTS[side]:
+                        if kind == 'hand' and G20_JOINT_NAMES[i] in self._mimics[side]:
                             continue
                         actuator = self.model.actuator('drive_'+name)
                         kp, kv = [float(values[kind][key][i]) for key in ('stiffness','damping')]
@@ -331,7 +333,7 @@ class CollectionMujocoBackend:
             if isinstance(command, HandCommand):
                 values = np.array([command.joint_positions[n] for n in G20_JOINT_NAMES], float)
                 names = self._hand_names[command.side]
-                mimic = G20_MIMIC_JOINTS[command.side]
+                mimic = self._mimics[command.side]
                 selected = [(name, value) for n, name, value in zip(G20_JOINT_NAMES, names, values) if n not in mimic]
             elif isinstance(command, ArmCommand):
                 values = np.asarray(command.positions, float)
@@ -352,9 +354,9 @@ class CollectionMujocoBackend:
             else:
                 applied=list(values)
                 for i,n in enumerate(self._hand_names[command.side]):
-                    if G20_JOINT_NAMES[i] not in G20_MIMIC_JOINTS[command.side]:
+                    if G20_JOINT_NAMES[i] not in self._mimics[command.side]:
                         applied[i]=float(self.data.ctrl[self.model.actuator('drive_'+n).id])
-                applied=apply_mimic_joint_positions(command.side,applied)
+                applied=apply_mimic_joint_positions(command.side, applied, hand_model=self._hand_model)
             self.applied_reference[command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')]=applied
 
     def step(self, dt):

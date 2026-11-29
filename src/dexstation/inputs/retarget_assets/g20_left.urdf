@@ -71,7 +71,7 @@ SOFTWARE.
     </inertial>
   </link>
   <joint name="thumb_cmc_pitch" type="revolute">
-    <origin xyz="0.0088218 -0.024245 0.0005" rpy="0 -1.0647 1.9199" />
+    <origin xyz="0.0088218 -0.024245 0.0005" rpy="0 -0.91 1.9199" />
     <parent link="thumb_metacarpals_base2" />
     <child link="thumb_metacarpals" />
     <axis xyz="0 1 0" />
@@ -104,7 +104,7 @@ SOFTWARE.
     <child link="thumb_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.29" effort="100" velocity="1" />
-    <mimic joint="thumb_mcp" multiplier="1.02" offset="0" />
+    <mimic joint="thumb_mcp" multiplier="1.0142" offset="0" />
   </joint>
   <link name="index_metacarpals">
     <inertial>
@@ -117,7 +117,7 @@ SOFTWARE.
     <origin xyz="0.0038 -0.03525 0.1481" rpy="0 0 0" />
     <parent link="hand_base_link" />
     <child link="index_metacarpals" />
-    <axis xyz="1 0 0" />
+    <axis xyz="-1 0 0" />
     <limit lower="-0.23" upper="0.23" effort="100" velocity="1" />
   </joint>
   <link name="index_proximal">
@@ -161,7 +161,7 @@ SOFTWARE.
     <child link="index_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="100" velocity="1" />
-    <mimic joint="index_pip" multiplier="0.89" offset="0" />
+    <mimic joint="index_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="middle_metacarpals">
     <inertial>
@@ -174,7 +174,7 @@ SOFTWARE.
     <origin xyz="0.00379999999265848 -0.0117500000029305 0.1526" rpy="0 0 0" />
     <parent link="hand_base_link" />
     <child link="middle_metacarpals" />
-    <axis xyz="1 0 0" />
+    <axis xyz="-1 0 0" />
     <limit lower="-0.23" upper="0.23" effort="100" velocity="1" />
   </joint>
   <link name="middle_proximal">
@@ -218,7 +218,7 @@ SOFTWARE.
     <child link="middle_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="100" velocity="1" />
-    <mimic joint="middle_pip" multiplier="0.89" offset="0" />
+    <mimic joint="middle_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="ring_metacarpals">
     <inertial>
@@ -231,7 +231,7 @@ SOFTWARE.
     <origin xyz="0.00379999999632174 0.0117499999970695 0.1481" rpy="0 0 0" />
     <parent link="hand_base_link" />
     <child link="ring_metacarpals" />
-    <axis xyz="1 0 0" />
+    <axis xyz="-1 0 0" />
     <limit lower="-0.23" upper="0.23" effort="100" velocity="1" />
   </joint>
   <link name="ring_proximal">
@@ -275,7 +275,7 @@ SOFTWARE.
     <child link="ring_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="100" velocity="1" />
-    <mimic joint="ring_pip" multiplier="0.89" offset="0" />
+    <mimic joint="ring_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="pinky_metacarpals">
     <inertial>
@@ -288,7 +288,7 @@ SOFTWARE.
     <origin xyz="0.00379999999998499 0.0352499999970695 0.1436" rpy="0 0 0" />
     <parent link="hand_base_link" />
     <child link="pinky_metacarpals" />
-    <axis xyz="1 0 0" />
+    <axis xyz="-1 0 0" />
     <limit lower="-0.23" upper="0.23" effort="100" velocity="1" />
   </joint>
   <link name="pinky_proximal">
@@ -332,7 +332,7 @@ SOFTWARE.
     <child link="pinky_distal" />
     <axis xyz="0 1 0" />
     <limit lower="0" upper="1.55" effort="100" velocity="1" />
-    <mimic joint="pinky_pip" multiplier="0.89" offset="0" />
+    <mimic joint="pinky_pip" multiplier="0.7879" offset="0" />
   </joint>
   <link name="thumb_tip" />
   <joint name="thumb_tip_fixed" type="fixed">

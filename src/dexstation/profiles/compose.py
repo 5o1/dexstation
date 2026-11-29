@@ -27,6 +27,7 @@ from dexstation.backends.channel_types import channel_type, channel_types
 from dexstation.contracts.profiles import CameraPair, ChannelSpec, EMPTY_TASK, ObjectSpec, RuntimeScene
 from dexstation.config.paths import resolve_workspace_path, package_path
 from dexstation.model.mount_geometry import j1_offset_deg
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
 from dexstation.config.site import repository_root
 from dexstation.model.spec import compose as compose_pose, pose_to_matrix, spec_from_dict
 
@@ -346,6 +347,9 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         data[f'{side}_arm'].update(base_pose=[*arm['base_position'], *facts['measured_base_orientation_wxyz'][side]],
                                    home_q=list(robots['home']['q_at_teleop_reference_mount'][side]))
         data[f'{side}_hand'] = {key: hand[key] for key in ('urdf', 'root_link', 'mount', 'mount_status')}
+    hand_model = robots.get('hand_model', LEGACY_G20_HAND_MODEL)
+    if 'hand_model' in robots:
+        data['hand_model'] = hand_model
     data['mechanics'] = deepcopy(workbench['mechanics'])
     data['mechanics_source'] = 'workbench.json#/mechanics'
     reference_spec = spec_from_dict(data)
@@ -416,11 +420,17 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         base_position_delta_note='Calibration facts do not store reference base positions',
         sha256={key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in (
             ('teleop', teleop_path), ('real_robot', real_path))})
+    scene_content = dict(scene=json.loads(scene_text), objects=[o.__dict__ for o in objects], seed=actual_seed)
+    if 'joint_sections_sha256' in robots:
+        scene_content['joint_sections_sha256'] = robots['joint_sections_sha256']
     identity = dict(workbench={k: workbench['manifest'][k] for k in ('name', 'revision', 'sha256')},
         task=dict(id=task['id'], version=task['version'], sha256=profile_digest(task, task_base)),
         backend=dict(name=backend, version=get_backend(backend).version),
         code=_code_identity(),
-        scene_sha256=_digest(dict(scene=json.loads(scene_text), objects=[o.__dict__ for o in objects], seed=actual_seed)))
+        scene_sha256=_digest(scene_content))
+    identity['workbench']['hand_model'] = hand_model
+    if 'joint_sections_sha256' in robots:
+        identity['workbench']['joint_sections_sha256'] = robots['joint_sections_sha256']
     return RuntimeScene(spec, deepcopy(dict(workbench)), deepcopy(dict(task)), tuple(objects), channels,
         cameras, tuple(deepcopy(task['cells'])), deepcopy(task['actions']),
         _reference(workbench['limits'], workbench_base), _reference(workbench['takeover'], workbench_base),

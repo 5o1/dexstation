@@ -20,6 +20,7 @@
       "episode_id": null,
       "format": null,
       "fps": null,
+      "hand_model": null,
       "hand_motor_convention": null,
       "identity": {
         "backend": {
@@ -37,6 +38,8 @@
           "version": null
         },
         "workbench": {
+          "hand_model": null,
+          "joint_sections_sha256": null,
           "name": null,
           "revision": null,
           "sha256": null
@@ -699,6 +702,7 @@
             null
           ]
         },
+        "hand_model": null,
         "left_arm": {
           "base_link": null,
           "base_pose": [
@@ -944,6 +948,7 @@
       "input_source": {
         "kind": null
       },
+      "joint_sections_sha256": null,
       "mapping_versions": {
         "arm": null,
         "hand": null

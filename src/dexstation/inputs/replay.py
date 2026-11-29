@@ -42,7 +42,7 @@ def physical_ros_raw(raw, packet):
     return raw
 
 
-def replay_input_event(event, convention, source_kind):
+def replay_input_event(event, convention, source_kind, *, hand_model=None):
     """Convert only a recorded legacy teleop motor packet into a physical event."""
     if (convention != HANDCORE_LEFT5 or source_kind not in ('ros2', 'udp', 'teleop')
             or event.get('source') == 'real_robot' or event.get('error')):
@@ -65,7 +65,7 @@ def replay_input_event(event, convention, source_kind):
         physical_raw = physical_ros_raw(raw, packet)
     else:
         return event  # Synthetic command events already store accepted physical targets.
-    command = hand_command_from_packet(packet)
+    command = hand_command_from_packet(packet, hand_model=hand_model)
     return dict(event, raw=physical_raw, wire_raw=raw, converted_command=asdict(command))
 
 
@@ -501,7 +501,8 @@ class CollectionReplay:
         source = meta.get('input_source', meta.get('session', {}).get('input_source'))
         source_kind = source.get('kind') if isinstance(source, dict) else source
         convention = meta.get('hand_motor_convention', HANDCORE_LEFT5)
-        self.motion_journal = [replay_input_event(event, convention, source_kind) for event in episode.inputs]
+        self.motion_journal = [replay_input_event(event, convention, source_kind, hand_model=meta.get('hand_model'))
+                               for event in episode.inputs]
         self._record_origin_ns = initial.get('workbench', initial)['input_clock_origin_ns']
         self._record_start_s = meta['recording_start_sim_time_s']
         self.received_packets = meta.get('receive_start_sequence', 0)

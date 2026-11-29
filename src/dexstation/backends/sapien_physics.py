@@ -486,7 +486,8 @@ class CollectionSapienBackend:
                 raise ValueError("command side must be left or right")
             side = command.side
             if isinstance(command, HandCommand):
-                values = apply_mimic_joint_positions(side, [command.joint_positions[n] for n in G20_JOINT_NAMES])
+                values = apply_mimic_joint_positions(side, [command.joint_positions[n] for n in G20_JOINT_NAMES],
+                                                     hand_model=getattr(self.spec, "hand_model", None))
                 prefix = "right_" if side == "right" else ""
                 targets = zip((prefix + n for n in G20_JOINT_NAMES), values)
             elif isinstance(command, ArmCommand):

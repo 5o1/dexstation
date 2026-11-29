@@ -6,6 +6,10 @@
     "format": {
       "enum": ["dexhand-episode-v1", "dexhand-episode-v2"]
     },
+    "hand_model": {
+      "type": "string",
+      "minLength": 1
+    },
     "hand_motor_convention": {
       "enum": ["physical", "handcore_left5"]
     },
@@ -109,6 +113,14 @@
         "workbench": {
           "type": "object",
           "properties": {
+            "hand_model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "joint_sections_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
             "name": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"

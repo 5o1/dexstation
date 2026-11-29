@@ -20,6 +20,7 @@ from dexstation.contracts.backend import RobotObservation, StepObservation
 from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FILES, WORKBENCH_ROW_KEYS, Episode, EpisodeLayer
 from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT
 from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
 
 from dexstation.model.constants import SIDES
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
@@ -190,6 +191,12 @@ class EpisodeWriter:
                 cameras=[asdict(pair) for pair in scene.cameras])
             self.task_meta.update(task_profile_text=scene.frozen["task_text"],
                 task_profile=scene.task, channels=[asdict(channel) for channel in scene.channels])
+        identity = self.meta.get("identity", {})
+        workbench = identity.get("workbench")
+        hand_model = self.meta.get("hand_model", LEGACY_G20_HAND_MODEL)
+        if workbench is not None:
+            hand_model = workbench.setdefault("hand_model", hand_model)
+        self.meta["hand_model"] = hand_model
         self.task_id = task_id or self.meta.get("identity", {}).get("task", {}).get("id", "empty")
         if not re.fullmatch(r"[a-z][a-z0-9_]*", self.task_id):
             raise ValueError("invalid task id")
@@ -240,7 +247,7 @@ class EpisodeWriter:
             if key in self.meta:
                 session[key] = self.meta[key]
         session["scene_variant"] = "full"
-        manifest = dict(format=EPISODE_FORMAT, hand_motor_convention=PHYSICAL,
+        manifest = dict(format=EPISODE_FORMAT, hand_motor_convention=PHYSICAL, hand_model=self.meta["hand_model"],
             episode_id=self.path.parent.name + "~" + self.path.name,
             status=self.meta["status"], rows=self.meta["rows"], fps=self.meta["fps"], layers=self.layers,
             clock={"step": "record index from 0, identical in every layer",
@@ -350,10 +357,20 @@ def _read_jsonl(path, *, prefix=False):
     return rows
 
 
+def read_episode_manifest(path):
+    """Read the index and resolve the model id on historical recordings."""
+    manifest = json.loads((Path(path) / FILES["episode"]).read_text(encoding="utf-8"))
+    workbench = manifest.get("identity", {}).get("workbench")
+    if workbench is not None:
+        workbench.setdefault("hand_model", manifest.get("hand_model", LEGACY_G20_HAND_MODEL))
+    manifest.setdefault("hand_model", workbench["hand_model"] if workbench is not None else LEGACY_G20_HAND_MODEL)
+    return manifest
+
+
 def _read_layers(path, *, prefix=False):
     if not (path / FILES["episode"]).is_file():
         raise ValueError("expected layered episode.json; old formats are archived")
-    manifest = json.loads((path / FILES["episode"]).read_text(encoding="utf-8"))
+    manifest = read_episode_manifest(path)
     if manifest.get("format") not in (LEGACY_EPISODE_FORMAT, EPISODE_FORMAT):
         raise ValueError(f"expected {LEGACY_EPISODE_FORMAT} or {EPISODE_FORMAT}")
     if manifest["format"] == EPISODE_FORMAT and manifest.get("hand_motor_convention") != PHYSICAL:
