@@ -44,9 +44,16 @@ class AppState:
     managed: bool
     frame_provider: Callable | None
     modes: object
+    stop_control: object = None
 
     def snapshot(self):
         current=self.modes.status()
+        if self.stop_control is not None and self.modes.active.id == 'real_robot' and self.manager.output:
+            stop = self.stop_control.status
+            if stop.get('session_id') == str(self.manager.output.absolute()):
+                current['real_stop'] = stop.get('records', {})
+                if stop.get('halted') and current.get('session_state') in ('running', 'starting'):
+                    current['session_state'] = 'stopping'
         current.setdefault('session_options', None)
         current.setdefault('task',dict(id=self.scene.task['id'],version=self.scene.task['version'],title=self.scene.task['title'],channels={},actions={},cell_state={},plugin_error=None))
         current.setdefault('workbench',self.scene.identity['workbench'])

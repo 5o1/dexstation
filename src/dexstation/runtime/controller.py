@@ -699,7 +699,7 @@ class _RunProgress:
 
 
 class CollectionController:
-    def __init__(self, options, *, controls=None, stop=None, publish=None, limits=None, takeover=None, services=None, real_stop=None):
+    def __init__(self, options, *, controls=None, stop=None, publish=None, limits=None, takeover=None, services=None):
         self.services = services or configured_services()
         if self.services.register_backends is not None:
             self.services.register_backends()
@@ -707,7 +707,6 @@ class CollectionController:
         self.options = options
         self.controls = controls if controls is not None else queue.Queue()
         self.stop = stop
-        self.real_stop = real_stop
         self.publish = publish or (lambda state: None)
         self.session = self.source = self.backend = self.view = None
         self.last_row = {}
@@ -1064,8 +1063,7 @@ class CollectionController:
             self.source = self.services.wrap_source(self.source, context)
         self.backend = create_backend(a.backend, self.scene or spec, work_dir=a.output.with_name(a.output.name+'-physics'),
             render=False, resource_root=a.resource_root, environment_collisions=environment_collisions,
-            gamepad_collisions=gamepad_collisions, motion_profile=profile,
-            **({'real_stop': self.real_stop} if self.real_stop is not None else {}))
+            gamepad_collisions=gamepad_collisions, motion_profile=profile)
         view_spec=self.scene
         self.backend.reset()
         if initial:
@@ -1228,6 +1226,8 @@ class CollectionController:
     def _finalize_run(self, success):
         """Close owned resources with the same nested cleanup guarantees."""
         try:
+            if success and hasattr(self.backend, 'end_session'):
+                self.backend.end_session()
             if self.source:
                 self.source.close()
             if self.session:
@@ -1251,7 +1251,7 @@ class CollectionController:
                 self.emit(True)
 
 
-def run_managed(options, controls, stop, statuses, services=None, real_stop=None):
+def run_managed(options, controls, stop, statuses, services=None):
     """Spawn target: all simulator and ROS ownership remains in this child."""
     def publish(state):
         # Health/status is latest-only; command journals never use this queue.
@@ -1264,7 +1264,7 @@ def run_managed(options, controls, stop, statuses, services=None, real_stop=None
             except (queue.Empty, queue.Full):
                 pass
     try:
-        controller = CollectionController(options, controls=controls, stop=stop, publish=publish, services=services, real_stop=real_stop)
+        controller = CollectionController(options, controls=controls, stop=stop, publish=publish, services=services)
         controller.run()
     except Exception as exc:
         publish(dict(session_state='failed', error=str(exc), recording_status=dict(state='failed')))

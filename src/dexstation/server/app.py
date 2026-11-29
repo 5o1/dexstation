@@ -19,7 +19,7 @@ from uuid import uuid4
 from dexstation.server.input_journal import InputStateJournal
 from dexstation.config.site import site_value, workspace_root, repository_root, data_root
 from dexstation.runtime.controller import CollectionOptions, run_managed, compose_options, scene_from_episode, TaskRuntime, backend_availability
-from dexstation.runtime.real_stop import RealStop
+from dexstation.runtime.real_stop import StopControl
 from dexstation.runtime.health import HardwareLease, HardwareConflict, HardwareLockUnavailable, detect_safety, require_loopback, DISK_MIN_BYTES, SAFETY_INTERVAL_S
 from dexstation.recording.episode import read_episode_manifest
 from dexstation.recording.integrity import discard_episode, read_integrity
@@ -149,7 +149,6 @@ class SessionManager:
         self.root.mkdir(parents=True, exist_ok=True)
         self.ctx = mp.get_context('spawn')
         self.worker = self.controls = self.stop_event = self.statuses = None
-        self.real_stop = None
         self.latest = dict(session_state='idle', recording_status=dict(state='idle'))
         self.port = None
         self.output = None
@@ -361,10 +360,7 @@ class SessionManager:
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
                                        motion_profile=options.motion_profile, retarget=options.retarget)
             self.pending_start = False
-            self.real_stop = RealStop(self.ctx, output) if options.backend == 'real' else None
             args = (options, self.controls, self.stop_event, self.statuses, self.services)
-            if self.real_stop is not None:
-                args += (self.real_stop,)
             self.worker = self.ctx.Process(target=run_managed, args=args)
             previous = {key:os.environ.get(key) for key in ('ROS_DOMAIN_ID','ROS_LOCALHOST_ONLY')}
             try:
@@ -532,7 +528,8 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         idle=idle,
         managed=managed,
         frame_provider=frame_provider,
-        modes=mode_registry)
+        modes=mode_registry,
+        stop_control=StopControl(services.stop_control_socket()) if managed and services.stop_control_socket else None)
 
 
     app=web.Application(middlewares=[status.revalidate_page_code,status.presence,status.contract])

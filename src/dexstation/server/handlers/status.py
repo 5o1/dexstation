@@ -206,6 +206,8 @@ async def lifecycle(app):
 
     app_state.client=ClientSession()
     tasks=[server.asyncio.create_task(inspect(app_state))]
+    heartbeat = (server.asyncio.create_task(app_state.stop_control.heartbeat())
+                 if app_state.stop_control is not None else None)
     if not app_state.frame_provider:tasks.append(server.asyncio.create_task(measure_stream(app_state)))
     yield
     for task in tasks:task.cancel()
@@ -220,4 +222,7 @@ async def lifecycle(app):
             if app_state.manager.export_process and app_state.manager.export_process.returncode is None:
                 await app_state.manager.export_process.wait()
         finally:
+            if heartbeat is not None:
+                heartbeat.cancel()
+                await server.asyncio.gather(heartbeat, return_exceptions=True)
             await app_state.client.close();app_state.audit.close()
