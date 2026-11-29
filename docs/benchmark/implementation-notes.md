@@ -679,7 +679,7 @@ the last decision point, and the scorer can evaluate a final press across the
 next opening using the raw samples and window-specific rising edges.
 
 The selected episode gap is recorded on the schedule and on trials after
-the first. The first trial records the delay before the earliest reveal.
+the first. The first trial has no gap condition (`gap_before_s` is empty).
 When a later window's preview would reveal before one second, the generator
 shifts the entire schedule by whole physics ticks to preserve the trial
 spacing. The 30-episode pilot size is recorded for statistical planning.

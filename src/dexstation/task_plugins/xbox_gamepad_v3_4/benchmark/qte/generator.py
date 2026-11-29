@@ -155,7 +155,8 @@ def _requirement_spaced_trials(conditions, ready, gap):
         shift = Fraction(max(0, math.ceil((ready - first_reveal) * PHYSICS_HZ)), PHYSICS_HZ)
         if shift:
             trials = [replace(trial, t_c=float(seconds(trial.t_c) + shift)) for trial in trials]
-        trials[0] = replace(trials[0], gap_before_s=float(first_reveal + shift))
+        # The first window has no preceding trial, so it has no gap condition.
+        trials[0] = replace(trials[0], gap_before_s=None)
     return trials
 
 

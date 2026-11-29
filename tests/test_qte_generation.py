@@ -93,11 +93,11 @@ def test_v1_schedule_spacing_gap_metadata_and_recording_horizon():
         assert all(trial.control != "share" for trial in schedule.trials)
         earliest = min(trial.reveal_time_exact for trial in schedule.trials)
         assert earliest >= 1
-        assert seconds(schedule.trials[0].gap_before_s) == earliest
+        assert schedule.trials[0].gap_before_s is None
         preview_reorders_reveals |= earliest < schedule.trials[0].reveal_time_exact
         record = schedule.to_record()
         assert record["gap_before_s"] == schedule.gap_before_s
-        assert record["trials"][0]["gap_before_s"] == float(earliest)
+        assert "gap_before_s" not in record["trials"][0]
         gap = seconds(schedule.gap_before_s)
         for previous, trial, row in zip(schedule.trials, schedule.trials[1:], record["trials"][1:]):
             coverage.add((previous.kind, gap))
