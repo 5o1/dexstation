@@ -44,6 +44,10 @@ class Platform:
         self.job = dict(name='2026-01-01/capture', meta=dict(id='new-job', cameras={}),
                         files=['camera_3.png', 'aux_table.png', 'meta.json', 'state.json'])
         self.photos = [dict(name='first photo', label='existing', captured_at_utc='2026-01-01T00:00:00Z')]
+        self.cameras = dict(cameras=[dict(name='cam_2_1', usb_port='2-1')], disconnected=[])
+        self.camera_snapshot_metadata = dict(name='cam_2_1', image_file='board photo.png',
+            K=[8, 0, 4, 0, 8, 3, 0, 0, 1], D=[0]*5, width=8, height=6,
+            frame_id='camera_color', image_stamp=dict(sec=12, nanosec=34))
 
     async def handle(self, request):
         path = request.path.removeprefix('/api/v1')
@@ -58,11 +62,13 @@ class Platform:
                 return web.json_response(self.state)
             if path == '/config':
                 return web.json_response(self.config)
+            if path == '/cameras':
+                return web.json_response(self.cameras)
             if path == '/camera/photos':
                 return web.json_response(self.photos)
             if path == '/camera/preview.jpg':
                 return web.Response(body=b'canned-jpeg', content_type='image/jpeg')
-            if path == '/camera/photos/first photo.png' or path.startswith('/snapshots/2026-01-01/capture/'):
+            if path in ('/camera/photos/first photo.png', '/camera/photos/board photo.png') or path.startswith('/snapshots/2026-01-01/capture/'):
                 return web.Response(body=PNG, content_type='image/png')
             if path == '/snapshots':
                 self.polls += 1
@@ -72,6 +78,11 @@ class Platform:
                     entries.append(self.job)
                 return web.json_response(entries)
         elif request.method == 'POST':
+            if path == '/action':
+                return web.json_response(dict(accepted=True, on=True, state='starting'))
+            if path == '/camera/snapshot':
+                metadata = dict(self.camera_snapshot_metadata, label=payload.get('label', ''))
+                return web.json_response(dict(name='board photo', metadata=metadata))
             if path in ('/session/start', '/session/stop'):
                 return web.json_response(dict(state=self.state))
             if path == '/snapshot':
@@ -154,20 +165,92 @@ def test_each_tool_mapping_and_headers_over_stdio():
     asyncio.run(run())
 
 
-def test_registry_descriptions_capabilities_and_no_hardware():
+def test_real_camera_tools_declare_modes_and_effects():
+    async def run():
+        async with connected() as (platform, session):
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            capabilities = {entry['name']: entry
+                            for entry in value(await session.call_tool('list_capabilities', {}))}
+            for name, modes, effect, required in (
+                ('list_cameras', BOTH, 'read', []),
+                ('camera_start', ('real_robot',), 'hardware', ['usb_port']),
+                ('camera_snapshot', ('real_robot',), 'hardware', ['camera_name']),
+            ):
+                tool = tools[name]
+                assert tool.inputSchema['required'] == required
+                assert tool.annotations.readOnlyHint is (effect == 'read')
+                assert 'Effect: ' + effect in tool.description
+                assert 'Modes: ' + ', '.join(modes) in tool.description
+                assert capabilities[name]['modes'] == list(modes)
+                assert capabilities[name]['effect'] == effect
+            assert 'starts a camera device' in tools['camera_start'].description.lower()
+
+            for name, args in [('camera_start', dict(usb_port='2-1')),
+                               ('camera_snapshot', dict(camera_name='cam_2_1'))]:
+                platform.requests.clear()
+                reply = await session.call_tool(name, args)
+                assert not reply.isError and value(reply)['performed'] is False
+                assert [request['path'] for request in platform.requests] == ['/status']
+    asyncio.run(run())
+
+
+def test_real_camera_tools_request_mapping_and_content():
+    async def run():
+        async with connected() as (platform, session):
+            async def call(name, arguments=None):
+                response = await session.call_tool(name, arguments or {})
+                assert not response.isError, response
+                return response
+
+            assert value(await call('list_cameras')) == platform.cameras
+            assert platform.requests[-1] == dict(method='GET', path='/cameras', payload=None,
+                                                 client=None, params={})
+            platform.state['mode'] = 'real_robot'
+            assert value(await call('list_cameras')) == platform.cameras
+            assert value(await call('camera_start', dict(usb_port='2-1')))['state'] == 'starting'
+            assert platform.requests[-1] == dict(method='POST', path='/action', client='mcp', params={},
+                payload=dict(action='camera.set', params=dict(usb_port='2-1', on=True)))
+
+            target = dict(camera_name='cam_2_1')
+            frame = await call('camera_frame', target)
+            assert frame.content[1].mimeType == 'image/jpeg'
+            assert platform.requests[-1]['path'] == '/camera/preview.jpg'
+            assert platform.requests[-1]['params'] == target
+
+            for label in ({}, dict(label='checkerboard')):
+                shot = await call('camera_snapshot', dict(target, **label))
+                assert value(shot) == dict(platform.camera_snapshot_metadata, label=label.get('label', ''))
+                image = shot.content[1]
+                assert isinstance(image, types.ImageContent) and image.mimeType == 'image/png'
+                assert base64.b64decode(image.data) == PNG
+                assert platform.requests[-2:] == [
+                    dict(method='POST', path='/camera/snapshot', client='mcp', params=target, payload=label),
+                    dict(method='GET', path='/camera/photos/board photo.png', client=None, params=target, payload=None),
+                ]
+
+            problem = dict(error_code='camera_busy', message='Start preview first.')
+            platform.errors['POST', '/camera/snapshot'] = (409, problem)
+            reply = await session.call_tool('camera_snapshot', target)
+            assert reply.isError and value(reply) == problem
+            assert platform.requests[-1]['path'] == '/camera/snapshot'
+    asyncio.run(run())
+
+
+def test_registry_descriptions_and_capabilities():
     async def run():
         async with connected() as (platform, session):
             listed = (await session.list_tools()).tools
             declarations = value(await session.call_tool('list_capabilities', {}))
             assert declarations == [item.capability() for item in TOOLS]
-            assert len(listed) == len(TOOLS) == 10
+            assert len(listed) == len(TOOLS) == 13
             for tool, declaration in zip(listed, TOOLS):
                 assert tool.name == declaration.name
                 assert declaration.purpose in tool.description
                 assert f'Effect: {declaration.effect}' in tool.description
                 assert all(mode in tool.description for mode in declaration.modes)
-                assert declaration.effect != 'hardware'
-                assert declaration.modes == (BOTH if declaration.effect == 'read' else ('simulation',))
+                assert declaration.modes == {
+                    'read': BOTH, 'sim_write': ('simulation',), 'hardware': ('real_robot',),
+                }[declaration.effect]
                 assert tool.annotations.readOnlyHint == (declaration.effect == 'read')
     asyncio.run(run())
 
