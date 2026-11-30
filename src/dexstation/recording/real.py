@@ -102,7 +102,10 @@ class RealRecordingSession(Session):
         self.commands.update({c.side+('_arm' if hasattr(c, 'positions') else '_hand'): asdict(c) for c in commands})
         row = dict(sim_time_s=self.last_sim_time_s, wall_time_ns=observation.robot.wall_time_ns,
                    **self.backend.recording_state(), input_sequences=kwargs.get('input_sequences') or {})
+        events = self.backend.drain_recording_events()
         if self.writer:
+            for event in events:
+                self.writer.event('real_backend', event['kind'], event)
             self.writer.append(row, self.backend.camera_captures)
         return dict(row, robot=asdict(observation.robot), commands=dict(self.commands),
                     applied_monotonic_ns=kwargs.get('applied_monotonic_ns'),

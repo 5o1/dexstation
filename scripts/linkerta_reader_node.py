@@ -8,7 +8,7 @@ import json
 import math
 import time
 
-from dexstation.inputs.linkerta_reader import LinkertaReader, status_key, READER_NODE
+from dexstation.inputs.linkerta_reader import LinkertaReader, status_key, READER_NODE, MEASUREMENT_FRAME
 
 
 def main():
@@ -45,17 +45,26 @@ def main():
     health_publisher = node.create_publisher(String, '/linkerta/status', 1)
     previous_key = None
     previous_status_time = -math.inf
+    last_published = {arm: [-math.inf] * 7 for arm in arm_publishers}
 
     def publish_tick():
         nonlocal previous_key, previous_status_time
         measured, health = reader.step()
         for arm, degrees in measured.items():
+            receipts = reader.joint_receipt_times(arm)
+            if any(current <= previous for current, previous in zip(receipts, last_published[arm])):
+                continue
+            # The oldest joint bounds the freshness of the whole arm vector.
+            wall_offset_ns = time.time_ns() - time.monotonic_ns()
+            stamp_ns = wall_offset_ns + round(min(receipts) * 10**9)
             packet = JointState()
             start = 61 if arm == 'left' else 51
             packet.name = [f'joint{number}' for number in range(start, start + 7)]
             packet.position = degrees
-            packet.header.stamp = node.get_clock().now().to_msg()
+            packet.header.frame_id = MEASUREMENT_FRAME
+            packet.header.stamp.sec, packet.header.stamp.nanosec = divmod(stamp_ns, 10**9)
             arm_publishers[arm].publish(packet)
+            last_published[arm] = receipts
         instant = time.monotonic()
         key = status_key(health)
         transition = key != previous_key

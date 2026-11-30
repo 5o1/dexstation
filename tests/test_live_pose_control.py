@@ -97,6 +97,56 @@ def test_held_reference_initializes_q_now_and_measured_joints_are_information(ri
     assert decision['measured_rad']==pytest.approx(q)
 
 
+def test_linkerta_placeholder_and_old_receipt_never_become_master_input(rig, monkeypatch):
+    from dexstation.inputs.linkerta_reader import MEASUREMENT_FRAME, READER_NODE
+    from dexstation.inputs.replay import Ros2Source
+
+    callbacks = {}
+    def subscribe(_type, topic, callback, _qos):
+        callbacks[topic] = callback
+    node = N(create_subscription=subscribe,
+             get_publishers_info_by_topic=lambda _topic: [N(node_name=READER_NODE, endpoint_gid=b'own')])
+    epoch = 10**18
+    rig.clock[0] = 10**9
+    monkeypatch.setattr('time.time_ns', lambda: epoch + rig.clock[0])
+    monkeypatch.setattr('time.monotonic_ns', lambda: rig.clock[0])
+    source = Ros2Source(rig.intent, node=node, joint_state_type=object,
+                        clock=lambda: rig.clock[0] / 10**9)
+    rig.gate.source = source
+    rig.gate.last['left'] = [-.10297442586781486, np.pi/2, 0., 0., 0., 0., 0.]
+    callback = callbacks['/left_arm_joint_control']
+
+    def receive(frame, acquired_ns, values=None):
+        sec, nanosec = divmod(epoch + acquired_ns, 10**9)
+        callback(N(name=[], position=[0.]*7 if values is None else values,
+                   header=N(frame_id=frame, stamp=N(sec=sec, nanosec=nanosec))))
+        rig.gate.receive(source.drain_events())
+        return rig.gate._input('left')
+
+    command, status = receive('', rig.clock[0])
+    assert command is None and status['reason'] == 'no LinkerTA encoder acquisition stamp'
+    assert rig.gate.filter() == []
+    assert not rig.gate.decisions['left']['master_input']['available']
+    assert rig.gate.decisions['left']['reference_rad'] == rig.gate.last['left']
+
+    acquired = rig.clock[0] - 80_000_000
+    command, status = receive(MEASUREMENT_FRAME, acquired)
+    assert command.raw_master_deg == (0.,)*7 and status['available']
+    assert status['age_s'] == pytest.approx(.08)
+    rig.clock[0] += 30_000_000
+    _, status = receive(MEASUREMENT_FRAME, acquired)
+    assert not status['available'] and status['reason'] == 'stale_input'
+    assert rig.gate.filter() == []
+
+    _, status = receive(MEASUREMENT_FRAME, rig.clock[0])
+    assert status['available']
+    command, status = receive(MEASUREMENT_FRAME, rig.clock[0], [0.]*6)
+    assert command is None and status['reason'] == 'expected 7 finite arm positions'
+    assert source.poll(source.clock()) == []
+    command, status = receive(MEASUREMENT_FRAME, rig.clock[0] - 251_000_000)
+    assert command is None and status['reason'] == 'LinkerTA encoder acquisition stamp is stale or in the future'
+
+
 def test_far_start_follows_on_the_first_healthy_frame(rig):
     feed(rig,np.array([1.,.6,-.8,.5,.2,-.4,.3])*1.5)
     commands=rig.gate.filter()

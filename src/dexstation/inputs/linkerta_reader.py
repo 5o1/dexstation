@@ -21,6 +21,18 @@ FRAME = struct.Struct('=IB3x8s')
 QUERY_ID = 0x04
 REPLIES = {0x65: (0, 4), 0x66: (4, 3), 0x67: (7, 4), 0x68: (11, 3)}
 READER_NODE = 'dexhand_linkerta_reader'
+MEASUREMENT_FRAME = 'linkerta_encoder'
+
+
+def measurement_age_ns(frame_id, sec, nanosec, wall_ns, max_age_s):
+    """Validate the owned reader's oldest-encoder acquisition stamp."""
+    stamp_ns = sec * 10**9 + nanosec
+    if frame_id != MEASUREMENT_FRAME or stamp_ns <= 0 or not 0 <= nanosec < 10**9:
+        raise ValueError('no LinkerTA encoder acquisition stamp')
+    age_ns = wall_ns - stamp_ns
+    if age_ns < 0 or age_ns > max_age_s * 10**9:
+        raise ValueError('LinkerTA encoder acquisition stamp is stale or in the future')
+    return age_ns
 
 
 class Bus(Protocol):
@@ -152,11 +164,16 @@ class LinkertaReader:
             except OSError as error:
                 self.io_error = f'{self.channel} CAN I/O failed: {error}'
                 self.close()
+                self.positions = [math.nan for _ in range(14)]
         else:
             self.close()
             # Historical timestamps remain diagnostic; DOWN invalidates positions.
             self.positions = [math.nan for _ in range(14)]
         return self.snapshot()
+
+    def joint_receipt_times(self, arm):
+        first = SIDES.index(arm) * 7
+        return tuple(self.received[first:first + 7])
 
     def snapshot(self):
         sampled_at = self.clock()

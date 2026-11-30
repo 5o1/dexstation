@@ -254,6 +254,7 @@ class LiveControlGate:
         self._next_map_s = 0.
 
     def receive(self, events):
+        sample_time = getattr(self.source, 'arm_sample_time_ns', None)
         for event in events:
             channel = event['channel']
             if event.get('error') or event.get('converted_command') is None:
@@ -262,7 +263,10 @@ class LiveControlGate:
                 continue
             from dexstation.control.commands import command_from_event
             self.latest[channel] = command_from_event(event)
-            self.received[channel] = event['received_monotonic_ns']
+            received = event['received_monotonic_ns']
+            if sample_time and channel.endswith('_arm') and event.get('source') != 'real_robot':
+                received = sample_time(event)
+            self.received[channel] = received
 
     def _time(self):
         value = self.backend.observe()
@@ -1226,6 +1230,8 @@ class CollectionController:
     def _finalize_run(self, success):
         """Close owned resources with the same nested cleanup guarantees."""
         try:
+            if success and hasattr(self.backend, 'end_session'):
+                self.backend.end_session()
             if self.source:
                 self.source.close()
             if self.session:

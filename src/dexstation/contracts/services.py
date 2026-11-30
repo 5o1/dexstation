@@ -80,7 +80,6 @@ class Services:
     retarget_labels: dict = field(default_factory=lambda: {'manus_anatomical': 'vector · anatomical'})
     signal_sources: tuple[dict, ...] = ({'value': 'teleop', 'label': 'Teleop'},)
     defaults: dict = field(default_factory=dict)
-    estop_hint: str = ''
     can_bring_up: bool = False
     shell_exports: Callable | None = None
     data_root: Callable | None = None
@@ -91,6 +90,7 @@ class Services:
     safety_check: Callable | None = None
     code_provenance: Callable | None = None
     register_modes: Callable | None = None
+    stop_control_socket: Callable | None = None
     # Picklable, idempotent registry setup; controllers call it in each process.
     register_backends: Callable | None = None
 

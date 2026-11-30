@@ -84,6 +84,8 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/signal-source/switch` | Switch driving signal in a running ROS2 session | `source` (`teleop` or `real_robot`) |
 | POST | `/api/v1/session/start` | Start a profile-based simulation or replay session | `backend`, `source`, `workbench`, `task`, `seed`, `scene_variant`, `replay`, `episode`, `duration_s`/`duration`, `rate_hz`, `loop_replay`, `ros_topic_prefix`, `arm_startup`, `motion_profile`, `retarget`, `autopilot_tasks`, `diagnostics`; see below |
 | POST | `/api/v1/session/stop` | Stop this service's simulation and registered inputs; safe to repeat | None |
+| POST | `/api/v1/real/halt` | Latch hand position output off and request that the real arm writer freezes its current reference | Optional `clicked_wall_ms` |
+| POST | `/api/v1/real/estop` | Latch the stop and signal the real arm writer to request power-off and read back each arm's power state | Optional `clicked_wall_ms` |
 | POST | `/api/v1/recording/start` | Begin an episode after input-health checks. Real recording also starts and checks all bound cameras. | `note` (optional), `force` (boolean, default false; explicit authorization required) |
 | POST | `/api/v1/recording/stop` | Return episode_id immediately; save and check asynchronously | None |
 | POST | `/api/v1/notes` | Append a note | `text` (string) |

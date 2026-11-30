@@ -10,6 +10,7 @@ import pytest
 from dexstation.contracts.versions import SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS, INDICES
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.decode import binary_states
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.score import score_trials
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import BUTTONS, QteTrial
 
@@ -123,6 +124,66 @@ def test_each_edge_checked_and_pulse_extends_past_window():
     assert result["diagnostics"]["short_gap_onsets_s"] == [.17]
     data[1][136, INDICES["a"][0]] = 0
     assert outcome(data, trial)["predicate"]
+
+
+@pytest.mark.parametrize("second_rise, flags", [
+    (None, ["not_initiated"]),
+    (1167, ["short_gap"]),
+    (1168, []),
+])
+def test_zero_gap_same_control_requires_a_new_edge_after_34_low_samples(second_rise, flags):
+    # Trial one's edge at its closing tick, 1100, needs high samples through
+    # 1133. Trial two opens at 1101. A continuing high is not a new edge.
+    # The low samples from 1134 through 1166 total 33. Adding tick 1167
+    # brings that to the required ceil(1000 / 30) = 34 low samples.
+    times, signals = trace(1250)
+    first = press(t_c=1, gap_before_s=1)
+    second = press(id="next", t_c=1.101, gap_before_s=0)
+    down(signals, "a", 1100, 1134)
+    if second_rise is not None:
+        down(signals, "a", second_rise, second_rise + 34)
+    report = score_trials(times, signals, SDL3_LAYOUT_ID, (first, second), .02)
+    assert not report["void"]
+    left, right = report["trials"]
+    assert left["predicate"] and left["diagnostics"]["rising_edges_s"] == [1.1]
+    assert right["flags"] == flags
+    assert right["predicate"] is (not flags)
+    assert right["diagnostics"]["rising_edges_s"] == ([] if second_rise is None else [second_rise / 1000])
+    assert right["condition"]["gap_before_s"] == 0
+
+
+def test_zero_gap_different_control_ignores_previous_continuing_high():
+    # A rises at trial one's closing tick and stays high during trial two.
+    # B rises at trial two's opening tick. A has no new rising edge there.
+    times, signals = trace(1250)
+    first = press(t_c=1, gap_before_s=1)
+    second = press(id="next", control="b", t_c=1.101, gap_before_s=0)
+    down(signals, "a", 1100, 1134)
+    down(signals, "b", 1101, 1135)
+    report = score_trials(times, signals, SDL3_LAYOUT_ID, (first, second), .02)
+    assert not report["void"]
+    left, right = report["trials"]
+    assert left["predicate"] and right["predicate"]
+    assert right["diagnostics"]["rising_edges_s"] == [1.101]
+    assert right["diagnostics"]["wrong_control_edges"] == []
+
+
+def test_score_accepts_generated_v1_schedule_with_overlapping_decision_horizon():
+    profile = load_profile(CHANNELS)
+    for seed in range(30):
+        schedule = generate(seed, profile, "development")
+        if any(trial.t_c < previous.decision_point
+               for previous, trial in zip(schedule.trials, schedule.trials[1:])):
+            break
+    else:
+        pytest.fail("expected a generated v1 schedule with an overlapping decision horizon")
+    assert schedule.gap_before_s == 0
+    times, signals = trace(round(schedule.end_s * 1000))
+    report = score_trials(times, signals, SDL3_LAYOUT_ID, schedule.trials, .02,
+                          inventory=CHANNELS, recording_end=schedule.end_s)
+    assert not report["void"]
+    assert len(report["trials"]) == 13
+    assert all(result["flags"] == ["not_initiated"] for result in report["trials"])
 
 
 @pytest.mark.parametrize("release, expected", [

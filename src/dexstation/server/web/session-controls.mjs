@@ -15,3 +15,82 @@ export function sessionControlState(status, choices = {}, catalog) {
  }
  return result;
 }
+
+const STOP_STATES = ['starting', 'running', 'stopping'];
+
+const ARMS = {left: '左臂', right: '右臂'};
+
+// Operator-facing outcome only: level, then per-arm power readback for arms that were connected.
+export function realStopText(level, result) {
+ const name = level === 'estop' ? '急停' : '停住';
+ if (result.error_code != null && !result.arms) return `${name}未送达`;
+ const parts = [name];
+ if (level === 'estop') {
+  for (const side of ['left', 'right']) {
+   const arm = result.arms?.[side];
+   if (!arm || arm.state === 'no_sdk_object') continue;
+   const reading = arm.reasserted || arm;
+   if (reading.power_state === 'off') parts.push(`${ARMS[side]}已断电`);
+   else if (reading.power_state || reading.error_code != null || reading.power_error || reading.readback_error)
+    parts.push(`${ARMS[side]}未断电`);
+  }
+ }
+ return parts.join(' · ');
+}
+
+export function sessionStopControls({request, stop, button, banner, cue, unlock, now}) {
+ let sessionKey, started = false, results = {}, lastText = '';
+
+ function present() {
+  const level = results.estop ? 'estop' : results.halt ? 'halt' : null;
+  const text = level ? realStopText(level, results[level]) : '';
+  if (text === lastText) return;
+  lastText = text;
+  banner(text, level);
+  if (text) cue(level);
+ }
+
+ function update(state, managed) {
+  const real = state.mode === 'real_robot';
+  const key = real ? state.session_id ?? '' : null;
+  if (key !== sessionKey) {
+   sessionKey = key;
+   started = false;
+   results = {};
+  }
+  if (real) {
+   for (const level of ['halt', 'estop']) {
+    const result = state.real_stop?.[level];
+    if (result) {
+     results[level] = {...results[level], ...result};
+     started = true;
+    }
+   }
+  }
+  const disabled = !managed || !STOP_STATES.includes(state.session_state);
+  button({disabled, estop: !disabled && real && started});
+  present();
+ }
+
+ function click(state, managed) {
+  update(state, managed);
+  if (!managed || !STOP_STATES.includes(state.session_state)) return;
+  if (state.mode !== 'real_robot') return stop();
+  unlock();
+  const level = started ? 'estop' : 'halt';
+  const key = sessionKey;
+  const report = result => {
+   if (key !== sessionKey) return;
+   results[level] = {...results[level], ...result,
+    arms: {...result.arms, ...results[level]?.arms}};
+   present();
+  };
+  const response = request(`/api/v1/real/${level}`, {clicked_wall_ms: now()})
+   .then(report, error => report({error_code: error.body?.error_code || 'request_failed'}));
+  started = true;
+  button({disabled: false, estop: true});
+  return level === 'halt' ? stop() : response;
+ }
+
+ return {update, click};
+}
