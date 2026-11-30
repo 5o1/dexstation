@@ -83,9 +83,9 @@ def external_profile(tmp_path, task_id):
 
 
 @pytest.mark.parametrize('declare_default', [True, False])
-def test_autopilot_defaults_use_task_declaration_or_sorted_fallback(
+def test_autopilot_start_uses_task_declaration_or_sorted_fallback(
         task_entries, monkeypatch, tmp_path, declare_default):
-    from dexstation.server.app import defaults
+    from dexstation.server.app import defaults, resolve_start_options
 
     task_id = 'xbox_gamepad_v3_4'
     entry = plugins.task_plugin(task_id)
@@ -106,7 +106,9 @@ def test_autopilot_defaults_use_task_declaration_or_sorted_fallback(
         expected = 'game_combos_v1.json'
     result = defaults()
     assert result['task'] == task_id and result['source'] == 'udp'
-    assert result['autopilot_tasks'] == str(directory / 'autopilot' / expected)
+    assert result['autopilot_tasks'] is None
+    options = resolve_start_options({'task': task_id, 'source': 'ik_autopilot'})
+    assert options.autopilot_tasks == directory / 'autopilot' / expected
 
 
 @pytest.mark.parametrize('default_file, exists', [('unlisted.json', True), ('combo_missing.json', False)])
@@ -135,7 +137,7 @@ def test_external_task_entry_point_lists_profile_and_serves_cell(task_entries, t
     async def scenario():
         async with TestClient(TestServer(make_app(SessionManager(tmp_path/'sessions'),frame_provider=lambda:{}))) as client:
             result = await (await client.get('/api/v1/config')).json()
-            assert dict(id='lab_task',title='Lab task',version='1.0',workbenches=[]) in result['tasks']
+            assert dict(id='lab_task',title='Lab task',version='1.0',workbenches=[],task_sets={}) in result['tasks']
             cells = await (await client.get('/api/v1/tasks/lab_task/cells')).json()
             url = cells['cells'][0]['module']
             assert url == '/tasks/lab_task/web/lab.mjs'

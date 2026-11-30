@@ -34,24 +34,15 @@ from dexstation.contracts.versions import API_PREFIX
 
 
 def defaults():
-    task = site_value('collection.task', DEFAULT_TASK)
-    entry = task_plugins().get(task)
-    autopilot_tasks = None
-    if entry is not None:
-        source = next((source.name for source in entry.sources
-                       if source.capabilities.task_set_option == 'autopilot_tasks'), None)
-        if source is not None:
-            autopilot_tasks = entry.default_task_set(source)
-    if autopilot_tasks is None:
-        autopilot_tasks = next(iter(task_set_files()), None)
     return dict(workbench=site_value('collection.workbench',DEFAULT_WORKBENCH),
-                task=task, seed=None, backend=site_value('collection.backend'), source=site_value('collection.source'),
+                task=site_value('collection.task', DEFAULT_TASK), seed=None,
+                backend=site_value('collection.backend'), source=site_value('collection.source'),
                 scene_variant='full', duration=site_value('collection.duration'),
                 rate_hz=site_value('collection.rate_hz'), replay=site_value('collection.replay'),
                 loop_replay=site_value('collection.loop_replay'),
                 motion_profile=site_value('collection.motion_profile','auto'), retarget='manus_anatomical',
                 ros_topic_prefix=site_value('collection.ros_topic_prefix', ''),
-                autopilot_tasks=autopilot_tasks)
+                autopilot_tasks=None)
 
 
 SESSION_OPTION_KEYS = (
@@ -103,13 +94,18 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
         lineage = [workbench['id'], *workbench['ancestors']] if workbench else selected_workbench_lineage(v['workbench'])
         validate_source_workbench(source, lineage)
     if workbench is not None:
-        task = next((item for item in task_catalog() if item['id'] == v['task']), None)
+        task = next((item for item in task_catalog(include_task_sets=False) if item['id'] == v['task']), None)
         if task is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
             raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
     task_set_option = source.capabilities.task_set_option
     tasks = v.get(task_set_option) if task_set_option else None
-    if tasks is not None and str(tasks) not in task_set_files(v['task'], v['source']):
-        raise ValueError('unknown task set; choose one listed by the station configuration')
+    if task_set_option:
+        entry = task_plugins().get(v['task'])
+        files = sorted(entry.task_sets(source.name)) if entry else []
+        if tasks is None and task_set_option == 'autopilot_tasks' and entry:
+            tasks = entry.default_task_set(source.name) or next(iter(files), None)
+        if tasks is not None and str(tasks) not in files:
+            raise ValueError('unknown task set; choose one listed by the station configuration')
     options = CollectionOptions(backend=v['backend'], source=v['source'], output=output,
         duration=None if v['duration'] is None else float(v['duration']),
         rate_hz=int(v['rate_hz']), scene_variant=v['scene_variant'],
@@ -144,17 +140,29 @@ def task_web_directory(task_id):
     return Path(entry.web_directory)
 
 
-def task_catalog():
+def task_catalog(*, include_task_sets=True):
     from dexstation.contracts.profiles import EMPTY_TASK
+    entries = task_plugins()
     profiles = {p.parent.parent.name: p for p in (Path(__file__).parents[1]/'task_plugins').glob('*/data/task.json')}
-    profiles.update({entry.id: Path(entry.data_directory)/'task.json' for entry in task_plugins().values()})
+    profiles.update({entry.id: Path(entry.data_directory)/'task.json' for entry in entries.values()})
     tasks = {'empty': EMPTY_TASK}
     for task_id, path in profiles.items():
         try:
             tasks[task_id] = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
-    return [{k: tasks[key][k] for k in ('id','title','version','workbenches')} for key in sorted(tasks)]
+    rows = []
+    for task_id, profile in sorted(tasks.items()):
+        row = {key: profile[key] for key in ('id', 'title', 'version', 'workbenches')}
+        if include_task_sets:
+            entry = entries.get(task_id)
+            row['task_sets'] = {
+                source.name: dict(files=sorted(entry.task_sets(source.name)),
+                                  default=entry.default_task_set(source.name))
+                for source in (entry.sources if entry else ()) if source.capabilities.task_set_option
+            }
+        rows.append(row)
+    return rows
 
 
 class IdleSession:

@@ -7,10 +7,14 @@ export function mount(root, api) {
  const label = document.createElement('label');label.textContent = 'Task set';
  const select = document.createElement('select');select.id = 'autopilotTasks';
  select.setAttribute('aria-label', 'Task set');
- for (const path of api.config.autopilot_tasks || []) {
+ const taskId = api.status().task?.id;
+ const task = api.config.tasks?.find(row => row.id === taskId);
+ const taskSets = task?.task_sets?.ik_autopilot;
+ const files = taskSets?.files ?? [];
+ for (const path of files) {
   const option = document.createElement('option');option.value = path;option.textContent = path.split('/').pop();select.append(option);
  }
- select.value = api.config.defaults?.autopilot_tasks || api.config.autopilot_tasks?.[0] || '';
+ select.value = taskSets?.default ?? files[0] ?? '';
  label.append(select);shadow.append(style,label);api.addSessionControl(control, {autopilot_tasks:select});
  api.sessionOptions(() => ({autopilot_tasks:select.value || null}));
  // Pane body. Session controls above are owned by the shell contract.

@@ -136,7 +136,7 @@ Read `/api/v1/config` for effective defaults, which merge site configuration and
 | `arm_startup` | `spec`, `first_command`, or `none`; falls back to site `collection.arm_startup`, then `spec` |
 | `motion_profile` | `auto`, `station`, `legacy`, or a supported profile; default from site `collection.motion_profile`, then `auto` |
 | `retarget` | Method from `config.retarget_methods`; default `manus_dex` |
-| `autopilot_tasks` | For `ik_autopilot`, a configured task-set path listed by `config.autopilot_tasks`; manager rejects unknown paths |
+| `autopilot_tasks` | For `ik_autopilot`, a path in the selected task's `task_sets.ik_autopilot.files` catalog field. When omitted, the start uses an explicit server override or the task's declared default, then falls back to its first sorted file. The top-level `config.autopilot_tasks` lists all task sets. |
 | `diagnostics` | Boolean, default false; enables bounded diagnostics for this session only |
 
 `output_root`, `resource_root`, UDP bind host/port, video host/port, `view`, and `realtime` are not body-controlled session options. The manager selects them through server/site configuration or internally. `--spec` and legacy scene files are retired.

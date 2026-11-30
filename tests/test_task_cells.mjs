@@ -113,7 +113,10 @@ const grid={
  host(id){return gridRoot.children.find(h=>h.definition.id===id);},
  update(status){for(const host of gridRoot.children)host.hidden=!Object.entries(host.definition.visible_when||{}).every(([key,value])=>status[key]===value);}
 };
-const taskConfig={autopilot_tasks:['/lab/first.json','/lab/second.json'],defaults:{autopilot_tasks:'/lab/first.json'}};
+const taskConfig={defaults:{task:'empty',autopilot_tasks:null},tasks:[
+ {id:'empty',task_sets:{}},
+ {id:'xbox_gamepad_v3_4',task_sets:{ik_autopilot:{files:['/lab/first.json','/lab/second.json'],default:'/lab/first.json'}}},
+]};
 const pluginPanes=[
  {id:'gamepad_signals',title:'Gamepad signals',module:'gamepad-overlay.mjs',weight:50},
  {id:'autopilot',title:'Autopilot',module:'autopilot-status.mjs',visible_when:{source:'ik_autopilot'}},

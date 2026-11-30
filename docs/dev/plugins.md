@@ -208,10 +208,10 @@ The implemented Python hooks are:
 | `cell_state` | `(task_status: dict) -> dict[str, JSONValue]` | `TaskRuntime.status()` passes a copy of task identity/channels/actions; merges validated results by cell ID. Existing error isolation and journal behavior apply. |
 | Declared source | `SourceEntry.factory(SourceContext) -> source` and optional `validate(options) -> None` | R2 source registry validates the options and constructs the source. `TaskRuntime` resolves the task profile's source `module` through its registered entry before construction. The source protocol and capability values are unchanged. |
 | Object/channel registration | `activate() -> None` | Profile loading calls this before validating object/channel kinds. Register using `register_object_type(ObjectType(...))` and `register_channel_type(ChannelType(...))`. Object handlers can be lazy callables. |
-| `task_sets` | `(data_directory: Path, source: str | None) -> list[str]` | Config defaults/listing and session-start validation ask the task entry for its task sets. The gamepad hook reads the existing `sources[].task_sets` glob from its profile. Returned paths are strings, matching the existing config API. |
+| `task_sets` | `(data_directory: Path, source: str | None) -> list[str]` | The config catalog and session-start resolver ask the task entry for its task sets. The gamepad hook reads the existing `sources[].task_sets` glob from its profile. Returned paths are strings. |
 | `evaluate` | `(episode: Path, **kwargs) -> object` | Offline consumers call `task_plugin(id).evaluate(episode, **kwargs)`. It resolves `task.json`'s `evaluation.offline` module and invokes its `evaluate` function. The gamepad implementation accepts `tasks_path=None` and returns the existing `(summary, results, false_events)` tuple. |
 
-Set optional `sources[].default_task_set` to an existing file relative to the task data directory and matched by that source's `task_sets` glob. Omitting it keeps the first sorted task set as the default.
+Set optional `sources[].default_task_set` to an existing file relative to the task data directory and matched by that source's `task_sets` glob. The task catalog lists each source's `files` and declared `default` in `tasks[].task_sets`. When the selected task and source have no declared default, session starts and the gamepad cell use their first sorted file.
 
 The game's declared `autopilot` module exposes `make_source(context)` and its
 `evaluate` module exposes `evaluate(episode, tasks_path=None)`. Their current full
