@@ -10,7 +10,7 @@ DEBUG_SCENE_VARIANTS = ("free-space",)
 # Same JSON value as examples/empty.json (§4.5.1). No mutable default arguments.
 EMPTY_TASK = {
     "schema": TASK_SCHEMA, "id": "empty", "version": "1.0",
-    "title": "Empty table", "workbenches": ["*"],
+    "title": "Empty table", "workbenches": [],
     "backends": {"sapien": {}, "mjcf_export": {}},
     "objects": [], "fixtures": [], "observations": [], "sources": [],
     "cells": [], "actions": {}, "evaluation": None, "keep_out": [],
@@ -51,7 +51,7 @@ class ObjectSpec:
 @dataclass(frozen=True)
 class CameraPair:
     name: str
-    real: dict
+    real: dict | None
     sim: dict | None
 
 
@@ -71,3 +71,35 @@ class RuntimeScene:
     calibration: dict
     identity: dict
     frozen: dict
+
+    @property
+    def camera_pairs(self):
+        """Physical and calibrated virtual cameras from both profile layers."""
+        return (*self.cameras, *(CameraPair(**camera) for camera in self.task.get('cameras', ())))
+
+    @property
+    def camera_catalog(self):
+        """Include operator views alongside the calibrated recording cameras."""
+        return camera_catalog(self.workbench, self.task, self.frozen.get("workbench_camera_owners"))
+
+
+
+def camera_catalog(workbench, task, owners=None):
+    """Camera declarations shared by composition, inventory and pane selection."""
+    manifest = workbench.get('manifest', {})
+    owners = owners or {}
+    return (
+        *(dict(camera, owner='workbench', owner_id=owners.get(camera['name'], manifest.get('name')))
+          for camera in workbench.get('cameras', ())),
+        *(dict(camera, owner='task', owner_id=task['id']) for camera in task.get('cameras', [])),
+        *(dict(name=camera['id'], real=None, sim=None, auxiliary=camera,
+               owner='task', owner_id=task['id'])
+          for camera in sorted(task.get('auxiliary_cameras', []), key=lambda camera: camera['atlas_slot'])),
+    )
+
+
+
+def primary_camera_name(names):
+    """Prefer the standard main camera, then a declared calibrated view."""
+    names = tuple(names)
+    return 'camera_3' if 'camera_3' in names else next(iter(names), 'table')

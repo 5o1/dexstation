@@ -46,6 +46,9 @@ class SimulationMode(Mode):
                              'camera.simulation': True,
                              'recording': not mirror, 'arm_input_cue': not mirror,
                              'input.feedback': mirror}
+        scene = getattr(self.session, 'scene', None)
+        if scene is not None and state.get('session_state') in ('starting', 'running', 'stopping'):
+            state['cameras'] = [camera['name'] for camera in scene.camera_catalog]
         state.setdefault('parts', simulation_parts(state))
         state.setdefault('input_health', {})
         state.setdefault('arm_following', state.get('takeover', {}))
@@ -53,6 +56,11 @@ class SimulationMode(Mode):
         return state
 
     async def start_session(self, params, client):
+        from dexstation.backends.registry import get_backend
+        from dexstation.server.app import defaults
+        backend = params.get('backend', getattr(self.session, 'default_values', {}).get('backend', defaults()['backend']))
+        if self.id not in get_backend(backend, online=True).modes:
+            raise ValueError(f'Backend {backend} is unavailable in {self.id}')
         return await self.session.start(params)
 
     def resolve_session_options(self, params, *, mode=None):
@@ -116,7 +124,7 @@ class ModeRegistry:
         state = self.active.status()
         return dict(state, mode=self.active.id,
                     modes=[dict(id=m.id, label=m.label, enabled=m.enabled) for m in self.modes.values()],
-                    capabilities=dict(self.active.capabilities), cameras=list(self.active.cameras))
+                    capabilities=dict(self.active.capabilities), cameras=state.get('cameras', list(self.active.cameras)))
 
     async def switch(self, identifier):
         async with self.lock:

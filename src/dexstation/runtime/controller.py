@@ -66,10 +66,7 @@ def validate_initial_state(scene):
 
 def compose_options(options):
     from dexstation.profiles.compose import load_workbench, load_task, compose
-    path = Path(options.workbench)
-    if not path.exists() and len(path.parts) == 1:
-        path = Path(__file__).parents[1]/'examples/ar5_g20/data' if str(path) == DEFAULT_WORKBENCH else repository_root()/'configs/workbenches'/path
-    scene = compose(load_workbench(path), load_task(options.task), options.backend, seed=options.seed)
+    scene = compose(load_workbench(options.workbench), load_task(options.task), options.backend, seed=options.seed)
     if scene.task['id'] != 'empty' and not scene.task.get('recording', {}).get('format'):
         raise ValueError(f"Task {scene.task['id']}: Non-empty task needs a recording format")
     return scene
@@ -125,11 +122,14 @@ def scene_from_episode(episode):
     partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
         objects=task_meta.get('runtime_objects', []), cameras=wb['cameras']))
     workbench = json.loads(wb['workbench_profile_text'])
+    frozen = dict(workbench_text=wb['workbench_profile_text'],
+        task_text=task_meta.get('task_profile_text', json.dumps(task)), seed=task_meta.get('seed'))
+    if 'inherited_camera_owners' in wb:
+        frozen['workbench_camera_owners'] = wb['inherited_camera_owners']
     return replace(partial, workbench=workbench, channels=tuple(ChannelSpec(**c) for c in task_meta.get('channels', [])),
         objects=tuple(replace(obj,initial_pose_world=tuple(obj.initial_pose_world)) for obj in partial.objects),
         cells=tuple(task['cells']), actions=task['actions'], calibration=wb['calibration'],
-        identity=episode.meta['identity'], frozen=dict(workbench_text=wb['workbench_profile_text'],
-            task_text=task_meta.get('task_profile_text', json.dumps(task)), seed=task_meta.get('seed')))
+        identity=episode.meta['identity'], frozen=frozen)
 
 
 class TaskRuntime:
@@ -779,6 +779,8 @@ class CollectionController:
             result['teleop'] = self.teleop_monitor.latest
         if include_inputs:
             from dexstation.inputs.replay import snapshot_input_events, ros_command_topics
+            writer = self.session.writer if self.session is not None else None
+            result['recording_camera_epoch'] = writer.path.name if writer else None
             result['input_topics'] = ros_command_topics(self.options.ros_topic_prefix) if source_capabilities(self.options.source).ros_topics else {}
             result['glove_overlay'] = getattr(self.source, 'glove_samples', {})
             result['glove_overlay_error'] = getattr(self.source, 'glove_error', None)
@@ -1204,7 +1206,10 @@ class CollectionController:
                 self.task_runtime.latest=observation.task
             self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
             self.session.record_runtime_metrics(self.realtime_metrics())
-            self.last_row = self.session.record(observation, commands,
+            writer = self.session.writer
+            camera_reader = getattr(self.view, 'recording_camera_frames', None) if writer else None
+            camera_frames = dict(camera_frames=camera_reader(writer.path.name)) if camera_reader else {}
+            self.last_row = self.session.record(observation, commands, **camera_frames,
                 applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                     self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
                 motion_reference=None if motion_state is None else

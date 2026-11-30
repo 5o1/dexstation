@@ -33,7 +33,7 @@ class Element {
 }
 
 let serial=0;
-async function openConsole({saved={},state=idle(),sourcesByMode,stopReply}={}){
+async function openConsole({saved={},state=idle(),sourcesByMode,stopReply,workbenches,tasks,physicalWorkbench}={}){
  const elements=new Map(),requests=[],tones=[];let optionsRead=0;
  const doc={createElement:tag=>new Element(tag,doc),createTextNode:textContent=>({textContent}),addEventListener(){},
   getElementById:id=>elements.get(id)??null,
@@ -51,8 +51,9 @@ async function openConsole({saved={},state=idle(),sourcesByMode,stopReply}={}){
  const svg={querySelector:selector=>groups[selector.slice(1)]};
  const storage=new Map([['dexstation.session.options',JSON.stringify(saved)]]);
  const localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value))};
- const config={managed:true,defaults:{task:'empty',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
-  tasks:[{id:'empty',title:'Empty table'}],backends:[{name:'sapien',available:true}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
+ const config={managed:true,defaults:{task:'empty',workbench:'bench',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
+  tasks:tasks??[{id:'empty',title:'Empty table'}],physical_workbench:physicalWorkbench,workbenches:workbenches??[{id:'bench',title:'Workbench A',modes:['simulation','real_robot']}],backends:[
+   {name:'sapien',available:true,modes:['simulation']},{name:'real',available:true,modes:['real_robot']}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
   retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
  const browser={elements,requests,groups,storage,tones,optionsRead:()=>optionsRead};
  const dependencies={...presentation,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
@@ -197,4 +198,47 @@ test('simulation Stop only sends the normal session stop',async()=>{
     ['/api/v1/session/stop']);
   assert.equal(browser.tones.length,0);
  } finally {browser.close();}
+});
+
+test('Workbench and backend options follow the mode and the selected workbench is sent',async()=>{
+ const browser=await openConsole({saved:{workbench:'real_bench'},workbenches:[
+  {id:'bench',title:'Workbench A',modes:['simulation','real_robot']},
+  {id:'real_bench',title:'Workbench B',modes:['real_robot']}
+ ]});
+ try{
+  const workbench=browser.elements.get('workbench'),backend=browser.elements.get('backend');
+  assert.match(html,/<label>Workbench<select id="workbench"><\/select><\/label>\s*<label>Task<select/);
+  assert.deepEqual(workbench.options.map(o=>o.value),['bench','real_bench']);
+  assert.equal(workbench.value,'real_bench');
+  assert.deepEqual(backend.options.map(o=>o.value),['real']);
+  browser.elements.get('sessionForm').onsubmit({preventDefault(){}});
+  await settle();
+  const start=browser.requests.find(({path})=>path==='/api/v1/session/start');
+  assert.equal(start.body.workbench,'real_bench');
+  assert.equal(start.body.backend,'real');
+  browser.events.onmessage({data:JSON.stringify({...idle(),mode:'simulation'})});await settle();
+  assert.deepEqual(workbench.options.map(o=>o.value),['bench']);
+  assert.equal(workbench.value,'bench');
+  assert.deepEqual(backend.options.map(o=>o.value),['sapien']);
+ }finally{browser.close();}
+});
+
+
+test('Real mode lists station presets and tasks that support their ancestors',async()=>{
+ const browser=await openConsole({saved:{workbench:'preset',task:'vendor_task'},physicalWorkbench:'station',workbenches:[
+  {id:'vendor',title:'Vendor',modes:['simulation','real_robot'],ancestors:[]},
+  {id:'station',title:'Station',modes:['simulation','real_robot'],ancestors:['vendor']},
+  {id:'preset',title:'Station preset',modes:['real_robot'],ancestors:['station','vendor']},
+  {id:'unrelated',title:'Unrelated',modes:['simulation','real_robot'],ancestors:[]}
+ ],tasks:[
+  {id:'empty',title:'Empty',workbenches:[]},
+  {id:'vendor_task',title:'Vendor task',workbenches:['vendor']},
+  {id:'other_task',title:'Other task',workbenches:['unrelated']}
+ ]});
+ try{
+  assert.deepEqual(browser.elements.get('workbench').options.map(o=>o.value),['station','preset']);
+  assert.equal(browser.elements.get('workbench').value,'preset');
+  assert.deepEqual(browser.elements.get('task').options.map(o=>o.value),['empty','vendor_task']);
+  assert.equal(browser.elements.get('task').value,'vendor_task');
+ }finally{browser.close();}
 });

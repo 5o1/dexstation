@@ -8,6 +8,29 @@ export function sessionControlState(status, choices = {}, catalog) {
   const mode=status.mode||catalog.mode;
   const external=active&&mode!=='real_robot'&&typeof source==='string'&&source.trim();
   if(external&&!result.sources.includes(source))result.sources=[...result.sources,source];
+  for(const [key,entries,id,defaultValue] of [
+   ['workbench',catalog.workbenches,'id',catalog.defaults?.workbench],
+   ['backend',catalog.backends?.filter(entry=>entry.available),'name',catalog.defaults?.backend]
+  ]){
+   if(!entries)continue;
+   const applicable=entries.filter(entry=>entry.modes.includes(mode)&&
+    (key!=='workbench'||mode!=='real_robot'||!catalog.physical_workbench||
+     [entry.id,...entry.ancestors||[]].includes(catalog.physical_workbench)));
+   result[key+'Choices']=applicable;
+   const selected=result.values[key];
+   const current=key==='workbench'&&active ? status.workbench?.name : undefined;
+   const physical=key==='workbench'&&mode==='real_robot'?catalog.physical_workbench:undefined;
+   result.values[key]=[selected,current,defaultValue,physical].find(value=>applicable.some(entry=>entry[id]===value))??applicable[0]?.[id]??'';
+  }
+  if(catalog.tasks && result.workbenchChoices){
+   const workbench=result.workbenchChoices.find(entry=>entry.id===result.values.workbench);
+   const lineage=[workbench?.id,...workbench?.ancestors||[]];
+   const applicable=catalog.tasks.filter(task=>!task.workbenches?.length||
+    task.workbenches.some(id=>id==='*'||lineage.includes(id)));
+   result.taskChoices=applicable;
+   result.values.task=[result.values.task,status.task?.id,catalog.defaults?.task]
+    .find(id=>applicable.some(task=>task.id===id))??applicable[0]?.id??'';
+  }
   result.values.source=result.sources.includes(source)?source:
    result.sources.includes(choices.source)?choices.source:
    mode==='real_robot'?result.sources[0]:

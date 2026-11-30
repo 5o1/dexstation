@@ -10,6 +10,7 @@ import asyncio
 from aiohttp import web, ClientSession
 from dexstation.control.teleop_status import arm_input_status
 from dexstation.contracts.services import Services, CanService, CameraService
+from dexstation.contracts.profiles import primary_camera_name
 from dexstation.server import app as server
 
 if TYPE_CHECKING:
@@ -46,6 +47,11 @@ class AppState:
     modes: object
     stop_control: object = None
 
+    def current_scene(self, status):
+        if self.manager.scene is not None and status.get('session_state') in ('starting', 'running', 'stopping'):
+            return self.manager.scene
+        return self.scene
+
     def snapshot(self):
         current=self.modes.status()
         if self.stop_control is not None and self.modes.active.id == 'real_robot' and self.manager.output:
@@ -54,9 +60,13 @@ class AppState:
                 current['real_stop'] = stop.get('records', {})
                 if stop.get('halted') and current.get('session_state') in ('running', 'starting'):
                     current['session_state'] = 'stopping'
+        scene = self.current_scene(current)
+        current['camera_declarations'] = list(scene.camera_catalog)
+        current['simulation_main_camera'] = primary_camera_name(
+            camera['name'] for camera in scene.camera_catalog if camera['sim'])
         current.setdefault('session_options', None)
         current.setdefault('task',dict(id=self.scene.task['id'],version=self.scene.task['version'],title=self.scene.task['title'],channels={},actions={},cell_state={},plugin_error=None))
-        current.setdefault('workbench',self.scene.identity['workbench'])
+        current.setdefault('workbench',scene.identity['workbench'])
         current.setdefault('takeover',{})
         current.setdefault('limits',dict(enabled=False,reason='limits not loaded'))
         current.setdefault('hardware_lease',dict(held=False,owner=None))

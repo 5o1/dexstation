@@ -18,7 +18,7 @@ A pane written once (for example the concept-art parts panel) therefore works in
 
 - **Header.**
   - Mode tabs (`Simulation | Real robot`); modes are registered, not hard-coded.
-  - Session Start/Stop, Record, task and workbench pickers, Sound, pane selection, input lights (HAND L/R, ARM L/R).
+  - Session Start/Stop, Record, workbench, task and backend pickers, Sound, pane selection, input lights (HAND L/R, ARM L/R).
   - Switching mode stops everything the current mode is doing, waits until it has stopped, then starts the next mode.
 - **Layout.** The main view plus a grid of cells (panes), ordered by weight.
   - Every cell gets the same frame: a short title overlaid by the shell, and internal overflow.
@@ -126,8 +126,12 @@ Shared status fields every mode fills:
   and the selected input. A part click starts that same session when needed.
   `backend.apply()` receives the shared chain's checked outputs; a composite
   destination also sends that batch to SAPIEN when the twin is enabled. It does
-  not start another input session. The deferred existing renderer supplies
-  camera_3 to the twin cell; the real camera service supplies the main view.
+  not start another input session. At activation, enabled parts supply their
+  latest writer measurements and idle parts use the one-shot watchdog observer.
+  The twin installs the complete pose atomically with zero velocity, then
+  follows fresh teleop. Status and recording rows include each part's seed
+  source. The deferred renderer supplies camera_3 to the twin cell, and the real
+  camera service supplies the main view.
 - Shadow is the default. Its arm process uses `--mode shadow`, and hands use
   encoding only, with no hand-writer construction or CAN sockets. All shadow
   measurements are null. Active code requires explicit station configuration
@@ -179,3 +183,17 @@ with `error_code: source_mode_incompatible` and a message naming the source and
 mode through the existing error display. The same registry guard runs in controller
 option validation for direct real-backend callers. Simulation retains its existing
 sources and behavior.
+
+
+## Workbench presets and camera ownership
+
+The Workbench and Backend selectors use the modes declared in
+`GET /api/v1/config`. The Task selector follows the selected workbench's
+ancestry. Real robot mode lists the configured physical station and its
+applicable presets. See [workbench inheritance](workbench-inheritance.md).
+
+Both the workbench and task can declare physical or virtual cameras. The
+composed inventory identifies each declaring owner. A task camera uses its task
+configuration for calibration and writes frames into the task episode layer.
+The camera drawer lists physical bindings and virtual declarations, and the
+simulation pane selector lists the available virtual views.

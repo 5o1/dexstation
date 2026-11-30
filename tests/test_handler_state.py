@@ -26,7 +26,7 @@ def test_config_looks_up_backend_patch_after_app_creation(tmp_path, monkeypatch)
                     assert response.status == 200
                     body = await response.json()
             assert calls
-            assert body['backends'] == [dict(name=name, available=False, reason='patched after creation') for name in calls]
+            assert body['backends'] == [dict(name=name, available=False, reason='patched after creation', modes=['simulation']) for name in calls]
         finally:
             await service.close()
 

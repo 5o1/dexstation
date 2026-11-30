@@ -36,7 +36,7 @@ def child_environment(overrides=None):
 
 class OperatorView:
     """Backend proxy; adds completed-state publication, never render/encode IO."""
-    def __init__(self, backend, config, run, spec, port=8780, *, collection=False, host="127.0.0.1", resources=None, diagnostics=False, geometry_provider=None, retarget='manus_anatomical', child_env=None):
+    def __init__(self, backend, config, run, spec, port=8780, *, collection=False, host="127.0.0.1", resources=None, diagnostics=False, geometry_provider=None, retarget='manus_anatomical', child_env=None, real_twin=False):
         from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY
         from dexstation.runtime.health import require_loopback
         require_loopback(host)
@@ -46,7 +46,7 @@ class OperatorView:
         cfg = load_config(config)
         cfg.update(collection=collection, host=host, resources=None if resources is None else str(resources),
                    diagnostics=diagnostics is True, diagnostics_started=time.monotonic())
-        from dexstation.contracts.profiles import RuntimeScene
+        from dexstation.contracts.profiles import RuntimeScene, primary_camera_name
         from dexstation.profiles.task_objects import render_payload, render_spec
         runtime = spec if isinstance(spec, RuntimeScene) else None
         if runtime is not None:
@@ -55,14 +55,20 @@ class OperatorView:
             definition = render_spec(runtime)
             from dexstation.render.auxiliary_views import available_views
             cfg['auxiliary_views'] = list(available_views(cfg=cfg))
+            cfg['recording_views'] = [row['name'] for row in runtime.camera_catalog
+                if (row['sim'] or row.get('auxiliary')) and (not real_twin or not row['real'])]
+        self.primary_camera = 'camera_3'
         if collection:
             from dexstation.render.scene_snapshot import code_identity
             cfg.update(spec_text=json.dumps(spec_to_dict(definition)) if runtime else Path(spec).read_bytes().decode('utf-8'), spec_name=definition.name if runtime else Path(spec).name, code_identity=code_identity(geometry_provider=geometry_provider, retarget=retarget))
             from dexstation.model.spec import load_spec
-            intr = next(c.intrinsics for c in (definition if runtime else load_spec(spec)).cameras if c.name == 'camera_3')
-            # Collection main view is always the unmodified calibrated camera_3.
+            cameras = {camera.name: camera for camera in (definition if runtime else load_spec(spec)).cameras}
+            self.primary_camera = primary_camera_name(cameras)
             size = cfg.get('collection_main', {})
-            cfg.update(width=max(intr.width, size.get('width',1280)), height=max(intr.height, size.get('height',720)), view='camera_3')
+            primary = cameras.get(self.primary_camera)
+            width, height = (primary.intrinsics.width, primary.intrinsics.height) if primary else (0, 0)
+            cfg.update(width=max(width, size.get('width', 1280)),
+                       height=max(height, size.get('height', 720)), view=self.primary_camera)
             cfg['pip'] = dict(enabled=False)
         self.collection = collection
         self.roles = ('render', 'auxiliary', 'gateway') if collection else ('render', 'gateway')
@@ -72,12 +78,16 @@ class OperatorView:
         (self.run/'config.json').write_text(json.dumps(cfg, indent=2))
         (self.run/'spec_path.txt').write_text('' if runtime else str(Path(spec).resolve()))
         self.snapshot = Latest(self.run/'snapshot.mmap', SNAPSHOT_CAPACITY, True)
-        from dexstation.render.auxiliary_views import frame_capacity, auxiliary_options
+        from dexstation.render.auxiliary_views import frame_capacity, auxiliary_frame_capacity
         frame = Latest(self.run/'frame.mmap', frame_capacity(cfg['width'],cfg['height']), True)
         frame.close()
+        self.recording_frames = None
+        self.last_camera_generation = None
         if collection:
-            options = auxiliary_options(cfg)
-            for name, capacity in (('aux-frame', frame_capacity(options['width'],options['height'])), ('aux-demand', 4096)):
+            if cfg.get('recording_views'):
+                capacity = auxiliary_frame_capacity(cfg, 'recording_views')
+                self.recording_frames = Latest(self.run/'recording-frames.mmap', capacity, True)
+            for name, capacity in (('aux-frame', auxiliary_frame_capacity(cfg)), ('aux-demand', 4096)):
                 mmap = Latest(self.run/(name+'.mmap'), capacity, True)
                 mmap.close()
         self.children = []
@@ -121,6 +131,21 @@ class OperatorView:
         self.snapshot.write(json.dumps(state,separators=(',', ':')).encode())
         self.step_id += 1
 
+    def recording_camera_frames(self, epoch):
+        if epoch is None or self.recording_frames is None:
+            return {}
+        from xbox_gamepad_physics.teleop.stream.ipc import unpack
+        data = self.recording_frames.read()
+        if not data or data[0] == self.last_camera_generation:
+            return {}
+        self.last_camera_generation = data[0]
+        metadata, pixels = unpack(data[1])
+        if metadata['epoch'] != epoch:
+            return {}
+        return {name: (pixels[start:end], dict(capture_ns=metadata['capture_ns'],
+                    applied_ns=metadata['applied_ns'], render_step=metadata['step']))
+                for name, (start, end) in metadata['images'].items()}
+
     def events(self):
         with (self.run/'controls.jsonl').open() as f:
             f.seek(self._event_offset)
@@ -129,9 +154,11 @@ class OperatorView:
         return [json.loads(row) for row in rows]
 
     def set_view(self, view):
-        if view not in ('camera_3','operator'):raise ValueError('unknown camera view')
-        if self.collection and view != 'camera_3':
-            raise ValueError('Collection main view is fixed to camera_3. Use the positioning panes.')
+        if self.collection:
+            if view != self.primary_camera:
+                raise ValueError(f'Collection main view is fixed to {self.primary_camera}. Use the positioning panes.')
+        elif view not in ('camera_3', 'operator'):
+            raise ValueError('unknown camera view')
         temporary = self.run/'view.tmp'
         temporary.write_text(json.dumps(dict(view=view)))
         temporary.replace(self.run/'view.json')
@@ -151,7 +178,7 @@ class OperatorView:
                                          'applied_ns':self.command_ns,'step':self.step_id,
                                          'stamps':[c.stamp for c in commands]})
 
-    def observe(self):
+    def observe(self, recording_camera_epoch=None):
         observation = self.backend.observe()
         from dexstation.contracts.backend import StepObservation
         if isinstance(observation, StepObservation):
@@ -159,7 +186,8 @@ class OperatorView:
             robot = {key: value.tolist() if hasattr(value, 'tolist') else value
                      for key, value in asdict(observation.robot).items()}
             row = dict(robot, task=observation.task,
-                       object_poses=observation.object_poses, applied_monotonic_ns=self.applied_ns)
+                       object_poses=observation.object_poses, applied_monotonic_ns=self.applied_ns,
+                       recording_camera_epoch=recording_camera_epoch)
             self.publish(row)
             return observation
         start = time.monotonic_ns()
@@ -194,6 +222,8 @@ class OperatorView:
                 except subprocess.TimeoutExpired:os.killpg(child.pid, signal.SIGKILL);child.wait()
         self.timing.close()
         self.snapshot.close()
+        if self.recording_frames is not None:
+            self.recording_frames.close()
         for log in self.logs:log.close()
         if self.backend is not None:self.backend.close()
         statuses = {role:child.returncode for role,child in zip(self.roles,self.children)}
@@ -258,7 +288,7 @@ def render_auxiliary(run):
     import sapien
     from xbox_gamepad_physics.teleop.views import RENDER_CANDIDATES
     from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY, packet
-    from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_options, frame_capacity, atlas_tiles
+    from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_options, auxiliary_frame_capacity, atlas_tiles
     from dexstation.backends.sapien_render import SapienBackend
     from dexstation.model.spec import load_spec
     from dexstation.render.scene_snapshot import render_pending_snapshot
@@ -266,7 +296,11 @@ def render_auxiliary(run):
     source = Latest(run/'snapshot.mmap', SNAPSHOT_CAPACITY)
     demand = Latest(run/'aux-demand.mmap', 4096)
     options = auxiliary_options(cfg)
-    output = Latest(run/'aux-frame.mmap', frame_capacity(options['width'],options['height']))
+    output = Latest(run/'aux-frame.mmap', auxiliary_frame_capacity(cfg))
+    recording_views = cfg.get('recording_views', [])
+    recording = Latest(run/'recording-frames.mmap', auxiliary_frame_capacity(cfg, 'recording_views')) if recording_views else None
+    next_record = 0.
+    last_record_epoch = None
     backend = cameras = None
     last_job = None
     frame_id = 0
@@ -279,8 +313,12 @@ def render_auxiliary(run):
             job_path = run/'scene-snapshot-request.json'
             job = json.loads(job_path.read_text()) if job_path.exists() else None
             pending = job and job['id'] != last_job
-            if not names and not pending:
-                time.sleep(.05)
+            data = source.read()
+            state = json.loads(data[1]) if data and recording is not None else {}
+            epoch = state.get('recording_camera_epoch')
+            capture_record = epoch and (epoch != last_record_epoch or time.monotonic() >= next_record)
+            if not names and not pending and not capture_record:
+                time.sleep(.01 if epoch else .05)
                 continue
             if backend is None:
                 configure_operator_rendering(cfg)
@@ -293,7 +331,6 @@ def render_auxiliary(run):
                 render_pending_snapshot(backend, job, cfg)
                 last_job = job['id']
                 continue
-            data = source.read()
             if not data:
                 time.sleep(.005)
                 continue
@@ -305,8 +342,6 @@ def render_auxiliary(run):
             requested = json.loads(wanted[1]) if wanted else []
             names = requested['views'] if isinstance(requested, dict) else requested
             sizes = requested.get('sizes') if isinstance(requested, dict) else None
-            if not names:
-                continue
             state = json.loads((source.read() or data)[1])
             # capture() publishes state, overlay and camera poses together.
             apply_render_state(backend, state, update_render=False)
@@ -314,6 +349,28 @@ def render_auxiliary(run):
             update_live_overlay(backend, state)
             from dexstation.render.auxiliary_views import available_views
             names = [name for name in names if name in available_views(backend, cfg)]
+            epoch = state.get('recording_camera_epoch')
+            if capture_record and epoch:
+                from dexstation.render.auxiliary_views import tile_size
+                import cv2
+                size = tile_size(cfg, [480, 270])
+                sizes_record = dict.fromkeys(recording_views, size)
+                rgb = cameras.capture(recording_views, sizes_record, available=recording_views)
+                images, pixels = {}, bytearray()
+                capture_ns = time.monotonic_ns()
+                for name, tile in atlas_tiles(cfg, backend, recording_views, sizes_record, available=recording_views).items():
+                    x, y, width, height = (tile[key] for key in ('x', 'y', 'width', 'height'))
+                    bgr = cv2.cvtColor(rgb[y:y+height, x:x+width], cv2.COLOR_RGB2BGR)
+                    ok, png = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+                    if not ok:
+                        raise RuntimeError(f'Could not encode recording camera {name}')
+                    offset = len(pixels)
+                    pixels.extend(png.tobytes())
+                    images[name] = (offset, len(pixels))
+                recording.write(packet(dict(epoch=epoch, images=images, capture_ns=capture_ns,
+                    applied_ns=state['applied_ns'], step=state.get('step')), bytes(pixels)))
+                next_record = time.monotonic() + .1
+                last_record_epoch = epoch
             if not names:
                 continue
             rgb = cameras.capture(names, sizes)
@@ -325,6 +382,8 @@ def render_auxiliary(run):
             frame_id += 1
     finally:
         source.close(); demand.close(); output.close()
+        if recording is not None:
+            recording.close()
         if backend is not None:
             backend.close()
 
@@ -366,8 +425,17 @@ def render(run):
         pip['enabled'] = False
     ego = None
     if pip.get('enabled') or cfg.get('collection') or camera is None:
-        definition = next(c for c in spec.cameras if c.name == pip.get('camera', 'camera_3'))
-        ego = create_spec_camera(backend, scaled_camera_definition(definition, cfg['width'], cfg['height']) if cfg.get('collection') else definition)
+        name = cfg['view'] if cfg.get('collection') else pip.get('camera', 'camera_3')
+        definition = next((camera for camera in spec.cameras if camera.name == name), None)
+        if definition is None and cfg.get('collection'):
+            from dexstation.render.auxiliary_views import FOVY, NEAR, table_vectors
+            ego = backend.scene.add_camera(name, cfg['width'], cfg['height'], FOVY, NEAR, 20.)
+            ego.entity.set_pose(look_at(*table_vectors(cfg)))
+        else:
+            if definition is None:
+                raise ValueError(f'Unknown calibrated camera: {name}')
+            ego = create_spec_camera(backend, scaled_camera_definition(definition, cfg['width'], cfg['height'])
+                                     if cfg.get('collection') else definition)
     over = cfg.get('overview', {})
     overview = None
     if over.get('enabled') and not cfg.get('collection'):
@@ -402,7 +470,7 @@ def render(run):
             selected = cfg.get('view','operator')
             if not cfg.get('collection') or cfg.get('review_camera'):
                 if (run/'view.json').is_file():selected=json.loads((run/'view.json').read_text())['view']
-            active_camera = ego if (selected=='camera_3' or camera is None) else camera
+            active_camera = ego if (selected != 'operator' or camera is None) else camera
             active_camera.take_picture()
             taken_ns = time.monotonic_ns()
             from dexstation.cameras.image import color_to_rgb8

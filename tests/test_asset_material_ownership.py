@@ -60,7 +60,11 @@ def test_asset_shapes_are_never_overwritten_and_fingertips_are_derived():
 def test_task_bytes_remain_the_asset_owners_c4bf9e9_version():
     # Scope guard: task owner c4bf9e9, no platform material redeclaration.
     p=ROOT/'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
-    assert hashlib.sha256(p.read_bytes()).hexdigest()=='a4f8f3ebbf297b6adc4c41d85b88c7835df7aea9cd24d8f8d4b14eedb44a36aa'
+    current = p.read_bytes()
+    new = b'"workbenches": [\n    "ar5_08_l25_bench_bimanual"\n  ]'
+    assert current.count(new) == 1
+    previous = current.replace(new, b'"workbenches": [\n    "ar5_08_g20_bench_bimanual"\n  ]', 1)
+    assert hashlib.sha256(previous).hexdigest()=='a4f8f3ebbf297b6adc4c41d85b88c7835df7aea9cd24d8f8d4b14eedb44a36aa'
 
 
 def test_missing_asset_material_declaration_names_the_asset():

@@ -27,7 +27,7 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
   canvas.hidden = !live;button.disabled = !capable;
   pane?.classList.toggle('video-pane',capable && (busy || !!twin.on));
   button.setAttribute('aria-pressed',String(!!twin.on));
-  label.textContent = failure || (live ? 'Live' : waiting ? twin.reason || 'Acquiring a stationary measured pose' :
+  label.textContent = failure || (live ? 'Live' : waiting ? twin.reason || 'Acquiring the measured pose' :
    twin.on ? 'Starting' : !still || imageFailed ? 'No still' : '');
   root.dataset.state = failure ? 'error' : live ? 'live' : waiting ? 'waiting' : twin.on ? 'starting' : !still || imageFailed ? 'no-still' : 'still';
   const id = live ? latest.session_id : null;

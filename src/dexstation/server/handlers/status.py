@@ -2,7 +2,8 @@
 from aiohttp import web, ClientSession, ClientTimeout, ClientError
 from dexstation.server import app as server
 from dexstation.server.handlers.state import APP_STATE
-from dexstation.runtime.plugins import task_panes
+from dexstation.server.handlers.tasks import camera_panes
+from dexstation.profiles.workbenches import workbench_catalog
 from dexstation.inputs.linkerta_reader import CanPreflightError
 from dexstation.inputs.registry import SourceModeError
 from dexstation.render.snapshots import SnapshotConflict
@@ -30,15 +31,19 @@ async def config(request):
     if default['replay'] and default['replay'] not in files:files=[default['replay'],*files]
     profiles=['auto','station','legacy']
     if default['motion_profile'] not in profiles:profiles.append(default['motion_profile'])
+    scene = app_state.current_scene(app_state.modes.status())
     return app_state.response(dict(managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
         **{key: app_state.modes.status()[key] for key in ('mode', 'modes', 'capabilities')},
         mechanics=mechanics_snapshot(app_state.scene.spec),
         retarget_methods=list(app_state.services.retarget_methods),
         signal_sources=list(app_state.services.signal_sources),
-        workbench=dict(app_state.scene.identity['workbench'],cameras=[server.asdict(c) for c in app_state.scene.cameras]),
-        panes=task_panes({},app_state.pane_weights),
+        workbench=dict(scene.identity['workbench'], cameras=[row for row in scene.camera_catalog if row['owner'] == 'workbench']),
+        cameras=list(scene.camera_catalog),
+        panes=camera_panes({}, scene.camera_catalog, app_state.pane_weights),
         pane_source_capabilities={name:dict(teleop_calibration=server.source_capabilities(name).teleop_calibration) for name in server.source_names(api=True)},
-        tasks=server.task_catalog(),backends=[server.backend_availability(e.name) for e in server.backend_entries(online=True)],scene_variants=['full','free-space'],sources=list(server.source_names(api=True, mode=app_state.modes.active.id)),
+        tasks=server.task_catalog(),workbenches=workbench_catalog(),
+        physical_workbench=server.site_value('real_robot.workbench', server.DEFAULT_WORKBENCH),
+        backends=[dict(server.backend_availability(e.name), modes=e.modes) for e in server.backend_entries(online=True)],scene_variants=['full','free-space'],sources=list(server.source_names(api=True, mode=app_state.modes.active.id)),
         sources_by_mode={mode: list(server.source_names(api=True, mode=mode)) for mode in app_state.modes.modes},
         autopilot_tasks=server.task_set_files(),
         glove_recording_defaults=dict(duration_s=sum(d for _, d in server.PROTOCOL),countdown_s=5),

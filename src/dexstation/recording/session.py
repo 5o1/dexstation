@@ -170,7 +170,7 @@ class Session:
         self.writer.meta['realtime_metrics']=dict(stats, sampling='post-frame and recording boundaries; RTF trailing 1 s wall window')
 
     def record(self, observation, commands, *, applied_monotonic_ns=None, input_sequences=None,
-               motion_reference=None):
+               motion_reference=None, camera_frames=None):
         self.update_save()
         self.last_sim_time_s = observation.robot.sim_time_s if isinstance(observation, StepObservation) else observation.sim_time_s
         for c in commands:
@@ -181,7 +181,7 @@ class Session:
         if self.writer:
             self.writer.append(observation, self.commands, applied_monotonic_ns=applied_monotonic_ns,
                                input_sequences=self.input_sequences, arm_clamps=self.arm_clamps(),
-                               motion_reference=motion_reference)
+                               motion_reference=motion_reference, camera_frames=camera_frames)
         values = json.loads(_json(asdict(observation))) if isinstance(observation, StepObservation) else observation.to_dict()
         if isinstance(observation, StepObservation):
             values = dict(values, sim_time_s=observation.robot.sim_time_s)

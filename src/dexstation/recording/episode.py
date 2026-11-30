@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from dexstation.contracts.backend import RobotObservation, StepObservation
+from dexstation.recording.camera_frames import check_images, store_images
 from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FILES, WORKBENCH_ROW_KEYS, Episode, EpisodeLayer
 from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT
 from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
@@ -183,7 +184,19 @@ class EpisodeWriter:
         self.meta = copy.deepcopy(meta)
         self.workbench_meta = copy.deepcopy(workbench_meta or {})
         self.task_meta = copy.deepcopy(task_meta or {})
+        self.camera_owners = {}
+        self.workbench_camera_stream = None
         if scene is not None:
+            declarations = scene.camera_catalog
+            self.camera_owners = {camera['name']: camera['owner'] for camera in declarations}
+            task_cameras = [camera for camera in declarations if camera['owner'] == 'task' and 'auxiliary' not in camera]
+            if task_cameras:
+                self.task_meta['cameras'] = task_cameras
+            inherited_cameras = {camera['name']: camera['owner_id'] for camera in declarations
+                                 if camera['owner'] == 'workbench' and
+                                 camera['owner_id'] != scene.workbench.get('manifest', {}).get('name')}
+            if inherited_cameras:
+                self.workbench_meta['inherited_camera_owners'] = inherited_cameras
             self.meta["identity"] = copy.deepcopy(scene.identity)
             task_id = scene.task["id"]
             self.workbench_meta.update(workbench_profile_text=scene.frozen["workbench_text"],
@@ -280,7 +293,7 @@ class EpisodeWriter:
         _store_json(self.path / FILES["episode"], manifest)
 
     def append(self, obs, command_state, overlay=None, *, applied_monotonic_ns=None,
-               input_sequences=None, arm_clamps=None, motion_reference=None):
+               input_sequences=None, arm_clamps=None, motion_reference=None, camera_frames=None):
         if self.closed:
             raise ValueError("Episode writer is closed")
         obs = as_step_observation(obs, include_task=self.task_id != "empty")
@@ -297,9 +310,23 @@ class EpisodeWriter:
             raise ValueError("simulation timestamps must increase")
         # Encode all layers before writing any bytes: invalid task values must
         # never create a half-written snapshot.
+        task = dict(step=row["step"], sim_time_s=row["sim_time_s"], **obs.task)
+        for owner, layer, directory in (
+                ("workbench", row, Path("images")),
+                ("task", task, Path("task") / self.task_id / "images")):
+            frames = {name: frame for name, frame in (camera_frames or {}).items()
+                      if self.camera_owners.get(name) == owner}
+            if frames:
+                images = store_images(self.path, directory, row["step"], frames)
+                if owner == "task":
+                    layer["cameras"] = images
+                else:
+                    if self.workbench_camera_stream is None:
+                        self.workbench_camera_stream = (self.path / "workbench" / "cameras.jsonl").open("x")
+                    self.workbench_camera_stream.write(_json(dict(step=row["step"], cameras=images)) + "\n")
         encoded = {"workbench": _json(row)}
         if self.task_id != "empty":
-            encoded["task"] = _json(dict(step=row["step"], sim_time_s=row["sim_time_s"], **obs.task))
+            encoded["task"] = _json(task)
         for layer, text in encoded.items():
             self.streams[layer].write(text + "\n")
         self.last_sim_time = obs.robot.sim_time_s
@@ -334,6 +361,8 @@ class EpisodeWriter:
         if not self.closed:
             for stream in [*self.streams.values(), *self.event_streams.values(), self.input_stream]:
                 stream.close()
+            if self.workbench_camera_stream is not None:
+                self.workbench_camera_stream.close()
             self.meta["status"] = status
             self._write_meta()
             self.closed = True
@@ -428,6 +457,19 @@ def read_episode(path):
     _check_rows(layers)
     if manifest["status"] == "recording" or manifest["rows"] != len(layers[0].rows):
         raise ValueError("episode length/status indicates an interrupted recording")
+    workbench_frames = path / "workbench" / "cameras.jsonl"
+    if workbench_frames.exists():
+        previous = -1
+        for row in _read_jsonl(workbench_frames):
+            step = row["step"]
+            if type(step) is not int or not previous < step < len(layers[0].rows):
+                raise ValueError("Workbench camera step is outside the episode or out of sequence")
+            check_images(path, row["cameras"], "images")
+            previous = step
+    if len(layers) == 2:
+        directory = Path(manifest["layers"][1]["path"]) / "images"
+        for row in layers[1].rows:
+            check_images(path, row.get("cameras", {}), directory)
     inputs = read_input_events(path, meta=layers[0].meta)
     episode = DiskEpisode(layers[0], layers[1] if len(layers) == 2 else None, manifest, inputs,
                           [note["text"] for note in manifest["operator_notes"]])

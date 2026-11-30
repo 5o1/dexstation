@@ -72,7 +72,27 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
             task=meta.get('identity',{}).get('task',{}).get('id','empty'),rate_hz=int(meta['fps']),
             duration=meta['rows']/float(meta['fps']), loop_replay=False)
         replay = v['replay']
-    validate_source_mode(v['source'], mode or ('real_robot' if v['backend'] == 'real' else 'simulation'))
+    from dexstation.backends.registry import get_backend
+    backend = get_backend(v['backend'], online=True)
+    if mode is not None and mode not in backend.modes:
+        raise ValueError(f'Backend {backend.name} is unavailable in {mode}')
+    mode = mode or backend.modes[0]
+    validate_source_mode(v['source'], mode)
+    from dexstation.profiles.workbenches import task_supports_workbench, workbench_available, workbench_catalog
+    entries = {entry['id']: entry for entry in workbench_catalog()}
+    workbench = entries.get(str(v['workbench']))
+    if workbench is None and mode == 'real_robot':
+        from dexstation.profiles.compose import load_workbench
+        identifier = load_workbench(v['workbench'])['manifest']['name']
+        workbench = entries.get(identifier)
+    physical = site_value('real_robot.workbench', DEFAULT_WORKBENCH)
+    if (workbench is None and mode == 'real_robot' or
+            workbench is not None and not workbench_available(workbench, mode, physical)):
+        raise ValueError(f'Workbench {v["workbench"]} is unavailable in {mode} for station {physical}')
+    if workbench is not None:
+        task = next((item for item in task_catalog() if item['id'] == v['task']), None)
+        if task is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
+            raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
     tasks = v.get(source_capabilities(v['source']).task_set_option) if source_capabilities(v['source']).task_set_option else None
     if tasks is not None and str(tasks) not in task_set_files(v['task'], v['source']):
         raise ValueError('unknown task set; choose one listed by the station configuration')
@@ -120,7 +140,7 @@ def task_catalog():
             tasks[task_id] = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
-    return [{k: tasks[key][k] for k in ('id','title','version')} for key in sorted(tasks)]
+    return [{k: tasks[key][k] for k in ('id','title','version','workbenches')} for key in sorted(tasks)]
 
 
 class IdleSession:
@@ -480,7 +500,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         workbench=getattr(manager,'default_values',{}).get('workbench',defaults()['workbench']),
         task=getattr(manager,'default_values',{}).get('task',defaults()['task'])))
     auxiliary_root = services.auxiliary_root(manager.root) if services.auxiliary_root else manager.root.parent
-    camera=camera or services.camera_factory((services.data_root or data_root)(), cameras=scene.cameras)
+    camera=camera or services.camera_factory((services.data_root or data_root)(), cameras=tuple(pair for pair in scene.camera_pairs if pair.real))
     from dexstation.render.snapshots import SceneSnapshots
     snapshots = snapshots or SceneSnapshots(
         auxiliary_root/'snapshots',
@@ -489,8 +509,9 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     glove_recorder = glove_recorder or services.glove_recorder_factory(
         auxiliary_root/"glove_raw")
     manager.glove_recorder = glove_recorder
-    mode_registry = ModeRegistry(SimulationMode(manager, (c.name for c in scene.cameras)))
+    mode_registry = ModeRegistry(SimulationMode(manager, (c['name'] for c in scene.camera_catalog)))
     mode_registry.camera = camera
+    mode_registry.scene = scene
     if services.register_modes:
         services.register_modes(mode_registry)
     cookie=secrets.token_urlsafe(32)

@@ -198,7 +198,7 @@ def test_stop_closes_only_owned_operator_children(tmp_path):
     view=OperatorView.__new__(OperatorView)
     view.run=tmp_path;view.collection=True;view.backend=None;view.roles=('render',)
     view.children=[SimpleNamespace(wait=lambda **kw:calls.append('wait'),returncode=0)]
-    view.logs=[];view.timing=io.StringIO();view.snapshot=SimpleNamespace(close=lambda:calls.append('close'))
+    view.logs=[];view.recording_frames=None;view.timing=io.StringIO();view.snapshot=SimpleNamespace(close=lambda:calls.append('close'))
     view.close(cancelled=True)
     assert (tmp_path/'stop').exists() and calls==['wait','close']
 

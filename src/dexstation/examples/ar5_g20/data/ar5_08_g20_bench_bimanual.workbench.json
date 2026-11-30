@@ -1,0 +1,16 @@
+{
+  "id": "ar5_08_g20_bench_bimanual",
+  "title": "AR5 / G20 bimanual bench",
+  "version": "2026-11-15",
+  "extends": "ar5_08_l25_bench_bimanual",
+  "modes": [
+    "simulation",
+    "real_robot"
+  ],
+  "profile": "workbench.json",
+  "remove": {
+    "geometry.fixtures": [
+      "station_table_frame_tabletop"
+    ]
+  }
+}

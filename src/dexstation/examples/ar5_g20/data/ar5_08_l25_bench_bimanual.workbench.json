@@ -1,0 +1,9 @@
+{
+  "id": "ar5_08_l25_bench_bimanual",
+  "title": "Linker AR5 / L25 bimanual bench",
+  "version": "d0224b8da58802fe7cb2e35dcc9771693c4543b6",
+  "extends": null,
+  "modes": [
+    "simulation"
+  ]
+}

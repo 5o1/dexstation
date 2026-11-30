@@ -177,3 +177,19 @@ Readback checks row order, nullable errors, camera-file existence, and independe
 input counts. The saved `integrity.json` records this check. Physics replay,
 physics recovery, and LeRobot export do not consume this real-observation format.
 The private station documentation specifies the separate bounded S0 command log.
+
+
+### Camera ownership
+
+Real recordings retain the workbench camera map and image paths. A task that
+declares cameras gets a `task/<task-id>/` layer with its camera metadata and
+clock-aligned frame references. Its image files live under that layer's
+`images/` directory. A recording row also carries the twin's current
+per-part seed sources when applicable.
+
+Simulation recordings with a renderer sample rendered frames separately from
+the physics clock. Task images appear in the task step's camera map. Workbench
+images are indexed by step in `workbench/cameras.jsonl`. Frame metadata records
+the render step and monotonic capture and applied timestamps. A row without
+a new frame has no camera entry for that capture. Headless sessions record
+the usual state and commands.

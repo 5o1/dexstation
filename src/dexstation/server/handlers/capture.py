@@ -81,7 +81,9 @@ async def camera_module(request):
 
 async def camera_status(request):
     app_state = request.app[APP_STATE]
-    return web.json_response(await server.asyncio.to_thread(app_state.camera.status, **camera_kwargs(request)), headers={'Cache-Control':'no-store'})
+    scene = app_state.current_scene(app_state.modes.status())
+    status = await server.asyncio.to_thread(app_state.camera.status, **camera_kwargs(request))
+    return web.json_response(dict(status, declared=list(scene.camera_catalog)), headers={'Cache-Control':'no-store'})
 
 async def camera_preview(request):
     app_state = request.app[APP_STATE]
@@ -105,8 +107,15 @@ def binding_mode(app_state):
 
 async def camera_inventory(request):
     app_state = request.app[APP_STATE]
-    panel = binding_mode(app_state).camera_bindings
-    return web.json_response(await server.asyncio.to_thread(panel.inventory),
+    mode = app_state.modes.modes.get('real_robot')
+    panel = getattr(mode, 'camera_bindings', None)
+    inventory = await server.asyncio.to_thread(panel.inventory) if panel is not None else dict(cameras=[], disconnected=[])
+    return camera_inventory_response(app_state, inventory)
+
+
+def camera_inventory_response(app_state, inventory):
+    scene = app_state.current_scene(app_state.modes.status())
+    return web.json_response(dict(inventory, declared=list(scene.camera_catalog)),
                              headers={'Cache-Control':'no-store'})
 
 async def change_camera_binding(request, operation):
@@ -120,7 +129,7 @@ async def change_camera_binding(request, operation):
             raise server.ApiError(409, 'recording_active', 'Stop recording before changing camera bindings.')
         inventory = await mode.bind_camera(operation, request['values'], active=active)
         app_state.event('cameras/'+operation, request['client'], request['values'])
-    return web.json_response(inventory, headers={'Cache-Control':'no-store'})
+    return camera_inventory_response(app_state, inventory)
 
 async def camera_main(request):
     return await change_camera_binding(request, 'main')

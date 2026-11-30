@@ -37,8 +37,7 @@
       "items": {
         "type": "string",
         "minLength": 1
-      },
-      "minItems": 1
+      }
     },
     "backends": {
       "type": "object",
@@ -578,6 +577,10 @@
       ],
       "additionalProperties": false
     },
+    "cameras": {
+      "type": "array",
+      "items": {"$ref": "camera.schema.json"}
+    },
     "auxiliary_cameras": {
       "type": "array",
       "items": {
@@ -834,5 +837,5 @@
       ]
     }
   },
-  "description": "Design \u00a7\u00a73\u20135, 8. Profile cannot contain cameras or modify workbench fields. Plugin-specific payloads remain open. Reviewer rulings 1-2: task hand initial state; collision booleans separate from geometry.collision_mesh; articulation initial_joint_positions are radians (omitted = URDF zero). Operator-only auxiliary_cameras/panes do not enter the collection camera list."
+  "description": "Design \u00a7\u00a73\u20135, 8. Tasks may declare camera pairs and auxiliary views. Profiles cannot modify workbench fields. Plugin-specific payloads remain open. Reviewer rulings 1-2: task hand initial state; collision booleans separate from geometry.collision_mesh; articulation initial_joint_positions are radians (omitted = URDF zero). Operator-only auxiliary_cameras/panes do not enter the collection camera list."
 }

@@ -24,7 +24,7 @@ from dexstation.contracts.validation import _validate
 from dexstation.contracts.versions import WORKBENCH_SCHEMA
 from dexstation.backends.object_types import object_type, object_types
 from dexstation.backends.channel_types import channel_type, channel_types
-from dexstation.contracts.profiles import CameraPair, ChannelSpec, EMPTY_TASK, ObjectSpec, RuntimeScene
+from dexstation.contracts.profiles import CameraPair, ChannelSpec, EMPTY_TASK, ObjectSpec, RuntimeScene, camera_catalog
 from dexstation.config.paths import resolve_workspace_path, package_path
 from dexstation.model.mount_geometry import j1_offset_deg
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
@@ -38,10 +38,12 @@ CONTRACTS = Path(__file__).parents[1] / 'contracts'
 class _Profile(dict):
     """A JSON dict with source location kept outside the profile's schema."""
 
-    def __init__(self, data, path, reference_paths=()):
+    def __init__(self, data, path, reference_paths=(), workbench_entry=None, camera_owners=None):
         super().__init__(data)
         self.path = Path(path)
         self.reference_paths = tuple(reference_paths)
+        self.workbench_entry = workbench_entry
+        self.camera_owners = dict(camera_owners or {})
 
 
 def _json_text(data):
@@ -103,6 +105,8 @@ def profile_digest(profile, base):
 
 def _schema(data, name):
     schema = json.loads((CONTRACTS / f'schemas/{name}.schema.json').read_text())
+    if name in ('workbench', 'task'):
+        schema['properties']['cameras']['items'] = json.loads((CONTRACTS / 'schemas/camera.schema.json').read_text())
     if name == 'task':
         entries = object_types()
         objects = schema['properties']['objects']['items']
@@ -127,7 +131,7 @@ def _schema(data, name):
         if len(set(pane_ids)) != len(pane_ids):
             raise ValueError('Duplicate grid pane id')
         for pane in panes:
-            if 'camera' in pane and pane['camera'] not in {*ids, 'table'}:
+            if 'camera' in pane and pane['camera'] not in {*ids, *(c['name'] for c in data.get('cameras', [])), 'table'}:
                 raise ValueError(f"Unknown pane camera: {pane['camera']}")
 
 
@@ -166,10 +170,18 @@ def _reference(value, base):
 
 def load_workbench(path: str | Path) -> dict:
     """Load a workbench JSON (or directory), validating its schema/checksum."""
-    path = Path(path)
-    if path.is_dir():
-        path = path / 'workbench.json'
-    data = _read(path)
+    from dexstation.profiles.workbenches import resolve_workbench
+    resolved = resolve_workbench(path)
+    entry, camera_owners = None, None
+    if resolved is not None:
+        data, path, entry, camera_owners = resolved
+    else:
+        path = Path(path)
+        if not path.exists() and len(path.parts) == 1:
+            path = package_path('configs/workbenches/' + str(path))
+        if path.is_dir():
+            path = path / 'workbench.json'
+        data = _read(path)
     _schema(data, 'workbench')
     if profile_digest(data, path.parent) != data['manifest']['sha256']:
         raise ValueError('Workbench manifest sha256 mismatch')
@@ -177,7 +189,7 @@ def load_workbench(path: str | Path) -> dict:
     validate_mechanics(data['mechanics'])
     for filename in data['calibration'].values():
         _schema(_read(_reference(filename, path.parent)), 'calibration')
-    return _Profile(data, path.absolute())
+    return _Profile(data, path.absolute(), workbench_entry=entry, camera_owners=camera_owners)
 
 
 def load_task(task_id_or_path: str | Path) -> dict:
@@ -318,7 +330,10 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
     if task['fixtures']:
         raise ValueError('Load task fixtures with load_task before composing')
     name = workbench['manifest']['name']
-    if '*' not in task['workbenches'] and name not in task['workbenches']:
+    from dexstation.profiles.workbenches import task_supports_workbench, workbench_lineage
+    declaration = getattr(workbench, 'workbench_entry', None)
+    lineage = [name, *declaration['ancestors']] if declaration else workbench_lineage(name)
+    if not task_supports_workbench(task, lineage):
         raise ValueError(f'Task {task["id"]} does not support workbench {name}')
     if backend not in backend_names(online=True):
         raise ValueError(f'Unsupported online backend: {backend}')
@@ -364,11 +379,16 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         data[f'{side}_arm']['home_q'][0] += math.radians(phi)
         if side in initial_hands:
             data[f'{side}_hand']['home_q'] = list(initial_hands[side])
+    camera_names = [camera['name'] for camera in camera_catalog(workbench, task)]
+    if len(set(camera_names)) != len(camera_names) or 'table' in camera_names:
+        raise ValueError('Duplicate scene camera name')
     cameras = tuple(CameraPair(c['name'], deepcopy(c['real']), deepcopy(c['sim'])) for c in workbench['cameras'])
-    for camera in cameras:
-        if camera.sim is not None:
-            data['cameras'].append(dict(camera.sim, name=camera.name,
-                serial=camera.name, model=camera.real['model']))
+    for camera in camera_catalog(workbench, task):
+        if not any(camera.get(kind) for kind in ('sim', 'real', 'auxiliary')):
+            raise ValueError(f"Camera {camera['name']} has no physical or virtual declaration")
+        if camera['sim'] is not None:
+            data['cameras'].append(dict(camera['sim'], name=camera['name'],
+                serial=camera['name'], model=(camera['real'] or {}).get('model', 'virtual')))
     data['appearance'] = task.get('appearance', workbench['appearance'])
     frames = _frames(workbench)
     randomized = any(o.get('randomize') for o in task['objects'])
@@ -431,10 +451,14 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
     identity['workbench']['hand_model'] = hand_model
     if 'joint_sections_sha256' in robots:
         identity['workbench']['joint_sections_sha256'] = robots['joint_sections_sha256']
+    camera_owners = {camera: owner for camera, owner in getattr(workbench, 'camera_owners', {}).items()
+                     if owner != name}
+    frozen = dict(workbench_text=_json_text(workbench), task_text=_json_text(task),
+        workbench_referenced_files=referenced_files(workbench, workbench_base),
+        task_referenced_files=referenced_files(task, task_base), seed=actual_seed, scene_text=scene_text)
+    if camera_owners:
+        frozen['workbench_camera_owners'] = camera_owners
     return RuntimeScene(spec, deepcopy(dict(workbench)), deepcopy(dict(task)), tuple(objects), channels,
         cameras, tuple(deepcopy(task['cells'])), deepcopy(task['actions']),
         _reference(workbench['limits'], workbench_base), _reference(workbench['takeover'], workbench_base),
-        calibration, identity, dict(workbench_text=_json_text(workbench), task_text=_json_text(task),
-            workbench_referenced_files=referenced_files(workbench, workbench_base),
-            task_referenced_files=referenced_files(task, task_base), seed=actual_seed,
-            scene_text=scene_text))
+        calibration, identity, frozen)

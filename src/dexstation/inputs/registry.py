@@ -107,7 +107,8 @@ def validate_source_mode(name, mode):
 
 
 def validate_source(options):
-    validate_source_mode(options.source, 'real_robot' if options.backend == 'real' else 'simulation')
+    from dexstation.backends.registry import get_backend
+    validate_source_mode(options.source, get_backend(options.backend).modes[0])
     entry = get_source(options.source)
     if entry.validate:
         entry.validate(options)

@@ -1,7 +1,7 @@
 """Operator-only cameras and a nonoverlapping atlas, shared by live/offline views.
 
-Task cameras use object-local vectors and never enter the collection camera
-list or episode camera schema.
+Task cameras use object-local vectors. Calibrated workbench cameras use
+their declared optical poses and intrinsics.
 """
 import math
 
@@ -24,7 +24,15 @@ def camera_declarations(backend=None, cfg=None):
 
 
 def available_views(backend=None, cfg=None):
-    return tuple(c['id'] for c in camera_declarations(backend, cfg)) + AUXILIARY_VIEWS
+    runtime = getattr(backend, 'runtime_scene', None)
+    payload = (cfg or {}).get('runtime_scene')
+    if payload is not None:
+        calibrated = (*payload.get('cameras', ()), *payload['task'].get('cameras', ()))
+        pairs = (pair['name'] for pair in calibrated if pair['sim'] is not None)
+    else:
+        pairs = (pair.name for pair in getattr(runtime, 'camera_pairs', getattr(runtime, 'cameras', ())) if pair.sim is not None) if runtime is not None else ()
+    workbench_views = tuple(name for name in pairs if name != 'camera_3')
+    return tuple(c['id'] for c in camera_declarations(backend, cfg)) + AUXILIARY_VIEWS + workbench_views
 
 
 def selected_views(values, available=AUXILIARY_VIEWS):
@@ -246,6 +254,13 @@ def frame_capacity(width, height):
     return width * height * 3 + 65536
 
 
+def auxiliary_frame_capacity(cfg, view_key='auxiliary_views'):
+    options = auxiliary_options(cfg)
+    views = cfg.get(view_key, AUXILIARY_VIEWS)
+    rows = max(3, (len(views) + 1) // 2)
+    return frame_capacity(options['width'], rows * (options['height'] // 3))
+
+
 def scaled_camera_definition(definition, width, height):
     from dataclasses import replace
     intr = definition.intrinsics
@@ -265,8 +280,8 @@ def tile_size(cfg=None, requested=None):
     return max(2, int(width*scale)//2*2), max(2, int(height*scale)//2*2)
 
 
-def atlas_tiles(cfg=None, backend=None, names=None, sizes=None):
-    available = available_views(backend, cfg)
+def atlas_tiles(cfg=None, backend=None, names=None, sizes=None, *, available=None):
+    available = available_views(backend, cfg) if available is None else available
     selected = selected_views(list(available) if names is None else names, available)
     dimensions = {name: tile_size(cfg, sizes.get(name, [TILE_WIDTH, TILE_HEIGHT]) if sizes is not None else None)
                   for name in selected}
@@ -307,12 +322,14 @@ class AuxiliaryCameras:
         self.shader_dir = None
         self.cameras = {}
         self.camera_sizes = {}
+        self.calibrated = {camera.name: camera for camera in getattr(getattr(backend, 'spec', None), 'cameras', ())}
 
-    def capture(self, names, sizes=None):
+    def capture(self, names, sizes=None, *, available=None):
         import numpy as np
         from xbox_gamepad_physics.examples.scene import look_at
-        selected = selected_views(names, available_views(self.backend, self.cfg))
-        tiles = atlas_tiles(self.cfg, self.backend, selected, sizes)
+        available = available_views(self.backend, self.cfg) if available is None else available
+        selected = selected_views(names, available)
+        tiles = atlas_tiles(self.cfg, self.backend, selected, sizes, available=available)
         width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
         height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
         atlas = np.zeros((height, width, 3), dtype=np.uint8)
@@ -331,14 +348,19 @@ class AuxiliaryCameras:
                     # default immediately so their native cameras stay unchanged.
                     sapien.render.set_camera_shader_dir(str(self.shader_dir))
                 try:
-                    camera = self.backend.scene.add_camera('aux_' + name, tile['width'], tile['height'],
-                                                           FOVY, NEAR, 20.)
+                    if name in self.calibrated:
+                        from dataclasses import replace
+                        from dexstation.render.review import create_spec_camera
+                        definition = scaled_camera_definition(self.calibrated[name], *size)
+                        camera = create_spec_camera(self.backend, replace(definition, name='aux_' + name))
+                    else:
+                        camera = self.backend.scene.add_camera('aux_' + name, *size, FOVY, NEAR, 20.)
                 finally:
                     if self.gpu_background:
                         sapien.render.set_camera_shader_dir('default')
                 self.cameras[name] = camera
                 self.camera_sizes[name] = size
-                if sizes is not None:
+                if sizes is not None and name not in self.calibrated:
                     from dexstation.model.spec import CameraSpec, IntrinsicsSpec
                     width, height = tile_size(self.cfg)
                     focal = height/(2*math.tan(FOVY/2))
@@ -349,7 +371,8 @@ class AuxiliaryCameras:
             camera = self.cameras[name]
             # Fit at the declared aspect, then scale K; even rounding must not
             # move a fitted camera or change the part of the scene it sees.
-            camera.entity.set_pose(look_at(*self.framing.vectors(name, *tile_size(self.cfg))))
+            if name not in self.calibrated:
+                camera.entity.set_pose(look_at(*self.framing.vectors(name, *tile_size(self.cfg))))
         if selected:
             # Publish all camera creations/poses once before taking pictures.
             self.backend.scene.update_render()

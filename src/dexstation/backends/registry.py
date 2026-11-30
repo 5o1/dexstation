@@ -21,6 +21,7 @@ class BackendEntry:
     timestep: Callable = lambda backend: float(backend.scene.get_timestep())
     motion_adapter: str | None = None
     profile_backend: str | None = None
+    modes: tuple[str, ...] = ('simulation',)
 
     def self_check(self):
         result = dict(name=self.name, available=False, reason=None, check='import+version')
@@ -52,6 +53,8 @@ def register_backend(entry):
         raise ValueError('backend check must be callable')
     if not callable(entry.timestep):
         raise ValueError('backend timestep reader must be callable')
+    if not isinstance(entry.modes, tuple) or not entry.modes or any(not isinstance(mode, str) or not mode.strip() for mode in entry.modes):
+        raise ValueError('backend modes must be a nonempty tuple of mode IDs')
     if entry.name in _ENTRIES:
         raise ValueError(f'backend already registered: {entry.name}')
     _ENTRIES[entry.name] = entry

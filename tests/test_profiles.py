@@ -92,7 +92,6 @@ def test_randomization_is_seeded_in_frame_and_preserves_source(workbench):
 
 
 @pytest.mark.parametrize('mutate,message', [
-    (lambda t: t['workbenches'].clear(), 'minItems|array length'),
     (lambda t: t['workbenches'].__setitem__(0, 'other'), 'does not support'),
     (lambda t: t['objects'][0]['initial_pose'].update(frame='missing'), 'Unknown workbench frame'),
     (lambda t: t['objects'][0]['randomize'].update(xy_m=[[1, -1], [0, 1]]), 'randomization interval'),
@@ -100,7 +99,7 @@ def test_randomization_is_seeded_in_frame_and_preserves_source(workbench):
     (lambda t: t['objects'][0].update(name='station_column'), 'Duplicate scene object'),
     (lambda t: t['observations'][0].update(object='missing'), 'Unknown observation object'),
     (lambda t: t['actions']['reset'].update(objects=['missing']), 'unknown object'),
-    (lambda t: t.update(cameras=[]), 'forbidden field'),
+    (lambda t: t.update(cameras=[dict(name='camera_3', real=None, sim=None)]), 'Duplicate scene camera'),
 ])
 def test_non_geometric_conflicts_fail_before_backend(workbench, mutate, message):
     task = load_task('tabletop_cube_grasp')

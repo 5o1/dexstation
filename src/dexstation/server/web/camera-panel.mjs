@@ -76,9 +76,16 @@ export function installCameraPanel(doc = document, fetcher = fetch) {
     selector.replaceChildren();
     const automatic = doc.createElement('option');
     automatic.value = ''; automatic.textContent = 'First started camera'; selector.append(automatic);
-    for (const camera of s.cameras || []) {
+    const devices = new Map((s.cameras || []).map(camera => [camera.name, camera]));
+    const declarations = new Map((s.declared || []).map(camera => [camera.name, camera]));
+    for (const name of new Set([...declarations.keys(), ...devices.keys()])) {
+      const camera = devices.get(name), declaration = declarations.get(name);
+      const owner = declaration?.owner || camera?.owner;
       const option = doc.createElement('option');
-      option.value = camera.name; option.textContent = `${camera.name} · ${camera.mode}`;
+      option.value = name;
+      option.textContent = [name, owner, camera?.mode || (declaration?.auxiliary ? 'Simulation view' : 'Unavailable')].filter(Boolean).join(' · ');
+      option.disabled = !camera;
+      if (owner) option.dataset.owner = owner;
       selector.append(option);
     }
     selector.value = selectedCamera || '';

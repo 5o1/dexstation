@@ -25,7 +25,7 @@ def test_real_catalog_is_explicit_and_defaults_to_simulation(monkeypatch):
 def real_app(tmp_path, monkeypatch):
     from dexstation.backends import registry as backends
     from dexstation.config.service_defaults import configured_services
-    monkeypatch.setitem(backends._ENTRIES, 'real', backends.BackendEntry('real', lambda *a: None))
+    monkeypatch.setitem(backends._ENTRIES, 'real', backends.BackendEntry('real', lambda *a: None, modes=('real_robot',)))
     spawned = []
     manager = server.SessionManager(tmp_path)
     def spawn(**kwargs):
@@ -79,7 +79,7 @@ def test_api_catalog_by_mode(tmp_path, monkeypatch, mode):
 def test_controller_refuses_source_before_construction(tmp_path, monkeypatch):
     from dexstation.backends import registry as backends
     from dexstation.runtime.controller import CollectionController, CollectionOptions
-    monkeypatch.setitem(backends._ENTRIES, 'real', backends.BackendEntry('real', lambda *a: pytest.fail('backend constructed')))
+    monkeypatch.setitem(backends._ENTRIES, 'real', backends.BackendEntry('real', lambda *a: pytest.fail('backend constructed'), modes=('real_robot',)))
     with pytest.raises(sources.SourceModeError, match='ik_autopilot.*real_robot'):
         CollectionController(CollectionOptions('real', 'ik_autopilot', tmp_path, None))
 

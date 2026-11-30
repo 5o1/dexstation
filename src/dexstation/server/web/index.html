@@ -8,6 +8,7 @@
 <div class="control-row session-row" aria-label="Session controls">
 <div id="modeSwitch" role="radiogroup" aria-label="Mode"></div><span id="safety" role="alert" hidden></span>
 <form id="sessionForm" class="session-settings">
+<label>Workbench<select id="workbench"></select></label>
 <label>Task<select id="task"><option value="empty">Empty table</option></select></label>
 <label>Input<select id="source"></select></label>
 <label id="replayLabel" hidden>Replay file<select id="replay"></select></label>
@@ -100,7 +101,7 @@ const realMainCamera=realCamera($('video'),{grid:auxiliary,action:async(name,par
  return reply;
 }});
 const cameraManager=cameraBindings($('cameraPanel'),$('cameraBindings'),$('cameraDevices'),$('cameraBindingError'),$('cameraPanelBody'),api);
-async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
+async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,workbench:$('workbench').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
 async function api(path,value){if(path==='/api/v1/action'&&['part.set','twin.set'].includes(value?.action)&&value.params?.on===true&&!['starting','running'].includes(lastState.session_state)){const started=await api('/api/v1/session/start',await selectedSessionOptions());show(started.state);}const r=await fetch(path,value===undefined?{headers:{[CLIENT_HEADER]:'web'}}:{method:'POST',headers:{'Content-Type':'application/json',[CLIENT_HEADER]:'web'},body:JSON.stringify(value)});const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||body.message||r.statusText),{body});return body}
 function message(e){$('message').textContent=String(e)}
 async function action(fn){try{$('message').textContent='';await fn()}catch(e){message(e)}}
@@ -110,7 +111,7 @@ const config=await api('/api/v1/config');const managed=config.managed??true;let 
 const tabs=modeTabs($('modeSwitch'),{action:async(mode)=>{const result=await api('/api/v1/mode/switch',{mode});show(result.state);},onError:message});
 tabs.update(config);
 configureTaskSelection($('task'),config);
-$('task').onchange=()=>show(lastState);
+
 $('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed;
 let gloveLayers={enabled:true,A:true,C:true};
 try{const saved=JSON.parse(localStorage.getItem('collection.gloveLayers'));for(const key of Object.keys(gloveLayers))if(typeof saved?.[key]==='boolean')gloveLayers[key]=saved[key];}catch{}
@@ -225,17 +226,27 @@ const retargetStorageKey='dexstation.input.retarget';
 let savedRetarget=localStorage.getItem(retargetStorageKey);
 if(savedRetarget===null){savedRetarget=localStorage.getItem('retarget');localStorage.setItem(retargetStorageKey,retargetMethods.includes(savedRetarget)?savedRetarget:(d.retarget||'manus_anatomical'));}
 if(!retargetMethods.includes(savedRetarget))savedRetarget=undefined;
-if(managed){options('backend',(config.backends||[]).filter(item=>item.available).map(item=>item.name),d.backend);options('source',config.sources,d.source);options('replay',config.replay_files,d.replay);options('motionProfile',config.motion_profiles,d.motion_profile);options('retarget',retargetMethods,savedRetarget||d.retarget||'manus_anatomical');
+if(managed){options('source',config.sources,d.source);options('replay',config.replay_files,d.replay);options('motionProfile',config.motion_profiles,d.motion_profile);options('retarget',retargetMethods,savedRetarget||d.retarget||'manus_anatomical');
 for(const item of config.signal_sources||[]){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;$('signalSource').append(o);}
 $('signalSource').onchange=()=>{if(lastState.session_state==='running')action(()=>api('/api/v1/signal-source/switch',{source:$('signalSource').value}));};
 $('retarget').onchange=()=>localStorage.setItem(retargetStorageKey,$('retarget').value);
 $('source').onchange=()=>{$('replayLabel').hidden=$('source').value!=='replay';show(lastState)};$('replayLabel').hidden=$('source').value!=='replay';
 $('motionProfile').onchange=()=>showMotion(lastState);
-sessionFields={task:$('task'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
+sessionFields={task:$('task'),workbench:$('workbench'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
 const choicesKey='dexstation.session.options';
-try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const [key,control] of Object.entries(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||config.sources.includes(saved[key])))writeSessionControl(control,saved[key]);}catch{}
-for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
-sessionRow.addEventListener('change',()=>{if(!settingsBound){for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;localStorage.setItem(choicesKey,JSON.stringify(operatorChoices));}});
+try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const [key,control] of Object.entries(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||config.sources.includes(saved[key])))operatorChoices[key]=saved[key];}catch{}
+for(const [key,control] of Object.entries(sessionFields)){
+ if(key==='workbench'||key==='backend')continue;
+ if(Object.hasOwn(operatorChoices,key))writeSessionControl(control,operatorChoices[key]);
+ operatorChoices[key]=control.value;
+}
+showSessionSettings(config);
+sessionRow.addEventListener('change',event=>{
+ if(settingsBound)return;
+ for(const [key,control] of Object.entries(sessionFields))if(control===event.target)operatorChoices[key]=control.value;
+ localStorage.setItem(choicesKey,JSON.stringify(operatorChoices));
+ if(event.target===$('workbench')||event.target===$('task'))show(lastState);
+});
 
 /* service-controls */
 function offerCan(error){throw error;}
@@ -286,10 +297,23 @@ function showInputLamps(state){
  }
 }
 function showSessionSettings(state){
- if(!settingsBound)for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
+ if(!settingsBound)for(const [key,control] of Object.entries(sessionFields)){
+  if((key!=='workbench'||!config.workbenches)&&(key!=='backend'||!config.backends)&&
+     (key!=='task'||!config.tasks))operatorChoices[key]=control.value;
+ }
  const binding=sessionControlState(state,operatorChoices,config);
  if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){
   $('source').replaceChildren();options('source',binding.sources,binding.values.source);
+ }
+ for(const [key,entries,id] of [['workbench',binding.workbenchChoices,'id'],['backend',binding.backendChoices,'name'],['task',binding.taskChoices,'id']]){
+  if(!entries)continue;
+  const control=sessionFields[key];
+  if([...control.options].map(option=>option.value).join('\n')===entries.map(entry=>entry[id]).join('\n'))continue;
+  control.replaceChildren();
+  for(const entry of entries){
+   const option=document.createElement('option');
+   option.value=entry[id];option.textContent=entry.title??entry[id];control.append(option);
+  }
  }
  for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);control.disabled=binding.disabled;}
  $('taskStartSettings').disabled=binding.disabled;
@@ -303,7 +327,7 @@ function armInputCue(state){
 }
 let lastArmInputCue='';
 function speakArmInput(state){const cue=armInputCue(state);if(cue&&cue!==lastArmInputCue)gloveAudio.speak(cue);lastArmInputCue=cue;}
-function show(state){lastState=state;const settings=showSessionSettings(state);tabs.update(state);speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+function show(state){lastState=state;const settings=showSessionSettings(state);tabs.update(state);speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
