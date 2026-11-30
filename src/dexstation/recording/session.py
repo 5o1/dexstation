@@ -30,17 +30,25 @@ def create_backend(name, spec, **kwargs):
     return get_backend(name).factory(spec, **kwargs)
 
 
-def overlay_state(obs):
+def overlay_state(obs, gamepad_signals=None):
+    declarations = gamepad_signals or {}
+    declaration = declarations.get('gamepad')
     if isinstance(obs, StepObservation):
-        if 'gamepad_signal' not in obs.task:
+        sim_time = obs.robot.sim_time_s
+        channel = next((name for name in declarations if name in obs.task), None)
+        if channel is not None:
+            declaration = declarations[channel]
+            signal, mask = obs.task[channel]['values'], obs.task[channel]['available_mask']
+        elif 'gamepad_signal' in obs.task:
+            signal, mask = obs.task['gamepad_signal'], obs.task['gamepad_mask']
+        else:
             return None
-        signal, mask, sim_time = obs.task['gamepad_signal'], obs.task['gamepad_mask'], obs.robot.sim_time_s
     else:
         signal, mask, sim_time = obs.gamepad_signal, obs.gamepad_mask, obs.sim_time_s
-    return dict(layout_id=SDL3_LAYOUT_ID, device_id=1,
+    return dict(declaration or dict(layout_id=SDL3_LAYOUT_ID, device_id=1),
                 values=np.asarray(signal).tolist(),
                 available_mask=np.asarray(mask, bool).tolist(),
-                task_mask=[False] * 32, source="post_physics_contact", sim_time_s=sim_time)
+                task_mask=[False] * len(signal), source="post_physics_contact", sim_time_s=sim_time)
 
 
 class Session:
@@ -49,6 +57,9 @@ class Session:
         self.runtime_scene = spec if isinstance(spec, RuntimeScene) else None
         self.task_format = task_format
         self.workbench_meta, self.task_meta = workbench_meta, task_meta
+        self.gamepad_signals = getattr(backend, 'gamepad_signals', {})
+        if self.gamepad_signals:
+            self.task_meta = dict(task_meta or {}, gamepad_signals=self.gamepad_signals)
         if self.runtime_scene is not None:
             spec = self.runtime_scene.spec
         self.output = Path(output)
@@ -177,7 +188,7 @@ class Session:
             kind = "hand" if isinstance(c, HandCommand) else "arm"
             self.commands[c.side + "_" + kind] = asdict(c)
         self.input_sequences.update(input_sequences or {})
-        overlay = overlay_state(observation)
+        overlay = overlay_state(observation, getattr(self, 'gamepad_signals', None))
         if self.writer:
             self.writer.append(observation, self.commands, applied_monotonic_ns=applied_monotonic_ns,
                                input_sequences=self.input_sequences, arm_clamps=self.arm_clamps(),

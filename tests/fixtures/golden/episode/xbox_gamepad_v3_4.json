@@ -940,6 +940,10 @@
           "root_link": null,
           "urdf": null
         },
+        "sapien_scene": {
+          "enable_external_forces_every_iteration": null,
+          "enable_tgs": null
+        },
         "source_dir": null,
         "table": {
           "half_extents": [

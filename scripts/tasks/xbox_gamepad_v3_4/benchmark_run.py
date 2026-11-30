@@ -131,6 +131,7 @@ def simulate(args):
         save(args.output/'provenance.json',dict(head=head,dirty=dirty,source_hashes=hashes,
             setup_wall_s=time.perf_counter()-setup_at,task_file=str(args.task),
             mechanics_sha256=digest(snapshot),controller_sha256=hashes[str(PLUGIN/'autopilot_source.py')],
+            gamepad_signals=backend.gamepad_signals,
             profiles=profile_records(args.profiles)))
         result = run_episode(Episode(schedule,condition),backend,controller,evidence)
         print(json.dumps({k:result[k] for k in ('aborted','error','captured_samples','realtime_factor','wall_elapsed_s')}),flush=True)

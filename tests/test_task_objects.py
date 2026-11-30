@@ -111,7 +111,7 @@ def test_load_and_restore_task_objects(monkeypatch,tmp_path,kind):
         def load(scene_arg,pose,**kw):
             calls.append(('asset',kw));body.set_pose(pose)
             return NS(articulation=body, asset_id='test-pad', profile='full_controls',
-                      scene_flags=NS(enable_external_forces_every_iteration=True))
+                      scene_flags=NS(enable_external_forces_every_iteration=True), material_declaration={})
         monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.robotwin',NS(load_into_scene=load,
             recommended_scene_config=lambda dt, profile: dict(
                 enable_tgs=True, enable_external_forces_every_iteration=True)))
@@ -134,7 +134,10 @@ def test_load_and_restore_task_objects(monkeypatch,tmp_path,kind):
 def test_real_sapien_backend_constructs_steps_and_restores(tmp_path,task):
     pytest.importorskip('sapien')
     pytest.importorskip('xbox_gamepad_physics')
-    scene=runtime(task)
+    from dexstation.profiles.compose import compose, load_task, load_workbench
+    from helpers import bench_directory
+    task_id = {'empty': 'empty', 'cube': 'tabletop_cube_grasp', 'gamepad': 'xbox_gamepad_v3_4'}[task]
+    scene = compose(load_workbench(bench_directory()), load_task(task_id), 'sapien', seed=0)
     if not Path(scene.spec.left_arm.urdf).is_file():
         pytest.skip('station assets required for real SAPIEN acceptance')
     from dexstation.contracts.backend import CollectionBackend, StepObservation
@@ -147,6 +150,17 @@ def test_real_sapien_backend_constructs_steps_and_restores(tmp_path,task):
         assert isinstance(obs,StepObservation)
         assert obs.robot.sim_time_s==pytest.approx(.01)
         assert set(obs.object_poses)==set(o.name for o in scene.objects)
+        solver = backend.physics_readback()['solver']
+        assert solver['enable_tgs']['value'] is True
+        assert solver['enable_external_forces_every_iteration']['value'] is True
+        if task == 'gamepad':
+            from dexstation.contracts.versions import SDL3_LAYOUT_V2_ID
+            from dexstation.recording.session import overlay_state
+            signal = overlay_state(obs, backend.gamepad_signals)
+            assert signal['layout_id'] == SDL3_LAYOUT_V2_ID
+            assert signal['contact_thresholds'] == dict(backend.gamepad._signal_controller.contact_thresholds)
+            assert all(value in (0, 1) for name, value in zip(signal['channels'], signal['values'])
+                       if name in signal['contact_thresholds'])
         saved=backend.snapshot_motion_state()
         backend.step(.01)
         backend.restore_motion_state(saved)

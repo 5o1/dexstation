@@ -5,7 +5,7 @@ by reset and measured-pose initialization.
 """
 from __future__ import annotations
 
-from dexstation.contracts.versions import SAPIEN_SNAPSHOT_VERSION
+from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND, SAPIEN_SNAPSHOT_VERSION
 import math
 from fractions import Fraction
 from numbers import Real
@@ -20,6 +20,7 @@ import numpy as np
 
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.backends.clock import advance_requested_time, exact_time
+from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
 from dexstation.model.contact import has_robot_contact
@@ -327,6 +328,13 @@ class CollectionSapienBackend:
                 else:
                     os.environ["XBOX_GAMEPAD_PHYSICS_RESOURCES"] = previous_resources
         self.gamepad_solver = _solver_record(self.gamepad, self.robots)
+        self.gamepad_signals = {}
+        if self.runtime_scene is not None:
+            for channel in self.runtime_scene.channels:
+                if channel.kind == GAMEPAD_CHANNEL_KIND:
+                    self.gamepad_signals[channel.name] = asset_declarations(self.objects[channel.object].gamepad)
+        elif self.gamepad is not None:
+            self.gamepad_signals['gamepad'] = asset_declarations(self.gamepad)
         self.solver_record = dict(robots=self.gamepad_solver['robot_readback'], objects={})
         for name, obj in self.objects.items():
             self.solver_record['objects'][name] = _solver_record(obj.gamepad,

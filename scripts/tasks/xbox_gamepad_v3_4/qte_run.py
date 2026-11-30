@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import numpy as np
 
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
+from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import NullController, run_qte_episode
@@ -25,22 +25,6 @@ PLUGIN = ROOT / "src/dexstation/task_plugins/xbox_gamepad_v3_4"
 
 def save(path, record):
     path.write_text(json.dumps(record, indent=2, allow_nan=False) + "\n")
-
-
-def asset_declarations(gamepad):
-    state = gamepad.gamepad_state()
-    # The installed release exposes the declaration on the signal controller
-    # owned by the loaded handle, and exposes the same capability mask in state.
-    source = gamepad._signal_controller
-    channels = source.available_channels
-    if callable(channels):
-        channels = channels()
-    channels = tuple(channels)
-    if set(channels) != {name for name, available in zip(CHANNELS, state.available_mask) if available}:
-        raise ValueError("asset channel declaration disagrees with the loaded state mask")
-    radial_groups = {tuple(group.channels): group.neutral_epsilon for group in source.radial_groups}
-    neutral = {"ls": radial_groups[CHANNELS[:2]], "rs": radial_groups[CHANNELS[2:4]]}
-    return state.layout_id, channels, neutral
 
 
 def make_controller(selector):
@@ -71,7 +55,9 @@ def run(args):
                                       environment_collisions=True, gamepad_collisions=True,
                                       resource_root=args.resources)
     try:
-        contract, channels, neutral = asset_declarations(backend.gamepad)
+        signal = asset_declarations(backend.gamepad)
+        contract, channels = signal["layout_id"], signal["available_channels"]
+        neutral = {"ls": signal["stick_neutral"]["left_x"], "rs": signal["stick_neutral"]["right_x"]}
         profile = load_profile(channels, args.profile)
         schedule = generate(args.seed, profile, "development")
         if schedule.start_pose != "composed_scene_home":
@@ -105,6 +91,7 @@ def run(args):
             "signal_contract": contract,
             "asset_channels": channels,
             "neutral_threshold": neutral,
+            "contact_thresholds": signal["contact_thresholds"],
             "workbench": str(args.workbench.resolve()),
             "resources": str(args.resources.resolve()),
             "scene_seed": 0,
