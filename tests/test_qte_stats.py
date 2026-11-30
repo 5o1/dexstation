@@ -2,6 +2,7 @@
 
 import pytest
 
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import stats
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.stats import paired_cluster_bootstrap
 
 
@@ -26,6 +27,27 @@ def test_paired_cluster_bootstrap_known_difference():
     assert report["discordant_pairs"] == 3
     assert (report["planned_episodes"], report["planned_trials"]) == (3, 6)
     assert (report["achieved_episodes"], report["achieved_trials"]) == (2, 4)
+
+
+def test_session_resampling_keeps_opposite_episode_outcomes_together(monkeypatch):
+    # Each session has one success and one failure against an all-failure
+    # controller. Every whole-session resample has a difference of 0.5.
+    x = {session: {"e1": {"a": 1}, "e2": {"a": 0}} for session in ("s1", "s2", "s3")}
+    y = {session: {"e1": {"a": 0}, "e2": {"a": 0}} for session in x}
+    percentile = stats.np.percentile
+
+    def verify_estimates(estimates, quantiles):
+        assert len(estimates) == 10_000
+        assert (estimates == 0.5).all()
+        return percentile(estimates, quantiles)
+
+    monkeypatch.setattr(stats.np, "percentile", verify_estimates)
+    report = paired_cluster_bootstrap(x, y, seed=117, population="synthetic",
+                                      endpoint="satisfied", cluster="session", planned_sessions=3)
+    assert report["delta"] == 0.5
+    assert report["interval_95"] == [0.5, 0.5]
+    assert report["achieved_sessions"] == 3
+    assert report["achieved_episodes"] == report["achieved_trials"] == 6
 
 
 @pytest.mark.parametrize("y", [{}, {"e1": {"other": 1}}, {"e1": {"a": None}}])

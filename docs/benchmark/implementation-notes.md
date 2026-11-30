@@ -702,3 +702,19 @@ including exact digital bits under v2. Its offline evaluation reads both
 composed and flat recording rows and reports the task layer's declared
 `layout_id` when available. The gamepad overlay renders the same canonical
 values under the layout declared by the loaded asset.
+
+### QTE sessions
+
+The November 30, 2026 owner decision starts each experiment with one
+positioning segment. `qte-v2` is the loader and CLI default. Use
+`qte_run.py --session-seed` for the full session, or select a single-episode
+profile explicitly with `--profile`. The `--seed` spelling remains an alias.
+The schedule records 10.0 seconds of positioning and five consecutive
+13-trial episodes on one physics clock. The seed determines an independent
+lead-in and gap draw per episode. The runner reports episode outcomes and
+uses the scorer's outside-window button-edge diagnostics for the positioning
+segment. For paired inference, pass `cluster="session"` and
+session-to-episode-to-trial outcome maps to `paired_cluster_bootstrap`.
+
+The two legacy profiles retain their original bytes and canonical schedule
+hashes for seed 242 and seeds 1 through 30 against main at `6c5cc79`.

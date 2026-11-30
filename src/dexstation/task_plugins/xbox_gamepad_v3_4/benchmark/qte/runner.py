@@ -1,5 +1,6 @@
-"""Execute QTE episodes on an evaluator-owned lockstep clock."""
+"""Execute QTE schedules on an evaluator-owned lockstep clock."""
 
+from collections import Counter
 from dataclasses import asdict
 from fractions import Fraction
 import math
@@ -24,7 +25,7 @@ class NullController:
         return ()
 
 
-def run_qte_episode(schedule, plant, controller, evidence):
+def run_qte_session(schedule, plant, controller, evidence):
     """Use step/observe/apply, deliver/observe/poll, and begin/capture/finish.
 
     Capture tick zero and every completed physics step. Read native ticking
@@ -107,3 +108,39 @@ def run_qte_episode(schedule, plant, controller, evidence):
     }
     evidence.finish(result)
     return result
+
+
+# Single-episode profiles use the same continuous clock.
+run_qte_episode = run_qte_session
+
+
+def add_session_summary(report, schedule):
+    """Group scored trials and identify setup edges from the scorer diagnostics."""
+    if report["void"] or schedule.positioning_s is None:
+        return
+    episodes = {}
+    for outcome in report["trials"]:
+        condition = outcome["condition"]
+        episode = episodes.setdefault(condition["episode"], {
+            "episode": condition["episode"],
+            "episode_start_s": condition["episode_start_s"],
+            "lead_in_s": condition["lead_in_s"],
+            "trial_ids": [],
+            "scheduled": 0,
+            "satisfied": 0,
+            "failed": 0,
+            "flags": Counter(),
+        })
+        episode["trial_ids"].append(condition["id"])
+        episode["scheduled"] += 1
+        episode[outcome["status"]] += 1
+        episode["flags"].update(outcome["flags"])
+    report["session"] = {
+        "session": schedule.seed,
+        "positioning_s": schedule.positioning_s,
+        "positioning_button_edges": [
+            edge for edge in report["outside_window_button_edges"]
+            if seconds(edge["time_s"]) < seconds(schedule.positioning_s)
+        ],
+        "episodes": list(episodes.values()),
+    }

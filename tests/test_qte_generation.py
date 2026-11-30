@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, replace
 from fractions import Fraction
+from itertools import groupby
 import hashlib
 import json
 import math
@@ -10,7 +11,9 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from dexstation.contracts.versions import QTE_DEV_PROFILE, QTE_PROFILE, QTE_REQUIREMENT_END_SPACING
+from dexstation.contracts.versions import (
+    QTE_DEV_PROFILE, QTE_PROFILE, QTE_REQUIREMENT_END_SPACING, QTE_SESSION_PROFILE,
+)
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import generator
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.cues import QteRevelation
@@ -23,9 +26,9 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTr
 
 CAPABILITIES_1708 = CHANNELS[:21]
 
-# Full records from main at 8833a1c5893b39ed9b7a313b2d0bc6abe51f6afd.
+# Full records from main at 6c5cc79dfca03b4360ed49e5ea40cb2d3cd9e2e0.
 MAIN_NUMPY_VERSION = "2.5.4"
-MAIN_SCHEDULE_SHA256 = {
+MAIN_DEV_SCHEDULE_SHA256 = {
     242: "0c5edd6a0bdd9c34a708729e6c1a5821d54fc2eda5b4f8bdb220cf7ef54cbfc9",
     1: "975a62ff9acdc9089471af282d779b58a3326bc30552e5bee5bf6fb8288bf335",
     2: "de2bf9d8abfd3c0371a7d65be2b7142074ef94c4b5c4ed76e4e7e25b47292d1c",
@@ -58,11 +61,49 @@ MAIN_SCHEDULE_SHA256 = {
     29: "c1aa388c11c457227a7995a2ba5ddd2b44a4f54a1db8b71d2f6bed7f59f65ce1",
     30: "e88978ed08dec74576c8509e29e53717ef48f3e4d654825d6cabbe915b90f209",
 }
+MAIN_V1_SCHEDULE_SHA256 = {
+    242: "31554b325924659bdf9997e8b830961a0f88824bfbbb61166f29e31d63be2a5d",
+    1: "a553fe15916f56c2c3ae69e56028bd3e16b37c539c57221ef9be1eaec177c4df",
+    2: "7cf7ea72ec910ba81e6e6e23c9ddc0c5fc6822b987db225a797e71e9fed802bf",
+    3: "564edb6f3074b526c543198b5269c7dffa53ef8f34ebfaa4768ed729ff97294a",
+    4: "cbcbd75ad4e66842a1259844ec173f6958ae82981c8aba32dc11bbffb0ce84e4",
+    5: "d267ec60ee8485a0a78696e461cada5c841683304267e7553c54c34672521781",
+    6: "80f4fec4693a304fe5057d62714ecdf0d4925e1028e00520569fc082ff11abba",
+    7: "6e66e83cbf1a7f50127eadfdd6e4a508bca4600f99e7938bf2f28b00eadc5ee2",
+    8: "41add88f92f82e156e467e42868dfc20c4e21c38fa1b65f40258d36247676143",
+    9: "3336a0dd0e2a409a8234231cb5b0e40c95db125b6da30e0f10668530f787471a",
+    10: "f9deb87a3d2b9a9bfa73f9793bcb6fdb61bfe5c759534c29b3b537580bc72a15",
+    11: "666bd2c9b26d141fa02f15945039906e1f85da8d67923059ba3f90928ee853bb",
+    12: "26a50cc525cc51a3ae94b78b933e2d3f1dca824019e5b4fde443636c01981fd9",
+    13: "de1f504d2129a8f335f3d7a4b4609a05243bd0846eb9d37d6c5b81ceed4612bc",
+    14: "a3a180d9320d527e5678006ad698075d087cc85bd06b74b470b1b76e914cb37c",
+    15: "6118c5c8469334cb0be3a22b9b7511cf161671b718b7a617bc7a9741b67ec10f",
+    16: "3df507b6ad0962e5c4b3f2b06ce697933ce4a44c3806fd06c2cc9dba8fa92443",
+    17: "0745a7d105d25e9dbce04bb6e880f275f8ad6cf12daf82bb5917a08cfd18cf6a",
+    18: "5eb1dff52b05945048274b9b803c2f53d7edffa2a7af2ae383a8eb2aacb54bd5",
+    19: "9c3dfb3bad25191645b574a67231c83608da8f4278a4ce316767ae2a0a66479a",
+    20: "cb510ef942622421af6a918e0e62fa7cab55010a31d119212e48aa77d80e10d9",
+    21: "ef590ca6c452c529a667f5752110e1296c34e98d88a8d3f1ad2d4e7ff851f046",
+    22: "4dc22207fc349ef0a27951e76f7f68da5afc3e1f253b152b2e224d073d7d6b6f",
+    23: "9b27787fb863fa5ab7a6a2e0b9e5569532e3da24b7234c51a59c0cbca227a72e",
+    24: "0187c6049eed9f7e0ef546ee8447542fb4dd6a9a1500a2ea7f20eeca10ff58b1",
+    25: "6ac74eaf568f7863019d11a5e6bbea914a8dbac6d461c98392811962ce378fbe",
+    26: "5563f2ad641746d3b6ea8c7ef3844d789a842987e94d383db2d2a19ee118fca7",
+    27: "634fa900ae6c2125e13507c1b85ecd2d9dba83fd733cb68a158bb16387d31407",
+    28: "8a761ded72c976e360ea67b23e0f30c0558f41daac005ce91716f4dec2d78029",
+    29: "2207790c4e159f4236ffa9c0e7b7b79c9d6834156932a6d4d927539ac200f4c0",
+    30: "fa8795ad489346f1467e1defd72f8dcd41206dc6a9c096e2e46fcfb8f976aebc",
+}
 
 
-@pytest.mark.parametrize("seed, expected_hash", MAIN_SCHEDULE_SHA256.items())
-def test_dev_schedule_matches_main(seed, expected_hash):
-    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{QTE_DEV_PROFILE}.json")
+@pytest.mark.parametrize("profile_id, seed, expected_hash", [
+    (profile, seed, digest)
+    for profile, hashes in ((QTE_DEV_PROFILE, MAIN_DEV_SCHEDULE_SHA256),
+                            (QTE_PROFILE, MAIN_V1_SCHEDULE_SHA256))
+    for seed, digest in hashes.items()
+])
+def test_legacy_schedules_match_main(profile_id, seed, expected_hash):
+    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{profile_id}.json")
     schedule = generate(seed, profile, "development")
     record = schedule.to_record()
     assert record["prng"] == {"name": "PCG64", "numpy_version": np.__version__}
@@ -71,13 +112,14 @@ def test_dev_schedule_matches_main(seed, expected_hash):
     record["prng"]["numpy_version"] = MAIN_NUMPY_VERSION
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(encoded).hexdigest() == expected_hash
-    for previous, trial in zip(schedule.trials, schedule.trials[1:]):
-        expected = previous.decision_time_exact + Fraction(1, 10) + seconds(trial.lead_L)
-        assert seconds(trial.t_c) == Fraction(math.ceil(expected * 1000), 1000)
+    if profile_id == QTE_DEV_PROFILE:
+        for previous, trial in zip(schedule.trials, schedule.trials[1:]):
+            expected = previous.decision_time_exact + Fraction(1, 10) + seconds(trial.lead_L)
+            assert seconds(trial.t_c) == Fraction(math.ceil(expected * 1000), 1000)
 
 
 def test_v1_schedule_spacing_gap_metadata_and_recording_horizon():
-    profile = load_profile(CAPABILITIES_1708)
+    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{QTE_PROFILE}.json")
     assert profile.record["id"] == QTE_PROFILE
     assert profile.record["population"]["pilot_episodes"]["value"] == 30
     coverage = set()
@@ -113,6 +155,47 @@ def test_v1_schedule_spacing_gap_metadata_and_recording_horizon():
     assert preview_reorders_reveals
 
 
+def test_v2_session_timing_and_episode_strata():
+    profile = load_profile(CAPABILITIES_1708)
+    assert profile.record["id"] == QTE_SESSION_PROFILE
+    leads, gaps = set(), set()
+    for seed in (242, *range(1, 31)):
+        schedule = generate(seed, profile, "development")
+        assert schedule == generate(seed, profile, "development")
+        assert schedule.positioning_s == 10.0
+        assert len(schedule.trials) == 65
+        assert not QteRevelation(schedule.trials).visible(schedule.positioning_s)
+        rows = schedule.to_record()["trials"]
+        episode_start = seconds(schedule.positioning_s)
+        episodes = []
+        for episode, group in groupby(schedule.trials, key=lambda trial: trial.episode):
+            episodes.append(episode)
+            trials = list(group)
+            assert len(trials) == 13
+            first, second = trials[:2]
+            lead, gap = seconds(first.lead_in_s), seconds(second.gap_before_s)
+            leads.add(lead)
+            gaps.add(gap)
+            assert seconds(first.t_c) == episode_start + lead
+            assert first.gap_before_s is None
+            for trial, row in zip(trials, rows[(episode - 1) * 13:episode * 13]):
+                assert trial.reveal_time_exact >= episode_start
+                assert (row["session"], row["episode"]) == (seed, episode)
+                assert seconds(row["episode_start_s"]) == episode_start
+                assert seconds(row["lead_in_s"]) == lead
+                assert row["gap_before_s"] == trial.gap_before_s
+            for previous, trial in zip(trials, trials[1:]):
+                tick = math.floor(previous.requirement_end_exact * 1000) + 1
+                assert seconds(trial.t_c) == Fraction(tick, 1000) + gap
+                assert seconds(trial.gap_before_s) == gap
+            episode_start = Fraction(math.floor(trials[-1].requirement_end_exact * 1000) + 1, 1000)
+        assert episodes == [1, 2, 3, 4, 5]
+        last_decision = max(trial.decision_time_exact for trial in schedule.trials)
+        assert seconds(schedule.end_s) == Fraction(math.ceil(last_decision * 1000), 1000)
+    assert leads == {seconds(value) for value in (2.0, 6.273, 8.543)}
+    assert gaps == {seconds(value) for value in (0, 1.134)}
+
+
 @pytest.mark.parametrize("profile_id, builder, rule", [
     (QTE_DEV_PROFILE, "_decision_spaced_trials", "decision_point"),
     (QTE_PROFILE, "_requirement_spaced_trials", "requirement_end"),
@@ -133,7 +216,7 @@ def test_generator_rejects_opening_that_does_not_match_profile(monkeypatch, prof
 
 
 def test_v1_same_control_repeat_rate_and_branch_choices(monkeypatch):
-    profile = load_profile(CAPABILITIES_1708)
+    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{QTE_PROFILE}.json")
     make_generator = np.random.Generator
     draws = []
 

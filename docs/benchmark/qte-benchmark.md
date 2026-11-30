@@ -425,14 +425,26 @@ does not establish compositional generalization.
 
 **Schedules.**
 - Pair each comparison on identical QTE instances, starting poses, \(L\) and cue order. Keep the complete evaluator-owned timeline and every scheduled trial.
-- In `qte-v1`, open the next window at the first 1 ms physics tick strictly after the previous trial's requirement end, plus the episode's idle gap. The requirement ends at \(t_c+T_w\) for press-n and \(t_c+T_w+t\) for hold-t. Each edge time belongs to at most one closed window.
-- Draw one idle gap uniformly per episode from **0 s** (demo, back-to-back arcade handoffs) and **1.134 s** (diagnostic, the minimum visible clearance-to-reveal interval measured in the RE4 Wii capture). Record it in the schedule and in each subsequent trial's `gap_before_s`. [Dragon's Lair tables][arcade-lair], [Cliff Hanger move loop][arcade-cliff], [RE4 Wii laser room][qte-gap-re4-wii], [frame-counted video][qte-gap-re4-wii-mp4].
-- The earliest cue reveal is at least **1.0 s** after the first sample. The first trial has no preceding trial, so its `gap_before_s` is empty; the episode's gap applies to every later trial. A cue's reveal precedes its window by its configured lead \(L\).
-- The decision point is \(t_c+T_w+\max(t,T_s)\), with \(t=0\) for press-n. Record through the first physics tick at or after the last decision point. The game-read check of a trial's last press may overlap the next window.
+- In `qte-v1` and `qte-v2`, within an episode open the next window at the first 1 ms physics tick strictly after the previous trial's requirement end, plus the episode's idle gap. The requirement ends at \(t_c+T_w\) for press-n and \(t_c+T_w+t\) for hold-t. Each edge time belongs to at most one closed window.
+- Draw one idle gap uniformly per episode from **0 s** (demo, back-to-back arcade handoffs) and **1.134 s** (diagnostic, the minimum visible clearance-to-reveal interval measured in the RE4 Wii capture). Record it in each trial's `gap_before_s` after the first trial, whose gap is empty. [Dragon's Lair tables][arcade-lair], [Cliff Hanger move loop][arcade-cliff], [RE4 Wii laser room][qte-gap-re4-wii], [frame-counted video][qte-gap-re4-wii-mp4].
+- The decision point is \(t_c+T_w+\max(t,T_s)\), with \(t=0\) for press-n. Record through the first physics tick at or after the last decision point plus the profile's recording tail. The game-read check of a trial's last press may overlap the next window.
 - Schedule **13 trials per episode**, the threshold demonstrated in both arcade titles. All three measured titles have a scene with at least seven prompts. [Dragon's Lair Underground River][qte-gap-lair-river], [Cliff Hanger scene tables][qte-gap-cliff-scenes], [RE4 Wii capture][qte-gap-re4-wii].
-- Sample the first cell uniformly. For every later trial, draw uniformly from cells with the previous trial's control with probability **0.42**, and from cells with a different control with probability **0.58**. Cliff Hanger has 78 same-control pairs out of 186 adjacent pairs. Give every cell equal aggregate weight. [Cliff Hanger scene tables][qte-gap-cliff-scenes].
-- Start each episode at the composed scene home pose. The default controller poll rate is 60 Hz. The statistical planning pilot is **30 episodes** (§7).
+- Sample the first cell of each episode uniformly. For every later trial in that episode, draw uniformly from cells with the previous trial's control with probability **0.42**, and from cells with a different control with probability **0.58**. Cliff Hanger has 78 same-control pairs out of 186 adjacent pairs. Give every cell equal aggregate weight. [Cliff Hanger scene tables][qte-gap-cliff-scenes].
+- The default controller poll rate is 60 Hz. With `qte-v1`, each episode is a separate run from the composed scene home pose, its earliest cue reveal is at least **1.0 s** after the first sample, and its statistical planning pilot is **30 episodes** (§7).
 - Historical `qte-v1-dev` schedules use decision-point spacing with the 0.1 s gap before the next cue's lead and independent uniform cell draws.
+
+**Sessions (`qte-v2`).**
+
+- One run starts in the composed scene home pose and uses a continuous physics clock for a positioning segment, **five scored episodes** (\(E=5\)), and the recording tail. The `positioning_s` profile value is **10.0 s** (setup, not a measurement standard; adjustable). The segment has no cues or scored trials. Its end is fixed by the evaluator clock. Button-class rising edges with timestamps in the segment are diagnostics only.
+- Episode 1 starts at `positioning_s`. Each later episode starts at the first physics tick strictly after the previous episode's final requirement end. The scene and controller state carry across episode boundaries.
+- Independently draw an episode's lead-in uniformly from the three strata below. Its first window opens exactly at `episode_start_s + lead_in_s`. Each cue reveals at \(t_c-L\). The generator checks that every reveal is at or after the corresponding episode start. The profile's minimum lead-in is 2.0 s and its maximum \(L\) is 1.0 s.
+- Each trial records `session` (the session seed), `episode` (numbered from 1), `episode_start_s`, `lead_in_s`, and `gap_before_s`. Use the run ID to distinguish executions of the same seed. Five episodes give 65 trials per session and set the planning unit for runs within the station's ten-minute slot budget.
+
+| Lead-in | QTE-LEAD evidence from a player already holding the controller |
+|---|---|
+| **2.0 s** (demo) | Cliff Hanger's nominal start screen precedes windows that open immediately on the first clip update. The pinned reconstruction waits more than 2,000 ms before requesting the seek. [Start screen][qte-lead-cliff-screen], [Castle Battle][qte-lead-cliff-castle], [Ending][qte-lead-cliff-ending]. |
+| **6.273 s** | In one Resident Evil 4 Wii laser-room capture, 188 encoded frames elapse from the first post-load gameplay image to the visible DODGE glyph. The glyph gives the observable timing. [Laser-room footage][qte-gap-re4-wii], [frame-counted video][qte-gap-re4-wii-mp4]. |
+| **8.543 s** | Dragon's Lair's game intro runs 8.543 s on the programmed playback clock before the Bower can open on its first update. Wall time also includes seeks. [Intro][qte-lead-lair-intro], [Bower][qte-lead-lair-bower]. |
 
 **Controller access.**
 - The controller sees only the permitted cues and the declared observation contract. Record the actual disclosure and command/observation rates.
@@ -454,14 +466,15 @@ State the population and success endpoint for each contrast.
 rerun, so no missing-pair treatment is needed.
 
 **Interval.**
-- The interval is a **95% two-sided paired cluster bootstrap**. Resample whole episodes, the clusters that share a scene/run, with replacement. Keep both controllers' outcomes for each episode together. Use 10,000 resamples and the percentile interval.
+- The interval is a **95% two-sided paired cluster bootstrap** with 10,000 resamples and the percentile interval. For `qte-v2`, resample whole paired sessions with replacement, preserving all episodes and both controllers' trial outcomes in each draw. For `qte-v1` and `qte-v1-dev`, resample whole paired episodes with replacement.
 - Report the number of discordant pairs with every interval.
 - Intervals are pointwise per contrast. No simultaneous-coverage claim is made across contrasts.
 
 **Precision target.** The target half-width is **\(h=0.01\)** for each demo
-comparison. Plan the number of episodes from a pilot's between-episode
-variation, then run that number. Report the planned and achieved episode and
-trial counts, the interval endpoints and the achieved half-width \((U-L)/2\).
+comparison. Plan the number of clusters from the pilot's between-cluster
+variation, then run that number. Report the planned and achieved session
+counts for session-cluster comparisons, and episode and trial counts for all
+comparisons, with the interval endpoints and the achieved half-width \((U-L)/2\).
 If the target is not reached, report that.
 
 For an independent-pair planning illustration with discordance
@@ -479,6 +492,7 @@ cues, all-success probability is \(0.98^{10}\approx81.7\%\) versus
 success directly.
 
 **Reporting.**
+- Group `qte-v2` outcomes by session and episode. Report positioning edges as setup diagnostics.
 - Report each control/type/difficulty/direction/radius/lead/\(T_s\) condition with scheduled counts, outcomes and flags, task parameters and platform status.
 - Attach the specification, scorer, generator, controller, asset and platform revisions, together with the signal contract, declaration references, cue transcript and recorded samples.
 - Do not pool development and held-out results, or different observer, asset or clock contracts, into one unlabeled rate.
@@ -521,9 +535,10 @@ platform contract, or test implementation is delivered by this document.
    per-mechanism r_on values, they replace the placeholder 0.55. The asset also
    reports the generic-presser (sphere/point-force) result per button (issue 41).
 3. **Evidence:** the 26 s endurance row keeps its weak-evidence label.
-4. **Profile parameters:** the owner reviewed `qte-v1` on 2026-11-30. Section 6
-   specifies the trial count, spacing, gaps, repeat probability, weights, start
-   pose and pilot size. Episode duration follows from the generated schedule.
+
+The episode-length item is closed. Section 6 fixes 13 trials per episode and
+five scored episodes per `qte-v2` session. The sampled trials and timing strata
+determine elapsed episode duration.
 
 ## 10. Public evidence references
 
@@ -539,6 +554,11 @@ not been executed for this specification.
 [qte-gap-cliff-scenes]: https://github.com/icculus/DirkSimple/blob/d5d75f97af34690010166a786ee41e15dd142c15/data/games/cliff/game.lua#L1129-L3313
 [qte-gap-re4-wii]: https://www.youtube.com/watch?v=pTg-i_k5cOM&t=23375s
 [qte-gap-re4-wii-mp4]: https://archive.org/download/Wii_Longplay_Resident_Evil_4_Wii_Editionv2/Wii_Longplay_Resident_Evil_4_Wii_Edition.ia.mp4
+[qte-lead-cliff-screen]: https://github.com/icculus/DirkSimple/blob/d5d75f97af34690010166a786ee41e15dd142c15/data/games/cliff/game.lua#L713-L754
+[qte-lead-cliff-castle]: https://github.com/icculus/DirkSimple/blob/d5d75f97af34690010166a786ee41e15dd142c15/data/games/cliff/game.lua#L2334-L2355
+[qte-lead-cliff-ending]: https://github.com/icculus/DirkSimple/blob/d5d75f97af34690010166a786ee41e15dd142c15/data/games/cliff/game.lua#L2853-L2874
+[qte-lead-lair-intro]: https://github.com/icculus/DirkSimple/blob/d5d75f97af34690010166a786ee41e15dd142c15/data/games/lair/game.lua#L563-L585
+[qte-lead-lair-bower]: https://github.com/icculus/DirkSimple/blob/d5d75f97af34690010166a786ee41e15dd142c15/data/games/lair/game.lua#L713-L736
 [bayonetta]: https://stinger-magazine.com/article/quick-time-events/
 [until-dawn]: https://www.neoseeker.com/until-dawn/faqs/1598329-a.html
 [dread-config]: https://gamebanana.com/mods/337709
