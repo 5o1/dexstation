@@ -39,7 +39,7 @@ class BackendEntry:
         return result
 
 
-SAPIEN_VERSION = '3.0.3+concon.physx5.6.1.a3'
+SAPIEN_VERSION = '3.0.3+concon.physx5.6.1.a5'
 _ENTRIES = {}
 
 
@@ -86,7 +86,7 @@ def create_registered_backend(name, scene, **kwargs):
 
 
 register_backend(BackendEntry('sapien', lazy_factory('dexstation.backends.sapien_physics', 'CollectionSapienBackend'),
-    versions={'sapien': SAPIEN_VERSION, 'xbox-gamepad-physics': '0.4.3'},
+    versions={'sapien': SAPIEN_VERSION, 'xbox-gamepad-physics': '0.5.0'},
     version=SAPIEN_VERSION, imports=('sapien',), motion_adapter='sapien'))
 register_backend(BackendEntry('mujoco', lazy_factory('dexstation.backends.mujoco_export', 'CollectionMujocoBackend'),
     online=False, supports_workers=True, timestep=lambda backend: float(backend.model.opt.timestep)))

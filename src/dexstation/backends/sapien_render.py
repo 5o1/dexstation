@@ -1,7 +1,7 @@
-"""SAPIEN 3.0.3+concon.physx5.6.1.a3 simulation backend: AR5 left arm + G20 left hand + SDF Xbox gamepad.
+"""SAPIEN 3.0.3+concon.physx5.6.1.a5 simulation backend: AR5 left arm + G20 left hand + SDF Xbox gamepad.
 
 Poses come only from the backend-neutral ``WorkcellSpec``. The gamepad is loaded
-through ``xbox_gamepad_physics.robotwin.load_into_scene`` (release v0.4.3, SDF
+through ``xbox_gamepad_physics.robotwin.load_into_scene`` (release v0.5.0, SDF
 collision), whose ``gamepad_state()`` yields the 32-channel signal.
 
 Simulation choices, all placeholders rather than measured values:
