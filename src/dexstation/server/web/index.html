@@ -202,13 +202,18 @@ if(managed){options('source',config.sources,d.source);options('replay',config.re
 for(const item of config.signal_sources||[]){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;$('signalSource').append(o);}
 $('signalSource').onchange=()=>{if(lastState.session_state==='running')action(()=>api('/api/v1/signal-source/switch',{source:$('signalSource').value}));};
 $('retarget').onchange=()=>localStorage.setItem(retargetStorageKey,$('retarget').value);
-$('source').onchange=()=>{$('replayLabel').hidden=$('source').value!=='replay';show(lastState)};$('replayLabel').hidden=$('source').value!=='replay';
+$('source').onchange=()=>{if(!settingsBound)operatorChoices.source=$('source').value;show(lastState);};$('replayLabel').hidden=$('source').value!=='replay';
 $('motionProfile').onchange=()=>showMotion(lastState);
 sessionFields={task:$('task'),workbench:$('workbench'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
 const choicesKey='dexstation.session.options';
-try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const [key,control] of Object.entries(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||config.sources.includes(saved[key])))operatorChoices[key]=saved[key];}catch{}
+const knownSources=config.source_requirements?Object.values(config.sources_by_mode).flat():config.sources;
+try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const key of Object.keys(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||knownSources.includes(saved[key])))operatorChoices[key]=saved[key];}catch{}
 for(const [key,control] of Object.entries(sessionFields)){
  if(key==='workbench'||key==='backend')continue;
+ if(key==='source'&&config.source_requirements){
+  operatorChoices.source??=control.value;
+  continue;
+ }
  if(Object.hasOwn(operatorChoices,key))writeSessionControl(control,operatorChoices[key]);
  operatorChoices[key]=control.value;
 }
@@ -271,7 +276,7 @@ function showInputLamps(state){
 function showSessionSettings(state){
  if(!settingsBound)for(const [key,control] of Object.entries(sessionFields)){
   if((key!=='workbench'||!config.workbenches)&&(key!=='backend'||!config.backends)&&
-     (key!=='task'||!config.tasks))operatorChoices[key]=control.value;
+     (key!=='task'||!config.tasks)&&(key!=='source'||!config.source_requirements))operatorChoices[key]=control.value;
  }
  const binding=sessionControlState(state,operatorChoices,config);
  if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){

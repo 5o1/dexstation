@@ -69,6 +69,19 @@ def workbench_lineage(identifier):
     return [identifier, *_entry(identifier, declarations)['ancestors']] if identifier in declarations else [identifier]
 
 
+def selected_workbench_lineage(selection):
+    """Resolve a declared ID or a workbench file accepted by session start."""
+    path = Path(selection)
+    if path.exists() or len(path.parts) > 1:
+        from dexstation.profiles.compose import load_workbench
+        profile = load_workbench(path)
+        if profile.workbench_entry is not None:
+            entry = profile.workbench_entry
+            return [entry['id'], *entry['ancestors']]
+        selection = profile['manifest']['name']
+    return workbench_lineage(str(selection))
+
+
 def task_supports_workbench(task, lineage):
     supported = task['workbenches']
     # Frozen episodes and older plugins used a wildcard.

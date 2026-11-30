@@ -141,3 +141,49 @@ def test_camera_preset_can_remove_the_standard_main_view(presets):
     from dexstation.contracts.profiles import primary_camera_name
     assert primary_camera_name(camera.name for camera in scene.spec.cameras) == 'cam_2_1'
     assert primary_camera_name(()) == 'table'
+
+
+
+def test_source_workbench_requirements_filter_config_and_reject_api_starts(presets, tmp_path, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    from dexstation.inputs import registry as sources
+    from dexstation.server.app import SessionManager, make_app, resolve_start_options
+
+    _, declare = presets
+    path = declare('station_preset', STATION)
+    original_sources = set(sources.source_names(api=True, mode='simulation'))
+    entry = sources.SourceEntry('bench_input', lambda _: pytest.fail('source factory called'),
+                                requires={'workbench': [STATION]})
+    sources.validate_source_entry(entry)
+    monkeypatch.setitem(sources._ENTRIES, entry.name, entry)
+
+    async def scenario():
+        manager = SessionManager(tmp_path/'sessions', default_values={'workbench': VENDOR})
+        async with TestClient(TestServer(make_app(manager, frame_provider=lambda: {}))) as client:
+            config = await (await client.get('/api/v1/config')).json()
+            assert config['source_requirements'] == {'bench_input': {'workbench': [STATION]}}
+            assert set(config['sources']) == original_sources
+            assert set(config['sources_by_mode']['simulation']) == original_sources | {'bench_input'}
+            response = await client.post('/api/v1/session/start', json={'source': 'bench_input'},
+                                         headers={'X-Dexstation-Client': 'test'})
+            assert response.status == 400
+            result = await response.json()
+            assert result['error_code'] == 'source_workbench_incompatible'
+            assert all(token in result['message'] for token in (STATION, VENDOR, 'requires.workbench'))
+            assert manager.worker is None
+
+    asyncio.run(scenario())
+    for workbench in (STATION, 'station_preset', str(path)):
+        assert resolve_start_options({'workbench': workbench, 'source': 'bench_input'}).source == 'bench_input'
+    assert resolve_start_options({'workbench': VENDOR, 'source': 'udp'}).source == 'udp'
+
+
+@pytest.mark.parametrize('requires,error', [
+    ({'hand_model': 'redundant'}, 'only the workbench'),
+    ({'workbench': 'bench'}, 'list of workbench IDs'),
+    ({'workbench': ['bad bench']}, 'list of workbench IDs'),
+])
+def test_invalid_source_workbench_requirements_are_rejected(requires, error):
+    from dexstation.inputs.registry import SourceEntry, validate_source_entry
+    with pytest.raises(ValueError, match=error):
+        validate_source_entry(SourceEntry('invalid', lambda _: None, requires=requires))

@@ -28,7 +28,7 @@ from dexstation.config.service_defaults import configured_services
 from dexstation.inputs.glove_recording import WebGloveRecording, GloveRecordingConflict, PROTOCOL
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_entries
-from dexstation.inputs.registry import source_names, source_capabilities, validate_source_mode
+from dexstation.inputs.registry import source_names, source_capabilities, validate_source_mode, validate_source_workbench
 from dexstation.runtime.plugins import plugin_status, task_plugin, task_plugins
 from dexstation.contracts.versions import API_PREFIX
 
@@ -77,8 +77,8 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
     if mode is not None and mode not in backend.modes:
         raise ValueError(f'Backend {backend.name} is unavailable in {mode}')
     mode = mode or backend.modes[0]
-    validate_source_mode(v['source'], mode)
-    from dexstation.profiles.workbenches import task_supports_workbench, workbench_available, workbench_catalog
+    source = validate_source_mode(v['source'], mode)
+    from dexstation.profiles.workbenches import selected_workbench_lineage, task_supports_workbench, workbench_available, workbench_catalog
     entries = {entry['id']: entry for entry in workbench_catalog()}
     workbench = entries.get(str(v['workbench']))
     if workbench is None and mode == 'real_robot':
@@ -89,11 +89,15 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
     if (workbench is None and mode == 'real_robot' or
             workbench is not None and not workbench_available(workbench, mode, physical)):
         raise ValueError(f'Workbench {v["workbench"]} is unavailable in {mode} for station {physical}')
+    if source.required_workbenches:
+        lineage = [workbench['id'], *workbench['ancestors']] if workbench else selected_workbench_lineage(v['workbench'])
+        validate_source_workbench(source, lineage)
     if workbench is not None:
         task = next((item for item in task_catalog() if item['id'] == v['task']), None)
         if task is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
             raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
-    tasks = v.get(source_capabilities(v['source']).task_set_option) if source_capabilities(v['source']).task_set_option else None
+    task_set_option = source.capabilities.task_set_option
+    tasks = v.get(task_set_option) if task_set_option else None
     if tasks is not None and str(tasks) not in task_set_files(v['task'], v['source']):
         raise ValueError('unknown task set; choose one listed by the station configuration')
     options = CollectionOptions(backend=v['backend'], source=v['source'], output=output,

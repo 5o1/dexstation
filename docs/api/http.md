@@ -198,3 +198,12 @@ The `declared` inventory includes virtual views and physical declarations
 without connected devices. The binding lists address physical devices by USB
 port. Camera panes use the composed declarations of the selected task and
 workbench.
+
+
+When at least one source declares a workbench requirement, `/config` includes
+`source_requirements`, keyed by source name. Each entry contains the allowed
+`workbench` IDs. `sources` lists sources available for the current mode and
+workbench. `sources_by_mode` supplies mode candidates for the browser to filter
+using the selected workbench and its ancestors. Session start returns HTTP 400
+with `source_workbench_incompatible` when the selected lineage does not meet
+the source's declaration.

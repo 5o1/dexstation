@@ -35,7 +35,7 @@ class Element {
 }
 
 let serial=0;
-async function openConsole({saved={},state=idle(),sourcesByMode,stopReply,workbenches,tasks,physicalWorkbench}={}){
+async function openConsole({saved={},state=idle(),sourcesByMode,sourceRequirements,stopReply,workbenches,tasks,physicalWorkbench}={}){
  const elements=new Map(),requests=[],tones=[];let optionsRead=0;
  const doc={createElement:tag=>new Element(tag,doc),createTextNode:textContent=>({textContent}),addEventListener(){},
   getElementById:id=>elements.get(id)??null,
@@ -56,8 +56,8 @@ async function openConsole({saved={},state=idle(),sourcesByMode,stopReply,workbe
  const config={managed:true,defaults:{task:'empty',workbench:'bench',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
   tasks:tasks??[{id:'empty',title:'Empty table'}],physical_workbench:physicalWorkbench,workbenches:workbenches??[{id:'bench',title:'Workbench A',modes:['simulation','real_robot']}],backends:[
    {name:'sapien',available:true,modes:['simulation']},{name:'real',available:true,modes:['real_robot']}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
-  retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
- const browser={elements,requests,groups,storage,tones,optionsRead:()=>optionsRead};
+  retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode,source_requirements:sourceRequirements};
+ const browser={elements,requests,groups,storage,tones,row,optionsRead:()=>optionsRead};
  const dependencies={...presentation,createAnnouncer,gloveRecordingCues,armInputAnnouncements,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
   operatorVideo:()=>({stats:{},connect(){},stop(){}}),cameraBindings:()=>({update(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
   teleopTable:()=>()=>{},taskCells:()=>({update:async()=>{},sessionOptions:async()=>{optionsRead++;return {autopilot_tasks:'/browser/tasks.json'};}}),
@@ -256,4 +256,39 @@ test('Sound lives in the session header and persists after the legacy migration'
   toggle.click();assert.equal(toggle.getAttribute('aria-pressed'),'false');
   assert.equal(browser.storage.get('collection.sound'),'off');
  } finally {browser.close();}
+});
+
+
+test('Input requirements follow the selected bench and preserve the saved source',async()=>{
+ const browser=await openConsole({state:{...idle(),mode:'simulation'},saved:{source:'ik_autopilot',workbench:'vendor'},
+  workbenches:[
+   {id:'vendor',title:'Vendor',modes:['simulation'],ancestors:[]},
+   {id:'station',title:'Station',modes:['simulation'],ancestors:['vendor']},
+   {id:'preset',title:'Preset',modes:['simulation'],ancestors:['station','vendor']}
+  ],
+  sourcesByMode:{simulation:catalog,real_robot:['ros2','replay','udp']},
+  sourceRequirements:{ik_autopilot:{workbench:['station']}}
+ });
+ try{
+  await browser.events.onopen();
+  const bench=browser.elements.get('workbench'),input=browser.elements.get('source');
+  function select(workbench){
+   bench.value=workbench;
+   for(const listener of browser.row.listeners.change)listener({target:bench});
+  }
+  assert.deepEqual(input.options.map(option=>option.value),['ros2','replay','udp']);
+  assert.equal(input.value,'ros2');
+  select('preset');
+  assert.deepEqual(input.options.map(option=>option.value),catalog);
+  assert.equal(input.value,'ik_autopilot');
+  select('station');
+  assert.equal(input.value,'ik_autopilot');
+  select('vendor');
+  assert.deepEqual(input.options.map(option=>option.value),['ros2','replay','udp']);
+  browser.elements.get('sessionForm').onsubmit({preventDefault(){}});
+  await settle();
+  const start=browser.requests.find(({path})=>path==='/api/v1/session/start');
+  assert.equal(start.body.workbench,'vendor');
+  assert.equal(start.body.source,'ros2');
+ }finally{browser.close();}
 });

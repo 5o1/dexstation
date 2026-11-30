@@ -27,7 +27,7 @@ from dexstation.runtime.loop import LatestInput, RealtimeFactor, LIVE_INPUT_MAX_
 from dexstation.control.teleop_status import TeleopMonitor
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_availability, backend_names, get_backend
-from dexstation.inputs.registry import get_source, source_capabilities, source_names, validate_source, SourceContext
+from dexstation.inputs.registry import get_source, source_capabilities, source_names, validate_source, validate_source_workbench, SourceContext
 
 
 def preflight_linkerta():
@@ -1055,6 +1055,15 @@ class CollectionController:
         else:
             self.scene=a.runtime_scene or compose_options(a)
         if self.scene:
+            if entry.required_workbenches:
+                from dexstation.profiles.workbenches import selected_workbench_lineage, workbench_lineage
+                identifier = self.scene.identity['workbench']['name']
+                lineage = workbench_lineage(identifier)
+                if replay_episode is None and len(lineage) == 1 and a.workbench != identifier:
+                    selected = selected_workbench_lineage(a.workbench)
+                    if selected[0] == identifier:
+                        lineage = selected
+                validate_source_workbench(entry, lineage)
             self.task_runtime=TaskRuntime(self.scene)
             if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
                 raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")

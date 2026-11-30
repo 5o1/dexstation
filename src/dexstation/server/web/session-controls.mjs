@@ -6,8 +6,6 @@ export function sessionControlState(status, choices = {}, catalog) {
   result.sources=catalog.sources_by_mode?.[status.mode||catalog.mode]||catalog.sources;
   const source=active?(status.session_options?.source??status.source):result.values.source;
   const mode=status.mode||catalog.mode;
-  const external=active&&mode!=='real_robot'&&typeof source==='string'&&source.trim();
-  if(external&&!result.sources.includes(source))result.sources=[...result.sources,source];
   for(const [key,entries,id,defaultValue] of [
    ['workbench',catalog.workbenches,'id',catalog.defaults?.workbench],
    ['backend',catalog.backends?.filter(entry=>entry.available),'name',catalog.defaults?.backend]
@@ -22,9 +20,16 @@ export function sessionControlState(status, choices = {}, catalog) {
    const physical=key==='workbench'&&mode==='real_robot'?catalog.physical_workbench:undefined;
    result.values[key]=[selected,current,defaultValue,physical].find(value=>applicable.some(entry=>entry[id]===value))??applicable[0]?.[id]??'';
   }
+  const workbench=result.workbenchChoices?.find(entry=>entry.id===result.values.workbench);
+  const lineage=[workbench?.id??catalog.workbench?.name,...(workbench?.ancestors??[])];
+  const supportsWorkbench=name=>{
+   const required=catalog.source_requirements?.[name]?.workbench;
+   return !required?.length||required.some(id=>lineage.includes(id));
+  };
+  result.sources=result.sources.filter(supportsWorkbench);
+  const external=active&&mode!=='real_robot'&&typeof source==='string'&&source.trim();
+  if(external&&!result.sources.includes(source)&&supportsWorkbench(source))result.sources.push(source);
   if(catalog.tasks && result.workbenchChoices){
-   const workbench=result.workbenchChoices.find(entry=>entry.id===result.values.workbench);
-   const lineage=[workbench?.id,...workbench?.ancestors||[]];
    const applicable=catalog.tasks.filter(task=>!task.workbenches?.length||
     task.workbenches.some(id=>id==='*'||lineage.includes(id)));
    result.taskChoices=applicable;

@@ -28,11 +28,17 @@ or import plugins, so broken or slow extensions cannot delay the local stop.
 ## Sources
 
 `SourceEntry(name, factory, capabilities=SourceCapabilities(), validate=None,
-api_order=100)` uses a `factory(SourceContext)` callable. The context provides
+api_order=100, modes=('simulation',), requires=None)` uses a `factory(SourceContext)` callable. The context provides
 `options`, `spec`, `mapper`, `scene`, `profile`, `replay_episode`, `replay_meta` and
 `initial`. The optional `validate(options)` raises `ValueError` on invalid options.
 CLI order is registration order; API order sorts by `api_order` and keeps ties in
-registration order. The original built-in orders are preserved.
+registration order.
+
+`modes` declares where the source is offered. A source can also set
+`requires={"workbench": ["ar5_08_g20_bench_bimanual"]}` when its inputs or
+assets depend on a particular bench. The selected bench or any of its ancestors
+can satisfy the requirement. An omitted requirement or empty list applies to
+every workbench.
 
 `SourceCapabilities` declares:
 
