@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from dexstation.contracts.versions import SDL3_LAYOUT_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner import Episode, Schedule, run_episode
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Condition, Event
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import score_episode
@@ -81,7 +82,7 @@ def test_abort_retains_planned_ticks_and_all_scheduled_denominators():
     run=run_episode(Episode(Schedule(events,3.,1.),Condition('preview')),Plant(abort=1200),Controller(),evidence)
     assert run['aborted'] and len(evidence.rows)==1201 and evidence.planned==4001
     times=np.arange(201)*.001
-    report=score_episode(events,times,np.zeros((201,32)),end_s=3.,y_down=True,physics_rate_hz=1000,aborted=True)
+    report=score_episode(events,times,np.zeros((201,32)),contract_id=SDL3_LAYOUT_ID,end_s=3.,y_down=True,physics_rate_hz=1000,aborted=True)
     assert report['coverage']['scheduled_steps']==2
     assert report['event_counts']['fn']==4
     assert all(r['evidence']=='unobserved' for r in report['expected_events'])

@@ -718,6 +718,9 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
     description = dict(format=SCENE_FORMAT, world_frame=scene.spec.world_frame, robots=robots,
         table=spec['table'], fixtures=spec['fixtures'], objects=objects, cameras=[asdict(c) for c in scene.cameras],
         physics=scene.workbench['physics'], fingertip_offsets=offsets, mechanics=spec.get('mechanics'))
+    if format == 'sapien':
+        from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
+        description['mimic'] = SAPIEN_HAND_MIMIC
     for robot in robots.values():
         robot.pop('path')
     resource_handlers = {}
@@ -912,14 +915,17 @@ def load_sapien_scene(root, *, work_dir):
     """Load the portable scene with CPU PhysX, no renderer/ROS/CAN/network."""
     import sapien
     from dexstation.backends.sapien_physics import _physics_urdf, _PhysicsScene, CollectionSapienBackend, ARM_GAINS, HAND_GAINS
+    from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
     from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, sapien_shapes
     from dexstation.contracts.profiles import ObjectSpec
     from dexstation.model.spec import FixtureSpec
     root, work_dir = Path(root), Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     desc = json.loads((root / 'scene.json').read_text())
-    scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
-    scene.set_timestep(desc['physics']['sapien']['timestep_s'])
+    physics = desc['physics']['sapien']
+    with sapien_scene_config(sapien, physics.get('scene')):
+        scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
+    scene.set_timestep(physics['timestep_s'])
     robots, objects, actors = {}, {}, {}
     table = scene.create_actor_builder()
     table.add_box_collision(half_size=desc['table']['half_extents'])
@@ -945,6 +951,7 @@ def load_sapien_scene(root, *, work_dir):
         physics = _physics_urdf(source, work_dir / (side + '.urdf'))
         loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
+        loader.native_mimic_joints = True
         robot = loader.load(str(physics))
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():
@@ -969,6 +976,8 @@ def load_sapien_scene(root, *, work_dir):
             scene, obj, root, desc, work_dir, sapien, _PhysicsScene(scene, work_dir), _physics_urdf)
         objects[obj.name] = actor
         if asset is not None:
+            if 'scene' in physics:
+                validate_gamepad_scene(scene, asset)
             gamepad = asset
             from dexstation.profiles.physics_materials import capture_asset_materials
             asset_handles[obj.name] = asset

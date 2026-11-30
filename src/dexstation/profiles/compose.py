@@ -27,7 +27,8 @@ from dexstation.backends.channel_types import channel_type, channel_types
 from dexstation.contracts.profiles import CameraPair, ChannelSpec, EMPTY_TASK, ObjectSpec, RuntimeScene, camera_catalog
 from dexstation.config.paths import resolve_workspace_path, package_path
 from dexstation.model.mount_geometry import j1_offset_deg
-from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, SAPIEN_HAND_MIMIC
+from dexstation.examples.ar5_g20.fixture import fixture_version
 from dexstation.config.site import repository_root
 from dexstation.model.spec import compose as compose_pose, pose_to_matrix, spec_from_dict
 
@@ -367,6 +368,9 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         data['hand_model'] = hand_model
     data['mechanics'] = deepcopy(workbench['mechanics'])
     data['mechanics_source'] = 'workbench.json#/mechanics'
+    sapien_scene = workbench['physics'].get('sapien', {}).get('scene')
+    if sapien_scene is not None:
+        data['sapien_scene'] = deepcopy(sapien_scene)
     reference_spec = spec_from_dict(data)
     teleop_offsets = load_teleop_calibration(teleop_path, reference_spec)
     real_offsets = load_calibration(real_path, reference_spec)
@@ -441,6 +445,11 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         sha256={key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in (
             ('teleop', teleop_path), ('real_robot', real_path))})
     scene_content = dict(scene=json.loads(scene_text), objects=[o.__dict__ for o in objects], seed=actual_seed)
+    if backend == 'sapien':
+        scene_content['mimic'] = SAPIEN_HAND_MIMIC
+    fixture = fixture_version(task['id'], objects)
+    if fixture is not None:
+        scene_content['fixture_version'] = fixture
     if 'joint_sections_sha256' in robots:
         scene_content['joint_sections_sha256'] = robots['joint_sections_sha256']
     identity = dict(workbench={k: workbench['manifest'][k] for k in ('name', 'revision', 'sha256')},
@@ -449,6 +458,10 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         code=_code_identity(),
         scene_sha256=_digest(scene_content))
     identity['workbench']['hand_model'] = hand_model
+    if backend == 'sapien':
+        identity['workbench']['mimic'] = SAPIEN_HAND_MIMIC
+    if fixture is not None:
+        identity['task']['fixture_version'] = fixture
     if 'joint_sections_sha256' in robots:
         identity['workbench']['joint_sections_sha256'] = robots['joint_sections_sha256']
     camera_owners = {camera: owner for camera, owner in getattr(workbench, 'camera_owners', {}).items()

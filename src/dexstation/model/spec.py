@@ -104,6 +104,7 @@ class WorkcellSpec:
     mechanics: dict | None = None
     mechanics_source: str | None = None
     hand_model: str | None = None
+    sapien_scene: dict | None = None
     source_dir: Path | None = field(default=None, compare=False, repr=False)
 
 
@@ -322,7 +323,12 @@ def _fixtures(values):
 def spec_from_dict(data):
     """Validate and construct a workcell spec from JSON-compatible data."""
     root_keys = ("name", "world_frame", "table", "left_arm", "left_hand", "notes")
-    data = _mapping(data, root_keys, "spec", ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance", "mechanics", "mechanics_source", "hand_model"))
+    data = _mapping(data, root_keys, "spec", ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance", "mechanics", "mechanics_source", "hand_model", "sapien_scene"))
+    scene = data.get("sapien_scene")
+    if scene is not None:
+        scene = _mapping(scene, ("enable_tgs", "enable_external_forces_every_iteration"), "sapien_scene")
+        if any(type(value) is not bool for value in scene.values()):
+            raise ValueError("sapien_scene options must be booleans")
     if ("right_arm" in data) != ("right_hand" in data):
         raise ValueError("right_arm and right_hand must be supplied together")
     for camera in data.get("cameras", []):
@@ -356,6 +362,7 @@ def spec_from_dict(data):
         mechanics=data.get("mechanics"),
         mechanics_source=data.get("mechanics_source"),
         hand_model=data.get("hand_model"),
+        sapien_scene=scene,
         name=_string(data["name"], "name"),
         world_frame=_string(data["world_frame"], "world_frame"),
         table=TableSpec(_pose(table["pose"], "table.pose"), tuple(float(value) for value in half_extents)),
@@ -392,7 +399,7 @@ def spec_to_dict(spec):
     """Return a JSON-compatible representation of ``spec``."""
     data = asdict(spec)
     data.pop("source_dir")
-    for key in ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance", "mechanics", "mechanics_source", "hand_model"):
+    for key in ("gamepad", "cameras", "right_arm", "right_hand", "fixtures", "appearance", "mechanics", "mechanics_source", "hand_model", "sapien_scene"):
         if not data[key]:
             data.pop(key)
     for side in ("left", "right"):

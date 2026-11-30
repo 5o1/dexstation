@@ -88,8 +88,14 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
         get_contacts=lambda: [], step=lambda: ticks.append(1))
     for robot in robots:
         robot.set_root_pose = lambda pose: None
+    defaults = NS(enable_tgs=False, enable_external_forces_every_iteration=False)
+    configurations = []
+    def create_system():
+        assert configurations[-1].enable_tgs is True
+        assert configurations[-1].enable_external_forces_every_iteration is True
     sapien = NS(Pose=Pose, Scene=lambda systems: scene, physx=NS(
-        PhysxCpuSystem=lambda: None, PhysxMaterial=lambda *args: None,
+        get_scene_config=lambda: defaults, set_scene_config=configurations.append,
+        PhysxCpuSystem=create_system, PhysxMaterial=lambda *args: None,
         PhysxRigidDynamicComponent=Actor, PhysxRigidStaticComponent=Actor))
     monkeypatch.setitem(sys.modules, 'sapien', sapien)
     monkeypatch.setattr(native, 'fingertip_offsets', lambda spec: {})
@@ -98,6 +104,7 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
     monkeypatch.setattr(native, 'configure_category_shapes', lambda *args, **kwargs: None)
     backend = native.CollectionSapienBackend(runtime, work_dir=tmp_path,motion_profile='station')
     try:
+        assert vars(configurations[-1]) == vars(defaults)
         backend.step(.002)
         assert backend._ticks == 2 and len(ticks) == 2
         assert set(backend.objects) == {obj.name for obj in runtime.objects}

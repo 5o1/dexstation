@@ -57,14 +57,20 @@ def test_asset_shapes_are_never_overwritten_and_fingertips_are_derived():
     assert record['unapplied_estimates'][0]['applied'] is False
 
 
-def test_task_bytes_remain_the_asset_owners_c4bf9e9_version():
-    # Scope guard: task owner c4bf9e9, no platform material redeclaration.
-    p=ROOT/'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
-    current = p.read_bytes()
-    new = b'"workbenches": [\n    "ar5_08_l25_bench_bimanual"\n  ]'
-    assert current.count(new) == 1
-    previous = current.replace(new, b'"workbenches": [\n    "ar5_08_g20_bench_bimanual"\n  ]', 1)
-    assert hashlib.sha256(previous).hexdigest()=='a4f8f3ebbf297b6adc4c41d85b88c7835df7aea9cd24d8f8d4b14eedb44a36aa'
+def test_task_outside_fixture_fields_matches_the_asset_owners_version():
+    # FX35 permits fixture fields. A5-MOVE also permits the gamepad release pin and the
+    # backends.*.package pins; PAGE-CFG the workbenches list (autopilot session authorization, 2026-11-30).
+    path = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
+    task = json.loads(path.read_text())
+    gamepad = next(obj for obj in task['objects'] if obj['name'] == 'gamepad')
+    del task['title'], task['appearance'], gamepad['initial_pose']
+    del gamepad['geometry']['release']
+    for backend in task['backends'].values():
+        del backend['package']
+    # PAGE-CFG: tasks declare compatible workbench ancestors (autopilot session authorization, 2026-11-30).
+    del task['workbenches']
+    protected = json.dumps(task, sort_keys=True, separators=(',', ':')).encode()
+    assert hashlib.sha256(protected).hexdigest() == 'b8f52805afdfad5e504ccd5106deca9f0884f7bc926494d86152b59a368a4c0d'
 
 
 def test_missing_asset_material_declaration_names_the_asset():

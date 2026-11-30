@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from dexstation.contracts.versions import SDL3_LAYOUT_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import INDICES
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.matching import match
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
@@ -19,7 +20,7 @@ def score(onset_error=0., release_error=0., *, profile=None, control='a'):
     event=Event('s','g',control,'tilt' if control=='ls' else 'hold',
                 1-onset_error,3-release_error,'right' if control=='ls' else None,
                 1. if control=='ls' else None)
-    return score_episode([event],times,values,fixture=True,end_s=5.,y_down=False,physics_rate_hz=60,
+    return score_episode([event],times,values,contract_id=SDL3_LAYOUT_ID,fixture=True,end_s=5.,y_down=False,physics_rate_hz=60,
                          telemetry={'coverage':['engine_clamp','non_finite','penetration']},
                          profile=load_profile('owner-same-group-tiers-v1') if profile is None else profile)
 

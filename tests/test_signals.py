@@ -54,7 +54,8 @@ def test_names_match_resnake_gym():
                     reason="xbox_gamepad_physics not installed")
 def test_names_match_xbox_gamepad_physics():
     from xbox_gamepad_physics import state
-    assert state.TENSOR_LAYOUT_ID == signals.SDL3_LAYOUT_ID
+    from dexstation.contracts.versions import SDL3_LAYOUT_V2_ID
+    assert state.TENSOR_LAYOUT_ID == SDL3_LAYOUT_V2_ID
     assert state.CHANNEL_NAMES == signals.SDL3_NAMES
 
 

@@ -37,6 +37,7 @@
         "workbench": {
           "hand_model": null,
           "joint_sections_sha256": null,
+          "mimic": null,
           "name": null,
           "revision": null,
           "sha256": null
@@ -468,6 +469,10 @@
           "mount_status": null,
           "root_link": null,
           "urdf": null
+        },
+        "sapien_scene": {
+          "enable_external_forces_every_iteration": null,
+          "enable_tgs": null
         },
         "source_dir": null,
         "table": {

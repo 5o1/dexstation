@@ -4,6 +4,8 @@ import math
 from pathlib import Path
 import numpy as np
 import pytest
+from dexstation.contracts.versions import SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark import scorer
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Event
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import INDICES
@@ -28,14 +30,34 @@ def fixture(case):
         values[np.ix_(selected,INDICES[control])]=value
     if case.get('raw_pulse'): values[(times>=80.25/60)&(times<80.5/60),6]=0
     events=[Event(f's{i}',f'g{on}',c,'tilt' if c in ('ls','rs') else 'pull' if c in ('lt','rt') else 'hold',on/60,off/60,direction,amount) for i,(c,on,off,amount,direction) in enumerate(case['requests'])]
-    kwargs=dict(fixture=True,end_s=end,y_down=False,physics_rate_hz=60*multiplier,profile=profile,telemetry=COVERAGE,aborted=case.get('aborted',False))
+    kwargs=dict(contract_id=SDL3_LAYOUT_ID,fixture=True,end_s=end,y_down=False,physics_rate_hz=60*multiplier,profile=profile,telemetry=COVERAGE,aborted=case.get('aborted',False))
     return events,times,values,kwargs
+
+
+@pytest.mark.parametrize('contract_id', [SDL3_LAYOUT_V2_ID, 'unknown-layout', None])
+def test_rhythm_rejects_unsupported_contract_before_validity_and_translation(monkeypatch, contract_id):
+    def unexpected(*args, **kwargs):
+        pytest.fail('unsupported contract reached signal processing')
+
+    for name in ('numerical_validity', 'game_stream', 'translate'):
+        monkeypatch.setattr(scorer, name, unexpected)
+    events, times, values, kwargs = fixture(CASES[0])
+    values.fill(0)
+    kwargs['contract_id'] = contract_id
+    message = f'Legacy rhythm scoring requires contract_id {SDL3_LAYOUT_ID!r}; got {contract_id!r}'
+    with pytest.raises(ValueError) as exc:
+        score_episode(events, times, values, **kwargs)
+    assert str(exc.value) == message
+    with pytest.raises(ValueError) as exc:
+        EpisodeScorer(events, **kwargs)
+    assert str(exc.value) == message
 
 
 @pytest.mark.parametrize('case',CASES,ids=lambda x:x['id'])
 def test_hand_labeled_fixture(case):
     events,t,v,kwargs=fixture(case)
     r=score_episode(events,t,v,**kwargs)
+    assert r['versions']['signal_adapter']['id'] == kwargs['contract_id']
     assert [r['event_counts'][k] for k in ('tp','fp','fn')]==case['counts']
     assert [(a['control'],a['kind'],a['sector'],a['time_s']) for a in r['actual_events']]==[(a['control'],a['kind'],a['sector'],a['tick']/60) for a in case['ledger']]
     expected_success=case['success'] if isinstance(case['success'],list) else [case['success']]*len(events)

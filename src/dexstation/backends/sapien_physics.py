@@ -5,7 +5,7 @@ by reset and measured-pose initialization.
 """
 from __future__ import annotations
 
-from dexstation.contracts.versions import SAPIEN_SNAPSHOT_VERSION
+from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND, SAPIEN_SNAPSHOT_VERSION
 import math
 from fractions import Fraction
 from numbers import Real
@@ -20,14 +20,17 @@ import numpy as np
 
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.backends.clock import advance_requested_time, exact_time
+from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
 from dexstation.model.contact import has_robot_contact
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
+from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes, sapien_shapes
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
+from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
 from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import RobotObservation, StepObservation
@@ -167,6 +170,7 @@ def _observe_contact(backend, obj, channel, raw):
 class CollectionSapienBackend:
     """CPU PhysX collection backend; rendering is an explicit separate option."""
     name = "sapien"
+    mimic = SAPIEN_HAND_MIMIC
     timestep_s = PHYSICS_DT
     timestep_source = "workbench 1 kHz"
 
@@ -177,6 +181,10 @@ class CollectionSapienBackend:
         import sapien
 
         self.runtime_scene = spec if isinstance(spec, RuntimeScene) else None
+        if self.runtime_scene is not None:
+            recorded_mode = self.runtime_scene.identity.get('workbench', {}).get('mimic')
+            if recorded_mode is not None and recorded_mode != self.mimic:
+                raise ValueError(f'Physics replay requires hand mimic mode {recorded_mode!r}; this SAPIEN backend uses {self.mimic!r}')
         self.object_definitions = self.runtime_scene.objects if self.runtime_scene else ()
         if self.runtime_scene is not None:
             spec = render_spec(self.runtime_scene)
@@ -197,8 +205,8 @@ class CollectionSapienBackend:
         self.work_dir = Path(work_dir or tempfile.mkdtemp(prefix="collection_sapien_"))
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.render_enabled = bool(render)
-        systems = [sapien.physx.PhysxCpuSystem()]
-        self.scene = sapien.Scene(systems)
+        with sapien_scene_config(sapien, getattr(spec, 'sapien_scene', None)):
+            self.scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
         self.scene.set_timestep(PHYSICS_DT)
         self.tip_offsets = fingertip_offsets(spec)
         self._fixed_actors = []
@@ -239,6 +247,7 @@ class CollectionSapienBackend:
             urdf = _physics_urdf(urdf, self.work_dir / (side + "_physics.urdf"))
             loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
             loader.fix_root_link = True
+            loader.native_mimic_joints = True
             robot = loader.load(str(urdf))
             robot.set_root_pose(_pose(sapien, arm.base_pose))
             self.robots[side] = robot
@@ -306,6 +315,7 @@ class CollectionSapienBackend:
                     _pose(sapien, spec.gamepad.root_pose), fixed_root=spec.gamepad.fixed_root,
                     profile=spec.gamepad.profile, attach_visual=False,
                     collision=spec.gamepad.collision)
+                validate_gamepad_scene(self.scene, self.gamepad)
                 from dexstation.profiles.physics_materials import capture_asset_materials
                 self._standalone_materials = capture_asset_materials(self.gamepad)
             else:
@@ -325,6 +335,13 @@ class CollectionSapienBackend:
                 else:
                     os.environ["XBOX_GAMEPAD_PHYSICS_RESOURCES"] = previous_resources
         self.gamepad_solver = _solver_record(self.gamepad, self.robots)
+        self.gamepad_signals = {}
+        if self.runtime_scene is not None:
+            for channel in self.runtime_scene.channels:
+                if channel.kind == GAMEPAD_CHANNEL_KIND:
+                    self.gamepad_signals[channel.name] = asset_declarations(self.objects[channel.object].gamepad)
+        elif self.gamepad is not None:
+            self.gamepad_signals['gamepad'] = asset_declarations(self.gamepad)
         self.solver_record = dict(robots=self.gamepad_solver['robot_readback'], objects={})
         for name, obj in self.objects.items():
             self.solver_record['objects'][name] = _solver_record(obj.gamepad,

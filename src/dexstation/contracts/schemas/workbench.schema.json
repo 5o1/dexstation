@@ -517,6 +517,16 @@
         "sapien": {
           "type": "object",
           "properties": {
+            "scene": {
+              "type": "object",
+              "properties": {
+                "enable_tgs": {"type": "boolean"},
+                "enable_external_forces_every_iteration": {"type": "boolean"}
+              },
+              "required": ["enable_tgs", "enable_external_forces_every_iteration"],
+              "additionalProperties": false
+            },
+            "scene_source": {"type": "string", "minLength": 1},
             "timestep_s": {
               "type": "number",
               "exclusiveMinimum": 0

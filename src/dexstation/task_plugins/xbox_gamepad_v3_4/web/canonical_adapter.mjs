@@ -1,4 +1,5 @@
 export const LAYOUT_ID = "sdl3-gamepad-core-v1";
+export const LAYOUT_V2_ID = "sdl3-gamepad-core-v2";
 
 export const CHANNEL_NAMES = Object.freeze([
     "left_x", "left_y", "right_x", "right_y", "left_trigger", "right_trigger",
@@ -17,8 +18,8 @@ function clamp(value, minimum, maximum) {
 }
 
 export function validateCanonicalFrame(frame) {
-    if (frame?.layout_id !== LAYOUT_ID) {
-        throw new Error(`Expected layout_id ${LAYOUT_ID}`);
+    if (frame?.layout_id !== LAYOUT_ID && frame?.layout_id !== LAYOUT_V2_ID) {
+        throw new Error(`Unsupported gamepad layout_id ${frame?.layout_id}`);
     }
     if (!Array.isArray(frame.values) || frame.values.length !== CHANNEL_NAMES.length) {
         throw new Error(`Expected ${CHANNEL_NAMES.length} gamepad values`);
@@ -35,6 +36,9 @@ export function validateCanonicalFrame(frame) {
     frame.values.forEach((value, index) => {
         if (!Number.isFinite(value)) {
             throw new Error(`Channel ${CHANNEL_NAMES[index]} must be finite`);
+        }
+        if (frame.layout_id === LAYOUT_V2_ID && index >= 6 && value !== 0 && value !== 1) {
+            throw new Error(`Digital channel ${CHANNEL_NAMES[index]} must be 0 or 1 in ${frame.layout_id}`);
         }
         if (!frame.available_mask[index] && value !== 0) {
             throw new Error(`Unavailable channel ${CHANNEL_NAMES[index]} must be zero`);
@@ -151,6 +155,7 @@ export function installCanonicalSource() {
         async applyFrame(frame) {
             if (!ready || sink == null) throw new Error("Overlay adapter is not ready");
             const overlayState = canonicalFrameToOverlayState(frame);
+            document.documentElement.dataset.layoutId = frame.layout_id;
             sink(overlayState);
             await afterPaint();
             updateHud(frame, overlayState);
