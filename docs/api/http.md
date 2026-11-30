@@ -64,7 +64,7 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | GET, HEAD | `/api/v1/snapshots` | List native scene snapshots | None |
 | GET, HEAD | `/api/v1/snapshots/{name:.+}` | Snapshot metadata/file list, or raw PNG/JSON download when the name ends in `.png`/`.json` | Path: `name`, including nested `<snapshot>/<file>` |
 | GET, HEAD | `/api/v1/camera/status` | Camera state, devices, and quality information | Query: optional `camera_name` |
-| GET, HEAD | `/api/v1/cameras` | Connected RealSense devices (`cameras`) and missing bound devices (`disconnected`) | None |
+| GET, HEAD | `/api/v1/cameras` | Camera declarations (`declared`), connected RealSense devices (`cameras`), and missing bound devices (`disconnected`) | None |
 | POST | `/api/v1/cameras/main` | Select the real main view and remove that port from auxiliary views | `usb_port` (connected kernel port or null) |
 | POST | `/api/v1/cameras/aux` | Add a connected, non-main camera or remove a bound auxiliary port | `usb_port` (kernel port), `add` (boolean) |
 | GET, HEAD | `/api/v1/camera/preview.jpg` | Fresh JPEG preview; stale/not started returns 503 | Query: optional `camera_name` |
@@ -75,7 +75,7 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | POST | `/api/v1/camera/{action:start\|stop\|snapshot\|record/start\|record/stop}` | Camera-set preview start/stop, PNG + same-frame intrinsics snapshot, or ego-tool recording start/stop with preview restoration as needed | Path: `action`; only `snapshot` reads body `label` (default empty) and query `camera_name`; other actions read no body/query fields |
 | GET, HEAD | `/overlay/{filename}` | Static collection overlay, styles, fonts, and related assets | Path: `filename` |
 | GET, HEAD | `/web/{filename}` | Static operator-web assets | Path: `filename` |
-| GET, HEAD | `/api/v1/config` | Available backend/source/scene choices, site defaults, workbench/tasks, and snapshot settings | None |
+| GET, HEAD | `/api/v1/config` | Declared backend modes, workbench modes and ancestry, compatible workbench IDs per task, camera declarations, sources, site defaults, and snapshot settings | None |
 | GET, HEAD | `/api/v1/status` | Session, recording, input health, disk, safety, streaming, snapshots, input_chain, and startup service_code | None |
 | GET, HEAD | `/api/v1/events` | SSE status snapshots; read full status after reconnecting | None |
 | GET, HEAD | `/api/v1/episodes` | List recordings under the current output root, optionally filtered by task | Query: optional `task` |
@@ -191,3 +191,19 @@ per-joint stiffness and derived damping with units and provenance:
 Without local model assets, damping values are null with an `unavailable` reason.
 The snapshot uses the server's composed workbench/task initial pose and does not
 require a running session. See [the downstream interface](../dev/mechanics.md).
+
+
+Camera declarations carry `owner` (`workbench` or `task`) and `owner_id`.
+The `declared` inventory includes virtual views and physical declarations
+without connected devices. The binding lists address physical devices by USB
+port. Camera panes use the composed declarations of the selected task and
+workbench.
+
+
+When at least one source declares a workbench requirement, `/config` includes
+`source_requirements`, keyed by source name. Each entry contains the allowed
+`workbench` IDs. `sources` lists sources available for the current mode and
+workbench. `sources_by_mode` supplies mode candidates for the browser to filter
+using the selected workbench and its ancestors. Session start returns HTTP 400
+with `source_workbench_incompatible` when the selected lineage does not meet
+the source's declaration.

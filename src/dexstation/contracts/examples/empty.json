@@ -3,9 +3,7 @@
   "id": "empty",
   "version": "1.0",
   "title": "Empty table",
-  "workbenches": [
-    "*"
-  ],
+  "workbenches": [],
   "backends": {
     "sapien": {},
     "mjcf_export": {}

@@ -92,7 +92,7 @@ def test_external_task_entry_point_lists_profile_and_serves_cell(task_entries, t
     async def scenario():
         async with TestClient(TestServer(make_app(SessionManager(tmp_path/'sessions'),frame_provider=lambda:{}))) as client:
             result = await (await client.get('/api/v1/config')).json()
-            assert dict(id='lab_task',title='Lab task',version='1.0') in result['tasks']
+            assert dict(id='lab_task',title='Lab task',version='1.0',workbenches=[]) in result['tasks']
             cells = await (await client.get('/api/v1/tasks/lab_task/cells')).json()
             url = cells['cells'][0]['module']
             assert url == '/tasks/lab_task/web/lab.mjs'

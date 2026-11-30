@@ -31,7 +31,7 @@ PROMPT_LANGUAGES = dict(en=PROMPTS, zh=PROMPTS_ZH)
 
 
 def prompt_language():
-    """Language of the spoken/shown protocol prompts: site key collection.glove_prompt_language (default en)."""
+    """Display language of the protocol prompts: site key collection.glove_prompt_language (default en)."""
     from dexstation.config.site import site_value
     language = site_value('collection.glove_prompt_language', 'en')
     if language not in PROMPT_LANGUAGES:
@@ -132,7 +132,8 @@ def guide_status(phase='idle', elapsed=0, *, hand=None, remaining=None, language
             start += duration
     elif phase == 'completed':
         step, following = len(PROTOCOL), None
-    return dict(phase=phase, hand=hand, step=step, total_steps=len(PROTOCOL), prompt=prompt,
+    spoken = PROMPTS[PROTOCOL[step-1][0]].split(':', 1)[0] if phase == 'recording' and step else ''
+    return dict(phase=phase, hand=hand, step=step, total_steps=len(PROTOCOL), prompt=prompt, spoken_prompt=spoken,
                 remaining_s=seconds if remaining is None else remaining, next_prompt=following,
                 count=0, output_dir=None, error=None, language=language)
 

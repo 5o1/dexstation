@@ -26,6 +26,7 @@ def test_site_key_selects_chinese_for_status_and_next_prompt(tmp_path, monkeypat
     if hasattr(site.load_site, 'cache_clear'):
         site.load_site.cache_clear()
     status = glove.guide_status('recording', 9.)  # second step (fist)
+    assert status['spoken_prompt'] == 'Fist'
     assert status['language'] == 'zh'
     assert status['prompt'] == glove.PROMPTS_ZH['fist'] and status['next_prompt'] == glove.PROMPTS_ZH['curl_thumb']
 

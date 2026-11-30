@@ -47,7 +47,7 @@ export function savedViews(value,panes,legacy=false){
 export function paneToggle(definition,selected,onChange,doc=document){
  const button=doc.createElement('button'),title=definition.title+' view';
  button.type='button';button.className='icon-button';button.dataset.pane=definition.id;
- button.setAttribute('aria-label',title);button.dataset.tooltip=title;
+ button.setAttribute('aria-label',title);button.dataset.tooltip=definition.owner?`${title} · ${definition.owner}`:title;
  button.setAttribute('aria-pressed',String(selected));
  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
@@ -175,7 +175,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       element.dataset.paneId=id;
       const pane={definition,element,core};
       if(!core){
-        const heading=document.createElement('span');heading.className='pane-label';heading.textContent=title;element.append(heading);
+        const heading=document.createElement('span');heading.className='pane-label';heading.textContent=definition.owner?`${title} · ${definition.owner}`:title;element.append(heading);
       }
       if(definition.camera&&!core){
         pane.canvas=document.createElement('canvas');pane.canvas.width=960;pane.canvas.height=540;pane.canvas.setAttribute('aria-label',title+' simulation view');element.append(pane.canvas);

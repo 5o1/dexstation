@@ -25,6 +25,7 @@ def test_collection_view_publishes_completed_bilateral_state_and_view_control(tm
     view.set_view('operator');assert json.loads((tmp_path/'view.json').read_text())=={'view':'operator'}
     with pytest.raises(ValueError):view.set_view('other')
     view.collection=True
+    view.primary_camera='camera_3'
     with pytest.raises(ValueError,match='fixed'):view.set_view('operator')
     view.set_view('camera_3')
     (tmp_path/'controls.jsonl').write_text('{"action":"stop"}\n')

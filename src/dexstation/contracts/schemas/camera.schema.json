@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dexhand.example/contracts/camera.schema.json",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "real": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "2026-11-16 profile-structure change: host USB port_key replaces serial_key. Frozen workbench snapshots in recorded metadata follow this profile structure; no version bump. Other recorded camera metadata changes are additive.",
+      "properties": {
+        "port_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start_by_default": {
+          "type": "boolean"
+        },
+        "calibration": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "port_key",
+        "model",
+        "start_by_default"
+      ],
+      "additionalProperties": false
+    },
+    "sim": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "parent": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pose_optical": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 7,
+              "maxItems": 7
+            },
+            "intrinsics": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "fx": {
+                  "type": "number"
+                },
+                "fy": {
+                  "type": "number"
+                },
+                "cx": {
+                  "type": "number"
+                },
+                "cy": {
+                  "type": "number"
+                },
+                "distortion": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "width",
+                "height",
+                "fx",
+                "fy",
+                "cx",
+                "cy",
+                "distortion",
+                "model"
+              ],
+              "additionalProperties": false
+            },
+            "status": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "parent",
+            "pose_optical",
+            "intrinsics",
+            "status",
+            "source"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "real",
+    "sim"
+  ],
+  "additionalProperties": false
+}

@@ -163,3 +163,6 @@ body:has(> #taskCells:not([hidden])){height:auto;overflow:visible}
 .web-pane .pane-label{z-index:1}
 
 #endSession.estop{background:#b3202b;color:#fff;border-color:#b3202b}
+
+#sound[aria-pressed="true"] .sound-off,
+#sound[aria-pressed="false"] .sound-on { display: none; }

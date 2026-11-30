@@ -59,7 +59,7 @@ EXAMPLE_SCHEMAS = {
 def test_every_example_is_covered():
     assert {p.stem for p in EXAMPLES.glob('*.json')} == EXAMPLE_SCHEMAS.keys()
     assert {p.name for p in SCHEMAS.glob('*.json')} == {
-        f'{name}.schema.json' for name in {*EXAMPLE_SCHEMAS.values(), 'site'}}
+        f'{name}.schema.json' for name in {*EXAMPLE_SCHEMAS.values(), 'site', 'camera'}}
 
 
 @pytest.mark.parametrize('name,schema_name', EXAMPLE_SCHEMAS.items())
@@ -263,9 +263,12 @@ def test_http_coverage_and_reviewer_cell_state_ruling():
 
 
 @pytest.mark.parametrize('name', ['empty', 'tabletop_cube_grasp'])
-def test_task_cannot_define_cameras(name):
+def test_task_camera_declarations_are_validated(name):
     data = load_example(name)
-    data['cameras'] = []
+    data['cameras'] = [dict(name='wrist', real=dict(port_key='camera.usb_ports.wrist',
+                            model='RGB-D', start_by_default=False), sim=None)]
+    validate_instance(data, load_schema('task'))
+    data['cameras'][0]['real'].pop('port_key')
     with pytest.raises(ContractValidationError):
         validate_instance(data, load_schema('task'))
 

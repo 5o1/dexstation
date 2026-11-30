@@ -2,14 +2,45 @@
 from aiohttp import web
 from dexstation.server import app as server
 from dexstation.server.handlers.state import APP_STATE
-from dexstation.runtime.plugins import task_panes
+from dexstation.contracts.profiles import camera_catalog, primary_camera_name
+from dexstation.runtime.plugins import ordered_panes, task_panes
+
+
+def camera_panes(task, cameras, weights):
+    panes = task_panes(task)
+    represented = {pane.get('camera') for pane in panes}
+    by_name = {camera['name']: camera for camera in cameras}
+    for pane in panes:
+        camera = by_name.get(pane.get('camera'))
+        if camera:
+            pane.update(owner=camera['owner'], owner_id=camera['owner_id'])
+    primary = primary_camera_name(camera['name'] for camera in cameras if camera['sim'])
+    for name, camera in by_name.items():
+        if name == primary or name in represented or not (camera['sim'] or camera.get('auxiliary')):
+            continue
+        title = camera.get('auxiliary', {}).get('title', name)
+        panes.append(dict(id=name, title=title, camera=name, modes=['simulation'],
+                          owner=camera['owner'], owner_id=camera['owner_id']))
+    return ordered_panes(panes, weights)
+
 
 async def task_cells(request):
     app_state = request.app[APP_STATE]
     from dexstation.profiles.compose import load_task
     task=load_task(request.match_info['task_id'])
     cells=server.json.loads(server.json.dumps(task['cells']))
-    panes=task_panes(task,app_state.pane_weights)
+    scene = app_state.current_scene(app_state.modes.status())
+    workbench = scene.workbench
+    owners = scene.frozen.get("workbench_camera_owners")
+    selection = request.query.get('workbench')
+    if selection and selection != workbench['manifest']['name']:
+        from dexstation.profiles.compose import load_workbench
+        from dexstation.profiles.workbenches import workbench_catalog
+        if selection not in {entry['id'] for entry in workbench_catalog()}:
+            raise ValueError(f'Unknown workbench: {selection}')
+        workbench = load_workbench(selection)
+        owners = workbench.camera_owners
+    panes = camera_panes(task, camera_catalog(workbench, task, owners), app_state.pane_weights)
     for cell in [*cells,*panes]:
         for key in ('module','css'):
             if key in cell:

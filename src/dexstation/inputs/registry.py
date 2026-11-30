@@ -1,5 +1,7 @@
 """Input source factories and the capabilities consumed by orchestration."""
+from collections.abc import Mapping
 from dataclasses import dataclass
+import re
 from typing import Callable
 
 from dexstation.runtime.plugins import discover_plugins, lazy_factory, register_group, task_sources
@@ -31,6 +33,11 @@ class SourceEntry:
     validate: Callable | None = None
     api_order: int = 100
     modes: tuple[str, ...] = ('simulation',)
+    requires: Mapping[str, list[str]] | None = None
+
+    @property
+    def required_workbenches(self):
+        return (self.requires or {}).get('workbench', [])
 
 
 @dataclass
@@ -60,6 +67,11 @@ def validate_source_entry(entry):
         raise ValueError('source API order must be an integer')
     if not isinstance(entry.modes, tuple) or not entry.modes or any(not isinstance(mode, str) or not mode.strip() for mode in entry.modes):
         raise ValueError('source modes must be a nonempty tuple of mode IDs')
+    if entry.requires is not None and (not isinstance(entry.requires, Mapping) or set(entry.requires) - {'workbench'}):
+        raise ValueError('source requires supports only the workbench field')
+    required = entry.required_workbenches
+    if not isinstance(required, list) or any(not isinstance(wb, str) or not re.fullmatch(r'[a-z][a-z0-9_]*', wb) for wb in required):
+        raise ValueError('source requires.workbench must be a list of workbench IDs')
 
 
 def register_source(entry):
@@ -75,15 +87,17 @@ def register_task_sources():
             register_source(entry)
 
 
-def source_entries(*, api=False, mode=None):
+def source_entries(*, api=False, mode=None, lineage=None):
     register_task_sources()
     discover_plugins('dexstation.sources')
-    entries = tuple(entry for entry in _ENTRIES.values() if mode is None or mode in entry.modes)
+    entries = tuple(entry for entry in _ENTRIES.values()
+                    if (mode is None or mode in entry.modes) and
+                    (lineage is None or source_supports_workbench(entry, lineage)))
     return tuple(sorted(entries, key=lambda e: e.api_order)) if api else entries
 
 
-def source_names(*, api=False, mode=None):
-    return tuple(e.name for e in source_entries(api=api, mode=mode))
+def source_names(*, api=False, mode=None, lineage=None):
+    return tuple(e.name for e in source_entries(api=api, mode=mode, lineage=lineage))
 
 
 def get_source(name):
@@ -102,13 +116,32 @@ class SourceModeError(ValueError):
 
 
 def validate_source_mode(name, mode):
-    if mode not in get_source(name).modes:
+    entry = get_source(name)
+    if mode not in entry.modes:
         raise SourceModeError(f'Source {name!r} is not compatible with mode {mode!r}.')
+    return entry
+
+
+class SourceWorkbenchError(ValueError):
+    code = 'source_workbench_incompatible'
+
+
+def source_supports_workbench(entry, lineage):
+    required = entry.required_workbenches
+    return not required or any(identifier in required for identifier in lineage)
+
+
+def validate_source_workbench(entry, lineage):
+    if not source_supports_workbench(entry, lineage):
+        required = ', '.join(entry.required_workbenches)
+        raise SourceWorkbenchError(
+            f'Source {entry.name!r} requires one of [{required}] in requires.workbench. '
+            f'Workbench {lineage[0]!r} does not satisfy that lineage requirement.')
 
 
 def validate_source(options):
-    validate_source_mode(options.source, 'real_robot' if options.backend == 'real' else 'simulation')
-    entry = get_source(options.source)
+    from dexstation.backends.registry import get_backend
+    entry = validate_source_mode(options.source, get_backend(options.backend).modes[0])
     if entry.validate:
         entry.validate(options)
 

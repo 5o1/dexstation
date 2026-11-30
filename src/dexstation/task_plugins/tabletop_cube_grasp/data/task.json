@@ -4,7 +4,7 @@
   "version": "0.1",
   "title": "Tabletop cube grasp",
   "workbenches": [
-    "ar5_08_g20_bench_bimanual"
+    "ar5_08_l25_bench_bimanual"
   ],
   "backends": {
     "sapien": {},

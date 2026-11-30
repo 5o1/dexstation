@@ -4,7 +4,7 @@
   "version": "1.0",
   "title": "Xbox gamepad on fixture v3.5",
   "workbenches": [
-    "ar5_08_g20_bench_bimanual"
+    "ar5_08_l25_bench_bimanual"
   ],
   "backends": {
     "sapien": {

@@ -70,7 +70,7 @@ console.log('Concept panel: states, independent lights, file loading, inert simu
 assert.match(html,/id="gloveStart"[^>]*disabled/);
 const elements={};
 const el=id=>elements[id]??={value:'right',dataset:{},classList:{toggle(){}}};
-const recording=vm.runInNewContext(html.slice(html.indexOf('function showGloveRecording('),html.indexOf("let snapshotSignature="))+';showGloveRecording',{$:el,gloveAudio:{update(){}},placeGloveGuide(){}});
+const recording=vm.runInNewContext(html.slice(html.indexOf('function showGloveRecording('),html.indexOf("let snapshotSignature="))+';showGloveRecording',{$:el,announceGlove(){},placeGloveGuide(){}});
 const gloveState={session_state:'running',source:'ros2',glove_health:{left:{state:'starting'},right:{state:'ready'}}};
 recording(gloveState);assert.equal(el('gloveStart').disabled,false);
 el('gloveHand').value='left';recording(gloveState);assert.equal(el('gloveStart').disabled,true);
@@ -79,10 +79,9 @@ recording({...gloveState,session_state:'stopped'});assert.equal(el('gloveStart')
 recording({...gloveState,source:'udp'});assert.equal(el('gloveStart').disabled,true);
 recording({...gloveState,glove_recording:{phase:'countdown'}});assert.equal(el('gloveStart').disabled,true);
 {
- const {realStopText}=await import('../src/dexstation/server/web/session-controls.mjs');
- assert.equal(realStopText('halt',{writer:'signal_sent',hands:'halted'}),'停住');
- assert.equal(realStopText('estop',{writer:'signal_sent',hands:'halted',arms:{left:{power_state:'off',error_code:0},right:{state:'no_sdk_object'}}}),'急停 · 左臂已断电');
- assert.equal(realStopText('estop',{arms:{left:{power_state:'on',error_code:-19}}}),'急停 · 左臂未断电');
- assert.equal(realStopText('estop',{error_code:'request_failed'}),'急停未送达');
- assert.equal(realStopText('estop',{arms:{left:{state:'halted'}}}),'急停');
+ const {estopFailures}=await import('../src/dexstation/server/web/session-controls.mjs');
+ assert.deepEqual(estopFailures({arms:{left:{power_state:'off'},right:{state:'no_sdk_object'}}}),[]);
+ assert.deepEqual(estopFailures({arms:{left:{power_state:'on'},right:{power_state:null}}}),
+   ['Left arm power-off failed','Right arm power-off failed']);
+ assert.deepEqual(estopFailures({error_code:'request_failed'}),['E-stop request failed']);
 }

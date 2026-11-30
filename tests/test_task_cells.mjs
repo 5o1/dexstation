@@ -36,10 +36,24 @@ const reset=find(content(container,'controls'),e=>e.tagName==='BUTTON')[0];await
 assert.deepEqual(calls.at(-1),['/api/v1/action',{action:'reset',params:{}}]);
 assert.match(content(container,'controls').textContent,/Recording active/);assert.equal(banners.at(-1)[0],'Recording active');
 assert.doesNotMatch(content(container,'cube').textContent,/channels|cell_state/); // Builtin sees only its own payload.
-const revised=structuredClone(status);revised.task.channels={cube_pose:[0,0,999]};revised.task.cell_state.result={text:'SUCCESS',level:'ok'};
-await cells.update(revised);assert.match(content(container,'result').textContent,/SUCCESS/);assert.equal(spoken.at(-1),'SUCCESS');
-await cells.update(revised);assert.equal(spoken.filter(text=>text==='SUCCESS').length,1);
-for(const flag of ['accepted','success']) {revised.task.cell_state.result={[flag]:false,error:'Action failed'};await cells.update(revised);assert.match(content(container,'result').textContent,/Action failed/);assert.ok(find(content(container,'result'),e=>e.className==='banner error').length);}
+const revised=structuredClone(status);revised.task.channels={cube_pose:[0,0,999]};
+revised.episode_id='first';revised.recording_status={state:'recording'};
+revised.task.cell_state.result={success:false,text:'Not yet'};
+await cells.update(revised);assert.deepEqual(spoken,[]);
+revised.task.cell_state.result={success:true,text:'Success'};
+await cells.update(revised);assert.match(content(container,'result').textContent,/SUCCESS/);
+await cells.update(revised);assert.deepEqual(spoken,['Success']);
+for(const flag of ['accepted','success']) {revised.task.cell_state.result={[flag]:false,error:'Action failed'};await cells.update(revised);assert.match(content(container,'result').textContent,/Action failed|NOT YET/);assert.ok(find(content(container,'result'),e=>e.className==='banner error').length);}
+revised.task.cell_state.result={success:true,text:'Success'};
+await cells.update(revised);assert.deepEqual(spoken,['Success']);
+revised.episode_id='second';
+revised.task.cell_state.result={success:false,text:'Not yet'};await cells.update(revised);
+revised.task.cell_state.result={success:true,text:'Success'};await cells.update(revised);
+assert.deepEqual(spoken,['Success','Success']);
+revised.episode_id='finished';revised.recording_status.state='saved';
+revised.task.cell_state.result={success:false};await cells.update(revised);
+revised.task.cell_state.result={success:true};await cells.update(revised);
+assert.deepEqual(spoken,['Success','Success']);
 cells.unmount();assert.equal(listeners.size,0);assert.equal(container.children.length,0);
 
 // Mount, import and sync/async subscription failures remain inside their cells.
@@ -81,9 +95,9 @@ assert.equal(raceRoot.children.length,0);assert.equal(raceRoot.hidden,true);
 // Execute the actual session submit handler, including authenticated request path.
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 const handler=html.match(/^async function selectedSessionOptions\(\).*$/m)[0]+'\n'+html.match(/^\$\('sessionForm'\)\.onsubmit=.*$/m)[0];
-const elements=Object.fromEntries(['sessionForm','task','backend','source','motionProfile','retarget','replay','autopilotTasks'].map(id=>[id,{value:{task:'tabletop_cube_grasp',backend:'sapien',source:'udp',motionProfile:'station'}[id]||''}]));
+const elements=Object.fromEntries(['sessionForm','task','workbench','backend','source','motionProfile','retarget','replay','autopilotTasks'].map(id=>[id,{value:{task:'tabletop_cube_grasp',backend:'sapien',source:'udp',motionProfile:'station'}[id]||''}]));
 let start;
-vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),gloveAudio:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:{sessionOptions:async()=>({})}});
+vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),announcer:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:{sessionOptions:async()=>({})}});
 elements.sessionForm.onsubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
 assert.equal(start.path,'/api/v1/session/start');assert.equal(start.body.task,'tabletop_cube_grasp');assert.equal(start.body.scene_variant,'full');assert.equal('duration_s' in start.body,false,'the page leaves session duration to the server default');
 console.log('Task cells: fixture rendering, isolation, actions, teardown, race, selection and start request passed');
@@ -139,7 +153,7 @@ assert.equal(gridRoot.children.find(host=>host.dataset.cellId==='autopilot').hid
 assert.equal(sessionControls.children[0].hidden,true);
 await actual.update(pluginState);assert.equal(sessionControls.children[0].hidden,false);
 // Exercise the real submit handler with the chosen plugin option.
-vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),gloveAudio:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:actual});
+vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),announcer:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:actual});
 elements.sessionForm.onsubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
 assert.equal(start.body.autopilot_tasks,'/lab/second.json');
 await actual.update({task:{id:'empty'}}); // The fixture still returns cells; unmount explicitly verifies resource ownership.

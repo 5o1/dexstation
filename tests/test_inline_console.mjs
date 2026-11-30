@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import * as presentation from '../src/dexstation/server/web/overlay/header-presentation.mjs';
-import {sessionControlState,sessionStopControls} from '../src/dexstation/server/web/session-controls.mjs';
+import {createAnnouncer} from '../src/dexstation/server/web/announcer.mjs';
+import {gloveRecordingCues} from '../src/dexstation/server/web/glove-recording.mjs';
+import {armInputAnnouncements,sessionControlState,sessionStopControls} from '../src/dexstation/server/web/session-controls.mjs';
 import {modeTabs} from '../src/dexstation/server/web/console-modes.mjs';
 import {configureTaskSelection,CLIENT_HEADER} from '../src/dexstation/server/web/task-cells.mjs';
 import {conceptPanel} from '../src/dexstation/server/web/concept/panel.mjs';
@@ -33,7 +35,7 @@ class Element {
 }
 
 let serial=0;
-async function openConsole({saved={},state=idle(),sourcesByMode,stopReply}={}){
+async function openConsole({saved={},state=idle(),sourcesByMode,sourceRequirements,stopReply,workbenches,tasks,physicalWorkbench}={}){
  const elements=new Map(),requests=[],tones=[];let optionsRead=0;
  const doc={createElement:tag=>new Element(tag,doc),createTextNode:textContent=>({textContent}),addEventListener(){},
   getElementById:id=>elements.get(id)??null,
@@ -51,11 +53,12 @@ async function openConsole({saved={},state=idle(),sourcesByMode,stopReply}={}){
  const svg={querySelector:selector=>groups[selector.slice(1)]};
  const storage=new Map([['dexstation.session.options',JSON.stringify(saved)]]);
  const localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value))};
- const config={managed:true,defaults:{task:'empty',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
-  tasks:[{id:'empty',title:'Empty table'}],backends:[{name:'sapien',available:true}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
-  retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
- const browser={elements,requests,groups,storage,tones,optionsRead:()=>optionsRead};
- const dependencies={...presentation,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
+ const config={managed:true,defaults:{task:'empty',workbench:'bench',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
+  tasks:tasks??[{id:'empty',title:'Empty table'}],physical_workbench:physicalWorkbench,workbenches:workbenches??[{id:'bench',title:'Workbench A',modes:['simulation','real_robot']}],backends:[
+   {name:'sapien',available:true,modes:['simulation']},{name:'real',available:true,modes:['real_robot']}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
+  retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode,source_requirements:sourceRequirements};
+ const browser={elements,requests,groups,storage,tones,row,optionsRead:()=>optionsRead};
+ const dependencies={...presentation,createAnnouncer,gloveRecordingCues,armInputAnnouncements,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
   operatorVideo:()=>({stats:{},connect(){},stop(){}}),cameraBindings:()=>({update(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
   teleopTable:()=>()=>{},taskCells:()=>({update:async()=>{},sessionOptions:async()=>{optionsRead++;return {autopilot_tasks:'/browser/tasks.json'};}}),
   loadConcept:async panel=>panel.mount(svg)};
@@ -173,7 +176,7 @@ test('real Stop dispatches halt first and keeps the stop button enabled for e-st
   assert.equal(stop.classList.contains('estop'),true);
   await stop.click();
   assert.equal(browser.elements.get('realStopBanner'),undefined);
-  assert.ok(browser.tones.length>0);
+  assert.equal(browser.tones.length,0);
   const cues=browser.tones.length;
   await stop.click();
   assert.equal(browser.tones.length,cues);
@@ -197,4 +200,95 @@ test('simulation Stop only sends the normal session stop',async()=>{
     ['/api/v1/session/stop']);
   assert.equal(browser.tones.length,0);
  } finally {browser.close();}
+});
+
+test('Workbench and backend options follow the mode and the selected workbench is sent',async()=>{
+ const browser=await openConsole({saved:{workbench:'real_bench'},workbenches:[
+  {id:'bench',title:'Workbench A',modes:['simulation','real_robot']},
+  {id:'real_bench',title:'Workbench B',modes:['real_robot']}
+ ]});
+ try{
+  const workbench=browser.elements.get('workbench'),backend=browser.elements.get('backend');
+  assert.match(html,/<label>Workbench<select id="workbench"><\/select><\/label>\s*<label>Task<select/);
+  assert.deepEqual(workbench.options.map(o=>o.value),['bench','real_bench']);
+  assert.equal(workbench.value,'real_bench');
+  assert.deepEqual(backend.options.map(o=>o.value),['real']);
+  browser.elements.get('sessionForm').onsubmit({preventDefault(){}});
+  await settle();
+  const start=browser.requests.find(({path})=>path==='/api/v1/session/start');
+  assert.equal(start.body.workbench,'real_bench');
+  assert.equal(start.body.backend,'real');
+  browser.events.onmessage({data:JSON.stringify({...idle(),mode:'simulation'})});await settle();
+  assert.deepEqual(workbench.options.map(o=>o.value),['bench']);
+  assert.equal(workbench.value,'bench');
+  assert.deepEqual(backend.options.map(o=>o.value),['sapien']);
+ }finally{browser.close();}
+});
+
+
+test('Real mode lists station presets and tasks that support their ancestors',async()=>{
+ const browser=await openConsole({saved:{workbench:'preset',task:'vendor_task'},physicalWorkbench:'station',workbenches:[
+  {id:'vendor',title:'Vendor',modes:['simulation','real_robot'],ancestors:[]},
+  {id:'station',title:'Station',modes:['simulation','real_robot'],ancestors:['vendor']},
+  {id:'preset',title:'Station preset',modes:['real_robot'],ancestors:['station','vendor']},
+  {id:'unrelated',title:'Unrelated',modes:['simulation','real_robot'],ancestors:[]}
+ ],tasks:[
+  {id:'empty',title:'Empty',workbenches:[]},
+  {id:'vendor_task',title:'Vendor task',workbenches:['vendor']},
+  {id:'other_task',title:'Other task',workbenches:['unrelated']}
+ ]});
+ try{
+  assert.deepEqual(browser.elements.get('workbench').options.map(o=>o.value),['station','preset']);
+  assert.equal(browser.elements.get('workbench').value,'preset');
+  assert.deepEqual(browser.elements.get('task').options.map(o=>o.value),['empty','vendor_task']);
+  assert.equal(browser.elements.get('task').value,'vendor_task');
+ }finally{browser.close();}
+});
+
+
+test('Sound lives in the session header and persists after the legacy migration', async()=>{
+ const browser=await openConsole();
+ try {
+  assert.match(html,/<div class="session-actions">[\s\S]*?id="sound"[^>]*data-tooltip="Sound"[^>]*aria-pressed="true"/);
+  assert.doesNotMatch(html, /id="gloveSound"|id="sound"[^>]*\btitle=/);
+  const toggle=browser.elements.get('sound');
+  assert.equal(toggle.getAttribute('aria-pressed'),'true');
+  toggle.click();assert.equal(toggle.getAttribute('aria-pressed'),'false');
+  assert.equal(browser.storage.get('collection.sound'),'off');
+ } finally {browser.close();}
+});
+
+
+test('Input requirements follow the selected bench and preserve the saved source',async()=>{
+ const browser=await openConsole({state:{...idle(),mode:'simulation'},saved:{source:'ik_autopilot',workbench:'vendor'},
+  workbenches:[
+   {id:'vendor',title:'Vendor',modes:['simulation'],ancestors:[]},
+   {id:'station',title:'Station',modes:['simulation'],ancestors:['vendor']},
+   {id:'preset',title:'Preset',modes:['simulation'],ancestors:['station','vendor']}
+  ],
+  sourcesByMode:{simulation:catalog,real_robot:['ros2','replay','udp']},
+  sourceRequirements:{ik_autopilot:{workbench:['station']}}
+ });
+ try{
+  await browser.events.onopen();
+  const bench=browser.elements.get('workbench'),input=browser.elements.get('source');
+  function select(workbench){
+   bench.value=workbench;
+   for(const listener of browser.row.listeners.change)listener({target:bench});
+  }
+  assert.deepEqual(input.options.map(option=>option.value),['ros2','replay','udp']);
+  assert.equal(input.value,'ros2');
+  select('preset');
+  assert.deepEqual(input.options.map(option=>option.value),catalog);
+  assert.equal(input.value,'ik_autopilot');
+  select('station');
+  assert.equal(input.value,'ik_autopilot');
+  select('vendor');
+  assert.deepEqual(input.options.map(option=>option.value),['ros2','replay','udp']);
+  browser.elements.get('sessionForm').onsubmit({preventDefault(){}});
+  await settle();
+  const start=browser.requests.find(({path})=>path==='/api/v1/session/start');
+  assert.equal(start.body.workbench,'vendor');
+  assert.equal(start.body.source,'ros2');
+ }finally{browser.close();}
 });

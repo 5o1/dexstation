@@ -47,16 +47,24 @@ def code_identity(*, geometry_provider=None, retarget='manus_anatomical'):
 def snapshot_cameras(backend, width, height, names=None, cfg=None):
     """Dedicated native-resolution cameras; caller owns their lifetimes."""
     from xbox_gamepad_physics.examples.scene import look_at
-    from dexstation.render.auxiliary_views import available_views, AuxiliaryFraming, FOVY, NEAR
+    from dexstation.render.auxiliary_views import available_views, AuxiliaryFraming, FOVY, NEAR, scaled_camera_definition
     from dexstation.render.review import create_spec_camera
-    original = next(c for c in backend.spec.cameras if c.name == 'camera_3')
-    width, height = max(width, original.intrinsics.width), max(height, original.intrinsics.height)
-    selected = set(names) if names is not None else {'camera_3', *('aux_'+n for n in available_views(backend, cfg))}
-    intr = original.intrinsics
-    sx, sy = width/intr.width, height/intr.height
-    definition = replace(original, name='snapshot_camera_3', intrinsics=replace(intr,
-        width=width,height=height,fx=intr.fx*sx,fy=intr.fy*sy,cx=intr.cx*sx,cy=intr.cy*sy))
-    cameras = {'camera_3':create_spec_camera(backend, definition)} if 'camera_3' in selected else {}
+    from dexstation.contracts.profiles import primary_camera_name
+    calibrated = {camera.name: camera for camera in backend.spec.cameras}
+    primary = primary_camera_name(calibrated)
+    original = calibrated.get(primary)
+    selected = set(names) if names is not None else {primary, *('aux_'+n for n in available_views(backend, cfg))}
+    cameras = {}
+    if original is not None:
+        width, height = max(width, original.intrinsics.width), max(height, original.intrinsics.height)
+        if primary in selected:
+            definition = scaled_camera_definition(original, width, height)
+            cameras[primary] = create_spec_camera(backend, replace(definition, name='snapshot_' + primary))
+    elif primary in selected:
+        from dexstation.render.auxiliary_views import table_vectors
+        camera = backend.scene.add_camera('snapshot_table', width, height, FOVY, NEAR, 20.)
+        camera.entity.set_pose(look_at(*table_vectors(cfg)))
+        cameras[primary] = camera
     framing = AuxiliaryFraming(backend, cfg)
     for name in available_views(backend, cfg):
         if 'aux_'+name not in selected:
@@ -65,8 +73,12 @@ def snapshot_cameras(backend, width, height, names=None, cfg=None):
         # round upward to an exact 16:9 size, never downsample or crop.
         unit = math.ceil(max(width/16, height/9))
         aux_width, aux_height = unit*16, unit*9
-        camera = backend.scene.add_camera('snapshot_aux_'+name, aux_width, aux_height, FOVY, NEAR, 20.)
-        camera.entity.set_pose(look_at(*framing.vectors(name, aux_width, aux_height)))
+        if name in calibrated:
+            definition = scaled_camera_definition(calibrated[name], aux_width, aux_height)
+            camera = create_spec_camera(backend, replace(definition, name='snapshot_aux_' + name))
+        else:
+            camera = backend.scene.add_camera('snapshot_aux_'+name, aux_width, aux_height, FOVY, NEAR, 20.)
+            camera.entity.set_pose(look_at(*framing.vectors(name, aux_width, aux_height)))
         cameras['aux_'+name] = camera
     return cameras
 
@@ -88,7 +100,9 @@ def render_pending_snapshot(backend, job, cfg):
         width, height = max(job['width'],cfg.get('width',1280)), max(job['height'],cfg.get('height',720))
         used = sum(p.stat().st_size for p in folder.iterdir())
         images = {}
-        for name in ('camera_3', *('aux_'+n for n in available_views(backend, cfg))):
+        from dexstation.contracts.profiles import primary_camera_name
+        primary = primary_camera_name(camera.name for camera in backend.spec.cameras)
+        for name in (primary, *('aux_'+n for n in available_views(backend, cfg))):
             if not folder.exists():
                 return  # The API owner abandoned a timed-out request.
             camera = snapshot_cameras(backend, width, height, [name], cfg)[name]

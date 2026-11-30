@@ -8,6 +8,7 @@
 <div class="control-row session-row" aria-label="Session controls">
 <div id="modeSwitch" role="radiogroup" aria-label="Mode"></div><span id="safety" role="alert" hidden></span>
 <form id="sessionForm" class="session-settings">
+<label>Workbench<select id="workbench"></select></label>
 <label>Task<select id="task"><option value="empty">Empty table</option></select></label>
 <label>Input<select id="source"></select></label>
 <label id="replayLabel" hidden>Replay file<select id="replay"></select></label>
@@ -18,6 +19,7 @@
 </form>
 <div class="session-actions"><button class="icon-button" aria-label="Start session" data-tooltip="Start session" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
 <button class="icon-button" aria-label="Stop session" data-tooltip="Stop session" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<button class="icon-button" id="sound" type="button" aria-label="Sound" data-tooltip="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="sound-off" d="m16 9 6 6m0-6-6 6"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
 </div>
@@ -41,7 +43,6 @@
 <span id="gloveRecordingControls">
 <select id="gloveHand" aria-label="Hand to record"><option value="right">Right hand</option><option value="left">Left hand</option></select>
 <label>Label<input id="gloveLabel" value="subject01" maxlength="94"></label>
-<label><input id="gloveSound" type="checkbox" checked>Sound</label>
 <button id="gloveStart" type="button" disabled>Record right hand 108 s</button><button id="gloveCancel" type="button" hidden>Cancel recording</button></span>
 </div></details>
 <details id="cameraPanel" class="drawer tool-popover camera-popover" name="collection-tools"><summary class="icon-button" aria-label="Camera" data-tooltip="Camera" ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="m15 10 7-4v12l-7-4Z"/></svg></summary><div class="drawer-body" id="cameraPanelBody"><h2>Camera</h2>
@@ -78,7 +79,9 @@
 <footer><div id="health"></div><div id="clamps"></div>
 </footer>
 <script type="module">
-import {sessionControlState,sessionStopControls} from '/session-controls.mjs';
+import {createAnnouncer} from '/announcer.mjs';
+import {gloveRecordingCues} from '/glove-recording.mjs';
+import {armInputAnnouncements,sessionControlState,sessionStopControls} from '/session-controls.mjs';
 import {modeTabs} from '/console-modes.mjs';
 import {operatorVideo} from '/web/video.mjs';
 import {realCamera, cameraBindings} from '/real-camera.mjs';
@@ -100,7 +103,7 @@ const realMainCamera=realCamera($('video'),{grid:auxiliary,action:async(name,par
  return reply;
 }});
 const cameraManager=cameraBindings($('cameraPanel'),$('cameraBindings'),$('cameraDevices'),$('cameraBindingError'),$('cameraPanelBody'),api);
-async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
+async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,workbench:$('workbench').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
 async function api(path,value){if(path==='/api/v1/action'&&['part.set','twin.set'].includes(value?.action)&&value.params?.on===true&&!['starting','running'].includes(lastState.session_state)){const started=await api('/api/v1/session/start',await selectedSessionOptions());show(started.state);}const r=await fetch(path,value===undefined?{headers:{[CLIENT_HEADER]:'web'}}:{method:'POST',headers:{'Content-Type':'application/json',[CLIENT_HEADER]:'web'},body:JSON.stringify(value)});const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||body.message||r.statusText),{body});return body}
 function message(e){$('message').textContent=String(e)}
 async function action(fn){try{$('message').textContent='';await fn()}catch(e){message(e)}}
@@ -110,7 +113,7 @@ const config=await api('/api/v1/config');const managed=config.managed??true;let 
 const tabs=modeTabs($('modeSwitch'),{action:async(mode)=>{const result=await api('/api/v1/mode/switch',{mode});show(result.state);},onError:message});
 tabs.update(config);
 configureTaskSelection($('task'),config);
-$('task').onchange=()=>show(lastState);
+
 $('launch').hidden=$('sessionForm').hidden=$('library').hidden=!managed;
 let gloveLayers={enabled:true,A:true,C:true};
 try{const saved=JSON.parse(localStorage.getItem('collection.gloveLayers'));for(const key of Object.keys(gloveLayers))if(typeof saved?.[key]==='boolean')gloveLayers[key]=saved[key];}catch{}
@@ -137,50 +140,20 @@ function snapshotButton(){$('snapshotStart').textContent=`Snapshot in ${$('snaps
 $('snapshotDelay').oninput=snapshotButton;snapshotButton();
 $('snapshotStart').onclick=()=>action(()=>api('/api/v1/snapshot',{delay_s:Number($('snapshotDelay').value),label:$('snapshotLabel').value}));
 $('snapshotCancel').onclick=()=>action(()=>api('/api/v1/snapshot/cancel',{}));
+const announcer=createAnnouncer(window,$('sound'));
+document.addEventListener('pointerdown',()=>announcer.unlock(),{once:true});
+document.addEventListener('keydown',()=>announcer.unlock(),{once:true});
+const announceGlove=gloveRecordingCues(announcer);
+const announceArmInput=armInputAnnouncements(announcer.speak);
 function gloveButton(){$('gloveStart').textContent=`Record ${$('gloveHand').value==='right'?'right':'left'} hand ${config.glove_recording_defaults?.duration_s??108} s`;}
 $('gloveHand').onchange=()=>{gloveButton();showGloveRecording(lastState);};gloveButton();
-$('gloveStart').onclick=()=>action(async()=>{gloveAudio.unlock();const result=await api('/api/v1/glove-recording',{hand:$('gloveHand').value,label:$('gloveLabel').value});showGloveRecording(result.state);});
+$('gloveStart').onclick=()=>action(async()=>{announcer.unlock();const result=await api('/api/v1/glove-recording',{hand:$('gloveHand').value,label:$('gloveLabel').value});showGloveRecording(result.state);});
 $('gloveCancel').onclick=()=>action(async()=>{const result=await api('/api/v1/glove-recording/cancel',{});showGloveRecording(result.state);});
-// Kept as a pure dependency-injected controller so audio transitions can be
-// exercised without a browser, ROS or physical inputs.
-function createGloveAudio(host){
- let enabled=true,context=null,lastCue=null,activated=false;
- try{enabled=host.localStorage.getItem('collection.gloveSound')!=='off';}catch{}
- function unlock(force=false){
-  if(!enabled&&!force)return;activated=true;
-  try{const AC=host.AudioContext||host.webkitAudioContext;if(AC&&!context)context=new AC();context?.resume()?.catch(()=>{});}catch{}
- }
- function beep(start=false,force=false){
-  if((!enabled&&!force)||!context)return;
-  try{const tone=context.createOscillator(),gain=context.createGain();tone.frequency.value=start?1046:660;gain.gain.value=.08;tone.connect(gain);gain.connect(context.destination);tone.start();tone.stop(context.currentTime+.09);}catch{}
- }
- function speak(text,alreadyCued=false){
-  if(!enabled||!activated)return;
-  try{
-   const synth=host.speechSynthesis,language=/[\u3400-\u9fff]/.test(text)?/^zh[-_]/i:/^en[-_]/i,voice=synth?.getVoices().find(v=>language.test(v.lang));
-   if(!voice||!host.SpeechSynthesisUtterance){if(!alreadyCued)beep();return;}
-   synth.cancel();const utterance=new host.SpeechSynthesisUtterance(text);utterance.lang=voice.lang;utterance.voice=voice;
-   utterance.onerror=()=>{if(!alreadyCued)beep();};synth.speak(utterance);
-  }catch{if(!alreadyCued)beep();}
- }
- return {get enabled(){return enabled;},unlock,beep,speak,setEnabled(value){enabled=value;try{host.localStorage.setItem('collection.gloveSound',enabled?'on':'off');}catch{}if(enabled)unlock();else host.speechSynthesis?.cancel();},
-  update(g){
-   const cue=g.phase==='countdown'?`countdown:${Math.ceil(g.remaining_s||0)}`:g.phase==='recording'?`step:${g.step}`:g.phase==='completed'?'completed':null;
-   const key=cue?`${g.id}:${cue}`:null;if(!key||key===lastCue)return;
-   lastCue=key;if(!enabled)return;
-   if(g.phase==='countdown')beep();
-   else if(g.phase==='recording'){if(g.step===1)beep(true);speak((g.prompt||'').split(/[:：]/)[0],g.step===1);}
-   else speak(g.language==='zh'?'完成':'Done');
-  }};
-}
-const gloveAudio=createGloveAudio(window);$('gloveSound').checked=gloveAudio.enabled;
 const taskBanners=new Map();
 function taskBanner(text,id){if(text)taskBanners.set(id,String(text));else taskBanners.delete(id);$('taskBanner').textContent=[...taskBanners.values()].join(' · ');$('taskBanner').hidden=!taskBanners.size;}
-const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),request:api,banner:taskBanner,speak:text=>gloveAudio.speak(text)});
+const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),request:api,banner:taskBanner,speak:text=>announcer.speak(text,'info')});
 const concept=conceptPanel($('takeoverLabels'),{action:(name,params)=>action(()=>api('/api/v1/action',{action:name,params}))});
 loadConcept(concept).catch(message);
-$('gloveSound').onchange=()=>gloveAudio.setEnabled($('gloveSound').checked);
-document.addEventListener('pointerdown',()=>gloveAudio.unlock(),{once:true});
 let gloveTerminalKey=null,gloveTerminalUntil=0,gloveRestore=null;
 function placeGloveGuide(){
  const guide=$('gloveGuide');if(guide.hidden)return;
@@ -199,7 +172,7 @@ new ResizeObserver(placeGloveGuide).observe($('videoWorkspace'));
 new MutationObserver(placeGloveGuide).observe($('statusTile'),{attributes:true,attributeFilter:['style']});
 function showGloveRecording(state={}){
  const g=state.glove_recording||{phase:'idle'},busy=['countdown','recording'].includes(g.phase),terminal=['completed','failed','cancelled'].includes(g.phase);
- gloveAudio.update(g);
+ announceGlove(g);
  const zh=g.language==='zh',hand=g.hand==='left'?(zh?'左手':'Left hand'):(zh?'右手':'Right hand'),selected=$('gloveHand').value;
  $('gloveStart').disabled=busy||state.session_state!=='running'||state.source!=='ros2'||state.glove_health?.[selected]?.state!=='ready';
  $('gloveCancel').hidden=!busy;$('gloveHand').disabled=$('gloveLabel').disabled=busy;
@@ -225,25 +198,40 @@ const retargetStorageKey='dexstation.input.retarget';
 let savedRetarget=localStorage.getItem(retargetStorageKey);
 if(savedRetarget===null){savedRetarget=localStorage.getItem('retarget');localStorage.setItem(retargetStorageKey,retargetMethods.includes(savedRetarget)?savedRetarget:(d.retarget||'manus_anatomical'));}
 if(!retargetMethods.includes(savedRetarget))savedRetarget=undefined;
-if(managed){options('backend',(config.backends||[]).filter(item=>item.available).map(item=>item.name),d.backend);options('source',config.sources,d.source);options('replay',config.replay_files,d.replay);options('motionProfile',config.motion_profiles,d.motion_profile);options('retarget',retargetMethods,savedRetarget||d.retarget||'manus_anatomical');
+if(managed){options('source',config.sources,d.source);options('replay',config.replay_files,d.replay);options('motionProfile',config.motion_profiles,d.motion_profile);options('retarget',retargetMethods,savedRetarget||d.retarget||'manus_anatomical');
 for(const item of config.signal_sources||[]){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;$('signalSource').append(o);}
 $('signalSource').onchange=()=>{if(lastState.session_state==='running')action(()=>api('/api/v1/signal-source/switch',{source:$('signalSource').value}));};
 $('retarget').onchange=()=>localStorage.setItem(retargetStorageKey,$('retarget').value);
-$('source').onchange=()=>{$('replayLabel').hidden=$('source').value!=='replay';show(lastState)};$('replayLabel').hidden=$('source').value!=='replay';
+$('source').onchange=()=>{if(!settingsBound)operatorChoices.source=$('source').value;show(lastState);};$('replayLabel').hidden=$('source').value!=='replay';
 $('motionProfile').onchange=()=>showMotion(lastState);
-sessionFields={task:$('task'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
+sessionFields={task:$('task'),workbench:$('workbench'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
 const choicesKey='dexstation.session.options';
-try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const [key,control] of Object.entries(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||config.sources.includes(saved[key])))writeSessionControl(control,saved[key]);}catch{}
-for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
-sessionRow.addEventListener('change',()=>{if(!settingsBound){for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;localStorage.setItem(choicesKey,JSON.stringify(operatorChoices));}});
+const knownSources=config.source_requirements?Object.values(config.sources_by_mode).flat():config.sources;
+try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const key of Object.keys(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||knownSources.includes(saved[key])))operatorChoices[key]=saved[key];}catch{}
+for(const [key,control] of Object.entries(sessionFields)){
+ if(key==='workbench'||key==='backend')continue;
+ if(key==='source'&&config.source_requirements){
+  operatorChoices.source??=control.value;
+  continue;
+ }
+ if(Object.hasOwn(operatorChoices,key))writeSessionControl(control,operatorChoices[key]);
+ operatorChoices[key]=control.value;
+}
+showSessionSettings(config);
+sessionRow.addEventListener('change',event=>{
+ if(settingsBound)return;
+ for(const [key,control] of Object.entries(sessionFields))if(control===event.target)operatorChoices[key]=control.value;
+ localStorage.setItem(choicesKey,JSON.stringify(operatorChoices));
+ if(event.target===$('workbench')||event.target===$('task'))show(lastState);
+});
 
 /* service-controls */
 function offerCan(error){throw error;}
-$('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{gloveAudio.unlock();const values=await selectedSessionOptions();try{await api('/api/v1/session/start',values);videoSession=null;}catch(error){offerCan(error,values);}})};
+$('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{announcer.unlock();const values=await selectedSessionOptions();try{await api('/api/v1/session/start',values);videoSession=null;}catch(error){offerCan(error,values);}})};
 }
 const stopControls=sessionStopControls({
  request:api,now:()=>performance.timeOrigin+performance.now(),
- unlock:()=>gloveAudio.unlock(true),cue:level=>gloveAudio.beep(level==='estop',true),
+ unlock:announcer.unlock,speak:announcer.speak,
  button:({disabled,estop})=>{
   const el=$('endSession');el.disabled=disabled;el.classList.toggle('estop',estop);
  },
@@ -286,24 +274,30 @@ function showInputLamps(state){
  }
 }
 function showSessionSettings(state){
- if(!settingsBound)for(const [key,control] of Object.entries(sessionFields))operatorChoices[key]=control.value;
+ if(!settingsBound)for(const [key,control] of Object.entries(sessionFields)){
+  if((key!=='workbench'||!config.workbenches)&&(key!=='backend'||!config.backends)&&
+     (key!=='task'||!config.tasks)&&(key!=='source'||!config.source_requirements))operatorChoices[key]=control.value;
+ }
  const binding=sessionControlState(state,operatorChoices,config);
  if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){
   $('source').replaceChildren();options('source',binding.sources,binding.values.source);
+ }
+ for(const [key,entries,id] of [['workbench',binding.workbenchChoices,'id'],['backend',binding.backendChoices,'name'],['task',binding.taskChoices,'id']]){
+  if(!entries)continue;
+  const control=sessionFields[key];
+  if([...control.options].map(option=>option.value).join('\n')===entries.map(entry=>entry[id]).join('\n'))continue;
+  control.replaceChildren();
+  for(const entry of entries){
+   const option=document.createElement('option');
+   option.value=entry[id];option.textContent=entry.title??entry[id];control.append(option);
+  }
  }
  for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);control.disabled=binding.disabled;}
  $('taskStartSettings').disabled=binding.disabled;
  $('replayLabel').hidden=binding.values.source!=='replay';settingsBound=binding.active;
  return binding;
 }
-function armInputCue(state){
- // Spoken only (owner, 2026-11-19): nothing is drawn over CAM 3; the ARM lights show the state.
- if(state.source!=='ros2'||state.capabilities?.arm_input_cue===false||!['starting','running'].includes(state.session_state))return '';
- return ['left','right'].filter(side=>state.arm_input?.[side]?.available===false).map(side=>`${side.toUpperCase()} ARM INPUT: no CAN data (${state.arm_input[side].reason||'no reply'})`).join(' · ').replace(/ for [0-9.]+ s/g,'');
-}
-let lastArmInputCue='';
-function speakArmInput(state){const cue=armInputCue(state);if(cue&&cue!==lastArmInputCue)gloveAudio.speak(cue);lastArmInputCue=cue;}
-function show(state){lastState=state;const settings=showSessionSettings(state);tabs.update(state);speakArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+function show(state){lastState=state;const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');

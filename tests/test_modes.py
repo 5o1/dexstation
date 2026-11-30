@@ -154,3 +154,38 @@ def test_http_mode_contract_switch_errors_and_actions(tmp_path):
             response = await client.post('/api/v1/recording/start', json={}, headers=headers)
             assert response.status == 409 and (await response.json())['error_code'] == 'capability_unavailable'
     asyncio.run(scenario())
+
+
+def test_config_and_camera_listings_use_declarations(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+    from dexstation.server.app import SessionManager, make_app
+
+    from dexstation.server.handlers.state import APP_STATE
+
+    async def scenario():
+        manager = SessionManager(tmp_path, default_values={'task': 'xbox_gamepad_v3_4'})
+        async with TestClient(TestServer(make_app(manager, frame_provider=lambda: {}))) as client:
+            config = await (await client.get('/api/v1/config')).json()
+            station = next(row for row in config['workbenches'] if row['id'] == 'ar5_08_g20_bench_bimanual')
+            assert station == dict(id='ar5_08_g20_bench_bimanual', title='AR5 / G20 bimanual bench',
+                version='2026-11-15', modes=['simulation', 'real_robot'], extends='ar5_08_l25_bench_bimanual',
+                ancestors=['ar5_08_l25_bench_bimanual'])
+            assert next(backend for backend in config['backends'] if backend['name'] == 'sapien')['modes'] == ['simulation']
+            declarations = config['cameras']
+            assert {row['name']: row['owner'] for row in declarations} == {
+                'camera_3': 'workbench', 'cam_2_1': 'workbench', **dict.fromkeys(('face', 'back', 'left', 'right'), 'task')}
+            assert config['state']['camera_declarations'] == declarations
+            for path in ('/api/v1/cameras', '/api/v1/camera/status'):
+                response = await client.get(path)
+                assert response.status == 200
+                assert (await response.json())['declared'] == declarations
+            response = await client.get('/api/v1/tasks/xbox_gamepad_v3_4/cells')
+            panes = (await response.json())['panes']
+            assert {pane['camera']: pane['owner_id'] for pane in panes if pane.get('owner') == 'task'} == (
+                dict.fromkeys(('face', 'back', 'left', 'right'), 'xbox_gamepad_v3_4'))
+            from dexstation.profiles.task_objects import render_payload
+            from dexstation.render.auxiliary_views import available_views
+            scene = client.server.app[APP_STATE].scene
+            assert {row['name'] for row in scene.camera_catalog} == {row['name'] for row in declarations}
+            assert available_views(cfg={'runtime_scene': render_payload(scene)}) == ('face', 'back', 'left', 'right', 'table', 'cam_2_1')
+    asyncio.run(scenario())

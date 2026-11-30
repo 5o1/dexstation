@@ -27,7 +27,7 @@ from dexstation.runtime.loop import LatestInput, RealtimeFactor, LIVE_INPUT_MAX_
 from dexstation.control.teleop_status import TeleopMonitor
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_availability, backend_names, get_backend
-from dexstation.inputs.registry import get_source, source_capabilities, source_names, validate_source, SourceContext
+from dexstation.inputs.registry import get_source, source_capabilities, source_names, validate_source, validate_source_workbench, SourceContext
 
 
 def preflight_linkerta():
@@ -66,10 +66,7 @@ def validate_initial_state(scene):
 
 def compose_options(options):
     from dexstation.profiles.compose import load_workbench, load_task, compose
-    path = Path(options.workbench)
-    if not path.exists() and len(path.parts) == 1:
-        path = Path(__file__).parents[1]/'examples/ar5_g20/data' if str(path) == DEFAULT_WORKBENCH else repository_root()/'configs/workbenches'/path
-    scene = compose(load_workbench(path), load_task(options.task), options.backend, seed=options.seed)
+    scene = compose(load_workbench(options.workbench), load_task(options.task), options.backend, seed=options.seed)
     if scene.task['id'] != 'empty' and not scene.task.get('recording', {}).get('format'):
         raise ValueError(f"Task {scene.task['id']}: Non-empty task needs a recording format")
     return scene
@@ -125,11 +122,14 @@ def scene_from_episode(episode):
     partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
         objects=task_meta.get('runtime_objects', []), cameras=wb['cameras']))
     workbench = json.loads(wb['workbench_profile_text'])
+    frozen = dict(workbench_text=wb['workbench_profile_text'],
+        task_text=task_meta.get('task_profile_text', json.dumps(task)), seed=task_meta.get('seed'))
+    if 'inherited_camera_owners' in wb:
+        frozen['workbench_camera_owners'] = wb['inherited_camera_owners']
     return replace(partial, workbench=workbench, channels=tuple(ChannelSpec(**c) for c in task_meta.get('channels', [])),
         objects=tuple(replace(obj,initial_pose_world=tuple(obj.initial_pose_world)) for obj in partial.objects),
         cells=tuple(task['cells']), actions=task['actions'], calibration=wb['calibration'],
-        identity=episode.meta['identity'], frozen=dict(workbench_text=wb['workbench_profile_text'],
-            task_text=task_meta.get('task_profile_text', json.dumps(task)), seed=task_meta.get('seed')))
+        identity=episode.meta['identity'], frozen=frozen)
 
 
 class TaskRuntime:
@@ -160,6 +160,29 @@ class TaskRuntime:
         self.on_plugin_error = None
         self.last_plugin_error = None
         self.latest = {}
+        self.online = (scene.task.get('evaluation') or {}).get('online') or {}
+        self.lift_episode = None
+        self.lift_since = None
+        self.lift_success = False
+
+    def observe(self, observation, episode):
+        self.latest = observation.task
+        if self.online.get('kind') != 'object_lifted':
+            return
+        if episode != self.lift_episode:
+            self.lift_episode = episode
+            self.lift_since = None
+            self.lift_success = False
+        pose = observation.object_poses.get(self.online['object'])
+        tabletop = self.scene.spec.table.pose[2] + self.scene.spec.table.half_extents[2]
+        if pose is None or pose[2] - tabletop < self.online['height_m']:
+            self.lift_since = None
+            self.lift_success = False
+            return
+        now = observation.robot.sim_time_s
+        if self.lift_since is None:
+            self.lift_since = now
+        self.lift_success = now - self.lift_since >= self.online['hold_s']
 
     def set_object_state(self, name, pose, twist=None):
         if name not in {obj.name for obj in self.scene.objects}:
@@ -190,7 +213,11 @@ class TaskRuntime:
             if isinstance(source, dict) and 'channels' in source:
                 cells[cell['id']] = {k: value['channels'].get(k) for k in source['channels']}
             elif isinstance(source, dict) and source.get('evaluation') == 'online':
-                cells[cell['id']] = dict(value=None, error='online evaluation not available')
+                if self.online.get('kind') == 'object_lifted':
+                    cells[cell['id']] = dict(success=self.lift_success,
+                                             text='Success' if self.lift_success else 'Not yet')
+                else:
+                    cells[cell['id']] = dict(value=None, error='online evaluation not available')
         plugin_error = None
         if callable(self.cell_callback):
             try:
@@ -782,6 +809,8 @@ class CollectionController:
             result['teleop'] = self.teleop_monitor.latest
         if include_inputs:
             from dexstation.inputs.replay import snapshot_input_events, ros_command_topics
+            writer = self.session.writer if self.session is not None else None
+            result['recording_camera_epoch'] = writer.path.name if writer else None
             result['input_topics'] = ros_command_topics(self.options.ros_topic_prefix) if source_capabilities(self.options.source).ros_topics else {}
             result['glove_overlay'] = getattr(self.source, 'glove_samples', {})
             result['glove_overlay_error'] = getattr(self.source, 'glove_error', None)
@@ -1029,6 +1058,15 @@ class CollectionController:
         else:
             self.scene=a.runtime_scene or compose_options(a)
         if self.scene:
+            if entry.required_workbenches:
+                from dexstation.profiles.workbenches import selected_workbench_lineage, workbench_lineage
+                identifier = self.scene.identity['workbench']['name']
+                lineage = workbench_lineage(identifier)
+                if replay_episode is None and len(lineage) == 1 and a.workbench != identifier:
+                    selected = selected_workbench_lineage(a.workbench)
+                    if selected[0] == identifier:
+                        lineage = selected
+                validate_source_workbench(entry, lineage)
             self.task_runtime=TaskRuntime(self.scene)
             if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
                 raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")
@@ -1203,11 +1241,14 @@ class CollectionController:
                 if isinstance(observation,StepObservation) and capabilities.flattened_observation:
                     self.source.observe(flatten_observation(observation))
                 else:self.source.observe(observation)
-            if self.task_runtime and isinstance(observation,StepObservation):
-                self.task_runtime.latest=observation.task
+            writer = self.session.writer
+            if self.task_runtime and isinstance(observation, StepObservation):
+                self.task_runtime.observe(observation, writer.path.name if writer else None)
             self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
             self.session.record_runtime_metrics(self.realtime_metrics())
-            self.last_row = self.session.record(observation, commands,
+            camera_reader = getattr(self.view, 'recording_camera_frames', None) if writer else None
+            camera_frames = dict(camera_frames=camera_reader(writer.path.name)) if camera_reader else {}
+            self.last_row = self.session.record(observation, commands, **camera_frames,
                 applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                     self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
                 motion_reference=None if motion_state is None else

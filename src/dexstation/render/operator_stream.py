@@ -11,14 +11,15 @@ from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 class OperatorStream:
     def __init__(self, run, cfg, *, auxiliary=False):
         from xbox_gamepad_physics.teleop.stream.ipc import Latest
-        from dexstation.render.auxiliary_views import auxiliary_options, frame_capacity
+        from dexstation.render.auxiliary_views import auxiliary_options, auxiliary_frame_capacity, frame_capacity
         options = auxiliary_options(cfg)
         self.run, self.cfg, self.auxiliary = run, cfg, auxiliary
         self.name = 'aux' if auxiliary else 'main'
         self.width = options['width'] if auxiliary else cfg['width']
         self.height = options['height'] if auxiliary else cfg['height']
         self.fps = options['fps'] if auxiliary else cfg['fps']
-        self.frames = Latest(run/('aux-frame.mmap' if auxiliary else 'frame.mmap'), frame_capacity(self.width,self.height))
+        capacity = auxiliary_frame_capacity(cfg) if auxiliary else frame_capacity(self.width, self.height)
+        self.frames = Latest(run/('aux-frame.mmap' if auxiliary else 'frame.mmap'), capacity)
         self.demand = Latest(run/'aux-demand.mmap', 4096) if auxiliary else None
         self.peers = {}
         self.closing = False

@@ -58,13 +58,27 @@ function builtin(cell, root, api, document) {
   api.subscribe(payload => lamps.forEach(({item, lamp}) => {lamp.dataset.state = at(value(payload), item.key) ?? 'off';}));return;
  }
  if (cell.builtin === 'banner') {
-  const banner = document.createElement('div');root.append(banner);let previous;
+  const banner = document.createElement('div');root.append(banner);
+  let previous, episode, lastSuccess, successSpoken = false;
   api.subscribe(payload => {
    const data = value(payload) || {};
    const failed = data.accepted === false || data.success === false;
-   const text = String((failed ? data.error : data.text) ?? ''), level = failed ? 'error' : data.level ?? 'info';
-   banner.className = `banner ${cell.states?.[level] ?? level}`;banner.textContent = text;
-   if (cell.speak_on_change && text && text !== previous) api.speak(text);
+   const text = String((failed ? data.error ?? data.text : data.text) ?? ''), level = failed ? 'error' : data.level ?? 'info';
+   const online = cell.source?.evaluation === 'online';
+   banner.className = `banner ${cell.states?.[level] ?? level}`;
+   banner.textContent = (online ? cell.states?.[data.success] : null) ?? text;
+   if (cell.speak_on_change && online) {
+    const state = api.status();
+    const recording = state.recording_status;
+    const current = recording?.state === 'recording'
+     ? state.episode_id ?? (recording.episode ? `${state.session_id}:${recording.episode}` : null) : null;
+    if (current !== episode) {episode = current; lastSuccess = undefined; successSpoken = false;}
+    if (episode && lastSuccess === false && data.success === true && !successSpoken) {
+     successSpoken = true;
+     api.speak('Success');
+    }
+    if (typeof data.success === 'boolean') lastSuccess = data.success;
+   } else if (cell.speak_on_change && text && text !== previous) api.speak(text);
    previous = text;
   });return;
  }
@@ -75,7 +89,7 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
  const choicesKey='dexstation.session.controls', choices=new Map();
  try{for(const [key,value] of Object.entries(JSON.parse(globalThis.localStorage?.getItem(choicesKey)) || {}))choices.set(key,value);}catch{}
  function saveChoice(binding){if(choices.get(binding.id)===binding.element.value)return;choices.set(binding.id,binding.element.value);try{globalThis.localStorage?.setItem(choicesKey,JSON.stringify(Object.fromEntries(choices)));}catch{}}
- let latest = {}, taskId = null, generation = 0, records = [], pending = Promise.resolve();
+ let latest = {}, selectedWorkbench, taskId = null, generation = 0, records = [], pending = Promise.resolve();
  const current = record => !record.disposed && !record.failed;
  function fail(record, error) {
   if (!current(record)) return;
@@ -168,13 +182,14 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
    } else record.unmount = builtin(cell, content, api, document);
   } catch (error) {fail(record, error);}
  }
- async function select(id) {
+ async function select(id, workbench) {
   taskId = id;const epoch = ++generation;
   records.forEach(cleanup);records = [];root.replaceChildren();root.hidden = true;
   grid?.setPanes(config.panes || []);grid?.update(latest);
   if (!id) return;
   let definition;
-  try {definition = await request(`/api/v1/tasks/${encodeURIComponent(id)}/cells`);}
+  const query=workbench&&workbench!==config.workbench?.name?'?workbench='+encodeURIComponent(workbench):'';
+  try {definition = await request(`/api/v1/tasks/${encodeURIComponent(id)}/cells${query}`);}
   catch (error) {
    if (epoch !== generation) return;
    await mount({id:'load', title:'Task'}, epoch, error);root.hidden = false;return;
@@ -194,7 +209,11 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
    const binding=sessionControlState(status,{source:status.source,task:status.task?.id});
    const source=binding.values.source??status.source, id=binding.values.task??status.task?.id??null;
    latest = {...status,source,task:{...status.task,id},source_capabilities:config.pane_source_capabilities?.[source] || {}};grid?.update(latest);
-   if (id !== taskId) pending = select(id);
+   const workbench = status.selected_workbench;
+   if (id !== taskId || workbench !== selectedWorkbench) {
+    selectedWorkbench = workbench;
+    pending = select(id, workbench);
+   }
    else records.forEach(notify);
    return pending;
   },

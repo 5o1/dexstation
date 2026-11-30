@@ -37,6 +37,7 @@ test('clicking while the start request is pending sends only one start', async (
 test('measurement waiting and errors keep the still, and moving can be retried', async () => {
  const still='/still.png';
  const {root,image,canvas,label,button,calls,update}=panel({on:true,still,session_state:'waiting',reason:'Acquiring'});
+ image.onload();
  assert.equal(root.dataset.state,'waiting');
  assert.equal(label.textContent,'Acquiring');
  assert.equal(image.hidden,false);

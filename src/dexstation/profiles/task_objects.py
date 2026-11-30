@@ -34,13 +34,13 @@ def camera_definitions(scene):
     """Only calibrated members of real/sim pairs become render cameras."""
     from dexstation.model.spec import CameraSpec, IntrinsicsSpec
     definitions = []
-    for pair in scene.cameras:
+    for pair in scene.camera_pairs:
         if pair.sim is None:
             continue
         sim = pair.sim
         intr = dict(sim['intrinsics'])
         intr['distortion'] = tuple(intr.get('distortion', ()))
-        definitions.append(CameraSpec(pair.name, '', pair.real.get('model', ''),
+        definitions.append(CameraSpec(pair.name, '', (pair.real or {}).get('model', 'virtual'),
             sim['parent'], tuple(sim['pose_optical']), IntrinsicsSpec(**intr),
             sim['status'], sim['source']))
     return tuple(definitions)

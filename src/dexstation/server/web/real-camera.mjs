@@ -96,9 +96,12 @@ export function realCamera(canvas, {
   main.update(primary, real);
   canvas.hidden = real;
   if (mainLabel) {
-   const label = real ? primary?.name || 'Main view' : simLabel;
+   const simCamera = state.simulation_main_camera || simName;
+   const owner = real ? primary?.owner : state.camera_declarations?.find(camera => camera.name === simCamera)?.owner;
+   const simTitle = simCamera === simName ? simLabel : simCamera === 'table' ? 'Table top' : simCamera;
+   const label = [real ? primary?.name || 'Main view' : simTitle, owner].filter(Boolean).join(' · ');
    if (mainLabel.textContent !== label) mainLabel.textContent = label;
-   mainPane.setAttribute('aria-label', real ? label : simName);
+   mainPane.setAttribute('aria-label', real ? label : simCamera);
   }
   if (!grid) return;
   const entries = cameras.filter(camera => camera.aux).map(camera => {
@@ -108,7 +111,7 @@ export function realCamera(canvas, {
     const element = doc.createElement('section'), label = doc.createElement('span');
     element.className = 'aux-pane video-pane';
     label.className = 'pane-label';
-    label.textContent = camera.name;
+    label.textContent = [camera.name, camera.owner].filter(Boolean).join(' · ');
     element.append(label);
     pane = {id, element, ...view(element, image => element.append(image), true)};
     panes.set(id, pane);
@@ -138,14 +141,16 @@ export function cameraBindings(drawer, body, list, alert, legacy, api, {
    ...(inventory.cameras || []).map(camera => ({...camera, connected:true})),
    ...(inventory.disconnected || []).map(camera => ({...camera, connected:false}))
   ];
-  const next = JSON.stringify([rows, recording, [...pending], [...errors]]);
+  const declarations = inventory.declared || [];
+  const declared = new Map(declarations.map(camera => [camera.name, camera]));
+  const next = JSON.stringify([rows, declarations, recording, [...pending], [...errors]]);
   if (next === signature) return;
   signature = next;
   list.replaceChildren(...rows.map(camera => {
    const {usb_port: port, name, model, main, aux, connected, state, error} = camera;
    const row = doc.createElement('tr'), details = doc.createElement('td'), controls = doc.createElement('td');
    row.classList.toggle('camera-disconnected', !connected);
-   details.textContent = [name, model, port, !connected && 'disconnected', errors.get(port) || error || (state === 'starting' && state)].filter(Boolean).join(' · ');
+   details.textContent = [name, camera.owner || declared.get(name)?.owner, model, port, !connected && 'disconnected', errors.get(port) || error || (state === 'starting' && state)].filter(Boolean).join(' · ');
    const radio = doc.createElement('input'), toggle = doc.createElement('button');
    radio.type = 'radio';
    radio.name = 'main-camera';
@@ -161,6 +166,11 @@ export function cameraBindings(drawer, body, list, alert, legacy, api, {
    controls.append(radio);
    if (connected || aux) controls.append(toggle);
    row.append(details, controls);
+   return row;
+  }), ...declarations.filter(camera=>!rows.some(row=>row.name===camera.name)).map(camera=>{
+   const row=doc.createElement('tr'), details=doc.createElement('td');
+   details.textContent=[camera.name,camera.owner,camera.auxiliary?'Simulation view':'Unbound'].join(' · ');
+   row.append(details);
    return row;
   }));
  }

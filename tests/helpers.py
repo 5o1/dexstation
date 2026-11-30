@@ -357,7 +357,10 @@ def validate_instance(value, schema):
 
 
 def load_schema(name):
-    return json.loads((SCHEMAS / f'{name}.schema.json').read_text())
+    schema = json.loads((SCHEMAS / f'{name}.schema.json').read_text())
+    if name in ('task', 'workbench'):
+        schema['properties']['cameras']['items'] = load_schema('camera')
+    return schema
 
 
 
@@ -445,7 +448,18 @@ def assert_golden(relative, value, *, numeric=False):
     expected = path.read_text(encoding='utf-8')
     if relative.startswith('scenes/'):
         from derive_takeover_digest import derive_scene
-        expected = canonical_golden(derive_scene(json.loads(expected)))
+        from dexstation.profiles.compose import _json_text, load_task, profile_digest
+        projected = derive_scene(json.loads(expected))
+        workbenches = [] if projected['task']['id'] == 'empty' else ['ar5_08_l25_bench_bimanual']
+        task = load_task(projected['task']['id'])
+        task.clear()
+        task.update(projected['task'])
+        assert profile_digest(task, task.path.parent) == projected['identity']['task']['sha256']
+        task['workbenches'] = workbenches
+        projected['task']['workbenches'] = workbenches
+        projected['frozen']['task_text'] = _json_text(task)
+        projected['identity']['task']['sha256'] = profile_digest(task, task.path.parent)
+        expected = canonical_golden(projected)
     diff = ''.join(difflib.unified_diff(expected.splitlines(True), actual.splitlines(True),
                                         fromfile=str(path), tofile='actual'))
     if numeric:

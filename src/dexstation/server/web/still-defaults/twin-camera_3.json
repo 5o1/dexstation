@@ -1,0 +1,10 @@
+{
+  "workbench": "ar5_08_g20_bench_bimanual",
+  "task": "xbox_gamepad_v3_4",
+  "camera": "camera_3",
+  "scene_hash": "3d2e9c549742e2c5dfb69501f005fbb955fa9f8ab126b24aebc5e2457e9a0dcd",
+  "capture_wall_time_ns": 1795092246000000000,
+  "capture_wall_time_basis": "artifact_commit_time",
+  "source_session": "historical-render@aba24ff68840642bc276341a4af1edfcbce540d8",
+  "image_sha256": "bb6100696b72d9a4c70638011a5a9073bec71e17bdaf472b88854a111d7362c6"
+}

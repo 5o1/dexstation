@@ -23,7 +23,7 @@ const ancestors=node=>{const result=[];for(let p=node.parent;p;p=p.parent)result
 const inRow=(node,row)=>ancestors(node).some(p=>p.attrs.class?.split(' ').includes(row));
 
 test('session settings stay inline and all action IDs and service hooks remain',()=>{
- for(const id of ['task','source','replay','retarget','motionProfile','backend','taskSessionControls','launch','endSession','signalSource']){
+ for(const id of ['task','source','replay','retarget','motionProfile','backend','taskSessionControls','launch','endSession','sound','signalSource']){
   const node=byId(id);assert(inRow(node,'session-row'),id);
   assert(!ancestors(node).some(p=>p.tag==='details'&&!('open' in p.attrs)),`${id} must not be collapsed`);
  }
@@ -44,7 +44,7 @@ test('session settings stay inline and all action IDs and service hooks remain',
 
 test('every icon action has a name tooltip, SVG and keyboard semantics',()=>{
  const icons=nodes.filter(n=>n.attrs.class?.split(' ').includes('icon-button'));
- assert.equal(icons.length,13);
+ assert.equal(icons.length,14);
  for(const icon of icons){
   const name=icon.attrs['aria-label'];assert(name?.trim());
   assert.equal(icon.attrs.title,undefined,'no native title: it would show a second, delayed tooltip');assert.equal(icon.attrs['data-tooltip'],name);
@@ -62,7 +62,7 @@ test('session settings bind accepted options and restore the operator draft',()=
  const ids=['task','source','replay','motionProfile','backend','taskStartSettings','replayLabel','retarget'];
  const elements=Object.fromEntries(ids.map(id=>[id,{value:id==='source'?'udp':`chosen-${id}`,disabled:false}]));
  const fields={task:elements.task,source:elements.source,replay:elements.replay,motion_profile:elements.motionProfile,backend:elements.backend,retarget:elements.retarget};
- const source=html.slice(html.indexOf('function showSessionSettings('),html.indexOf('function armInputCue('));
+ const source=html.slice(html.indexOf('function showSessionSettings('),html.indexOf('function show(state)'));
  elements.source.options=['udp','replay','ros2'].map(value=>({value}));
  const context={$:id=>elements[id],sessionControlState,writeSessionControl,sessionFields:fields,operatorChoices:{},settingsBound:false,config:{sources:['udp','replay','ros2']},d:{source:'udp'}};
  const show=vm.runInNewContext(source+';showSessionSettings',context);

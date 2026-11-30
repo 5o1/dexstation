@@ -181,7 +181,7 @@ def test_plugin_actions_and_builtin_rng_state(simulated,monkeypatch):
     state=a.status()
     assert state['channels']['cube_pose']==[1]*7
     assert state['cell_state']['cube']['cube_pose']==[1]*7
-    assert state['cell_state']['result']=={'value':None,'error':'online evaluation not available'}
+    assert state['cell_state']['result']=={'success':False,'text':'Not yet'}
     assert state['cell_state']['extra']=={'channel_count':2}
     assert a.action('reset',{})==b.action('reset',{})
     assert a.action('nudge',{'pose':[0,0,1,1,0,0,0],'value':7})=={'value':7}
@@ -423,7 +423,7 @@ def test_task_web_traversal_permissions_and_action_events(simulated,monkeypatch,
             code,reply=await call('task/action',{'action':'reset','params':{}})
             assert code==200 and reply['accepted'] and 'cube' in reply['result']['object_poses']
             state=m.refresh()['task']
-            assert state['cell_state']['result']['value'] is None
+            assert state['cell_state']['result']['success'] is False
             events=[json.loads(line) for line in (m.output/'episode-000000/task/tabletop_cube_grasp/events.jsonl').read_text().splitlines()]
             assert any(e['kind']=='action' and not e['payload']['reply']['accepted'] for e in events)
             assert len([json.loads(line) for line in (m.output/'events.jsonl').read_text().splitlines() if json.loads(line)['action']=='task/action'])==2
@@ -599,7 +599,7 @@ def plugin_desk(simulated, monkeypatch, tmp_path):
 
 def builtin_plugin_payloads():
     return {'cube':{'cube_pose':[1]*7,'cube_contact':[False,True]},
-        'result':{'value':None,'error':'online evaluation not available'}}
+        'result':{'success':False,'text':'Not yet'}}
 
 
 def plugin_events(c):
@@ -700,3 +700,26 @@ def test_plugin_error_does_not_break_http_status_or_note(simulated,monkeypatch,t
                 assert [event['plugin_error'] for event in plugin_events(manager.controller)]==['ValueError: plugin failed',None]
         finally:await service.close()
     asyncio.run(scenario())
+
+
+
+def test_cube_online_success_uses_continuous_simulation_time_per_episode():
+    from types import SimpleNamespace
+    from dexstation.contracts.backend import StepObservation
+
+    runtime = controller.TaskRuntime(scene_for('tabletop_cube_grasp'))
+    table = runtime.scene.spec.table
+    high = table.pose[2] + table.half_extents[2] + .11
+
+    def result(now, episode='first', z=high):
+        runtime.observe(StepObservation(SimpleNamespace(sim_time_s=now), {},
+                                       {'cube': [0, 0, z, 1, 0, 0, 0]}), episode)
+        return runtime.status()['cell_state']['result']
+
+    assert not result(1.)['success']
+    assert not result(1.9)['success']
+    assert result(2.) == {'success': True, 'text': 'Success'}
+    assert not result(2.1, z=0)['success']
+    assert not result(3.)['success']
+    assert result(4.)['success']
+    assert not result(4.1, 'second')['success']
