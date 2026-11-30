@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import importlib
 from importlib import metadata
+import json
 import logging
 from threading import RLock
 from pathlib import Path
@@ -70,6 +71,20 @@ def lazy_factory(module, name):
     return factory
 
 
+def _default_task_set(directory, task_id, declaration):
+    if 'default_task_set' not in declaration:
+        return None
+    value = declaration['default_task_set']
+    path = Path(value) if isinstance(value, str) and value else None
+    pattern = declaration.get('task_sets')
+    if path is not None and not path.is_absolute() and pattern:
+        path = directory / path
+        if path.is_file() and path in directory.glob(pattern):
+            return str(path)
+    raise ValueError(f'Task {task_id}, source {declaration["id"]}: default_task_set {value!r} '
+                     'must be a relative path to a file matched by task_sets')
+
+
 @dataclass(frozen=True)
 class TaskPlugin:
     """A task's profile/resources and optional Python hooks.
@@ -108,8 +123,15 @@ class TaskPlugin:
         hook = getattr(self.resolve(), 'task_sets', None)
         return list(hook(self.data_directory, source)) if hook else []
 
+    def default_task_set(self, source):
+        directory = Path(self.data_directory)
+        profile = json.loads((directory / 'task.json').read_text())
+        for declaration in profile.get('sources', ()):
+            if declaration['id'] == source:
+                return _default_task_set(directory, self.id, declaration)
+        return None
+
     def evaluate(self, episode, **kwargs):
-        import json
         profile = json.loads((Path(self.data_directory) / 'task.json').read_text())
         module = self.resolve(profile['evaluation']['offline'])
         return module.evaluate(episode, **kwargs)
@@ -121,7 +143,6 @@ _active_tasks = set()
 
 
 def register_task(entry):
-    import json
     from dexstation.inputs.registry import validate_source_entry, _ENTRIES
     if not isinstance(entry, TaskPlugin) or not isinstance(entry.id, str) or not entry.id:
         raise ValueError('task entry needs a TaskPlugin with a nonempty id')
@@ -133,9 +154,12 @@ def register_task(entry):
         raise ValueError('task entry needs a package or hook object')
     if entry.id in _TASKS:
         raise ValueError(f'task already registered: {entry.id}')
-    profile = json.loads((Path(entry.data_directory) / 'task.json').read_text())
+    directory = Path(entry.data_directory)
+    profile = json.loads((directory / 'task.json').read_text())
     if profile.get('id') != entry.id or not {'title', 'version'} <= profile.keys():
         raise ValueError('task entry needs a matching profile with title and version')
+    for declaration in profile.get('sources', ()):
+        _default_task_set(directory, entry.id, declaration)
     names = set(_ENTRIES) | {source.name for task in _TASKS.values() for source in task.sources}
     for source in entry.sources:
         validate_source_entry(source)
@@ -195,7 +219,6 @@ def task_sources():
 
 def activate_task_type(name, category):
     """Resolve a declared task type in a fresh renderer/export/replay process."""
-    import json
     key = 'type' if category == 'objects' else 'kind'
     for entry in task_plugins().values():
         if entry.activate is None:
@@ -229,7 +252,6 @@ def task_panes(task, overrides=None):
 
 def known_pane_ids():
     """Read task manifests without activating their Python or asset packages."""
-    import json
     ids = {p['id'] for p in CORE_PANES}
     for entry in task_plugins().values():
         task = json.loads((Path(entry.data_directory) / 'task.json').read_text())

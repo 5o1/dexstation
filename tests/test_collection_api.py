@@ -230,11 +230,15 @@ def test_page_and_modules_revalidate_after_deploy(tmp_path):
     asyncio.run(scenario())
 
 
-def test_autopilot_source_is_offered_and_only_listed_task_sets_start(tmp_path):
+@pytest.mark.parametrize('use_default', [True, False])
+def test_autopilot_source_is_offered_and_only_listed_task_sets_start(tmp_path, monkeypatch, use_default):
     import queue
     import threading
     from dexstation.server.app import task_set_files
     from dexstation.control.joint_motion import load_profile, resolve_profile
+    site = tmp_path / 'site.json'
+    site.write_text(json.dumps({'collection': {'task': 'xbox_gamepad_v3_4'}}))
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(site))
     async def scenario():
         captured=[]
         manager=SessionManager(tmp_path,default_values={'source':'udp','replay':None},
@@ -253,12 +257,17 @@ def test_autopilot_source_is_offered_and_only_listed_task_sets_start(tmp_path):
                 async with browser.get(server.make_url('/')) as response:assert response.status==200
                 config=await (await browser.get(server.make_url('/api/v1/config'))).json()
                 assert 'ik_autopilot' in config['sources'] and config['autopilot_tasks']==task_set_files()
-                assert any(path.endswith('game_combos_v1.json') for path in config['autopilot_tasks'])
+                task_sets = {Path(path).name: path for path in config['autopilot_tasks']}
+                assert {'game_combos_v1.json', 'game_combos_v2.json'} <= task_sets.keys()
+                assert config['defaults']['autopilot_tasks'] == task_sets['game_combos_v2.json']
                 headers={'X-Gamepad-VLA-Client':'web'}
-                body={'source':'ik_autopilot','autopilot_tasks':config['autopilot_tasks'][0]}
+                body={'source':'ik_autopilot'}
+                expected = task_sets['game_combos_v2.json' if use_default else 'game_combos_v1.json']
+                if not use_default:
+                    body['autopilot_tasks'] = expected
                 async with browser.post(server.make_url('/api/v1/session/start'),json=body,headers=headers) as response:assert response.status==200
                 options=captured[-1]
-                assert options.source=='ik_autopilot' and str(options.autopilot_tasks)==config['autopilot_tasks'][0]
+                assert options.source=='ik_autopilot' and str(options.autopilot_tasks)==expected
                 assert resolve_profile(options.motion_profile,options.source)==load_profile('station')
                 async with browser.post(server.make_url('/api/v1/session/stop'),json={},headers=headers) as response:assert response.status==200
                 async with browser.post(server.make_url('/api/v1/session/start'),json=dict(body,autopilot_tasks='/etc/passwd'),headers=headers) as response:

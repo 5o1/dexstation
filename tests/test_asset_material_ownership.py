@@ -69,6 +69,9 @@ def test_task_outside_fixture_fields_matches_the_asset_owners_version():
         del backend['package']
     # PAGE-CFG: tasks declare compatible workbench ancestors (autopilot session authorization, 2026-11-30).
     del task['workbenches']
+    # TS-DEFAULT: the default task set declaration (autopilot session request, 2026-11-30)
+    for source in task['sources']:
+        source.pop('default_task_set', None)
     protected = json.dumps(task, sort_keys=True, separators=(',', ':')).encode()
     assert hashlib.sha256(protected).hexdigest() == 'b8f52805afdfad5e504ccd5106deca9f0884f7bc926494d86152b59a368a4c0d'
 

@@ -407,6 +407,10 @@
           "task_sets": {
             "type": "string",
             "minLength": 1
+          },
+          "default_task_set": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
