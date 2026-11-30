@@ -8,10 +8,10 @@
   ],
   "backends": {
     "sapien": {
-      "package": "xbox-gamepad-physics==0.4.3"
+      "package": "xbox-gamepad-physics==0.5.0"
     },
     "mjcf_export": {
-      "package": "xbox-gamepad-physics[mujoco]==0.4.3",
+      "package": "xbox-gamepad-physics[mujoco]==0.5.0",
       "note": "asset timestep <= 0.5 ms"
     }
   },
