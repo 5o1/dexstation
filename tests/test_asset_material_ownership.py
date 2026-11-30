@@ -58,13 +58,14 @@ def test_asset_shapes_are_never_overwritten_and_fingertips_are_derived():
 
 
 def test_task_outside_fixture_fields_matches_the_asset_owners_version():
-    # FX35 permits exactly these task fields to change from c4bf9e9.
+    # FX35 permits fixture fields. A5-MOVE also permits the gamepad release pin.
     path = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
     task = json.loads(path.read_text())
     gamepad = next(obj for obj in task['objects'] if obj['name'] == 'gamepad')
     del task['title'], task['appearance'], gamepad['initial_pose']
+    del gamepad['geometry']['release']
     protected = json.dumps(task, sort_keys=True, separators=(',', ':')).encode()
-    assert hashlib.sha256(protected).hexdigest() == '00feb4e3f9e1aedb558fe5de9388303422364a761a05902886c71a2b7539f7c4'
+    assert hashlib.sha256(protected).hexdigest() == 'e84d0df76098f1ddea42fa6f71b7c839fd3dd38d62fd827cdf8b9b34213c4dc4'
 
 
 def test_missing_asset_material_declaration_names_the_asset():

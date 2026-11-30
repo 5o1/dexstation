@@ -20,7 +20,7 @@
       "name": "gamepad",
       "type": "xbox_gamepad_physics",
       "geometry": {
-        "release": "xbox_gamepad_physics==0.4.3",
+        "release": "xbox_gamepad_physics==0.5.0",
         "profile": "full_controls",
         "collision_mesh": "sdf",
         "fixed_root": true
