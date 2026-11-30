@@ -88,6 +88,7 @@ BENCHMARK_SELF_DISTANCE_FORMAT = "benchmark-self-distance-draft-v1"
 SDL3_LAYOUT_V2_ID = "sdl3-gamepad-core-v2"
 QTE_DEV_PROFILE = "qte-v1-dev"
 QTE_PROFILE = "qte-v1"
+QTE_SESSION_PROFILE = "qte-v2"
 QTE_DECISION_POINT_SPACING = "decision_point"
 QTE_REQUIREMENT_END_SPACING = "requirement_end"
 QTE_GENERATOR_VERSION = "qte-generator-v1"
@@ -116,6 +117,7 @@ VERSIONS = {
     "sdl3_layout_v2": SDL3_LAYOUT_V2_ID,
     "qte_dev_profile": QTE_DEV_PROFILE,
     "qte_profile": QTE_PROFILE,
+    "qte_session_profile": QTE_SESSION_PROFILE,
     "qte_decision_point_spacing": QTE_DECISION_POINT_SPACING,
     "qte_requirement_end_spacing": QTE_REQUIREMENT_END_SPACING,
     "qte_generator": QTE_GENERATOR_VERSION,

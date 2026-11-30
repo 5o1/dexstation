@@ -7,12 +7,15 @@ import math
 import numpy as np
 import pytest
 
-from dexstation.contracts.versions import SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
+from dexstation.contracts.versions import QTE_PROFILE, SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS, INDICES
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.decode import binary_states
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import (
+    PROFILE_DIRECTORY, QteSchedule, generate, load_profile,
+)
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import add_session_summary
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.score import score_trials
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import BUTTONS, QteTrial
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import BUTTONS, QteSessionTrial, QteTrial
 
 
 def trace(end=500):
@@ -169,7 +172,7 @@ def test_zero_gap_different_control_ignores_previous_continuing_high():
 
 
 def test_score_accepts_generated_v1_schedule_with_overlapping_decision_horizon():
-    profile = load_profile(CHANNELS)
+    profile = load_profile(CHANNELS, PROFILE_DIRECTORY / f"{QTE_PROFILE}.json")
     for seed in range(30):
         schedule = generate(seed, profile, "development")
         if any(trial.t_c < previous.decision_point
@@ -184,6 +187,32 @@ def test_score_accepts_generated_v1_schedule_with_overlapping_decision_horizon()
     assert not report["void"]
     assert len(report["trials"]) == 13
     assert all(result["flags"] == ["not_initiated"] for result in report["trials"])
+
+
+def test_session_positioning_edge_and_independent_episode_windows():
+    trials = (
+        QteSessionTrial("first", "a", "press_n", 12.0, .1, n=1,
+                        session=1, episode=1, episode_start_s=10.0, lead_in_s=2.0),
+        QteSessionTrial("second", "a", "press_n", 14.101, .1, n=1,
+                        session=1, episode=2, episode_start_s=12.101, lead_in_s=2.0),
+    )
+    schedule = QteSchedule(trials, 14.235, 60, "home", 1, "qte-v2", "development",
+                           CHANNELS, 1, None, positioning_s=10.0)
+    times, signals = trace(14235)
+    down(signals, "a", 1000, 1034)
+    down(signals, "a", 12100, 12134)
+    down(signals, "a", 14101, 14135)
+    report = score_trials(times, signals, SDL3_LAYOUT_V2_ID, schedule.trials, .02,
+                          recording_end=schedule.end_s)
+    assert not report["void"]
+    add_session_summary(report, schedule)
+    session = report["session"]
+    assert session["positioning_button_edges"] == [{"control": "a", "time_s": 1.0}]
+    assert [(episode["episode"], episode["trial_ids"], episode["satisfied"])
+            for episode in session["episodes"]] == [(1, ["first"], 1), (2, ["second"], 1)]
+    assert [outcome["diagnostics"]["rising_edges_s"] for outcome in report["trials"]] == [
+        [12.1], [14.101],
+    ]
 
 
 @pytest.mark.parametrize("release, expected", [

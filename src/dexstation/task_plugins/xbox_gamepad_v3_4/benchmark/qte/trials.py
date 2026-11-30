@@ -120,6 +120,14 @@ class QteTrial:
         return math.ceil(read_period(self.T_s) * PHYSICS_HZ)
 
 
+@dataclass(frozen=True, kw_only=True)
+class QteSessionTrial(QteTrial):
+    session: int
+    episode: int
+    episode_start_s: float
+    lead_in_s: float
+
+
 def validate_timeline(trials):
     """Check the timing and identity invariants shared by all QTE schedules."""
     if len({trial.id for trial in trials}) != len(trials):
