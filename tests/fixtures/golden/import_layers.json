@@ -101,6 +101,7 @@
     "dexstation.render.operator_view": "render",
     "dexstation.render.review": "render",
     "dexstation.render.scene_snapshot": "render",
+    "dexstation.render.twin_stills": "render",
     "dexstation.render.snapshots": "render",
     "dexstation.runtime": "runtime",
     "dexstation.runtime.controller": "runtime",

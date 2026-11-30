@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import * as presentation from '../src/dexstation/server/web/overlay/header-presentation.mjs';
-import {sessionControlState,sessionStopControls} from '../src/dexstation/server/web/session-controls.mjs';
+import {createAnnouncer} from '../src/dexstation/server/web/announcer.mjs';
+import {gloveRecordingCues} from '../src/dexstation/server/web/glove-recording.mjs';
+import {armInputAnnouncements,sessionControlState,sessionStopControls} from '../src/dexstation/server/web/session-controls.mjs';
 import {modeTabs} from '../src/dexstation/server/web/console-modes.mjs';
 import {configureTaskSelection,CLIENT_HEADER} from '../src/dexstation/server/web/task-cells.mjs';
 import {conceptPanel} from '../src/dexstation/server/web/concept/panel.mjs';
@@ -56,7 +58,7 @@ async function openConsole({saved={},state=idle(),sourcesByMode,stopReply,workbe
    {name:'sapien',available:true,modes:['simulation']},{name:'real',available:true,modes:['real_robot']}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
   retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
  const browser={elements,requests,groups,storage,tones,optionsRead:()=>optionsRead};
- const dependencies={...presentation,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
+ const dependencies={...presentation,createAnnouncer,gloveRecordingCues,armInputAnnouncements,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
   operatorVideo:()=>({stats:{},connect(){},stop(){}}),cameraBindings:()=>({update(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
   teleopTable:()=>()=>{},taskCells:()=>({update:async()=>{},sessionOptions:async()=>{optionsRead++;return {autopilot_tasks:'/browser/tasks.json'};}}),
   loadConcept:async panel=>panel.mount(svg)};
@@ -174,7 +176,7 @@ test('real Stop dispatches halt first and keeps the stop button enabled for e-st
   assert.equal(stop.classList.contains('estop'),true);
   await stop.click();
   assert.equal(browser.elements.get('realStopBanner'),undefined);
-  assert.ok(browser.tones.length>0);
+  assert.equal(browser.tones.length,0);
   const cues=browser.tones.length;
   await stop.click();
   assert.equal(browser.tones.length,cues);
@@ -241,4 +243,17 @@ test('Real mode lists station presets and tasks that support their ancestors',as
   assert.deepEqual(browser.elements.get('task').options.map(o=>o.value),['empty','vendor_task']);
   assert.equal(browser.elements.get('task').value,'vendor_task');
  }finally{browser.close();}
+});
+
+
+test('Sound lives in the session header and persists after the legacy migration', async()=>{
+ const browser=await openConsole();
+ try {
+  assert.match(html,/<div class="session-actions">[\s\S]*?id="sound"[^>]*data-tooltip="Sound"[^>]*aria-pressed="true"/);
+  assert.doesNotMatch(html, /id="gloveSound"|id="sound"[^>]*\btitle=/);
+  const toggle=browser.elements.get('sound');
+  assert.equal(toggle.getAttribute('aria-pressed'),'true');
+  toggle.click();assert.equal(toggle.getAttribute('aria-pressed'),'false');
+  assert.equal(browser.storage.get('collection.sound'),'off');
+ } finally {browser.close();}
 });

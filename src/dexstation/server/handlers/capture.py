@@ -99,6 +99,21 @@ async def camera_still(request):
         raise web.HTTPNotFound()
     return web.Response(body=pixels, content_type='image/jpeg', headers={'Cache-Control':'no-store'})
 
+async def twin_still(request):
+    app_state = request.app[APP_STATE]
+    reader = getattr(app_state.modes.active, 'read_twin_still', None)
+    camera = 'camera_3' if request.path == '/concept/twin-camera_3.png' else request.query.get('camera')
+    if reader is not None:
+        try:
+            pixels = await server.asyncio.to_thread(reader, camera, request.query.get('workbench'),
+                                                     request.query.get('task'), request.query.get('scene'))
+        except (OSError, ValueError, KeyError, TypeError):
+            pixels = None
+        if pixels is not None:
+            return web.Response(body=pixels, content_type='image/png', headers={'Cache-Control': 'no-store'})
+    raise web.HTTPNotFound(headers={'Cache-Control': 'no-store'})
+
+
 def binding_mode(app_state):
     mode = app_state.modes.modes.get('real_robot')
     if mode is None or not mode.capabilities.get('camera.bindings'):

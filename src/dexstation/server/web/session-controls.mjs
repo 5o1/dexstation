@@ -41,35 +41,47 @@ export function sessionControlState(status, choices = {}, catalog) {
 
 const STOP_STATES = ['starting', 'running', 'stopping'];
 
-const ARMS = {left: '左臂', right: '右臂'};
+const ARMS = {left: 'Left', right: 'Right'};
 
-// Operator-facing outcome only: level, then per-arm power readback for arms that were connected.
-export function realStopText(level, result) {
- const name = level === 'estop' ? '急停' : '停住';
- if (result.error_code != null && !result.arms) return `${name}未送达`;
- const parts = [name];
- if (level === 'estop') {
-  for (const side of ['left', 'right']) {
-   const arm = result.arms?.[side];
-   if (!arm || arm.state === 'no_sdk_object') continue;
-   const reading = arm.reasserted || arm;
-   if (reading.power_state === 'off') parts.push(`${ARMS[side]}已断电`);
-   else if (reading.power_state || reading.error_code != null || reading.power_error || reading.readback_error)
-    parts.push(`${ARMS[side]}未断电`);
+export function armInputAnnouncements(speak) {
+ let session, previous = {};
+ return state => {
+  const active = state.source === 'ros2' && state.capabilities?.arm_input_cue !== false &&
+   ['starting', 'running'].includes(state.session_state);
+  if (!active || session !== state.session_id) previous = {};
+  session = state.session_id;
+  if (!active) return;
+  for (const [side, label] of Object.entries(ARMS)) {
+   const available = state.arm_input?.[side]?.available;
+   if (available === false && previous[side] === true) speak(`${label} arm input lost`, 'warning');
+   if (typeof available === 'boolean') previous[side] = available;
   }
- }
- return parts.join(' · ');
+ };
 }
 
-export function sessionStopControls({request, stop, button, cue, unlock, now}) {
- let sessionKey, started = false, results = {}, lastText = '';
+export function estopFailures(result = {}) {
+ const failures = [];
+ if (result.error_code != null || ['signal_error', 'writer_exited', 'no_real_session'].includes(result.writer))
+  failures.push('E-stop request failed');
+ for (const [side, label] of Object.entries(ARMS)) {
+  const arm = result.arms?.[side];
+  if (!arm || arm.state === 'no_sdk_object') continue;
+  const reading = arm.reasserted || arm;
+  if (reading.power_state !== 'off') failures.push(`${label} arm power-off failed`);
+ }
+ return failures;
+}
+
+export function sessionStopControls({request, stop, button, speak, unlock, now}) {
+ let sessionKey, started = false, results = {};
+ const announced = new Set();
 
  function present() {
-  const level = results.estop ? 'estop' : results.halt ? 'halt' : null;
-  const text = level ? realStopText(level, results[level]) : '';
-  if (text === lastText) return;
-  lastText = text;
-  if (text) cue(level);
+  for (const failure of estopFailures(results.estop)) {
+   if (announced.has(failure)) continue;
+   announced.add(failure);
+   speak(failure, 'error');
+  }
  }
 
  function update(state, managed) {
@@ -79,6 +91,7 @@ export function sessionStopControls({request, stop, button, cue, unlock, now}) {
    sessionKey = key;
    started = false;
    results = {};
+   announced.clear();
   }
   if (real) {
    for (const level of ['halt', 'estop']) {

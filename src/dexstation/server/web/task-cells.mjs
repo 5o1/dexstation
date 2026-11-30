@@ -58,13 +58,27 @@ function builtin(cell, root, api, document) {
   api.subscribe(payload => lamps.forEach(({item, lamp}) => {lamp.dataset.state = at(value(payload), item.key) ?? 'off';}));return;
  }
  if (cell.builtin === 'banner') {
-  const banner = document.createElement('div');root.append(banner);let previous;
+  const banner = document.createElement('div');root.append(banner);
+  let previous, episode, lastSuccess, successSpoken = false;
   api.subscribe(payload => {
    const data = value(payload) || {};
    const failed = data.accepted === false || data.success === false;
-   const text = String((failed ? data.error : data.text) ?? ''), level = failed ? 'error' : data.level ?? 'info';
-   banner.className = `banner ${cell.states?.[level] ?? level}`;banner.textContent = text;
-   if (cell.speak_on_change && text && text !== previous) api.speak(text);
+   const text = String((failed ? data.error ?? data.text : data.text) ?? ''), level = failed ? 'error' : data.level ?? 'info';
+   const online = cell.source?.evaluation === 'online';
+   banner.className = `banner ${cell.states?.[level] ?? level}`;
+   banner.textContent = (online ? cell.states?.[data.success] : null) ?? text;
+   if (cell.speak_on_change && online) {
+    const state = api.status();
+    const recording = state.recording_status;
+    const current = recording?.state === 'recording'
+     ? state.episode_id ?? (recording.episode ? `${state.session_id}:${recording.episode}` : null) : null;
+    if (current !== episode) {episode = current; lastSuccess = undefined; successSpoken = false;}
+    if (episode && lastSuccess === false && data.success === true && !successSpoken) {
+     successSpoken = true;
+     api.speak('Success');
+    }
+    if (typeof data.success === 'boolean') lastSuccess = data.success;
+   } else if (cell.speak_on_change && text && text !== previous) api.speak(text);
    previous = text;
   });return;
  }

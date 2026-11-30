@@ -24,23 +24,17 @@ stays mounted, preserving its state during enlargement and restoration.
 
 In Real robot mode, the **Simulation twin** cell shows the pre-rendered initial
 camera_3 still. Click the cell to start the simulation twin; its running state is
-“Live.” Click again to stop it and return to the still. A pending start shows
+“Live.” The close button returns it to the still. A pending start shows
 “Starting,” and failures show the returned error. Enabling parts remains a
 separate request to the real backend; this package supplies a hardware-free stub.
 
-Until the station reviewer creates the still, the cell explicitly shows **No
-still**. On the authorized station, use the same SAPIEN environment and resources
-as the concept-art generator, from the public repository root:
+Close the twin with the close button in its pane. On close, the station saves
+each camera's latest rendered frame in the runtime folder configured by
+`real_robot.twin_stills_dir`. The default is `twin-stills/` under the watchdog
+run directory. A matching still appears after the save. The pane shows **No
+still** if the current workbench, task and camera have no matching preview.
 
-```bash
-PYTHONPATH=src python scripts/render_twin_still.py --output src/dexstation/server/web/concept/twin-camera_3.png
-```
-
-The script captures camera_3 at the initial pose without stepping physics. It
-must not be run in WSL. The still is served as `/concept/twin-camera_3.png`; the
-cell discovers its availability through status. No placeholder image is shipped.
-
-The compact session row keeps Task, Input, Retarget, Motion, and Backend beside the Start and Stop icons. Replay file appears when Input is replay. While a session is starting, running, or stopping, session settings show its accepted configuration and are read-only, including Retarget and plugin controls. This also applies to sessions started by another client or already running when the page opens. The Task set selector follows the running session’s Input. When the session ends, the browser restores the operator’s own choices. Signal shows the current feedback source read-only. The session length is not a page setting: sessions run until stopped, and scripted clients can still pass `duration_s` to `POST /api/v1/session/start`.
+The compact session row keeps Workbench, Task, Input, Retarget, Motion, and Backend beside the Start, Stop, and Sound icons. Replay file appears when Input is replay. While a session is starting, running, or stopping, session settings show its accepted configuration and are read-only, including Retarget and plugin controls. This also applies to sessions started by another client or already running when the page opens. The Task set selector follows the running session’s Input. When the session ends, the browser restores the operator’s own choices. Signal shows the current feedback source read-only. The session length is not a page setting: sessions run until stopped, and scripted clients can still pass `duration_s` to `POST /api/v1/session/start`.
 
 The recording row shows recording status, Record and Stop icons, Note and Add note, four input lights, and three glove-overlay toggles. The red Record dot and square Stop sit beside the episode summary; while recording, the group turns red with a large elapsed timer. The session state appears as a colored chip next to Start and Stop. Header icons show their control names on hover or keyboard focus, above the panes. Native title tooltips and explanatory hover text are absent. R records, S stops recording, and N focuses Note. Snapshot, Saved snapshots, Glove recording, Camera, and Events / episodes open from icons; their parameter controls keep text labels. Positioning views such as Table top use icon toggles with visible pressed states. Stream, disk, and integrity status share one compact strip, with matching video status shown once. Each episode's `session.stopped_by` records why its recording ended: the client that stopped it (for example `web` or `cli`), `session_end` when the session stopped while recording, or `duration_limit` when a session started with `duration_s` reached that length; the Events / episodes list marks the last case as "ended by session time limit". The episode `status` stays `complete` in all three cases, because it describes whether the files were written completely, not why recording stopped.
 
@@ -61,7 +55,7 @@ The hand hold indication comes from the existing runtime gate's `hand_release` a
 
 HAND L, HAND R, ARM L, and ARM R each show their own command channel: green for fresh data, yellow for missing/stale data, red when its producer has failed/exited. Retarget produces hand commands; LinkerTA produces arm commands. A failed supervisor without component attribution makes all four red. A failed component does not turn the other component's lights red. These lights have no tooltips. In the private Real robot feedback-source mirror, the existing per-part ready/failure/busy states remain; ready still requires a fresh channel. Selecting that signal source does not enable concept-panel sync buttons. Replay and task-owned inputs retain their existing lack of input lights.
 
-Glove recording Start stays disabled until the selected hand's raw glove is ready in a running ROS2 session. Changing the selected hand rechecks that hand immediately. Glove-recording protocol prompts (text and speech) are English by default; set `collection.glove_prompt_language` to `zh` in the site configuration for Chinese.
+Glove recording Start stays disabled until the selected hand's raw glove is ready in a running ROS2 session. Changing the selected hand rechecks that hand immediately. Glove-recording prompts display in English by default. Set `collection.glove_prompt_language` to `zh` for Chinese display text. Spoken prompts use an en-US voice. The header Sound button mutes all speech and tones.
 
 Intermediate component states, raw-glove freshness, channel freshness, and full arm decisions are available to engineers in the session's bounded `input_states.jsonl`, including errors and both clocks. See [journal format and bounds](../dev/input-state-journal.md).
 

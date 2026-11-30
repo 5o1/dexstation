@@ -140,13 +140,14 @@ Shared status fields every mode fills:
 - Real episodes use `dexstation-real-v2`, documented in
   [formats](../api/formats.md#real-robot-episodes-rw-r). Mode stop waits for the
   session to release its writer and twin children, then stops its camera service.
-- The twin module and station-only `scripts/render_twin_still.py` are implemented.
-  The generator uses camera_3 and the composed initial pose, with no stepping.
-  Per reviewer ruling RW-M fix 1, the Real robot twin pane is registered at
-  weight 80 and gated by `sim_twin`. The real mode advertises
-  `/concept/twin-camera_3.png` and file availability; the shell serves the module
-  and still. Until the reviewer renders the file, the cell shows "No still".
-  No station rendering or visual acceptance has been performed in WSL.
+- The real-mode twin keeps the latest rendered frame for each virtual camera.
+  Closing the twin hands those frames to a detached saver. The console serves
+  stills whose workbench, task and camera identity match the current scene.
+- The header Sound button controls every console cue. The announcer chooses an
+  en-US voice with a tone fallback. Speech queues by error, warning and info,
+  with interruption only by a higher level. Tones play independently. The
+  input warning follows each side's available-to-unavailable transition, and
+  the stop control speaks only completed L2 failures.
 
 ## 7. Tests
 

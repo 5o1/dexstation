@@ -59,17 +59,18 @@ test('twin cell shows no still, file still, starting, live, off and action error
  const host=root(),calls=[],streams=[];let state={capabilities:{sim_twin:true},mode_status:{twin:{on:false}}},notify;
  const panel=twinPanel(host,{status:()=>state,subscribe(fn){notify=fn;fn();},action:async(...args)=>{calls.push(args);return {accepted:true};}},
   {videoFactory:()=>({connect:id=>streams.push(['connect',id]),stop:()=>streams.push(['stop'])})});
- const [image,canvas,label,button]=host.children;
+ const [image,canvas,label,button,close]=host.children;
  assert.equal(host.dataset.state,'no-still');assert.equal(label.textContent,'No still');assert.equal(image.src,undefined);assert(canvas.hidden);
  state.mode_status.twin.still='/test.png';state.mode_status.twin.still_available=false;notify();
  assert.equal(host.dataset.state,'no-still');assert.equal(image.src,undefined);
- state.mode_status.twin.still_available=true;notify();assert.equal(host.dataset.state,'still');assert.equal(image.src,'/test.png');assert.equal(image.hidden,false);
+ state.mode_status.twin.still_available=true;notify();assert(image.hidden);image.onload();assert.equal(host.dataset.state,'still');assert.equal(image.src,'/test.png');assert.equal(image.hidden,false);
  image.onerror();assert.equal(host.dataset.state,'no-still');
  const pending=button.onclick();assert.equal(host.dataset.state,'waiting');await pending;assert.deepEqual(calls,[['twin.set',{on:true}]]);
  state.mode_status.twin={on:true,session_state:'starting'};notify();assert.equal(host.dataset.state,'starting');assert(image.hidden&&canvas.hidden);
  state.session_id='session-1';state.mode_status.twin.session_state='running';notify();assert.equal(host.dataset.state,'live');assert.equal(canvas.hidden,false);assert.deepEqual(streams.at(-1),['connect','session-1']);
  await button.onclick();assert.deepEqual(calls,[['twin.set',{on:true}]]);
- state.mode_status.twin={on:false,still:'/new.png'};notify();assert.equal(host.dataset.state,'still');assert(canvas.hidden);assert.deepEqual(streams.at(-1),['stop']);
+ await close.onclick();assert.deepEqual(calls.at(-1),['twin.set',{on:false}]);
+ state.mode_status.twin={on:false,still:'/new.png'};notify();assert(image.hidden);image.onload();assert.equal(host.dataset.state,'still');assert(canvas.hidden);assert.deepEqual(streams.at(-1),['stop']);
  state.mode_status.twin.error='sim failed';notify();assert.equal(host.dataset.state,'error');assert.equal(label.textContent,'sim failed');
  state.capabilities={};notify();assert.equal(button.disabled,true);const count=calls.length;await button.onclick();assert.equal(calls.length,count);
  panel.unmount();

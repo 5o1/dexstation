@@ -23,6 +23,9 @@ def main(argv=None):
     from dexstation.backends.sapien_render import SapienBackend
     from dexstation.render.review import create_spec_camera
     from dexstation.cameras.image import color_to_rgb8
+    from dexstation.render.twin_stills import runtime_root
+
+    runtime_root(args.output)
 
     configure_runtime()
     scene = compose_options(CollectionOptions('sapien', 'udp', Path(tempfile.gettempdir()),

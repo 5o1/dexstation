@@ -160,6 +160,29 @@ class TaskRuntime:
         self.on_plugin_error = None
         self.last_plugin_error = None
         self.latest = {}
+        self.online = (scene.task.get('evaluation') or {}).get('online') or {}
+        self.lift_episode = None
+        self.lift_since = None
+        self.lift_success = False
+
+    def observe(self, observation, episode):
+        self.latest = observation.task
+        if self.online.get('kind') != 'object_lifted':
+            return
+        if episode != self.lift_episode:
+            self.lift_episode = episode
+            self.lift_since = None
+            self.lift_success = False
+        pose = observation.object_poses.get(self.online['object'])
+        tabletop = self.scene.spec.table.pose[2] + self.scene.spec.table.half_extents[2]
+        if pose is None or pose[2] - tabletop < self.online['height_m']:
+            self.lift_since = None
+            self.lift_success = False
+            return
+        now = observation.robot.sim_time_s
+        if self.lift_since is None:
+            self.lift_since = now
+        self.lift_success = now - self.lift_since >= self.online['hold_s']
 
     def set_object_state(self, name, pose, twist=None):
         if name not in {obj.name for obj in self.scene.objects}:
@@ -187,7 +210,11 @@ class TaskRuntime:
             if isinstance(source, dict) and 'channels' in source:
                 cells[cell['id']] = {k: value['channels'].get(k) for k in source['channels']}
             elif isinstance(source, dict) and source.get('evaluation') == 'online':
-                cells[cell['id']] = dict(value=None, error='online evaluation not available')
+                if self.online.get('kind') == 'object_lifted':
+                    cells[cell['id']] = dict(success=self.lift_success,
+                                             text='Success' if self.lift_success else 'Not yet')
+                else:
+                    cells[cell['id']] = dict(value=None, error='online evaluation not available')
         plugin_error = None
         if callable(self.cell_callback):
             try:
@@ -1202,11 +1229,11 @@ class CollectionController:
                 if isinstance(observation,StepObservation) and capabilities.flattened_observation:
                     self.source.observe(flatten_observation(observation))
                 else:self.source.observe(observation)
-            if self.task_runtime and isinstance(observation,StepObservation):
-                self.task_runtime.latest=observation.task
+            writer = self.session.writer
+            if self.task_runtime and isinstance(observation, StepObservation):
+                self.task_runtime.observe(observation, writer.path.name if writer else None)
             self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
             self.session.record_runtime_metrics(self.realtime_metrics())
-            writer = self.session.writer
             camera_reader = getattr(self.view, 'recording_camera_frames', None) if writer else None
             camera_frames = dict(camera_frames=camera_reader(writer.path.name)) if camera_reader else {}
             self.last_row = self.session.record(observation, commands, **camera_frames,

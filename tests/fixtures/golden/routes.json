@@ -5,6 +5,10 @@
   ],
   [
     "GET",
+    "/announcer.mjs"
+  ],
+  [
+    "GET",
     "/api/v1/camera/photos"
   ],
   [
@@ -65,6 +69,10 @@
   ],
   [
     "GET",
+    "/api/v1/twin/still.png"
+  ],
+  [
+    "GET",
     "/aux-video"
   ],
   [
@@ -81,7 +89,15 @@
   ],
   [
     "GET",
+    "/concept/twin-camera_3.png"
+  ],
+  [
+    "GET",
     "/console-modes.mjs"
+  ],
+  [
+    "GET",
+    "/glove-recording.mjs"
   ],
   [
     "GET",
@@ -125,6 +141,10 @@
   ],
   [
     "HEAD",
+    "/announcer.mjs"
+  ],
+  [
+    "HEAD",
     "/api/v1/camera/photos"
   ],
   [
@@ -185,6 +205,10 @@
   ],
   [
     "HEAD",
+    "/api/v1/twin/still.png"
+  ],
+  [
+    "HEAD",
     "/aux-video"
   ],
   [
@@ -201,7 +225,15 @@
   ],
   [
     "HEAD",
+    "/concept/twin-camera_3.png"
+  ],
+  [
+    "HEAD",
     "/console-modes.mjs"
+  ],
+  [
+    "HEAD",
+    "/glove-recording.mjs"
   ],
   [
     "HEAD",

@@ -783,7 +783,7 @@
             "zh"
           ],
           "default": "en",
-          "description": "Language of the glove-recording protocol prompts (text and speech).",
+          "description": "Display language of the glove-recording protocol prompts.",
           "x-read-by": [
             "glove_recording"
           ]
@@ -833,6 +833,7 @@
       "description": "real robot settings.",
       "properties": {
         "workbench": {"type": "string", "description": "Physical workbench id for real mode and its presets."},
+        "twin_stills_dir": {"type": "string", "description": "Runtime directory for measured twin previews."},
         "arm_observer": {"type": "string", "description": "Optional station one-shot measured pose observer."},
         "watchdog_run_dir": {
           "type": "string",

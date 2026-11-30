@@ -70,6 +70,10 @@ class OperatorView:
             cfg.update(width=max(width, size.get('width', 1280)),
                        height=max(height, size.get('height', 720)), view=self.primary_camera)
             cfg['pip'] = dict(enabled=False)
+            if real_twin and runtime is not None:
+                from dexstation.render.twin_stills import still_identities
+                cfg['twin_still_identities'] = still_identities(runtime, cfg)
+                cfg['twin_aux_frames'] = [name for name in cfg['auxiliary_views'] if name != self.primary_camera]
         self.collection = collection
         self.roles = ('render', 'auxiliary', 'gateway') if collection else ('render', 'gateway')
         self.port = port
@@ -299,7 +303,18 @@ def render_auxiliary(run):
     output = Latest(run/'aux-frame.mmap', auxiliary_frame_capacity(cfg))
     recording_views = cfg.get('recording_views', [])
     recording = Latest(run/'recording-frames.mmap', auxiliary_frame_capacity(cfg, 'recording_views')) if recording_views else None
-    next_record = 0.
+    from dexstation.render.twin_stills import open_aux_frames
+    twin_frames = open_aux_frames(run, cfg, create=True)
+    next_still = next_record = 0.
+
+    def remember(rgb, tiles):
+        wall = time.time_ns()
+        for name in tiles.keys() & twin_frames.keys():
+            tile = tiles[name]
+            x, y, w, h = (tile[key] for key in ('x', 'y', 'width', 'height'))
+            twin_frames[name].write(packet(dict(width=w, height=h, capture_wall_ns=wall),
+                                          rgb[y:y+h, x:x+w].tobytes()))
+
     last_record_epoch = None
     backend = cameras = None
     last_job = None
@@ -317,7 +332,8 @@ def render_auxiliary(run):
             state = json.loads(data[1]) if data and recording is not None else {}
             epoch = state.get('recording_camera_epoch')
             capture_record = epoch and (epoch != last_record_epoch or time.monotonic() >= next_record)
-            if not names and not pending and not capture_record:
+            capture_still = twin_frames and time.monotonic() >= next_still
+            if not names and not pending and not capture_record and not capture_still:
                 time.sleep(.01 if epoch else .05)
                 continue
             if backend is None:
@@ -350,6 +366,14 @@ def render_auxiliary(run):
             from dexstation.render.auxiliary_views import available_views
             names = [name for name in names if name in available_views(backend, cfg)]
             epoch = state.get('recording_camera_epoch')
+            if capture_still:
+                missing = [name for name in twin_frames if name not in names and
+                           not (capture_record and epoch and name in recording_views)]
+                if missing:
+                    preview_sizes = dict.fromkeys(missing, [480, 270])
+                    preview = cameras.capture(missing, preview_sizes)
+                    remember(preview, atlas_tiles(cfg, backend, missing, preview_sizes))
+                next_still = time.monotonic() + .1
             if capture_record and epoch:
                 from dexstation.render.auxiliary_views import tile_size
                 import cv2
@@ -358,7 +382,10 @@ def render_auxiliary(run):
                 rgb = cameras.capture(recording_views, sizes_record, available=recording_views)
                 images, pixels = {}, bytearray()
                 capture_ns = time.monotonic_ns()
-                for name, tile in atlas_tiles(cfg, backend, recording_views, sizes_record, available=recording_views).items():
+                tiles = atlas_tiles(cfg, backend, recording_views, sizes_record, available=recording_views)
+                if twin_frames:
+                    remember(rgb, tiles)
+                for name, tile in tiles.items():
                     x, y, width, height = (tile[key] for key in ('x', 'y', 'width', 'height'))
                     bgr = cv2.cvtColor(rgb[y:y+height, x:x+width], cv2.COLOR_RGB2BGR)
                     ok, png = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 1])
@@ -375,8 +402,11 @@ def render_auxiliary(run):
                 continue
             rgb = cameras.capture(names, sizes)
             end = time.monotonic_ns()
+            tiles = atlas_tiles(cfg, backend, names, sizes)
+            if twin_frames:
+                remember(rgb, tiles)
             meta = dict(frame_id=frame_id, width=rgb.shape[1], height=rgb.shape[0], fps=options['fps'],
-                        views=names, tiles=atlas_tiles(cfg, backend, names, sizes), capture_ns=end, render_ns=end-start,
+                        views=names, tiles=tiles, capture_ns=end, render_ns=end-start,
                         applied_ns=state['applied_ns'], step=state.get('step'), stream='auxiliary')
             output.write(packet(meta, rgb.tobytes()))
             frame_id += 1
@@ -384,6 +414,8 @@ def render_auxiliary(run):
         source.close(); demand.close(); output.close()
         if recording is not None:
             recording.close()
+        for frame in twin_frames.values():
+            frame.close()
         if backend is not None:
             backend.close()
 
@@ -502,6 +534,8 @@ def render(run):
             # Only the live stream needs overlay data; never journal simulation state.
             meta.update({k:state[k] for k in ('step','applied_ns','command_id','command_applied_ns') if k in state})
             live = dict(meta, **{k:state[k] for k in ('overlay','signals','gamepad_signal','sim_time_s','arm_clamps','candidate_side') if k in state})
+            if cfg.get('twin_still_identities'):
+                live['capture_wall_ns'] = time.time_ns()
             output.write(packet(live,rgb.tobytes()))
             timing.json(meta)
             # Three evidence frames, after a new command has physically settled.
