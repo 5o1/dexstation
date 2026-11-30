@@ -165,15 +165,14 @@ test('real Stop dispatches halt first and keeps the stop button enabled for e-st
  const browser=await openConsole({state,stopReply});
  try {
   await browser.events.onopen();
-  const stop=browser.elements.get('endSession'),banner=browser.elements.get('realStopBanner');
+  const stop=browser.elements.get('endSession');
   const stopping=stop.click();
   browser.events.onmessage({data:JSON.stringify({...state,session_state:'stopping'})});
   assert.equal(stop.disabled,false);
   assert.notEqual(stop.getAttribute('aria-label'),'急停');
   assert.equal(stop.classList.contains('estop'),true);
   await stop.click();
-  assert.equal(banner.hidden,false);
-  assert.equal(banner.textContent,'急停 · 左臂已断电');
+  assert.equal(browser.elements.get('realStopBanner'),undefined);
   assert.ok(browser.tones.length>0);
   const cues=browser.tones.length;
   await stop.click();

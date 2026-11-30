@@ -38,7 +38,7 @@ export function realStopText(level, result) {
  return parts.join(' · ');
 }
 
-export function sessionStopControls({request, stop, button, banner, cue, unlock, now}) {
+export function sessionStopControls({request, stop, button, cue, unlock, now}) {
  let sessionKey, started = false, results = {}, lastText = '';
 
  function present() {
@@ -46,7 +46,6 @@ export function sessionStopControls({request, stop, button, banner, cue, unlock,
   const text = level ? realStopText(level, results[level]) : '';
   if (text === lastText) return;
   lastText = text;
-  banner(text, level);
   if (text) cue(level);
  }
 
