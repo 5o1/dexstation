@@ -161,7 +161,7 @@ def test_source_workbench_requirements_filter_config_and_reject_api_starts(prese
         manager = SessionManager(tmp_path/'sessions', default_values={'workbench': VENDOR})
         async with TestClient(TestServer(make_app(manager, frame_provider=lambda: {}))) as client:
             config = await (await client.get('/api/v1/config')).json()
-            assert config['source_requirements']['bench_input'] == {'workbench': [STATION]}
+            assert config['source_requirements'] == {'bench_input': {'workbench': [STATION]}}
             assert set(config['sources']) == original_sources
             assert set(config['sources_by_mode']['simulation']) == original_sources | {'bench_input'}
             response = await client.post('/api/v1/session/start', json={'source': 'bench_input'},
