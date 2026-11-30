@@ -11,7 +11,9 @@ import json
 import math
 from pathlib import Path
 import numpy as np
-from dexstation.contracts.versions import BENCHMARK_SCORE_REPORT_SCHEMA, BENCHMARK_SIGNAL_INTERPRETATION_PROFILE
+from dexstation.contracts.versions import (
+    BENCHMARK_SCORE_REPORT_SCHEMA, BENCHMARK_SIGNAL_INTERPRETATION_PROFILE, SDL3_LAYOUT_ID,
+)
 from .inventory import INDICES, FALSE_GROUP, ZONES, combo_tags
 from .matching import expected_events, match, counts, timing_tier
 from .metrics import metric, measure, nearest_rank, segments, angle_for, physical_hold
@@ -42,13 +44,27 @@ def _intervals(actual,end_s):
     return intervals
 
 
-def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
+def declared_contract_id(provenance, adapter=None):
+    """Read the saved signal declaration and check any adapter declaration against it."""
+    recorded = provenance.get('gamepad_signals', {}).get('gamepad', {}).get('layout_id')
+    adapted = (adapter or {}).get('layout_id')
+    if recorded is not None and adapted is not None and recorded != adapted:
+        raise ValueError(f'Conflicting gamepad layout IDs in provenance and adapter: {recorded!r} and {adapted!r}')
+    return recorded if recorded is not None else adapted
+
+
+def require_v1_contract(contract_id):
+    if contract_id != SDL3_LAYOUT_ID:
+        raise ValueError(f'Legacy rhythm scoring requires contract_id {SDL3_LAYOUT_ID!r}; got {contract_id!r}')
+
+
+def score_episode(events, times, values, *, contract_id, end_s, y_down, physics_rate_hz,
                   profile=None, available=None, task_mask=None, telemetry=None,
                   aborted=False, run_id='saved-episode', tasks=None, angles=None,
                   metadata=None, fixture=False):
     """Score one complete external schedule, retaining unobserved references.
 
-    Inputs: Event sequence; raw timestamps; [N,32] normalized SDL3 channels;
+    Inputs: Event sequence; raw timestamps; [N,32] normalized SDL3 v1 channels;
     explicit Y convention, source rate, immutable availability/task masks.
     Telemetry: coverage detector names, optional physical fields, clamps,
     penetrations, qdot/caps; see implementation notes for the exact contract.
@@ -56,6 +72,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     exact task-file radians while the shared cue API uses eight sector names.
     Missing provenance is explicitly unavailable, never borrowed from a run.
     """
+    require_v1_contract(contract_id)
     profile=load_profile() if profile is None else profile
     events=tuple(events); times=np.asarray(times,float); raw=np.asarray(values,float).copy()
     if raw.shape!=(len(times),32): raise ValueError('signals must be [N,32]')
@@ -420,7 +437,7 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
     versions['scorer']=_version('benchmark-scorer-draft-v1',{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(__file__).parent.glob('*.py')},str(Path(__file__).parent))
     if 'task_file' not in metadata.get('versions',{}):
         versions['task_file']=_version('external-event-schedule',[asdict(e) for e in events],'evaluator supplied Event sequence')
-    versions['signal_adapter']=_version('sdl3-gamepad-core-v1',dict(available=available.tolist(),task_mask=task_mask.tolist(),y_down=y_down),'explicit score_episode adapter arguments')
+    versions['signal_adapter']=_version(contract_id,dict(available=available.tolist(),task_mask=task_mask.tolist(),y_down=y_down),'explicit score_episode adapter arguments')
     if not fixture and not masks_supplied:
         versions['signal_adapter']=_version('unavailable',{'unavailable':'actual adapter masks'},'unavailable: actual masks not supplied')
     unavailable=lambda unit:metric(None,unit,'saved-log metadata','not supplied')
@@ -473,7 +490,9 @@ def score_episode(events, times, values, *, end_s, y_down, physics_rate_hz,
 
 class EpisodeScorer:
     """Chunk accumulator: final scoring is identical to one saved-log replay."""
-    def __init__(self,events,**kwargs):
+    def __init__(self,events,*,contract_id,**kwargs):
+        require_v1_contract(contract_id)
+        self.contract_id = contract_id
         self.events=tuple(events); self.kwargs=kwargs; self._times=[]; self._values=[]
 
     def append(self,times,values):
@@ -484,4 +503,5 @@ class EpisodeScorer:
         self._times.append(times.copy()); self._values.append(values.copy())
 
     def finalize(self):
-        return score_episode(self.events,np.concatenate(self._times),np.concatenate(self._values),**self.kwargs)
+        return score_episode(self.events,np.concatenate(self._times),np.concatenate(self._values),
+                             contract_id=self.contract_id,**self.kwargs)

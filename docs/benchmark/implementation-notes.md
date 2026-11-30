@@ -683,3 +683,22 @@ the first. The first trial has no gap condition (`gap_before_s` is empty).
 When a later window's preview would reveal before one second, the generator
 shifts the entire schedule by whole physics ticks to preserve the trial
 spacing. The 30-episode pilot size is recorded for statistical planning.
+
+## Declared gamepad signal contracts
+
+Legacy rhythm scoring requires an explicit `contract_id` of
+`sdl3-gamepad-core-v1`, including for the chunk accumulator. The v1 contract
+contains continuous digital-button travel. The scorer rejects v2, unknown,
+and missing declarations before signal processing. Saved-run scoring reads
+`gamepad_signals.gamepad.layout_id` from `provenance.json`. Standalone
+`benchmark_score.py` reads the same field from the provenance file beside
+the signals or from an explicit `--provenance` path. For archives with
+confirmed provenance, the adapter JSON can supply `layout_id` alongside
+the two masks. Both declarations must agree when present. Offline geometry
+diagnostics carry the recorded layout in their output.
+
+The legacy IK autopilot observes the loaded asset's canonical signal,
+including exact digital bits under v2. Its offline evaluation reads both
+composed and flat recording rows and reports the task layer's declared
+`layout_id` when available. The gamepad overlay renders the same canonical
+values under the layout declared by the loaded asset.

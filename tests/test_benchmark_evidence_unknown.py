@@ -4,6 +4,7 @@ from pathlib import Path
 from copy import deepcopy
 import numpy as np
 import pytest
+from dexstation.contracts.versions import SDL3_LAYOUT_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import score_episode, digest
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Event
@@ -23,7 +24,7 @@ def inputs():
     profile['O9']['value']['required_physical_fields']=list(PHYSICAL)
     telemetry=dict(coverage=['engine_clamp','non_finite','penetration'],native_clock_complete=True,
         diagnostics={k:dict(value=0.,unit='fixture',source='analytic control',unavailable_reason=None) for k in PHYSICAL})
-    kw=dict(end_s=5.,y_down=False,physics_rate_hz=60,profile=profile,
+    kw=dict(contract_id=SDL3_LAYOUT_ID,end_s=5.,y_down=False,physics_rate_hz=60,profile=profile,
         available=np.ones(32,bool),task_mask=np.ones(32,bool),telemetry=telemetry,
         metadata=dict(mode='lockstep',clock_status='lockstep',observation_track='privileged_simulation',
             condition=dict(mode='preview',lead_s=None,window_s=1.,cue_rate_hz=60.),

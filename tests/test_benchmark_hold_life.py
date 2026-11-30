@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from dexstation.contracts.versions import SDL3_LAYOUT_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Event
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import score_episode
@@ -13,7 +14,7 @@ def score_hold(*, start=1., end=3., active=((1.,3.),), profile=None, source_hz=6
     for lo,hi in active:
         values[(times>=lo)&(times<hi),6]=1
     return score_episode([Event('s','g','a','hold',start,end,None,None)],times,values,
-        fixture=True,end_s=5.,y_down=False,physics_rate_hz=source_hz,
+        contract_id=SDL3_LAYOUT_ID,fixture=True,end_s=5.,y_down=False,physics_rate_hz=source_hz,
         profile=load_profile('owner-same-group-tiers-v1') if profile is None else profile,
         telemetry={'coverage':['engine_clamp','non_finite','penetration']})
 
