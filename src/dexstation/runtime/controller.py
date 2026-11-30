@@ -179,6 +179,9 @@ class TaskRuntime:
         value = dict(id=task['id'], version=task['version'], title=task['title'],
                      channels=_json_value(self.latest),
                      actions={name: dict(while_recording=action.get('while_recording')) for name, action in self.scene.actions.items()})
+        for name, declaration in getattr(self.backend, 'gamepad_signals', {}).items():
+            if name in value['channels']:
+                value['channels'][name].update(declaration)
         cells = {}
         for cell in self.scene.cells:
             if 'builtin' not in cell:

@@ -2,8 +2,8 @@
 
 Upstream ``resnake_gym`` emits ``xinput-normalized-v1``: float32[20], 14 held
 buttons then lx, ly, rx, ry, lt, rt, with positive stick Y meaning up.
-``xbox_gamepad_physics`` emits ``sdl3-gamepad-core-v1``: float32[32], the six
-SDL3 axes then the 26 SDL3 buttons, plus availability and task masks.
+``xbox_gamepad_physics`` declares the layout on the loaded state. Its SDL3
+layouts share 32 float32 channels, the six axes followed by 26 button slots.
 Channel names below are copied from those two modules (resnake_gym
 src/resnake_gym/gamepad.py; xbox_gamepad_physics src/xbox_gamepad_physics/state.py,
 unchanged through release v0.3.1); tests check them against the installed packages

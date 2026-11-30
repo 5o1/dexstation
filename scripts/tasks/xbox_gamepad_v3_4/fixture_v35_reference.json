@@ -1,0 +1,474 @@
+{
+  "repository": "https://github.com/5o1/gamepad_fixture",
+  "commit": "b19b3e961e53da15c737bf873a4be3f02406dd6b",
+  "tag": "v3.5.0",
+  "fixture_version": "gamepad-fixture-v3.5.0@b19b3e961e53da15c737bf873a4be3f02406dd6b",
+  "release_asset": "https://github.com/5o1/gamepad_fixture/releases/download/v3.5.0/simulation_URDF_v3.5.0.zip",
+  "release_asset_sha256": "4afe360419fcd52917233cf38dd9079205cd198af67b0aa4b61e4ded59bde519",
+  "controller_pose_source": "design/source/manifest.json",
+  "controller_pose_source_sha256": "6610d846294c1c83a3073847a5acd6180b1f027f2085d8bb89823204135777f9",
+  "table_from_pad_mm": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.7071067811865475,
+      -0.7071067811865476,
+      -52.271051094892634
+    ],
+    [
+      0.0,
+      0.7071067811865476,
+      0.7071067811865475,
+      221.827591538227
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "historical_table_from_pad_mm": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.7071067811865475,
+      -0.7071067811865476,
+      -53.43777728385044
+    ],
+    [
+      0.0,
+      0.7071067811865476,
+      0.7071067811865475,
+      220.66086534926922
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "world_delta_m": [
+    0.0011667261889578562,
+    0.0,
+    0.0011667261889577452
+  ],
+  "guide_unit_world": [
+    0.7071067811865475,
+    -2.220446049250313e-16,
+    0.7071067811865477
+  ],
+  "files": [
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "9ed4cf48c8ac72b3d0de2f6f871f2d50cfbda41e7ca34e54fb6eb8ca3f599987",
+      "bytes": 262
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "7b31a48ab2d32baf1526136cefb0667f4c253706836ee71bee2fd33ee385a8a5",
+      "bytes": 1084
+    },
+    {
+      "path": "README.md",
+      "sha256": "ef183c07c2beb027a83e962750e2e46c9a95cc9384124788505f5afbc61863a9",
+      "bytes": 1214
+    },
+    {
+      "path": "colors.json",
+      "sha256": "d4bb1da012a6b60d400c41aa654259364874ed27a37a6e9f3d4c26ba46a38661",
+      "bytes": 5149
+    },
+    {
+      "path": "fixture.urdf",
+      "sha256": "32b605b0c8990ed86db7edc9574320d5effd22209591ceb2a9c0f81df1314653",
+      "bytes": 39554
+    },
+    {
+      "path": "fixture_ros.urdf",
+      "sha256": "60f921a0173b9a7fe165dd2c7a3fb2028466dd7c883753110a58b67d547d811c",
+      "bytes": 42290
+    },
+    {
+      "path": "meshes/base_aluminum.stl",
+      "sha256": "37ac0c86483dcd0ad39c9586c850d1dd73b0c2acc2d9d224f5466f222f499c28",
+      "bytes": 203884
+    },
+    {
+      "path": "meshes/column_lower.stl",
+      "sha256": "44e425e7187a9acfb4eda4a0298b9e8a78405ce9dd66b35546c73d8770de1ed8",
+      "bytes": 312484
+    },
+    {
+      "path": "meshes/column_sleeve.stl",
+      "sha256": "e69739d656c5646ed8d60c59979b2eaf49b3da5925f5459d5feb0fdd4b55fae4",
+      "bytes": 346084
+    },
+    {
+      "path": "meshes/cradle_hub.stl",
+      "sha256": "b8e803423f7c3fc8f0b096c740a25183a546978f24d52fd3fb5295d8f9c50bbe",
+      "bytes": 194884
+    },
+    {
+      "path": "meshes/cradle_lower_jaw.stl",
+      "sha256": "0c869e1410353b1c0a271d8589ac4f7387b8610bda937f250599c14274abe836",
+      "bytes": 404484
+    },
+    {
+      "path": "meshes/guide_rod_1.stl",
+      "sha256": "7f24c749a1dedcb94c81f2ca60f4cb8a63551e13e60e0696dcb971906ac536f0",
+      "bytes": 25084
+    },
+    {
+      "path": "meshes/guide_rod_2.stl",
+      "sha256": "97144c713045c7837a647a68f086af61b08138c98889da1b2fad317850c6120f",
+      "bytes": 25084
+    },
+    {
+      "path": "meshes/hardware_M6_height_bolt.stl",
+      "sha256": "95f7e6f7ac9703fc1b0cdf725e797553dfa30bafa0484fbbe5dbf834de678878",
+      "bytes": 26284
+    },
+    {
+      "path": "meshes/hardware_M6_locknut.stl",
+      "sha256": "b4c434615f716b32408f353dc91b961d36bd95d8d69e37c9a686d8590c511e66",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_M6_washer_-1.stl",
+      "sha256": "624ea5e3a366a5d81f09aa2df1e2e9e62189bcdd53375b3f80bae47ec8568e73",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_M6_washer_1.stl",
+      "sha256": "2937d6df1a2f8a14981157e5c85ef940d0a0aad6457d66a53cdf3402c3c371b9",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_M8_axis_bolt.stl",
+      "sha256": "4e1642a71fbc67900c7bb412de25c5b9eca14082cc18c98809e9695860c15bdc",
+      "bytes": 26284
+    },
+    {
+      "path": "meshes/hardware_M8_hub_washer.stl",
+      "sha256": "a54a031224513abaf0d6f50f4704c1cd9d958b10e9ce52af88ce6fe5a27b8816",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_M8_sliding_sleeve.stl",
+      "sha256": "11778a017fe1c0abb5921a4d95c4dc039f98f9d2daae08b7858e888f20e3f530",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_M8_star_knob_envelope.stl",
+      "sha256": "9ec19df2fdda73e9791544938d74b8404ac81bada2964bd65c4f682d63f2011c",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_M8_washer_1.stl",
+      "sha256": "7fecdbcfadf3efa00d723674f1f3a154cce2d878ded27922d4476491f1f4b286",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_M8_washer_2.stl",
+      "sha256": "7fecdbcfadf3efa00d723674f1f3a154cce2d878ded27922d4476491f1f4b286",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_back_lower_nut.stl",
+      "sha256": "55d7e6a4f4d04f747a2bc08c0987a5945645efbb50f17167ab49b81f1c17e8f7",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_back_lower_screw.stl",
+      "sha256": "9f7c1edb11f7cdb8e096597c39513f2a1cf6cad69365ea6f3654b2722e315649",
+      "bytes": 25084
+    },
+    {
+      "path": "meshes/hardware_back_upper_nut.stl",
+      "sha256": "fff1c4f917a9bfea5caff5f6909a9f28b5b4d3caab9f355a94073abe8bab62fb",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_back_upper_screw.stl",
+      "sha256": "67d388c081d6608101bb7f43f6b9229e15af2b070ba0adf16e96d3a2f1791904",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_base_M5_0.stl",
+      "sha256": "79c83ab75074925f5c3537fab14d46c28dcc4a2a4084908168272f651c017080",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_base_M5_1.stl",
+      "sha256": "d31503fd65d8909ebb0612df7d0218934f099e1c0a5f6550f5cb61ea95b3b3b0",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_base_M5_2.stl",
+      "sha256": "ff9236302956f730902930852614eb9177c235ebe6db4cbc467af5c33e45d924",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_base_M5_3.stl",
+      "sha256": "4b20f42d8c3eebce74c4ef7448d40575b8a01e1f512362cd91fa263ea914e331",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_base_insert_0.stl",
+      "sha256": "708099e04bf43b07b5312ac0e71b43cebf6522291cda4ea9527aafe790b19ec3",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_1.stl",
+      "sha256": "46ec8657c727988c62ba7ee5d27058d6b05338c0a8b331cea82091d5fa71024f",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_2.stl",
+      "sha256": "7895e732cdc0512583a342cf32152a012ec090e1bf0cffc45ae53af69505c26c",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_3.stl",
+      "sha256": "7895e732cdc0512583a342cf32152a012ec090e1bf0cffc45ae53af69505c26c",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_4.stl",
+      "sha256": "5ecb469cc8f0c5f517189e943566c3624a9aa6dd501b47f7382e1064196292ee",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_5.stl",
+      "sha256": "0faf3c20231272745208319c8bd7e3ce2e806d323eb7efb0f73d047f7a64335d",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_6.stl",
+      "sha256": "5f2d58e6bb634bb10b9ddaf5b925704a63654fa8306005f5e0abc7c2c8096869",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_insert_7.stl",
+      "sha256": "5f2d58e6bb634bb10b9ddaf5b925704a63654fa8306005f5e0abc7c2c8096869",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_0_0.stl",
+      "sha256": "44c941cd5d353e05e49aab29f736184d20e5b8c902fbf27bf8aa3356805f9d83",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_0_1.stl",
+      "sha256": "44c941cd5d353e05e49aab29f736184d20e5b8c902fbf27bf8aa3356805f9d83",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_0_2.stl",
+      "sha256": "44c941cd5d353e05e49aab29f736184d20e5b8c902fbf27bf8aa3356805f9d83",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_1_0.stl",
+      "sha256": "75c6b6658445bf032808605facdd2c50e2ca90c43477f411f41bb222b14d4d80",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_1_1.stl",
+      "sha256": "75c6b6658445bf032808605facdd2c50e2ca90c43477f411f41bb222b14d4d80",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_1_2.stl",
+      "sha256": "75c6b6658445bf032808605facdd2c50e2ca90c43477f411f41bb222b14d4d80",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_2_0.stl",
+      "sha256": "3daf2f9b26932bbb5e5d5f835b6b47f51cf1947efd3694892fbed85f1dcebffa",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_2_1.stl",
+      "sha256": "3daf2f9b26932bbb5e5d5f835b6b47f51cf1947efd3694892fbed85f1dcebffa",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_2_2.stl",
+      "sha256": "3daf2f9b26932bbb5e5d5f835b6b47f51cf1947efd3694892fbed85f1dcebffa",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_3_0.stl",
+      "sha256": "c90ffb8daf6ba119a6051062f6c8d7c9731bbdd37194354714ba196451387a6f",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_3_1.stl",
+      "sha256": "c90ffb8daf6ba119a6051062f6c8d7c9731bbdd37194354714ba196451387a6f",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_base_top_washer_3_2.stl",
+      "sha256": "c90ffb8daf6ba119a6051062f6c8d7c9731bbdd37194354714ba196451387a6f",
+      "bytes": 50484
+    },
+    {
+      "path": "meshes/hardware_compression_spring_1.stl",
+      "sha256": "e506a21e03734702b0ee1833e8e16197beda587c8d68f31cff03f845c5bc8609",
+      "bytes": 10176184
+    },
+    {
+      "path": "meshes/hardware_compression_spring_2.stl",
+      "sha256": "c75b33d858cebd24d2b144d9d664d153053c85b301e93f6c499f0e1fb0c380af",
+      "bytes": 10154084
+    },
+    {
+      "path": "meshes/hardware_fixed_ring_M3_0.stl",
+      "sha256": "773f73e98f27827a14677c9dcab7c27284669345100c0acfff42b245747c9402",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_fixed_ring_M3_120.stl",
+      "sha256": "2bb94f0cbae0170cb772ce35498e8aa0f33c5ee1dff992d8b78b1a142dcc1be3",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_fixed_ring_M3_240.stl",
+      "sha256": "bcfa634696fa563cade92131a565cb6d4cbac9e66eb55f962a6b0d90b1848aab",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_fixed_ring_nut_0.stl",
+      "sha256": "c6acc99e26014bb7159c3010c378f71fa3c8bca082107a382f3fb79e22d713c0",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_fixed_ring_nut_120.stl",
+      "sha256": "184972c3b0457a8c51650ef9e753edde2a5d759d3c578e3f8d9826e07f8708fd",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_fixed_ring_nut_240.stl",
+      "sha256": "8cf273a993a44697eb85c7ee07ad09da875e0e55071896c727b2d63157645187",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_joint_nut_L.stl",
+      "sha256": "1ca15752250b67dd975774e564ecacd98983c6f42ca159bb73e2ab027516c0da",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_joint_nut_R.stl",
+      "sha256": "21e17e908bb25298c25f20dcc8fdd2cd5b3ffe405b6cacfadd45b6120d90cb82",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_joint_screw_L.stl",
+      "sha256": "51a2af6dabaef57fa0bac75b2f61ebe824c0229fcaa185da3ddef361be583e04",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_joint_screw_R.stl",
+      "sha256": "165891b1673c73f070d2025b63d6afc47c0c40b306ffd0f2336bd2b6dbc97510",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_moving_ring_M3_180.stl",
+      "sha256": "38e01906320570dd8086e88ef6250303985d835434d9718041f356833cd1b959",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_moving_ring_M3_300.stl",
+      "sha256": "3994b1fcb1cc2c1f9a2518a4d935899bd8aee88f5202410faaea715ae20fda6a",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_moving_ring_M3_60.stl",
+      "sha256": "a641e875bdb8fec6cb0b90eabe171234f3951d36c0b22691407949ee25291c70",
+      "bytes": 50284
+    },
+    {
+      "path": "meshes/hardware_moving_ring_nut_180.stl",
+      "sha256": "a530d9506d7787fb3a624a79c925a4bacf06fde98b94986a38383d2874307230",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_moving_ring_nut_300.stl",
+      "sha256": "7a490d2118c19448a9ef7e8b4b831bfdc2d76aaf6c91c860e28eda330b442dbc",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hardware_moving_ring_nut_60.stl",
+      "sha256": "366c10f6cf3eb315142ec34d48a70eed563a53b44e6ec8a5dcea10f394911dfb",
+      "bytes": 26484
+    },
+    {
+      "path": "meshes/hirth_fixed.stl",
+      "sha256": "7e604b0be0749e7c7a1db3059062d916276b5c02459d736dfe37cf75c442a07c",
+      "bytes": 241884
+    },
+    {
+      "path": "meshes/hirth_moving.stl",
+      "sha256": "2887f2d6eb468c961f8f21d931755154070ccb30ea4029c733ee675cfcf9faea",
+      "bytes": 271284
+    },
+    {
+      "path": "meshes/pad_contact_L.stl",
+      "sha256": "b54f49165e8acca6f47b2b61ff1a3fdb2b01406c07c6ec1c2e97d41eb165c488",
+      "bytes": 684
+    },
+    {
+      "path": "meshes/pad_contact_R.stl",
+      "sha256": "b54f49165e8acca6f47b2b61ff1a3fdb2b01406c07c6ec1c2e97d41eb165c488",
+      "bytes": 684
+    },
+    {
+      "path": "meshes/pad_lower_jaw.stl",
+      "sha256": "740cdb3415cd5969f41a4a1bbb62cdf41b4351c2d8d1dbb5b86062fb1c4a9a90",
+      "bytes": 26084
+    },
+    {
+      "path": "meshes/pad_upper_jaw.stl",
+      "sha256": "c606adbaec4edc05d4a07715833cd7c906db14ef3f189a3cf57900920c7ed6e4",
+      "bytes": 684
+    },
+    {
+      "path": "meshes/slider_contact_block_L.stl",
+      "sha256": "81449f67553778ad086cfbcf24d405aaefd0932a9c0e5a2a1404abf3b1b26dc3",
+      "bytes": 684
+    },
+    {
+      "path": "meshes/slider_contact_block_R.stl",
+      "sha256": "81449f67553778ad086cfbcf24d405aaefd0932a9c0e5a2a1404abf3b1b26dc3",
+      "bytes": 684
+    },
+    {
+      "path": "meshes/slider_upper_jaw.stl",
+      "sha256": "a6ab765f3ce9b1192771b51f629f27f10c7de6061a5bd4e9c177d5f807a025ec",
+      "bytes": 93984
+    },
+    {
+      "path": "package.xml",
+      "sha256": "3822e32aba9d5d59c391f077ffeecb51c410c8cadb17afda42112a026bdaa188",
+      "bytes": 380
+    },
+    {
+      "path": "parts.json",
+      "sha256": "b8d8facb12cf82822fc544e744b84a3f4f5902497c4cd06645cc0d8a408f0241",
+      "bytes": 39539
+    }
+  ]
+}

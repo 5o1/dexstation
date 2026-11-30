@@ -86,9 +86,12 @@ removes its collision shapes. Importers retain every authored movable-joint URDF
 velocity, including loader length scaling for prismatic axes, for readback.
 They leave native max-velocity values unchanged: native per-joint clamps coupled
 to the existing tendons produced nonfinite state. Velocity enforcement and the
-tendon force-law representation are deferred to VEL-REP. Authored mimic
-followers retain the native coupling and have zero drive stiffness, damping and
-force limit; their masses and existing numerical armature remain unchanged.
+tendon force-law representation are deferred to VEL-REP. SAPIEN a5 loads the
+G20 URDF relationships as hard PhysX mimic joints. The follower is joint A,
+the leader is joint B, and PhysX receives the negated URDF multiplier and
+offset. The follower's drive stiffness, damping and force limit stay at zero.
+The scene and episode identity record `mimic: native` for SAPIEN. Earlier
+SAPIEN episode indices resolve to `mimic: fixed_tendon`.
 The authored coupling ratios still require physical validation.
 
 Rigid attachments are body-pair declarations with `kind: rigid_attachment`.

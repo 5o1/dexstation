@@ -33,6 +33,7 @@
         },
         "scene_sha256": null,
         "task": {
+          "fixture_version": null,
           "id": null,
           "sha256": null,
           "version": null
@@ -40,6 +41,7 @@
         "workbench": {
           "hand_model": null,
           "joint_sections_sha256": null,
+          "mimic": null,
           "name": null,
           "revision": null,
           "sha256": null
@@ -110,6 +112,9 @@
         "v3_proxy_column_sleeve": [
           null
         ],
+        "v3_proxy_cradle_hub": [
+          null
+        ],
         "v3_proxy_cradle_lower_jaw": [
           null
         ],
@@ -128,9 +133,6 @@
         "v3_proxy_hirth_moving": [
           null
         ],
-        "v3_proxy_pad_back": [
-          null
-        ],
         "v3_proxy_pad_lower_jaw": [
           null
         ],
@@ -147,6 +149,9 @@
           null
         ],
         "v3_visual_column_sleeve": [
+          null
+        ],
+        "v3_visual_cradle_hub": [
           null
         ],
         "v3_visual_cradle_lower_jaw": [
@@ -186,6 +191,18 @@
           null
         ],
         "v3_visual_hardware_M8_washer_2": [
+          null
+        ],
+        "v3_visual_hardware_back_lower_nut": [
+          null
+        ],
+        "v3_visual_hardware_back_lower_screw": [
+          null
+        ],
+        "v3_visual_hardware_back_upper_nut": [
+          null
+        ],
+        "v3_visual_hardware_back_upper_screw": [
           null
         ],
         "v3_visual_hardware_base_M5_0": [
@@ -284,6 +301,18 @@
         "v3_visual_hardware_fixed_ring_nut_240": [
           null
         ],
+        "v3_visual_hardware_joint_nut_L": [
+          null
+        ],
+        "v3_visual_hardware_joint_nut_R": [
+          null
+        ],
+        "v3_visual_hardware_joint_screw_L": [
+          null
+        ],
+        "v3_visual_hardware_joint_screw_R": [
+          null
+        ],
         "v3_visual_hardware_moving_ring_M3_180": [
           null
         ],
@@ -308,13 +337,22 @@
         "v3_visual_hirth_moving": [
           null
         ],
-        "v3_visual_pad_back": [
+        "v3_visual_pad_contact_L": [
+          null
+        ],
+        "v3_visual_pad_contact_R": [
           null
         ],
         "v3_visual_pad_lower_jaw": [
           null
         ],
         "v3_visual_pad_upper_jaw": [
+          null
+        ],
+        "v3_visual_slider_contact_block_L": [
+          null
+        ],
+        "v3_visual_slider_contact_block_R": [
           null
         ],
         "v3_visual_slider_upper_jaw": [
@@ -902,6 +940,10 @@
           "mount_status": null,
           "root_link": null,
           "urdf": null
+        },
+        "sapien_scene": {
+          "enable_external_forces_every_iteration": null,
+          "enable_tgs": null
         },
         "source_dir": null,
         "table": {

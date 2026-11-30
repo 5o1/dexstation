@@ -1,5 +1,5 @@
 """Write numeric LeRobot v3.0 with PyArrow; no lerobot or simulator dependency."""
-from dexstation.contracts.versions import LEROBOT_CODEBASE_VERSION
+from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT, LEROBOT_CODEBASE_VERSION, SDL3_LAYOUT_ID
 import json
 from pathlib import Path
 import shutil
@@ -46,13 +46,23 @@ def export_episode(source, destination, *, video=None):
               "frame_index": np.arange(n, dtype=np.int64), "episode_index": np.zeros(n, np.int64),
               "index": np.arange(n, dtype=np.int64), "task_index": np.zeros(n, np.int64)}
     task_names = {}
+    gamepad_signals = {}
     if episode.task:
+        gamepad_signals = episode.task.meta.get('gamepad_signals', {})
         channels = set(episode.task.rows[0]) - {'step', 'sim_time_s'}
         if any(set(row) - {'step', 'sim_time_s'} != channels for row in episode.task.rows):
             raise ValueError('task channels differ across rows')
         for channel in sorted(channels):
             name = 'observation.task.' + channel
             values = [row[channel] for row in episode.task.rows]
+            declaration = gamepad_signals.get(channel)
+            if declaration is not None and isinstance(values[0], dict):
+                arrays[name + '.values'] = np.asarray([value['values'] for value in values], dtype=np.float32)
+                task_names[name + '.values'] = declaration['channels']
+                arrays[name + '.available_mask'] = np.asarray([value['available_mask'] for value in values], dtype=bool)
+                task_names[name + '.available_mask'] = declaration['channels']
+                name += '.control_joint_positions'
+                values = [value['control_joint_positions'] for value in values]
             if isinstance(values[0], dict):
                 names = sorted(values[0])
                 if any(set(value) != set(names) for value in values):
@@ -115,9 +125,14 @@ def export_episode(source, destination, *, video=None):
                 video_path="videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4", features=features)
     (root / "meta/info.json").write_text(json.dumps(info, indent=2) + "\n")
     (root / "meta/stats.json").write_text(json.dumps(stats) + "\n")
-    (root / "meta/collection.json").write_text(json.dumps(dict(episode=meta,
+    collection = dict(episode=meta,
         state_units=["rad"] * 56, action_units=["rad"] * 14 + ["motor_0_255"] * 40,
-        timestamp_semantics="uniform collection grid; actual engine and Unix clocks are separate features"), indent=2) + "\n")
+        timestamp_semantics="uniform collection grid; actual engine and Unix clocks are separate features")
+    if gamepad_signals:
+        collection["gamepad_signals"] = gamepad_signals
+    elif episode.task and episode.task.format == GAMEPAD_RECORDING_FORMAT:
+        collection["gamepad_signals"] = {"gamepad": {"layout_id": SDL3_LAYOUT_ID}}
+    (root / "meta/collection.json").write_text(json.dumps(collection, indent=2) + "\n")
     # Parquet roundtrip here; native LeRobot validation is a different environment.
     loaded = pq.read_table(root / "data/chunk-000/file-000.parquet")
     for name, a in arrays.items():

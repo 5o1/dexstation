@@ -33,5 +33,7 @@ def test_lerobot_uses_workbench_actions_and_task_namespaces(tmp_path,task):
         assert table['observation.task.gamepad_signal'].to_pylist()[0]==(np.arange(32)/31).tolist()
         info=json.loads((tmp_path/'dataset/meta/info.json').read_text())
         assert info['features']['observation.task.control_joint_positions']['names']==['axis','button']
+        collection=json.loads((tmp_path/'dataset/meta/collection.json').read_text())
+        assert collection['gamepad_signals']['gamepad']['layout_id']=='sdl3-gamepad-core-v1'
     expected='Empty table' if task=='empty' else 'Xbox gamepad on fixture v3.4'
     assert pq.read_table(tmp_path/'dataset/meta/tasks.parquet')['__index_level_0__'].to_pylist()==[expected]

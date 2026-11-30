@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from dexstation.contracts.versions import SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.generator import generate
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import digest
@@ -100,7 +101,8 @@ def test_score_uses_selected_profiles_and_records_digests(runner, monkeypatch, t
     for name, value in {
         'execution.json': {}, 'adapter.json': {'available': [True]*32, 'task_mask': [True]*32},
         'schedule.json': dict(events=[asdict(e) for e in events], angles=angles, tasks=tasks, end_s=end, pre_roll_s=1.),
-        'task.json': doc, 'provenance.json': {'head': 'test-head', 'profiles': [{'id': 'original-run', 'sha256': 'original'}]},
+        'task.json': doc, 'provenance.json': {'head': 'test-head', 'profiles': [{'id': 'original-run', 'sha256': 'original'}],
+                                             'gamepad_signals': {'gamepad': {'layout_id': SDL3_LAYOUT_ID}}},
         'physics-mechanics.json': {}, 'source-hashes.json': {}, 'physical-layout.json': {},
         'geometry.json': {'controls': {}, 'signal_axes': {}},
     }.items():
@@ -112,6 +114,7 @@ def test_score_uses_selected_profiles_and_records_digests(runner, monkeypatch, t
     monkeypatch.setattr(runner, 'load_evidence', lambda _: (run, {}, {}, np.array([0.]), np.zeros((1, 32)), {'diagnostics': {}}))
     calls = []
     def score_spy(*args, **kwargs):
+        assert kwargs['contract_id'] == SDL3_LAYOUT_ID
         calls.append(kwargs['profile'])
         return dict(evidence_status='complete', physical_diagnostics={}, artifacts=[])
     monkeypatch.setattr(runner, 'score_episode', score_spy)
@@ -123,4 +126,48 @@ def test_score_uses_selected_profiles_and_records_digests(runner, monkeypatch, t
     assert provenance['scoring_profiles'] == [dict(id=p['id'], sha256=digest(p)) for p in profiles]
     if legacy:
         assert all(json.loads((tmp_path/(p['id']+'.score.json')).read_text())['legacy'] for p in profiles)
+        assert json.loads((tmp_path/'legacy-scores.json').read_text())['layout_id'] == SDL3_LAYOUT_ID
+
+
+def test_v2_run_is_rejected_before_loading_evidence(runner, monkeypatch, tmp_path):
+    provenance = {'gamepad_signals': {'gamepad': {'layout_id': SDL3_LAYOUT_V2_ID}}}
+    (tmp_path/'provenance.json').write_text(json.dumps(provenance))
+    (tmp_path/'adapter.json').write_text('{}')
+    monkeypatch.setattr(runner, 'load_evidence', lambda path: pytest.fail('loaded v2 evidence'))
+    with pytest.raises(ValueError, match=SDL3_LAYOUT_V2_ID):
+        runner.score(SimpleNamespace(output=tmp_path))
+    assert json.loads((tmp_path/'provenance.json').read_text()) == provenance
+
+
+def test_offline_geometry_outputs_carry_v2_run_layout(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        'benchmark_run_offline', ROOT/'scripts/tasks/xbox_gamepad_v3_4/benchmark_run_offline.py',
+    )
+    offline = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(offline)
+    for name, value in {
+        'provenance.json': {'gamepad_signals': {'gamepad': {'layout_id': SDL3_LAYOUT_V2_ID}}},
+        'execution.json': {'captured_samples': 1},
+        'physical-layout.json': {'joints': [], 'bodies': ['left:root']},
+    }.items():
+        (tmp_path/name).write_text(json.dumps(value))
+    utility = tmp_path/'geometry.py'
+    utility.write_text('# geometry fixture\n')
+    monkeypatch.setattr(offline, 'geometry_utility', lambda _: None)
+    model = SimpleNamespace(ledger=lambda: [{'exempt': False}], shapes=[],
+                            fk=SimpleNamespace(moving=[], root='root', frames=lambda _: {}),
+                            distances=lambda _: np.array([[0.1]]))
+    monkeypatch.setattr(offline, 'SelfGeometry', lambda *_: model)
+    monkeypatch.setattr(offline.inspect, 'getfile', lambda _: offline.__file__)
+    monkeypatch.setitem(sys.modules, 'scipy.spatial.transform', SimpleNamespace(Rotation=None))
+    np.save(tmp_path/'qpos.npy', np.empty((1, 0)))
+    np.save(tmp_path/'body_pose.npy', np.array([[[0., 0., 0., 1., 0., 0., 0.]]]))
+    for action, extra, report in [
+        ('prepare', [], 'self-pair-ledger.json'),
+        ('compute', ['--side', 'left', '--stop', '1'], 'left-offline-0-1.json'),
+    ]:
+        monkeypatch.setattr(sys, 'argv', ['benchmark_run_offline.py', action, '--output', str(tmp_path),
+                                         '--geometry-utility', str(utility), *extra])
+        offline.main()
+        assert json.loads((tmp_path/report).read_text())['layout_id'] == SDL3_LAYOUT_V2_ID
 

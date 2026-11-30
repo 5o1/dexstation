@@ -170,12 +170,12 @@ def resolve_can_interface(role='linkerta', *, interface=None, sysfs_root=Path('/
 def simulation_python():
     """Interpreter for simulation and rendering workers."""
     value = environment("SIM_PYTHON") or site_value("simulation.python")
-    return Path(value).expanduser() if value else workspace_root() / "envs/sapien-3.0.3concon-xgp0.4.3-py310/bin/python"
+    return Path(value).expanduser() if value else workspace_root() / "envs/sapien-3.0.3concon.a5-xgp0.5.0-py310/bin/python"
 
 
 def gamepad_resources():
     value = os.environ.get("XBOX_GAMEPAD_PHYSICS_RESOURCES") or site_value("simulation.resources")
-    return Path(value).expanduser().resolve() if value else workspace_root() / "assets/xbox_gamepad_physics_v0.4.3/resources"
+    return Path(value).expanduser().resolve() if value else workspace_root() / "assets/xbox_gamepad_physics_v0.5.0/resources"
 
 
 def configure_runtime():

@@ -780,35 +780,35 @@
       "group": "simulation",
       "kind": "files",
       "repository": "https://github.com/5o1/xbox_gamepad_physics",
-      "revision": "v0.4.3",
-      "release": "https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.4.3",
+      "revision": "v0.5.0",
+      "release": "https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.5.0",
       "license": "See upstream release license; wheel and resources are fetched, not bundled",
-      "destination": "assets/xbox_gamepad_physics_v0.4.3/release",
+      "destination": "assets/xbox_gamepad_physics_v0.5.0/release",
       "purpose": "Pinned simulator adapter and gamepad resources",
       "files": [
         {
           "path": "SHA256SUMS",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.4.3/SHA256SUMS",
-          "sha256": "a66bc9e61598e82134a0137375640a82df27dbf9b259cfbaedcf4429906cafb5",
-          "bytes": 804
+          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.0/SHA256SUMS",
+          "sha256": "6d21d97523276ed907301cfd8f75eb7866112ae65a40aca1e074f5efec209c1b",
+          "bytes": 299
         },
         {
-          "path": "xbox_gamepad_physics-0.4.3-py3-none-any.whl",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.4.3/xbox_gamepad_physics-0.4.3-py3-none-any.whl",
-          "sha256": "1d98b767afcc316a545a9bd6119a76819951c6eebff7cd8016649a3654ef9a77",
-          "bytes": 816652
+          "path": "xbox_gamepad_physics-0.5.0-py3-none-any.whl",
+          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.0/xbox_gamepad_physics-0.5.0-py3-none-any.whl",
+          "sha256": "81943b79a981070bc760ede15dec7f8ea8180355ce421442dcfd46fc61e9378d",
+          "bytes": 977949
         },
         {
-          "path": "xbox_gamepad_physics-resources-0.4.3.zip",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.4.3/xbox_gamepad_physics-resources-0.4.3.zip",
-          "sha256": "96dc0a6fd4a936dc82912ce331d2c4493e87cc02105332f4c4eeffa236f659ce",
-          "bytes": 42683313
+          "path": "xbox_gamepad_physics-resources-0.5.0.zip",
+          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.0/xbox_gamepad_physics-resources-0.5.0.zip",
+          "sha256": "bb9b6e93c8a6014f6422fe2ff66ae511730af888ea86f7e952df5fa518911bad",
+          "bytes": 72275484
         },
         {
-          "path": "sapien-3.0.3+concon.physx5.6.1.a3-cp310-cp310-manylinux_2_35_x86_64.whl",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.4.3/sapien-3.0.3%2Bconcon.physx5.6.1.a3-cp310-cp310-manylinux_2_35_x86_64.whl",
-          "sha256": "6ca9a10bb81ae834acd811911c4335e6679207f245c2fe444be6bd608512eca1",
-          "bytes": 59752222
+          "path": "sapien-3.0.3+concon.physx5.6.1.a5-cp310-cp310-manylinux_2_35_x86_64.whl",
+          "url": "https://github.com/5o1/SAPIEN/releases/download/3.0.3-concon.physx5.6.1.a5/sapien-3.0.3%2Bconcon.physx5.6.1.a5-cp310-cp310-manylinux_2_35_x86_64.whl",
+          "sha256": "a1ab63c5f5f4062c8bd15f10ec395dff83205bf5e3cf39a5f7d021de6178d375",
+          "bytes": 59774009
         }
       ]
     },
@@ -877,6 +877,27 @@
           "url": "https://raw.githubusercontent.com/linker-bot/linker-sim-assets/d0224b8da58802fe7cb2e35dcc9771693c4543b6/src/linker_robot_assets/assets/components/hands/linkerhand_l25/variants/right/hand.urdf",
           "sha256": "e310525744420ef071956dff136816c120aa4042d17f791058a9031a0c96290e",
           "bytes": 22790
+        }
+      ]
+    },
+    {
+      "id": "gamepad_fixture_v3_5",
+      "group": "simulation",
+      "kind": "files",
+      "repository": "https://github.com/5o1/gamepad_fixture",
+      "revision": "b19b3e961e53da15c737bf873a4be3f02406dd6b",
+      "tag": "v3.5.0",
+      "license": "MIT; see LICENSE in simulation URDF archive",
+      "destination": "external/gamepad_fixture_v3_5",
+      "derived_destination": "assets/derived/gamepad_fixture_out_v3_5",
+      "fixture_version": "gamepad-fixture-v3.5.0@b19b3e961e53da15c737bf873a4be3f02406dd6b",
+      "purpose": "Fixed visual URDF and metre meshes for the v3.5 fixture task",
+      "files": [
+        {
+          "path": "simulation_URDF_v3.5.0.zip",
+          "url": "https://github.com/5o1/gamepad_fixture/releases/download/v3.5.0/simulation_URDF_v3.5.0.zip",
+          "sha256": "4afe360419fcd52917233cf38dd9079205cd198af67b0aa4b61e4ded59bde519",
+          "bytes": 11581794
         }
       ]
     }

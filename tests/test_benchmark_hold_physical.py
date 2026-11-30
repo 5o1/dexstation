@@ -2,6 +2,7 @@
 from copy import deepcopy
 import numpy as np
 import pytest
+from dexstation.contracts.versions import SDL3_LAYOUT_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.revelation import Event
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import score_episode
@@ -25,7 +26,7 @@ def score(*,control='a',channel=6,start=1.,end=3.,onset=1.,hz=1000,bad=None,drop
     if bad is not None: v[bad[0],channel]=bad[1]
     if drop is not None: t=np.delete(t,drop); v=np.delete(v,drop,axis=0)
     e=Event('s','g',control,'tilt' if control=='ls' else 'pull' if control=='lt' else 'hold',start,end,'right' if control=='ls' else None,amount if control in ('ls','lt') else None)
-    return score_episode([e],t,v,fixture=True,end_s=5.,y_down=False,physics_rate_hz=hz,
+    return score_episode([e],t,v,contract_id=SDL3_LAYOUT_ID,fixture=True,end_s=5.,y_down=False,physics_rate_hz=hz,
         profile=physical_profile() if profile is None else profile,available=available,
         telemetry={'coverage':['engine_clamp','non_finite','penetration']})
 
