@@ -17,7 +17,7 @@
 <fieldset id="taskStartSettings"><span id="taskSessionControls"></span></fieldset>
 </form>
 <div class="session-actions"><button class="icon-button" aria-label="Start session" data-tooltip="Start session" id="launch" type="submit" form="sessionForm"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></svg></button>
-<button class="icon-button" aria-label="Stop session" data-tooltip="Stop session" id="endSession" type="button"><span hidden>急停</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
+<button class="icon-button" aria-label="Stop session" data-tooltip="Stop session" id="endSession" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
 </div>
@@ -247,9 +247,6 @@ const stopControls=sessionStopControls({
  banner:(text,level)=>{const el=$('realStopBanner');el.textContent=text;el.hidden=!text;el.dataset.level=level||'';},
  button:({disabled,estop})=>{
   const el=$('endSession');el.disabled=disabled;el.classList.toggle('estop',estop);
-  el.querySelector('span').hidden=!estop;el.querySelector('svg').style.display=estop?'none':'';
-  el.setAttribute('aria-label',estop?'急停':'Stop session');
-  if(estop)delete el.dataset.tooltip;else el.dataset.tooltip='Stop session';
  },
  stop:()=>action(async()=>{video.stop();auxiliary.stop();await api('/api/v1/session/stop',{});videoSession=null;await episodes();})
 });

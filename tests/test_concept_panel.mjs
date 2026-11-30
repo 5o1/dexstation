@@ -50,6 +50,8 @@ future.mount(svg);future.update({...status(),mode:'real_robot',capabilities:{'pa
 assert.deepEqual(calls,[['part.set',{part:'right_hand',on:true}]]);
 future.update({...status(),capabilities:{'parts.sync':true},parts:{right_hand:{state:'matching'}}});assert.equal(groups.right_hand.attrs['aria-pressed'],'true');
 future.update(status());groups.right_hand.listeners.click();assert.equal(calls.length,1);
+for(const state of ['error','disconnected','off']){calls.length=0;future.update({...status(),mode:'real_robot',capabilities:{'parts.sync':true},parts:{left_arm:{state}}});groups.left_arm.listeners.click();assert.deepEqual(calls,[['part.set',{part:'left_arm',on:true}]]);}
+for(const state of ['matching','following']){calls.length=0;future.update({...status(),mode:'real_robot',capabilities:{'parts.sync':true},parts:{left_arm:{state}}});groups.left_arm.listeners.click();assert.deepEqual(calls,[['part.set',{part:'left_arm',on:false}]]);}
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 assert.doesNotMatch(html,/takeoverBanner|armInputBanner|showArmInput|showTakeover|takeoverView/);
 assert.match(html,/id="signalTile" data-core-pane="arm_takeover"/);
@@ -76,3 +78,11 @@ gloveState.glove_health.left.state='ready';recording(gloveState);assert.equal(el
 recording({...gloveState,session_state:'stopped'});assert.equal(el('gloveStart').disabled,true);
 recording({...gloveState,source:'udp'});assert.equal(el('gloveStart').disabled,true);
 recording({...gloveState,glove_recording:{phase:'countdown'}});assert.equal(el('gloveStart').disabled,true);
+{
+ const {realStopText}=await import('../src/dexstation/server/web/session-controls.mjs');
+ assert.equal(realStopText('halt',{writer:'signal_sent',hands:'halted'}),'停住');
+ assert.equal(realStopText('estop',{writer:'signal_sent',hands:'halted',arms:{left:{power_state:'off',error_code:0},right:{state:'no_sdk_object'}}}),'急停 · 左臂已断电');
+ assert.equal(realStopText('estop',{arms:{left:{power_state:'on',error_code:-19}}}),'急停 · 左臂未断电');
+ assert.equal(realStopText('estop',{error_code:'request_failed'}),'急停未送达');
+ assert.equal(realStopText('estop',{arms:{left:{state:'halted'}}}),'急停');
+}

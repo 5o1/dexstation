@@ -158,7 +158,7 @@ test('real Input filters saved autopilot and mode switches rebuild the actual se
  }finally{browser.close();}
 });
 
-test('real Stop dispatches halt first and keeps 急停 enabled while session stop waits',async()=>{
+test('real Stop dispatches halt first and keeps the stop button enabled for e-stop while session stop waits',async()=>{
  let finishStop;
  const stopReply=new Promise(resolve=>{finishStop=resolve;});
  const state={...idle(),session_state:'running',session_id:'real-one'};
@@ -169,11 +169,11 @@ test('real Stop dispatches halt first and keeps 急停 enabled while session sto
   const stopping=stop.click();
   browser.events.onmessage({data:JSON.stringify({...state,session_state:'stopping'})});
   assert.equal(stop.disabled,false);
-  assert.equal(stop.getAttribute('aria-label'),'急停');
+  assert.notEqual(stop.getAttribute('aria-label'),'急停');
   assert.equal(stop.classList.contains('estop'),true);
   await stop.click();
   assert.equal(banner.hidden,false);
-  assert.match(banner.textContent,/left: power: off/);
+  assert.equal(banner.textContent,'急停 · 左臂已断电');
   assert.ok(browser.tones.length>0);
   const cues=browser.tones.length;
   await stop.click();

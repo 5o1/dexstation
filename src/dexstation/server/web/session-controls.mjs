@@ -18,20 +18,22 @@ export function sessionControlState(status, choices = {}, catalog) {
 
 const STOP_STATES = ['starting', 'running', 'stopping'];
 
+const ARMS = {left: '左臂', right: '右臂'};
+
+// Operator-facing outcome only: level, then per-arm power readback for arms that were connected.
 export function realStopText(level, result) {
- const parts = [level === 'estop' ? '急停' : 'HALT'];
- if (result.hands) parts.push(`hands: ${result.hands}`);
- if (result.writer) parts.push(`writer: ${result.writer}`);
- if (result.error_code != null) parts.push(`error: ${result.error_code}`);
- for (const side of ['left', 'right']) {
-  const arm = result.arms?.[side];
-  if (!arm) continue;
-  const reading = arm.reasserted || arm;
-  const values = [reading.state, reading.power_state && `power: ${reading.power_state}`];
-  if (reading.error_code != null) values.push(`error: ${reading.error_code}`);
-  if (reading.readback_error_code) values.push(`readback error: ${reading.readback_error_code}`);
-  if (reading.power_error || reading.readback_error) values.push('error');
-  if (values.some(Boolean)) parts.push(`${side}: ${values.filter(Boolean).join(' / ')}`);
+ const name = level === 'estop' ? '急停' : '停住';
+ if (result.error_code != null && !result.arms) return `${name}未送达`;
+ const parts = [name];
+ if (level === 'estop') {
+  for (const side of ['left', 'right']) {
+   const arm = result.arms?.[side];
+   if (!arm || arm.state === 'no_sdk_object') continue;
+   const reading = arm.reasserted || arm;
+   if (reading.power_state === 'off') parts.push(`${ARMS[side]}已断电`);
+   else if (reading.power_state || reading.error_code != null || reading.power_error || reading.readback_error)
+    parts.push(`${ARMS[side]}未断电`);
+  }
  }
  return parts.join(' · ');
 }
