@@ -21,7 +21,7 @@
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
 </div>
-<div id="realStopBanner" role="alert" hidden></div>
+
 <div class="control-row tools-row" aria-label="Recording and tools">
 <div id="recordingGroup" role="group" aria-label="Recording"><div id="recording" role="status">Idle</div>
 <button class="icon-button" aria-label="Record (R)" data-tooltip="Record (R)" id="startRecord" data-action="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg></button><button class="icon-button" aria-label="Stop recording (S)" data-tooltip="Stop recording (S)" id="stopRecord" data-action="stop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
@@ -244,7 +244,6 @@ $('sessionForm').onsubmit=e=>{e.preventDefault();action(async()=>{gloveAudio.unl
 const stopControls=sessionStopControls({
  request:api,now:()=>performance.timeOrigin+performance.now(),
  unlock:()=>gloveAudio.unlock(true),cue:level=>gloveAudio.beep(level==='estop',true),
- banner:(text,level)=>{const el=$('realStopBanner');el.textContent=text;el.hidden=!text;el.dataset.level=level||'';},
  button:({disabled,estop})=>{
   const el=$('endSession');el.disabled=disabled;el.classList.toggle('estop',estop);
  },
