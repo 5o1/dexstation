@@ -25,7 +25,8 @@ export function conceptPanel(root, {action = () => {}} = {}) {
     group.setAttribute('aria-label',group.id.replace('_',' '));
     const toggle = () => {
      if (!canSync(latest)) return;
-     const on = latest.parts?.[group.id]?.state === 'off' || !latest.parts?.[group.id];
+     const state = latest.parts?.[group.id]?.state;
+     const on = !state || ['off', 'error', 'disconnected'].includes(state);
      action('part.set', {part:group.id,on});
     };
     group.addEventListener('click',toggle);
