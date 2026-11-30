@@ -237,7 +237,7 @@ def test_autopilot_source_is_offered_and_only_listed_task_sets_start(tmp_path, m
     from dexstation.server.app import task_set_files
     from dexstation.control.joint_motion import load_profile, resolve_profile
     site = tmp_path / 'site.json'
-    site.write_text(json.dumps({'collection': {'task': 'xbox_gamepad_v3_4'}}))
+    site.write_text(json.dumps({'collection': {'task': 'empty'}}))
     monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(site))
     async def scenario():
         captured=[]
@@ -259,9 +259,16 @@ def test_autopilot_source_is_offered_and_only_listed_task_sets_start(tmp_path, m
                 assert 'ik_autopilot' in config['sources'] and config['autopilot_tasks']==task_set_files()
                 task_sets = {Path(path).name: path for path in config['autopilot_tasks']}
                 assert {'game_combos_v1.json', 'game_combos_v2.json'} <= task_sets.keys()
-                assert config['defaults']['autopilot_tasks'] == task_sets['game_combos_v2.json']
+                assert config['defaults']['task'] == 'empty'
+                assert config['defaults']['autopilot_tasks'] is None
+                rows = {row['id']: row for row in config['tasks']}
+                assert rows['empty']['task_sets'] == {}
+                assert rows['xbox_gamepad_v3_4']['task_sets']['ik_autopilot'] == {
+                    'files': task_set_files('xbox_gamepad_v3_4', 'ik_autopilot'),
+                    'default': task_sets['game_combos_v2.json'],
+                }
                 headers={'X-Gamepad-VLA-Client':'web'}
-                body={'source':'ik_autopilot'}
+                body={'source':'ik_autopilot', 'task':'xbox_gamepad_v3_4'}
                 expected = task_sets['game_combos_v2.json' if use_default else 'game_combos_v1.json']
                 if not use_default:
                     body['autopilot_tasks'] = expected

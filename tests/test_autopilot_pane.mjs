@@ -42,7 +42,7 @@ function fixture() {
    step('0.1','right','index','rt',43.3,44.1,{judgment:'ok',success:true,latency_s:.050}),
   ],false_triggers:[{control:'rb',time:43.05}]},categories:{all:{latency_s:{median:.066}}}};
 }
-function mounted(status={autopilot:fixture()}, {width=560,height=210,observer=true}={}) {
+function mounted(status={autopilot:fixture()}, {width=560,height=210,observer=true,config={}}={}) {
  let current=status, update, creates=0, observed, reads=0, size={width,height};
  const listeners=new Map();
  const document={
@@ -58,7 +58,7 @@ function mounted(status={autopilot:fixture()}, {width=560,height=210,observer=tr
   disconnect(){this.disconnected=true;}
  };
  const root=document.createElement('div'), controls=[];
- mount(root,{config:{autopilot_tasks:['combo.json']},addSessionControl:node=>controls.push(node),sessionOptions(){},
+ mount(root,{config,addSessionControl:node=>controls.push(node),sessionOptions(){},
   status:()=>current,subscribe:fn=>{update=fn;fn();}});
  return {root,controls,creations:()=>creates,reads:()=>reads,observer:observed,
   update:status=>{current=status;update();},setSize:(width,height)=>{size={width,height};},
@@ -70,6 +70,22 @@ const noteFor=(root,key)=>walk(root).find(n=>n.attributes['data-step']===key);
 const glyphFor=(root,key)=>byClass(noteFor(root,key),'glyph')[0];
 const approx=(actual,expected)=>assert(Math.abs(Number(actual)-expected)<1e-8,`${actual} ~= ${expected}`);
 const noteCircle=(root,key)=>byClass(noteFor(root,key),'glyph-body').find(n=>n.tagName==='circle');
+
+test('the autopilot picker uses the selected task\'s declaration or its first file',()=>{
+ const v1='/gamepad/game_combos_v1.json', v2='/gamepad/game_combos_v2.json';
+ const status={task:{id:'xbox_gamepad_v3_4'}};
+ for (const [globalDefault, declaredDefault, expected] of [[null,v2,v2],[v1,v2,v2],[null,null,v1]]) {
+  const config={defaults:{task:'empty',autopilot_tasks:globalDefault},autopilot_tasks:['/other/first.json',v1,v2],tasks:[
+   {id:'empty',task_sets:{}},
+   {id:'xbox_gamepad_v3_4',task_sets:{ik_autopilot:{files:[v1,v2],default:declaredDefault}}},
+  ]};
+  const {root,controls}=mounted(status,{config});
+  const select=walk(controls[0].shadowRoot).find(node=>node.tagName==='select');
+  assert.deepEqual(select.children.map(option=>option.value),[v1,v2]);
+  assert.equal(select.value,expected);
+  unmount(root);
+ }
+});
 
 test('approved v5 geometry, neutral glyphs, strip, false notch and score replace the key line',()=>{
  const {root,controls}=mounted();
