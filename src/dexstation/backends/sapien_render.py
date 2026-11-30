@@ -161,6 +161,7 @@ class SapienBackend:
         self._joint_models = {}
         loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
         loader.fix_root_link = True
+        loader.native_mimic_joints = True
         self.robot = loader.load(str(urdf))
         self.robot.set_root_pose(_sapien_pose(spec.left_arm.base_pose))
         for link in self.robot.get_links():

@@ -37,6 +37,7 @@
         "workbench": {
           "hand_model": null,
           "joint_sections_sha256": null,
+          "mimic": null,
           "name": null,
           "revision": null,
           "sha256": null

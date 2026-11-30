@@ -26,6 +26,7 @@ from dexstation.backends.channel_types import channel_type
 from dexstation.model.contact import has_robot_contact
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
+from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes, sapien_shapes
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
@@ -169,6 +170,7 @@ def _observe_contact(backend, obj, channel, raw):
 class CollectionSapienBackend:
     """CPU PhysX collection backend; rendering is an explicit separate option."""
     name = "sapien"
+    mimic = SAPIEN_HAND_MIMIC
     timestep_s = PHYSICS_DT
     timestep_source = "workbench 1 kHz"
 
@@ -179,6 +181,10 @@ class CollectionSapienBackend:
         import sapien
 
         self.runtime_scene = spec if isinstance(spec, RuntimeScene) else None
+        if self.runtime_scene is not None:
+            recorded_mode = self.runtime_scene.identity.get('workbench', {}).get('mimic')
+            if recorded_mode is not None and recorded_mode != self.mimic:
+                raise ValueError(f'Physics replay requires hand mimic mode {recorded_mode!r}; this SAPIEN backend uses {self.mimic!r}')
         self.object_definitions = self.runtime_scene.objects if self.runtime_scene else ()
         if self.runtime_scene is not None:
             spec = render_spec(self.runtime_scene)
@@ -241,6 +247,7 @@ class CollectionSapienBackend:
             urdf = _physics_urdf(urdf, self.work_dir / (side + "_physics.urdf"))
             loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
             loader.fix_root_link = True
+            loader.native_mimic_joints = True
             robot = loader.load(str(urdf))
             robot.set_root_pose(_pose(sapien, arm.base_pose))
             self.robots[side] = robot

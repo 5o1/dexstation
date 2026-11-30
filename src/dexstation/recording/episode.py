@@ -20,7 +20,7 @@ from dexstation.contracts.backend import RobotObservation, StepObservation
 from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FILES, WORKBENCH_ROW_KEYS, Episode, EpisodeLayer
 from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT
 from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
-from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
+from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, LEGACY_SAPIEN_HAND_MIMIC
 from dexstation.examples.ar5_g20.fixture import GAMEPAD_FIXTURE_TASK, LEGACY_FIXTURE_VERSION
 
 from dexstation.model.constants import SIDES
@@ -367,6 +367,8 @@ def read_episode_manifest(path):
         workbench.setdefault("hand_model", manifest.get("hand_model", LEGACY_G20_HAND_MODEL))
     manifest.setdefault("hand_model", workbench["hand_model"] if workbench is not None else LEGACY_G20_HAND_MODEL)
     task = identity.get("task", {})
+    if identity.get("backend", {}).get("name") == "sapien":
+        identity.setdefault("workbench", {}).setdefault("mimic", LEGACY_SAPIEN_HAND_MIMIC)
     if task.get("id") == GAMEPAD_FIXTURE_TASK:
         task.setdefault("fixture_version", LEGACY_FIXTURE_VERSION)
     return manifest

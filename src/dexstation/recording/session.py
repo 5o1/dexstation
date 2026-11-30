@@ -101,6 +101,9 @@ class Session:
                 self.meta["joint_sections_sha256"] = joint_hash
             self.meta.update(identity=self.runtime_scene.identity, solver_record=backend.solver_record,
                              timestep_source=backend.timestep_source)
+        elif getattr(backend, 'mimic', None) is not None:
+            self.meta['identity'] = dict(workbench=dict(mimic=backend.mimic),
+                                         backend=dict(name=backend.name, version=self.meta['backend_version']))
         if getattr(backend, "gamepad_solver", None) is not None:
             self.meta["gamepad_solver"] = backend.gamepad_solver
         self.input_sequences = {}

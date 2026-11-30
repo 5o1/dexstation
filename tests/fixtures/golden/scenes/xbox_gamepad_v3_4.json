@@ -180,7 +180,7 @@
       "dirty": "<git-dirty>",
       "git_commit": "<git-commit>"
     },
-    "scene_sha256": "e744c5e69c4fe2031276083a912610027f94e23fe8c500a60f5420f3b468fe29",
+    "scene_sha256": "bdb8a2308ba0af9e8deb8b35d106853e3e07770bd81b4b19038fd20ca19091f0",
     "task": {
       "fixture_version": "gamepad-fixture-v3.5.0@b19b3e961e53da15c737bf873a4be3f02406dd6b",
       "id": "xbox_gamepad_v3_4",
@@ -190,6 +190,7 @@
     "workbench": {
       "hand_model": "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1",
       "joint_sections_sha256": "acf62e24c1880161242e54e6fbc5c3332d2d79344400c126167b21fd7f3cfca2",
+      "mimic": "native",
       "name": "ar5_08_g20_bench_bimanual",
       "revision": "2026-11-15",
       "sha256": "3263fec97b496a57146f506718ed6dfb269072ed1c5432323ff15136222a58d5"

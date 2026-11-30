@@ -68,6 +68,9 @@ def native_physics_readback(backend):
         handle = backend.gamepad
         objects = {handle.asset_id:SimpleNamespace(articulation=handle.articulation, links=handle.articulation.get_links)}
     articulations = {side: articulation_readback(art, models.get(id(art))) for side, art in robots.items()}
+    for side, art in robots.items():
+        if hasattr(art, 'get_mimic_joints'):
+            articulations[side]['mimic_joints'] = art.get_mimic_joints()
     articulations.update({name: articulation_readback(obj.articulation, models.get(id(obj.articulation)))
                          for name, obj in objects.items() if obj.articulation is not None})
     bodies = []

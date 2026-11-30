@@ -166,7 +166,7 @@
       "dirty": "<git-dirty>",
       "git_commit": "<git-commit>"
     },
-    "scene_sha256": "865d8c8a9b98a043cf84adef7e0b6e309e7e375c6d77f3b129d194a17b40011d",
+    "scene_sha256": "33f12d6b7fb2df4c4be2a1956fbbcca192291949b709b2b30cdb48faa05f7f80",
     "task": {
       "id": "empty",
       "sha256": "1f8065b01751f9ffa7caddfed789ee56d6cc0de5b7a392e966e3670b0f7b72ba",
@@ -175,6 +175,7 @@
     "workbench": {
       "hand_model": "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1",
       "joint_sections_sha256": "acf62e24c1880161242e54e6fbc5c3332d2d79344400c126167b21fd7f3cfca2",
+      "mimic": "native",
       "name": "ar5_08_g20_bench_bimanual",
       "revision": "2026-11-15",
       "sha256": "3263fec97b496a57146f506718ed6dfb269072ed1c5432323ff15136222a58d5"

@@ -718,6 +718,9 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
     description = dict(format=SCENE_FORMAT, world_frame=scene.spec.world_frame, robots=robots,
         table=spec['table'], fixtures=spec['fixtures'], objects=objects, cameras=[asdict(c) for c in scene.cameras],
         physics=scene.workbench['physics'], fingertip_offsets=offsets, mechanics=spec.get('mechanics'))
+    if format == 'sapien':
+        from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
+        description['mimic'] = SAPIEN_HAND_MIMIC
     for robot in robots.values():
         robot.pop('path')
     resource_handlers = {}
@@ -948,6 +951,7 @@ def load_sapien_scene(root, *, work_dir):
         physics = _physics_urdf(source, work_dir / (side + '.urdf'))
         loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
+        loader.native_mimic_joints = True
         robot = loader.load(str(physics))
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():
