@@ -22,6 +22,28 @@ async def stop(request):
     app_state.event('session/stop',request['client'],{})
     return app_state.response()
 
+async def real_stop(request, level):
+    received_ns = request['stop_received_ns']
+    state = request.app[APP_STATE]
+    if state.modes.active.id != 'real_robot' or state.stop_control is None or not state.manager.output:
+        return web.json_response(dict(level=level, writer='no_real_session', hands='no_real_session',
+                                      server_received_ns=received_ns, signal_sent_ns=None))
+    click_ms = request['values'].get('clicked_wall_ms')
+    if type(click_ms) not in (int, float) or not -1e16 < click_ms < 1e16:
+        click_ms = None
+    result = await state.stop_control.request(level, clicked_wall_ms=click_ms,
+        server_received_ns=received_ns, session_id=str(state.manager.output.absolute()))
+    return web.json_response(result)
+
+
+async def halt(request):
+    return await real_stop(request, 'halt')
+
+
+async def estop(request):
+    return await real_stop(request, 'estop')
+
+
 async def can_bring_up(request):
     app_state = request.app[APP_STATE]
     values = request['values']

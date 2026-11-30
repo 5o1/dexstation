@@ -22,6 +22,14 @@ include Python JSON's NaN/Infinity extensions for validation cases. Gzip's mtime
 is zero. The fixture SHA256 is
 `b63472b845b51d30f0ce8cbce79653a1f9468c4857c550922dcc6cf18c99f809`.
 
+`w2-measurement-stamps.json.gz` supplies exact W2 expectations for four cases.
+`io-failures-and-reopen` clears cached positions after I/O errors. `adapter-0`
+and `adapter-6` now expect stamped encoder measurements. The
+`foreign-receiver-validity` stand-in supplies the same stamp contract and
+expects it in the recorded event headers. All other cases use the historical
+fixture. The old/new research command below documents the original rewrite
+comparison and diverges at the changed behaviors on a W2 checkout.
+
 Run permanent tests from the repository root:
 
 ```sh

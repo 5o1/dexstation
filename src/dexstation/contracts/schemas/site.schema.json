@@ -825,6 +825,18 @@
       "type": "object",
       "description": "real robot settings.",
       "properties": {
+        "watchdog_run_dir": {
+          "type": "string",
+          "description": "Station runtime directory for watchdog sockets and logs."
+        },
+        "left_local_ip": {
+          "type": "string",
+          "description": "Left-side override for the common local interface address."
+        },
+        "right_local_ip": {
+          "type": "string",
+          "description": "Right-side override for the common local interface address."
+        },
         "arm_writer": {
           "type": "string",
           "description": "Native dexstation-arm-writer executable path for the real backend."

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import * as presentation from '../src/dexstation/server/web/overlay/header-presentation.mjs';
-import {sessionControlState} from '../src/dexstation/server/web/session-controls.mjs';
+import {sessionControlState,sessionStopControls} from '../src/dexstation/server/web/session-controls.mjs';
 import {modeTabs} from '../src/dexstation/server/web/console-modes.mjs';
 import {configureTaskSelection,CLIENT_HEADER} from '../src/dexstation/server/web/task-cells.mjs';
 import {conceptPanel} from '../src/dexstation/server/web/concept/panel.mjs';
@@ -33,14 +33,17 @@ class Element {
 }
 
 let serial=0;
-async function openConsole({saved={},state=idle(),sourcesByMode}={}){
- const elements=new Map(),requests=[];let optionsRead=0;
+async function openConsole({saved={},state=idle(),sourcesByMode,stopReply}={}){
+ const elements=new Map(),requests=[],tones=[];let optionsRead=0;
  const doc={createElement:tag=>new Element(tag,doc),createTextNode:textContent=>({textContent}),addEventListener(){},
   getElementById:id=>elements.get(id)??null,
   querySelector:selector=>selector==='.session-row'?row:selector.startsWith('[data-layer=')?layers[selector.match(/"(.*?)"/)[1]]:null,
   querySelectorAll:selector=>selector==='select'?[...elements.values()].filter(e=>e.tagName==='SELECT'):selector==='[data-action]'?['startRecord','stopRecord','addNote'].map(id=>elements.get(id)):[]};
  const markup=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g,'');
  for(const match of markup.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const element=new Element(match[1],doc);element.id=match[2];elements.set(element.id,element);}
+ const stopButton=elements.get('endSession');
+ stopButton.querySelector=tag=>stopButton.children.find(el=>el.tagName===tag.toUpperCase());
+ stopButton.append(doc.createElement('span'),doc.createElement('svg'));
  const row=new Element('div',doc),layers=Object.fromEntries(['enabled','A','C'].map(key=>[key,new Element('button',doc)]));
  elements.get('gloveHand').append(...['right','left'].map(value=>{const option=doc.createElement('option');option.value=value;return option;}));
  for(const [id,action] of [['startRecord','start'],['stopRecord','stop'],['addNote','note']])elements.get(id).dataset.action=action;
@@ -51,12 +54,18 @@ async function openConsole({saved={},state=idle(),sourcesByMode}={}){
  const config={managed:true,defaults:{task:'empty',backend:'sapien',source:'ros2',motion_profile:'auto',retarget:'manus_anatomical',replay:null},
   tasks:[{id:'empty',title:'Empty table'}],backends:[{name:'sapien',available:true}],sources:catalog,replay_files:['/saved/replay.json'],motion_profiles:['auto','station'],
   retarget_methods:['manus_anatomical'],signal_sources:[{value:'teleop',label:'Teleop'}],modes:[{id:'real_robot',label:'Real robot',enabled:true}],mode:'real_robot',sources_by_mode:sourcesByMode};
- const browser={elements,requests,groups,storage,optionsRead:()=>optionsRead};
- const dependencies={...presentation,sessionControlState,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
+ const browser={elements,requests,groups,storage,tones,optionsRead:()=>optionsRead};
+ const dependencies={...presentation,sessionControlState,sessionStopControls,modeTabs,inputLight,PART_COLORS,conceptPanel,configureTaskSelection,CLIENT_HEADER,
   operatorVideo:()=>({stats:{},connect(){},stop(){}}),cameraBindings:()=>({update(){}}),realCamera:()=>({update(){}}),auxiliaryPanel:()=>({stats:{},setSession(){},stop(){}}),
   teleopTable:()=>()=>{},taskCells:()=>({update:async()=>{},sessionOptions:async()=>{optionsRead++;return {autopilot_tasks:'/browser/tasks.json'};}}),
   loadConcept:async panel=>panel.mount(svg)};
- const globals={document:doc,window:{localStorage},localStorage,location:new URL('http://console.test/'),history:{replaceState(){}},
+ class AudioContext {
+  destination={};currentTime=0;
+  resume(){return Promise.resolve();}
+  createOscillator(){return {frequency:{},connect(){},start(){tones.push(true);},stop(){}};}
+  createGain(){return {gain:{},connect(){}};}
+ }
+ const globals={document:doc,window:{localStorage,AudioContext},localStorage,location:new URL('http://console.test/'),history:{replaceState(){}},
   ResizeObserver:class{observe(){}},MutationObserver:class{observe(){}},EventSource:class{constructor(){browser.events=this;}},
   fetch:async(path,options)=>{
    const body=options?.body?JSON.parse(options.body):undefined;requests.push({path,body});
@@ -66,6 +75,9 @@ async function openConsole({saved={},state=idle(),sourcesByMode}={}){
    else if(path==='/api/v1/status')value=state;
    else if(path==='/api/v1/session/start'){state={...state,session_state:'running',source:body.source,session_options:body};value={state};}
    else if(path==='/api/v1/action')value={accepted:true};
+   else if(path==='/api/v1/session/stop')value=await stopReply;
+   else if(path==='/api/v1/real/halt')value={writer:'signal_sent',hands:'halted'};
+   else if(path==='/api/v1/real/estop')value={writer:'signal_sent',hands:'halted',arms:{left:{power_state:'off',error_code:0}}};
    else throw Error(`Unexpected page request: ${path}`);
    return {ok:true,json:async()=>value};
   }};
@@ -144,4 +156,46 @@ test('real Input filters saved autopilot and mode switches rebuild the actual se
   await browser.elements.get('sessionForm').onsubmit({preventDefault(){}});await settle();
   assert.equal(browser.requests.find(row=>row.path==='/api/v1/session/start').body.source,'ros2');
  }finally{browser.close();}
+});
+
+test('real Stop dispatches halt first and keeps 急停 enabled while session stop waits',async()=>{
+ let finishStop;
+ const stopReply=new Promise(resolve=>{finishStop=resolve;});
+ const state={...idle(),session_state:'running',session_id:'real-one'};
+ const browser=await openConsole({state,stopReply});
+ try {
+  await browser.events.onopen();
+  const stop=browser.elements.get('endSession'),banner=browser.elements.get('realStopBanner');
+  const stopping=stop.click();
+  browser.events.onmessage({data:JSON.stringify({...state,session_state:'stopping'})});
+  assert.equal(stop.disabled,false);
+  assert.equal(stop.getAttribute('aria-label'),'急停');
+  assert.equal(stop.classList.contains('estop'),true);
+  await stop.click();
+  assert.equal(banner.hidden,false);
+  assert.match(banner.textContent,/left: power: off/);
+  assert.ok(browser.tones.length>0);
+  const cues=browser.tones.length;
+  await stop.click();
+  assert.equal(browser.tones.length,cues);
+  const writes=browser.requests.filter(request=>request.body!==undefined);
+  assert.deepEqual(writes.map(request=>request.path),
+    ['/api/v1/real/halt','/api/v1/session/stop','/api/v1/real/estop','/api/v1/real/estop']);
+  assert.ok(writes[0].body.clicked_wall_ms>0);
+  assert.ok(writes[2].body.clicked_wall_ms>=writes[0].body.clicked_wall_ms);
+  finishStop({});await stopping;
+  browser.events.onmessage({data:JSON.stringify({...state,session_state:'stopped'})});
+  assert.equal(stop.disabled,true);
+ } finally {finishStop({});browser.close();}
+});
+
+test('simulation Stop only sends the normal session stop',async()=>{
+ const browser=await openConsole({state:{...idle(),mode:'simulation',session_state:'running'},stopReply:{}});
+ try {
+  await browser.events.onopen();
+  await browser.elements.get('endSession').click();
+  assert.deepEqual(browser.requests.filter(request=>request.body!==undefined).map(row=>row.path),
+    ['/api/v1/session/stop']);
+  assert.equal(browser.tones.length,0);
+ } finally {browser.close();}
 });

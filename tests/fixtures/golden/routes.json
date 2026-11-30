@@ -289,6 +289,14 @@
   ],
   [
     "POST",
+    "/api/v1/real/estop"
+  ],
+  [
+    "POST",
+    "/api/v1/real/halt"
+  ],
+  [
+    "POST",
     "/api/v1/recording/start"
   ],
   [
