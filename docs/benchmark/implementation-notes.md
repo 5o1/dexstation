@@ -718,3 +718,14 @@ session-to-episode-to-trial outcome maps to `paired_cluster_bootstrap`.
 
 The two legacy profiles retain their original bytes and canonical schedule
 hashes for seed 242 and seeds 1 through 30 against main at `6c5cc79`.
+
+## QTE specification freeze (qte-spec-1.0, 2026-11-30)
+
+`docs/benchmark/qte-benchmark.md` is frozen as `qte-spec-1.0`, and
+`benchmark/qte/` implements it. The default profile is `qte-v2`: a 10 s
+positioning segment, then five back-to-back scored episodes with lead-in
+strata of 2.0, 6.273 and 8.543 s, and session-cluster statistics. The asset
+is xbox_gamepad_physics v0.5.0 with contract `sdl3-gamepad-core-v2`. The
+historical profiles `qte-v1` and `qte-v1-dev` reproduce their schedules
+unchanged. Any change to a predicate, a stratum, the schedule structure or
+the statistics needs a new spec version id.

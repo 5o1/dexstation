@@ -2,7 +2,7 @@
 
 ## 中文摘要
 
-本规范经负责人 2026-11-29 审阅，已按 issue 44 修改；尚未冻结，也未实现。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
+本规范经负责人 2026-11-29 审阅，已按 issue 44 至 59 修改，于 2026-11-30 冻结为 `qte-spec-1.0`。实现位于 `benchmark/qte/`，默认配置为 `qte-v2`；手柄资产为 xbox_gamepad_physics v0.5.0。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
 
 按钮与扳机各有两种 QTE：
 - **窗内恰好按 n 次：** 数上升沿，下降沿只用来清除按下状态。
@@ -18,11 +18,14 @@
 - 任何一个物理步缺失或信号非有限，整次运行作废重跑。
 - 模型预测只作可行性标注，困难档保留。
 
-统计与评估：比较采用逐 QTE 配对设计，95% 双侧区间（按回合整体重抽的配对 bootstrap），demo 比较的目标半宽为 0.01。留出种子在控制器冻结后当场抽取。旧规范保留为历史记录。
+一次实验（session）的结构：先是 10 s 的就位段，不出提示、不计分；然后 5 个计分回合首尾相接、共用一条时钟。每个回合的铺垫，即从回合开始到第一个窗口打开，从 2.0 s（demo）、6.273 s、8.543 s 中抽取，均取自真实游戏。
 
-**Status:** owner-reviewed specification, November 29, 2026, with the issue 44
-changes applied. It is not frozen and not yet implemented. It does not claim
-that the current scorer implements it, and it does not authorize formal runs.
+统计与评估：比较采用逐 QTE 配对设计，95% 双侧区间（按 session 整体重抽的配对 bootstrap），demo 比较的目标半宽为 0.01。留出种子在控制器冻结后当场抽取。旧规范保留为历史记录。
+
+**Status:** frozen as **`qte-spec-1.0`**, November 30, 2026. The owner reviewed
+it on November 29, 2026, and the later owner decisions in issues 44–59 are
+applied. It is implemented in `benchmark/qte/`; `qte-v2` is the default profile,
+on asset xbox_gamepad_physics v0.5.0. Any later change needs a new version id.
 In this document, **must** states a requirement and **Open** marks a decision
 not made here. Authority is the owner decisions in issues 28–44, especially
 32–35, 38, 40 and 44; a later issue takes precedence over an earlier one.
@@ -61,7 +64,7 @@ benchmark-issued physical-invalidity verdict.
 
 The benchmark consumes the asset's `sdl3-gamepad-core-v2` contract (issue 43).
 - **Digital channels.** The 15 digital channels are A, B, X, Y, View, Menu, Guide, L3, R3, LB, RB and the four D-pad directions. They are binary outputs of the asset. Read them as exact 0/1. Any other value makes the input contract invalid for that run; never re-threshold it.
-- **Switch threshold.** The asset owns it (`contact_thresholds`, `travel >= r_on`) and the switch mechanics. Travel and r_on may be reported as diagnostics only.
+- **Switch threshold.** The asset owns it (`contact_thresholds`, `travel >= r_on`) and the switch mechanics. In the pinned v0.5.0 release, r_on is 0.55 for the buttons and stick clicks and 0.575 for the D-pad directions. The benchmark never hard-codes these values. It reads the 0/1 outputs, and it may report travel and r_on only as diagnostics.
 - **No debounce.** The asset declares none, and the benchmark adds no debounce, hysteresis or grace interval.
 
 **Triggers.** LT and RT remain analog in v2. Triggers are button-class controls in this benchmark (issue 33), so the benchmark applies a game-side press predicate: **down when travel ≥ 0.5, up when travel < 0.5**, with no hysteresis.
@@ -69,7 +72,7 @@ The benchmark consumes the asset's `sdl3-gamepad-core-v2` contract (issue 43).
 - Lower common gates, such as the XInput trigger threshold constant and Godot's 0.2 default action deadzone, are less strict and are not used.
 - A single threshold without release hysteresis is the stricter reading: every re-crossing is an edge.
 
-**v1 interim.** Until the station pins an asset release that provides v2, the v1 contract (`sdl3-gamepad-core-v1`) applies. Under v1, button channels carry continuous travel, and the same predicate, travel ≥ 0.5, is applied to every button-class channel. Record it as a v1 consumer threshold, not an electrical switch point. Results under v1 and v2 must not be pooled.
+**Historical v1 runs.** The station now pins v0.5.0, which reports v2. Runs recorded under the v1 contract (`sdl3-gamepad-core-v1`, asset 0.4.3) remain reproducible: under v1, every button-class channel carries continuous travel, and the predicate travel ≥ 0.5 applies. That is a v1 consumer threshold, not an electrical switch point. Results under v1 and v2 must not be pooled.
 
 **Neutral processing and capability.**
 - Use the loaded asset's declared neutral threshold. Issue 37 records a 0.02 radial cleanup. Add no XInput or game dead zone.
@@ -526,19 +529,19 @@ of QTE support. A later implementation must identify its new semantics explicitl
 and validate them before any freeze or formal score claim. No code, asset,
 platform contract, or test implementation is delivered by this document.
 
-## 9. Open items
+## 9. Items owned by others, and known limitations
 
-1. **Platform:** publish PLATFORM-VALIDITY: schema, run binding, verdict and
-   limitations. Until a matching declaration exists, platform validity is
-   `unavailable`.
-2. **Asset:** release v2 so the station can pin it. When the asset adopts its
-   per-mechanism r_on values, they replace the placeholder 0.55. The asset also
-   reports the generic-presser (sphere/point-force) result per button (issue 41).
-3. **Evidence:** the 26 s endurance row keeps its weak-evidence label.
+No decision inside this specification is open. The following items belong to
+other owners. Each one is reported as stated until its owner delivers it.
 
-The episode-length item is closed. Section 6 fixes 13 trials per episode and
-five scored episodes per `qte-v2` session. The sampled trials and timing strata
-determine elapsed episode duration.
+1. **Platform (dexhand_workstation): PLATFORM-VALIDITY.** The platform publishes
+   the schema, run binding, verdict and limitations. Until a declaration
+   matching the run exists, platform validity is `unavailable` (§1, §3.5).
+2. **Asset (xbox-gamepad-physics): generic-presser result per button**
+   (sphere/point-force press validation, issue 41). It is informational for
+   the feasibility annotations in §5 and does not affect scoring.
+
+Known limitation: the 26 s endurance row keeps its weak-evidence label (§4.1).
 
 ## 10. Public evidence references
 
