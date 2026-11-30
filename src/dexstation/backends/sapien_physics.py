@@ -28,6 +28,7 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joi
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes, sapien_shapes
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
+from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
 from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import RobotObservation, StepObservation
@@ -197,8 +198,8 @@ class CollectionSapienBackend:
         self.work_dir = Path(work_dir or tempfile.mkdtemp(prefix="collection_sapien_"))
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.render_enabled = bool(render)
-        systems = [sapien.physx.PhysxCpuSystem()]
-        self.scene = sapien.Scene(systems)
+        with sapien_scene_config(sapien, getattr(spec, 'sapien_scene', None)):
+            self.scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
         self.scene.set_timestep(PHYSICS_DT)
         self.tip_offsets = fingertip_offsets(spec)
         self._fixed_actors = []
@@ -306,6 +307,7 @@ class CollectionSapienBackend:
                     _pose(sapien, spec.gamepad.root_pose), fixed_root=spec.gamepad.fixed_root,
                     profile=spec.gamepad.profile, attach_visual=False,
                     collision=spec.gamepad.collision)
+                validate_gamepad_scene(self.scene, self.gamepad)
                 from dexstation.profiles.physics_materials import capture_asset_materials
                 self._standalone_materials = capture_asset_materials(self.gamepad)
             else:

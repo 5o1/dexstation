@@ -149,7 +149,9 @@ def load_task_object(scene, obj, *, render=False, physics_scene=None, work_dir=N
     result = object_type(obj.type).invoke('sapien_load', globals(), scene, obj,
         render=render, physics_scene=physics_scene, work_dir=work_dir, collisions=collisions)
     if getattr(result, 'gamepad', None) is not None:
+        from dexstation.profiles.sapien_scene import validate_gamepad_scene
         from dexstation.profiles.physics_materials import capture_asset_materials
+        validate_gamepad_scene(scene, result.gamepad)
         result.asset_materials = capture_asset_materials(result.gamepad)
     return result
 

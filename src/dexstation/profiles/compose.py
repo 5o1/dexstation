@@ -353,6 +353,9 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         data['hand_model'] = hand_model
     data['mechanics'] = deepcopy(workbench['mechanics'])
     data['mechanics_source'] = 'workbench.json#/mechanics'
+    sapien_scene = workbench['physics'].get('sapien', {}).get('scene')
+    if sapien_scene is not None:
+        data['sapien_scene'] = deepcopy(sapien_scene)
     reference_spec = spec_from_dict(data)
     teleop_offsets = load_teleop_calibration(teleop_path, reference_spec)
     real_offsets = load_calibration(real_path, reference_spec)

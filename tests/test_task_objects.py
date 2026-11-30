@@ -106,10 +106,15 @@ def test_load_and_restore_task_objects(monkeypatch,tmp_path,kind):
         obj=replace(obj,geometry=dict(urdf=str(asset),fixed_root=True),extra={'initial_joint_positions':{'hinge':.2}})
     if kind=='xbox_gamepad_physics':
         obj=runtime('gamepad').objects[0]
+        scene.get_timestep=lambda: .001
+        scene.physx_system=NS(get_config=lambda: NS(enable_tgs=True))
         def load(scene_arg,pose,**kw):
             calls.append(('asset',kw));body.set_pose(pose)
-            return NS(articulation=body)
-        monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.robotwin',NS(load_into_scene=load))
+            return NS(articulation=body, asset_id='test-pad', profile='full_controls',
+                      scene_flags=NS(enable_external_forces_every_iteration=True))
+        monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.robotwin',NS(load_into_scene=load,
+            recommended_scene_config=lambda dt, profile: dict(
+                enable_tgs=True, enable_external_forces_every_iteration=True)))
     item=load_task_object(scene,obj,render=True,work_dir=tmp_path)
     np.testing.assert_allclose(item.pose(),obj.initial_pose_world)
     initial=item.snapshot()

@@ -32,7 +32,7 @@
         "sha256": "56037908fe9cf352dbc26fcfbe960bec24c3ea8f41f453a2ab32230bbfde4b6d"
       }
     },
-    "sha256": "cae969d8b6a94726180efbc9d76576ffd4000448584aa4d2f2818746a0a9c88b"
+    "sha256": "3263fec97b496a57146f506718ed6dfb269072ed1c5432323ff15136222a58d5"
   },
   "world_frame": "world",
   "geometry": {
@@ -1199,7 +1199,12 @@
   "takeover": "takeover.json",
   "physics": {
     "sapien": {
-      "timestep_s": 0.001
+      "timestep_s": 0.001,
+      "scene": {
+        "enable_tgs": true,
+        "enable_external_forces_every_iteration": true
+      },
+      "scene_source": "xbox_gamepad_physics v0.5.0 snap relay, robotwin.recommended_scene_config(dt)"
     },
     "mujoco": {
       "timestep_s": 0.001

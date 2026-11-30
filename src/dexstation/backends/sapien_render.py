@@ -29,6 +29,7 @@ from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, mimic_joints
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, DeclaredUrdfScene, apply_joint_model
+from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
 from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.model.appearance import appearance_path, load_appearance, match_material, match_visual_split
 
@@ -50,20 +51,18 @@ def _sapien_pose(pose):
     return sapien.Pose(list(pose[:3]), list(pose[3:]))
 
 
-def _create_scene(*, timestep, render):
-    """Preserve v0.4.3 robotwin.scene.create_scene defaults without the asset.
-
-    Provenance: xbox-gamepad-physics v0.4.3, robotwin/scene.py. No shader,
-    PhysX defaults, support geometry, or lighting values are changed.
-    """
+def _create_scene(*, timestep, render, options=None):
+    """Create the workbench scene with the established renderer and lighting."""
     import sapien
-    if render:
-        engine = sapien.Engine()
-        renderer = sapien.SapienRenderer()
-        engine.set_renderer(renderer)
-        scene = engine.create_scene(sapien.SceneConfig())
-    else:
-        scene = sapien.Scene()
+    with sapien_scene_config(sapien, options):
+        if render:
+            engine = sapien.Engine()
+            renderer = sapien.SapienRenderer()
+            engine.set_renderer(renderer)
+            config = sapien.physx.get_scene_config() if options else sapien.SceneConfig()
+            scene = engine.create_scene(config)
+        else:
+            scene = sapien.Scene()
     scene.set_timestep(timestep)
     if render:
         scene.set_ambient_light([0.5, 0.5, 0.5])
@@ -109,11 +108,7 @@ class SapienBackend:
             sapien.render.set_global_config(max_num_materials=50000, max_num_textures=50000)
             self._render_device_guard = sapien.render.SapienRenderer(sapien.Device(device))
         if scene is None:
-            if spec.gamepad is not None:
-                from xbox_gamepad_physics.robotwin import create_scene
-            else:
-                create_scene = _create_scene
-            scene = create_scene(timestep=PHYSICS_DT, render=render)
+            scene = _create_scene(timestep=PHYSICS_DT, render=render, options=getattr(spec, 'sapien_scene', None))
         self.scene = scene
         self.appearance = None
         self.material_assignments = []
@@ -222,6 +217,7 @@ class SapienBackend:
             for obj in self.runtime_scene.objects:
                 if not object_type(obj.type).static:
                     if object_type(obj.type).legacy_gamepad and gamepad is not None:
+                        validate_gamepad_scene(self.scene, gamepad)
                         self.objects[obj.name] = TaskObject(obj, gamepad.articulation, gamepad=gamepad)
                     else:
                         self.objects[obj.name] = load_task_object(self.scene, obj, render=render, work_dir=self._work_dir,
@@ -232,6 +228,9 @@ class SapienBackend:
             gamepad = load_into_scene(DeclaredUrdfScene(self.scene, self._joint_models), _sapien_pose(spec.gamepad.root_pose),
                 profile=spec.gamepad.profile, attach_visual=render,
                 fixed_root=spec.gamepad.fixed_root, collision=collision or spec.gamepad.collision)
+            validate_gamepad_scene(self.scene, gamepad)
+        elif gamepad is not None and self.runtime_scene is None:
+            validate_gamepad_scene(self.scene, gamepad)
         self.gamepad = gamepad
         if gamepad is not None:
             from dexstation.profiles.physics_materials import capture_asset_materials

@@ -118,6 +118,10 @@ def native_physics_readback(backend):
         ccd=dict(scene_enabled=quantity(bool(cfg.enable_ccd), '1', 'native PhysxSystem.get_config'),
                  mode=quantity('discrete' if not cfg.enable_ccd else 'scene sweep requested', '1',
                     'scene configuration; per-body speculative flag unavailable', 'unknown')),
-        solver={key: quantity(getattr(cfg, key), '1' if key.startswith('enable_') else 'm/s',
-                             'PhysxSceneConfig used at construction')
-                for key in ('enable_tgs', 'enable_pcm', 'bounce_threshold')})
+        solver=dict(
+            {key: quantity(getattr(cfg, key), '1' if key.startswith('enable_') else 'm/s',
+                           'PhysxSceneConfig used at construction')
+             for key in ('enable_tgs', 'enable_pcm', 'bounce_threshold')},
+            enable_external_forces_every_iteration=quantity(
+                bool(backend.scene.physx_system.get_enable_external_forces_every_iteration()),
+                '1', 'native PhysX scene flag')))

@@ -86,6 +86,7 @@
     "dexstation.profiles.compose": "profiles",
     "dexstation.profiles.export": "profiles",
     "dexstation.profiles.physics_materials": "profiles",
+    "dexstation.profiles.sapien_scene": "profiles",
     "dexstation.profiles.task_objects": "backends",
     "dexstation.profiles.urdf_import": "profiles",
     "dexstation.recording": "recording",
