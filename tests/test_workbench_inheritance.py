@@ -161,8 +161,14 @@ def test_source_workbench_requirements_filter_config_and_reject_api_starts(prese
         manager = SessionManager(tmp_path/'sessions', default_values={'workbench': VENDOR})
         async with TestClient(TestServer(make_app(manager, frame_provider=lambda: {}))) as client:
             config = await (await client.get('/api/v1/config')).json()
-            assert config['source_requirements'] == {'bench_input': {'workbench': [STATION]}}
-            assert set(config['sources']) == original_sources
+            # Built-in sources may declare requirements too (e.g. ik_autopilot); derive expectations from the registry.
+            declared = {name: dict(sources._ENTRIES[name].requires) for name in sources._ENTRIES
+                        if getattr(sources._ENTRIES[name], 'requires', None)}
+            assert config['source_requirements']['bench_input'] == {'workbench': [STATION]}
+            assert config['source_requirements'] == {name: declared[name] for name in config['source_requirements']}
+            compatible = {name for name in original_sources
+                          if not declared.get(name, {}).get('workbench') or VENDOR in declared[name]['workbench']}
+            assert set(config['sources']) == compatible
             assert set(config['sources_by_mode']['simulation']) == original_sources | {'bench_input'}
             response = await client.post('/api/v1/session/start', json={'source': 'bench_input'},
                                          headers={'X-Dexstation-Client': 'test'})
