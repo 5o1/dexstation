@@ -179,6 +179,42 @@ def test_declared_modules_and_offline_evaluation_resolve_through_entry(monkeypat
         entry.resolve('unrelated_lab.module')
 
 
+def test_offline_gamepad_evaluation_accepts_composed_and_flat_rows(monkeypatch, tmp_path):
+    from dexstation.contracts.recording import EpisodeLayer
+    from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT, SDL3_LAYOUT_V2_ID, WORKBENCH_FORMAT
+    from dexstation.recording import episode as recording
+    from dexstation.task_plugins.xbox_gamepad_v3_4.signals import SDL3_NAMES
+
+    rows = []
+    for tick in range(471):
+        values = [0] * 32
+        values[SDL3_NAMES.index('south')] = int(150 <= tick < 162)
+        rows.append(dict(sim_time_s=tick / 100, gamepad_signal=values))
+    layer = EpisodeLayer(GAMEPAD_RECORDING_FORMAT, rows=rows, meta={
+        'gamepad_signals': {'gamepad': {'layout_id': SDL3_LAYOUT_V2_ID}},
+    })
+    disk_episode = recording.DiskEpisode(
+        EpisodeLayer(WORKBENCH_FORMAT, meta={'input_messages': 1}), layer, {},
+    )
+    monkeypatch.setattr(recording, 'read_episode', lambda path: disk_episode)
+    monkeypatch.setattr(recording, 'read_input_events', lambda path, meta: [
+        {'source': 'ik_autopilot', 'header': {
+            'frame_id': 'fixture;cycle=0;task=single_taps;task_start=1.0',
+        }},
+    ])
+    entry = plugins.task_plugin('xbox_gamepad_v3_4')
+    tasks_path = (Path(__file__).resolve().parents[1] /
+                  'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/autopilot/game_combos_v1.json')
+    flat = entry.evaluate(tmp_path, tasks_path=tasks_path)
+    layer.rows = [dict(sim_time_s=row['sim_time_s'], gamepad={'values': row['gamepad_signal']})
+                  for row in rows]
+    composed = entry.evaluate(tmp_path, tasks_path=tasks_path)
+    assert composed == flat
+    summary, steps, _ = composed
+    assert summary['layout_id'] == SDL3_LAYOUT_V2_ID
+    assert len(steps) == 4 and steps[0]['success']
+
+
 @pytest.mark.parametrize('fault', ['version','hook','source'])
 def test_invalid_task_hooks_are_reported_without_mutating_registries(task_entries, tmp_path, fault):
     from dexstation.server.app import SessionManager

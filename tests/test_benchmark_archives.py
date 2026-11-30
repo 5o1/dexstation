@@ -12,6 +12,7 @@ from pathlib import Path
 import time
 import numpy as np
 import pytest
+from dexstation.contracts.versions import SDL3_LAYOUT_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.signals import game_stream,translate
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import score_episode
@@ -31,6 +32,8 @@ def test_archived_small_array_replay(name,expected_legacy):
     original=json.loads((directory/'results.json').read_text())
     doc=json.loads((directory/'schedule.json').read_text())
     geometry=json.loads((directory/'geometry.json').read_text())
+    # These two archived fixtures were captured with the v1 asset release.
+    assert geometry['source']['package'] == 'xbox_gamepad_physics==0.4.3'
     # This is intentionally the existing scorer, with its own label-based
     # inclusion set. Labels never flow into the benchmark task/event compiler.
     from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_eval
@@ -88,7 +91,7 @@ def test_archived_small_array_replay(name,expected_legacy):
     new_scores={}
     for option in ('owner-same-group-draft-v1','all-false-draft-v1'):
         p=load_profile(option)
-        report=score_episode(events,data[:,0],data[:,1:],end_s=end_s,y_down=True,
+        report=score_episode(events,data[:,0],data[:,1:],contract_id=SDL3_LAYOUT_ID,end_s=end_s,y_down=True,
                              physics_rate_hz=replay['capture_rate_hz'],profile=p,tasks=tasks,
                              available=available,task_mask=available,telemetry=dict(diagnostics=diagnostics),
                              metadata=metadata,run_id=name)

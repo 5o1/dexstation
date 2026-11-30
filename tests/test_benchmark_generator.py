@@ -4,6 +4,7 @@ import secrets
 from pathlib import Path
 import numpy as np
 import pytest
+from dexstation.contracts.versions import SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.generator import generate,manifest,atomic_templates,iter_suite,combo_pairs,coverage
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.tasks import validate_task,events_from_task
@@ -140,12 +141,21 @@ def test_cli_generate_and_score_saved_episode(tmp_path):
     np.save(tmp_path/'signals.npy',raw)
     adapter=tmp_path/'adapter.json'; adapter.write_text(json.dumps(dict(available=[True]*32,task_mask=[True]*32)))
     output=tmp_path/'score.json'
-    scored=subprocess.run([sys.executable,str(scripts/'benchmark_score.py'),'--signals',str(tmp_path/'signals.npy'),'--task',str(task),'--adapter',str(adapter),'--output',str(output),'--source-rate-hz','60','--y-sign','up'],env=env,capture_output=True,text=True)
+    command=[sys.executable,str(scripts/'benchmark_score.py'),'--signals',str(tmp_path/'signals.npy'),'--task',str(task),'--adapter',str(adapter),'--output',str(output),'--source-rate-hz','60','--y-sign','up']
+    provenance=tmp_path/'provenance.json'
+    provenance.write_text(json.dumps({'gamepad_signals': {'gamepad': {'layout_id': SDL3_LAYOUT_V2_ID}}}))
+    rejected=subprocess.run(command,env=env,capture_output=True,text=True)
+    assert rejected.returncode == 2 and SDL3_LAYOUT_V2_ID in rejected.stderr
+    assert not output.exists()
+
+    provenance.write_text(json.dumps({'gamepad_signals': {'gamepad': {'layout_id': SDL3_LAYOUT_ID}}}))
+    scored=subprocess.run(command,env=env,capture_output=True,text=True)
     assert scored.returncode==0,scored.stderr
     report=json.loads(output.read_text())
     assert report['coverage']['scheduled_steps']==40
     assert report['numerical_validity']['status']=='unknown'
     assert report['event_counts']['fn']==80
+    assert report['versions']['signal_adapter']['id'] == SDL3_LAYOUT_ID
 
 
 def test_import_requires_only_standard_library_and_numpy():

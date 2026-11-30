@@ -12,6 +12,7 @@ import numpy as np
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.offline import (
     SelfGeometry, convex, geometry_utility, signed_distance,
 )
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import declared_contract_id
 from dexstation.model.spec import pose_to_matrix
 from dexstation.contracts.versions import BENCHMARK_SELF_DISTANCE_FORMAT
 
@@ -48,12 +49,17 @@ def main():
     if args.action=='verify':
         save(args.output,analytic_verification())
         return
+    provenance_path = args.output/'provenance.json'
+    adapter_path = args.output/'adapter.json'
+    provenance = json.loads(provenance_path.read_text()) if provenance_path.exists() else {}
+    adapter = json.loads(adapter_path.read_text()) if adapter_path.exists() else {}
+    layout_id = declared_contract_id(provenance, adapter)
     utility=geometry_utility(args.geometry_utility)
     run=json.loads((args.output/'execution.json').read_text())
     layout=json.loads((args.output/'physical-layout.json').read_text())
     count=run['captured_samples']
     if args.action=='prepare':
-        result=dict(format=BENCHMARK_SELF_DISTANCE_FORMAT,ruling='B3 Ruling 1: filtered self distances are diagnostic only',
+        result=dict(format=BENCHMARK_SELF_DISTANCE_FORMAT,layout_id=layout_id,ruling='B3 Ruling 1: filtered self distances are diagnostic only',
                     samples=count,geometry_utility_sha256=hashlib.sha256(args.geometry_utility.read_bytes()).hexdigest(),
                     analysis_source_sha256=hashlib.sha256(Path(inspect.getfile(SelfGeometry)).read_bytes()).hexdigest(),
                     analysis_cli_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),sides={})
@@ -100,7 +106,7 @@ def main():
     covered=np.load(args.output/(args.side+'-offline-covered.npy'),mmap_mode='r+')
     covered[start:stop]=True
     covered.flush()
-    chunk=dict(side=args.side,start=start,stop=stop,wall_s=time.perf_counter()-clock,
+    chunk=dict(side=args.side,start=start,stop=stop,layout_id=layout_id,wall_s=time.perf_counter()-clock,
         minimum_distance_m=float(distances.min()),fk_checks=errors)
     save(args.output/(f'{args.side}-offline-{start}-{stop}.json'),chunk)
     print(json.dumps({k:v for k,v in chunk.items() if k!='fk_checks'}),flush=True)

@@ -6,10 +6,14 @@ export function mount(root, api) {
  frame.setAttribute('aria-label','Gamepad signals');frame.src = new URL('gamepad-overlay.html?source=canonical&theme=research', import.meta.url).href;
  frame.style.cssText = 'display:block;border:0;width:100%;height:100%';root.append(frame);
  const update = task => {
-  // The task declares one gamepad_sdl3_core_v1 observation named GAMEPAD_CHANNEL (data/task.json); the backend
-  // publishes it as {values, available_mask, control_joint_positions}. Absent channel: nothing to show.
+  // Task status includes the loaded asset's declaration with the observations.
   const channel = task?.channels?.[GAMEPAD_CHANNEL];
-  if (Array.isArray(channel?.values)) frame.contentWindow?.postMessage({type:'task-signals',values:Array.from(channel.values),mask:channel.available_mask},new URL(frame.src).origin);
+  if (!channel?.layout_id || !Array.isArray(channel.values)) return;
+  frame.contentWindow?.postMessage({
+   type:'task-signals',layout_id:channel.layout_id,device_id:channel.device_id,
+   values:channel.values,available_mask:channel.available_mask,
+   task_mask:channel.task_mask ?? channel.values.map(() => false),
+  },new URL(frame.src).origin);
  };
  frame.onload = () => update(api.status().task);
  api.subscribe(update);

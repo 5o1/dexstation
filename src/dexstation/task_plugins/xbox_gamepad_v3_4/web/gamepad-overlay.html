@@ -11,6 +11,6 @@ window.addEventListener('message', event => {
  if(event.origin !== location.origin || event.source !== parent || event.data?.type !== 'task-signals') return;
  latest = event.data;apply();
 });
-function apply(){if(!latest || !adapter.ready)return;const available=latest.mask||Array(32).fill(true);adapter.applyFrame({layout_id:'sdl3-gamepad-core-v1',values:latest.values,available_mask:available,task_mask:Array(32).fill(false),device_id:0}).catch(console.error);}
+function apply(){if(!latest || !adapter.ready)return;adapter.applyFrame(latest).catch(console.error);}
 await window.OverlayApp.init({svgId:'overlayRoot'});adapter.markReady();apply();
 </script></html>

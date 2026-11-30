@@ -18,7 +18,9 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner import Episode, 
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.runner.legacy_controller import ExternalTimeline, LegacyController
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence, load_evidence
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.profiles import load_profile
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import score_episode, digest
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.scorer import (
+    declared_contract_id, digest, require_v1_contract, score_episode,
+)
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.legacy import events_from_legacy
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.tasks import validate_task, events_from_task
 
@@ -92,8 +94,10 @@ def simulate(args):
     backend = CollectionSapienBackend(scene,work_dir=args.output/'physics',render=False,
         motion_profile=motion_profile('station'),environment_collisions=True,gamepad_collisions=True,
         resource_root=args.resources)
-    decisions = (args.output/'admission.jsonl').open('w')
+    decisions = None
     try:
+        require_v1_contract(backend.gamepad_signals.get('gamepad', {}).get('layout_id'))
+        decisions = (args.output/'admission.jsonl').open('w')
         limits = load_limits(scene.limits_path,scene).with_task_keep_out(scene.task['keep_out'])
         session = SimpleNamespace(control_log=decisions,writer=None,last_sim_time_s=0.)
         gate = ControlGate(scene,backend,session,limits,FakeTakeover())
@@ -136,18 +140,21 @@ def simulate(args):
         result = run_episode(Episode(schedule,condition),backend,controller,evidence)
         print(json.dumps({k:result[k] for k in ('aborted','error','captured_samples','realtime_factor','wall_elapsed_s')}),flush=True)
     finally:
-        decisions.close()
+        if decisions is not None:
+            decisions.close()
         backend.close()
 
 
 def score(args):
     from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_eval
     from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_tasks import task_steps
-    run,layout,arrays,times,values,telemetry = load_evidence(args.output)
+    provenance = json.loads((args.output/'provenance.json').read_text())
     adapter = json.loads((args.output/'adapter.json').read_text())
+    contract_id = declared_contract_id(provenance, adapter)
+    require_v1_contract(contract_id)
+    run,layout,arrays,times,values,telemetry = load_evidence(args.output)
     saved = json.loads((args.output/'schedule.json').read_text())
     events = [Event(**e) for e in saved['events']]
-    provenance = json.loads((args.output/'provenance.json').read_text())
     task_doc=json.loads((args.output/'task.json').read_text())
     if isinstance(task_doc,dict) and task_doc.get('schema_version')=='gamepad-task-draft-b0':
         for profile in args.profiles:
@@ -223,7 +230,7 @@ def score(args):
     telemetry['diagnostics']['neutral_pre_roll_s']=dict(value=saved['pre_roll_s'],unit='s',source='schedule.json',unavailable_reason=None)
     for profile in args.profiles:
         name=profile['id']
-        report = score_episode(events,times,values,end_s=saved['end_s'],y_down=True,
+        report = score_episode(events,times,values,contract_id=contract_id,end_s=saved['end_s'],y_down=True,
             physics_rate_hz=1000,profile=profile,available=adapter['available'],
             task_mask=adapter['task_mask'],telemetry=telemetry,aborted=run['aborted'],
             tasks=saved['tasks'],angles=saved['angles'],metadata=meta,run_id=args.output.name)
@@ -241,7 +248,7 @@ def score(args):
             for step in steps:
                 for name,fn in [('failure_categories',autopilot_eval.score_step),('public',public)]:
                     legacy[name].append(fn(step,steps,game['times'],game['values'],geometry['controls'],geometry['signal_axes']))
-        save(args.output/'legacy-scores.json',dict(scores=legacy,
+        save(args.output/'legacy-scores.json',dict(layout_id=contract_id,scores=legacy,
             public_sha256=hashlib.sha256(args.public_legacy.read_bytes()).hexdigest(),
             failure_categories_sha256=hashlib.sha256(Path(autopilot_eval.__file__).read_bytes()).hexdigest(),
             summary={key:dict(success=sum(r['success'] for r in rows),scheduled=len(rows)) for key,rows in legacy.items()}))
