@@ -211,6 +211,8 @@ The implemented Python hooks are:
 | `task_sets` | `(data_directory: Path, source: str | None) -> list[str]` | Config defaults/listing and session-start validation ask the task entry for its task sets. The gamepad hook reads the existing `sources[].task_sets` glob from its profile. Returned paths are strings, matching the existing config API. |
 | `evaluate` | `(episode: Path, **kwargs) -> object` | Offline consumers call `task_plugin(id).evaluate(episode, **kwargs)`. It resolves `task.json`'s `evaluation.offline` module and invokes its `evaluate` function. The gamepad implementation accepts `tasks_path=None` and returns the existing `(summary, results, false_events)` tuple. |
 
+Set optional `sources[].default_task_set` to an existing file relative to the task data directory and matched by that source's `task_sets` glob. Omitting it keeps the first sorted task set as the default.
+
 The game's declared `autopilot` module exposes `make_source(context)` and its
 `evaluate` module exposes `evaluate(episode, tasks_path=None)`. Their current full
 module strings in task.json are unchanged. General `observe`, `observations`, and

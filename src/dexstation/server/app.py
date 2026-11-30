@@ -34,14 +34,24 @@ from dexstation.contracts.versions import API_PREFIX
 
 
 def defaults():
+    task = site_value('collection.task', DEFAULT_TASK)
+    entry = task_plugins().get(task)
+    autopilot_tasks = None
+    if entry is not None:
+        source = next((source.name for source in entry.sources
+                       if source.capabilities.task_set_option == 'autopilot_tasks'), None)
+        if source is not None:
+            autopilot_tasks = entry.default_task_set(source)
+    if autopilot_tasks is None:
+        autopilot_tasks = next(iter(task_set_files()), None)
     return dict(workbench=site_value('collection.workbench',DEFAULT_WORKBENCH),
-                task=site_value('collection.task',DEFAULT_TASK), seed=None, backend=site_value('collection.backend'), source=site_value('collection.source'),
+                task=task, seed=None, backend=site_value('collection.backend'), source=site_value('collection.source'),
                 scene_variant='full', duration=site_value('collection.duration'),
                 rate_hz=site_value('collection.rate_hz'), replay=site_value('collection.replay'),
                 loop_replay=site_value('collection.loop_replay'),
                 motion_profile=site_value('collection.motion_profile','auto'), retarget='manus_anatomical',
                 ros_topic_prefix=site_value('collection.ros_topic_prefix', ''),
-                autopilot_tasks=task_set_files()[0] if task_set_files() else None)
+                autopilot_tasks=autopilot_tasks)
 
 
 SESSION_OPTION_KEYS = (

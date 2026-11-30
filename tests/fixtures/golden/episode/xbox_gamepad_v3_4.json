@@ -505,6 +505,7 @@
         "schema": null,
         "sources": [
           {
+            "default_task_set": null,
             "id": null,
             "module": null,
             "task_sets": null

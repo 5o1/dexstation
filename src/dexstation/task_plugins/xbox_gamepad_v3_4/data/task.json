@@ -56,7 +56,8 @@
     {
       "id": "ik_autopilot",
       "module": "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot",
-      "task_sets": "autopilot/game_combos_*.json"
+      "task_sets": "autopilot/game_combos_*.json",
+      "default_task_set": "autopilot/game_combos_v2.json"
     }
   ],
   "cells": [],

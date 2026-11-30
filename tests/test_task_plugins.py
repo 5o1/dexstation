@@ -1,5 +1,6 @@
 """Task discovery, controller integration and isolation without native physics."""
 import asyncio
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -79,6 +80,48 @@ def external_profile(tmp_path, task_id):
     web = root/'web';web.mkdir()
     (web/'lab.mjs').write_text('export function mount(root, api) { root.textContent = "Lab cell"; }')
     return root, web
+
+
+@pytest.mark.parametrize('declare_default', [True, False])
+def test_autopilot_defaults_use_task_declaration_or_sorted_fallback(
+        task_entries, monkeypatch, tmp_path, declare_default):
+    from dexstation.server.app import defaults
+
+    task_id = 'xbox_gamepad_v3_4'
+    entry = plugins.task_plugin(task_id)
+    site = tmp_path / 'site.json'
+    site.write_text(json.dumps({'collection': {'task': task_id, 'source': 'udp'}}))
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(site))
+    directory = entry.data_directory
+    expected = 'game_combos_v2.json'
+    if not declare_default:
+        profile = json.loads((entry.data_directory / 'task.json').read_text())
+        profile['sources'][0].pop('default_task_set')
+        (tmp_path / 'task.json').write_text(json.dumps(profile))
+        (tmp_path / 'autopilot').mkdir()
+        for task_set in entry.task_sets('ik_autopilot'):
+            (tmp_path / 'autopilot' / Path(task_set).name).touch()
+        plugins._TASKS[task_id] = replace(entry, data_directory=tmp_path)
+        directory = tmp_path
+        expected = 'game_combos_v1.json'
+    result = defaults()
+    assert result['task'] == task_id and result['source'] == 'udp'
+    assert result['autopilot_tasks'] == str(directory / 'autopilot' / expected)
+
+
+@pytest.mark.parametrize('default_file, exists', [('unlisted.json', True), ('combo_missing.json', False)])
+def test_task_registration_rejects_invalid_default_task_set(tmp_path, default_file, exists):
+    root, web = external_profile(tmp_path, 'lab_task')
+    profile_path = root / 'task.json'
+    profile = json.loads(profile_path.read_text())
+    profile['sources'] = [dict(id='lab_source', module='lab_task.source',
+                               task_sets='combo_*.json', default_task_set=default_file)]
+    profile_path.write_text(json.dumps(profile))
+    (root / 'combo_valid.json').touch()
+    if exists:
+        (root / default_file).touch()
+    with pytest.raises(ValueError, match='Task lab_task, source lab_source: default_task_set'):
+        plugins.register_task(TaskPlugin('lab_task', NS(API_VERSION=1), root, web))
 
 
 def test_external_task_entry_point_lists_profile_and_serves_cell(task_entries, tmp_path, caplog):
