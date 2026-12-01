@@ -1,0 +1,17 @@
+{
+  "ruling": 10,
+  "hand": "right",
+  "link": "thumb_metacarpals",
+  "region": "other_surfaces",
+  "c1_mesh_sha256": "2399d7901dd9875fc2ad605e90593b05dbf7818eec1e92f98ba7024f08d4aff9",
+  "component_aabb_mm": [36.39126010239124, 31.366225332021713, 77.43336074054241],
+  "budget_mm": 5.0,
+  "threshold": 0.12914330340778066,
+  "preprocess_mode": "on",
+  "preprocess_resolution_formula": "ceil(4 * longest side mm / budget mm)",
+  "preprocess_resolution": 62,
+  "merge": true,
+  "prediction": "The corrected sampled C1 outward maximum is at most 5.0 mm.",
+  "selection": "Use preprocessing off where it completes. Use budget-derived preprocessing for a memory-guard or exact-clipping failure. Residuals are gates and do not select the mode.",
+  "memory_guard_bytes": 8000000000
+}
