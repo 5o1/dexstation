@@ -83,8 +83,11 @@ def decompose(mesh, budget_mm, *, is_pad, plan, merge=True, threshold_divisor=1.
                 fallback = entry
                 settings.update(preprocess_mode='on',
                                 preprocess_resolution=ceil(4 * max(dimensions) / budget_mm))
-                if settings != entry['parameters']:
+                if scope[0] == side and settings != entry['parameters']:
                     raise ValueError(f'Fallback settings differ from the recorded trial for {scope}')
+                # Use the same measured component parameters for the reflection.
+                # A reflected triangulation can round an area-based sample count differently.
+                settings = dict(entry['parameters'])
                 break
     recipe = {'budget_mm': budget_mm, 'normalization_aabb_mm': dimensions, 'parameters': settings}
     if plan.get('selection_ruling') == 10:
