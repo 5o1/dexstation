@@ -12,7 +12,7 @@ source .venv/bin/activate
 python -m pip install '.[web,sim]'
 ```
 
-The `sim` extra pins SAPIEN `3.0.3+concon.physx5.6.1.a5` to the [custom SAPIEN release](https://github.com/5o1/SAPIEN/releases/tag/3.0.3-concon.physx5.6.1.a5) and `xbox-gamepad-physics` to [v0.5.0](https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.5.0). Both wheel hashes are in `pyproject.toml`. Other platforms can use the base package for analysis; they have not been validated for simulation.
+The `sim` extra pins SAPIEN `3.0.3+concon.physx5.6.1.a5` to the [custom SAPIEN release](https://github.com/5o1/SAPIEN/releases/tag/3.0.3-concon.physx5.6.1.a5) and `xbox-gamepad-physics` to [v0.5.1](https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.5.1). Both wheel hashes are in `pyproject.toml`. Other platforms can use the base package for analysis; they have not been validated for simulation.
 
 ## Two reference examples
 

@@ -107,11 +107,11 @@ def test_load_and_restore_task_objects(monkeypatch,tmp_path,kind):
     if kind=='xbox_gamepad_physics':
         obj=runtime('gamepad').objects[0]
         scene.get_timestep=lambda: .001
-        scene.physx_system=NS(get_config=lambda: NS(enable_tgs=True))
         def load(scene_arg,pose,**kw):
             calls.append(('asset',kw));body.set_pose(pose)
             return NS(articulation=body, asset_id='test-pad', profile='full_controls',
-                      scene_flags=NS(enable_external_forces_every_iteration=True), material_declaration={})
+                      scene_flags=NS(enable_tgs=True, enable_external_forces_every_iteration=True),
+                      material_declaration={})
         monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.robotwin',NS(load_into_scene=load,
             recommended_scene_config=lambda dt, profile: dict(
                 enable_tgs=True, enable_external_forces_every_iteration=True)))
@@ -170,6 +170,8 @@ def test_real_sapien_backend_constructs_steps_and_restores(tmp_path,task):
         if task == 'gamepad':
             from dexstation.contracts.versions import SDL3_LAYOUT_V2_ID
             from dexstation.recording.session import overlay_state
+            assert solver['enable_tgs']['value'] is backend.gamepad.scene_flags.enable_tgs
+            assert solver['enable_tgs']['source'] == 'gamepad handle scene_flags'
             signal = overlay_state(obs, backend.gamepad_signals)
             assert signal['layout_id'] == SDL3_LAYOUT_V2_ID
             assert signal['contact_thresholds'] == dict(backend.gamepad._signal_controller.contact_thresholds)

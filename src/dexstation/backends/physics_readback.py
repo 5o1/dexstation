@@ -63,9 +63,9 @@ def native_physics_readback(backend):
         if getattr(backend, 'right_robot', None) is not None:
             robots['right'] = backend.right_robot
     objects = getattr(backend, 'objects', {})
-    if not objects and getattr(backend, 'gamepad', None) is not None:
+    handle = getattr(backend, 'gamepad', None)
+    if not objects and handle is not None:
         from types import SimpleNamespace
-        handle = backend.gamepad
         objects = {handle.asset_id:SimpleNamespace(articulation=handle.articulation, links=handle.articulation.get_links)}
     articulations = {side: articulation_readback(art, models.get(id(art))) for side, art in robots.items()}
     for side, art in robots.items():
@@ -124,7 +124,11 @@ def native_physics_readback(backend):
         solver=dict(
             {key: quantity(getattr(cfg, key), '1' if key.startswith('enable_') else 'm/s',
                            'PhysxSceneConfig used at construction')
-             for key in ('enable_tgs', 'enable_pcm', 'bounce_threshold')},
+             for key in ('enable_pcm', 'bounce_threshold')},
+            enable_tgs=(
+                quantity(handle.scene_flags.enable_tgs, '1', 'gamepad handle scene_flags')
+                if handle is not None else
+                quantity(cfg.enable_tgs, '1', 'PhysxSceneConfig used at construction')),
             enable_external_forces_every_iteration=quantity(
                 bool(backend.scene.physx_system.get_enable_external_forces_every_iteration()),
                 '1', 'native PhysX scene flag')))
