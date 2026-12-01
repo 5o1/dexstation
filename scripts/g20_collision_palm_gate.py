@@ -1,0 +1,59 @@
+"""Test the P2 palm change against the frozen contact-only C1 reference."""
+
+import argparse
+from importlib.metadata import version
+import os
+from pathlib import Path
+import sys
+
+
+def run(store, output):
+    from g20_collision_geometry import cook_candidates
+    from g20_collision_p1b import decompose_palm_contact, load_link, measured, pad_records
+    from g20_collision_stages import BUDGET_MM, read_json, upstream, write_json
+
+    if version('xbox-gamepad-physics') != '0.5.1':
+        raise ValueError('P2 requires xbox-gamepad-physics 0.5.1')
+    resources = Path(os.environ['XBOX_GAMEPAD_PHYSICS_RESOURCES'])
+    if not resources.is_dir() or os.access(resources, os.W_OK):
+        raise ValueError('P2 requires the read-only 0.5.1 resource store')
+
+    frozen = read_json(store / 'task/p1b-plan.json')
+    bounds = frozen['palm_contact_bounds_m']
+    plan = dict(frozen, palm_contact_merge=False)
+    side, link = 'right', 'hand_base_link'
+    cad, c1 = load_link(store, side, link)
+    patches, _ = pad_records(c1, [], bounds)
+    _, patch, inherited, solid = patches['palm_contact']
+    pieces, recipe = decompose_palm_contact(solid, plan)
+    raw = [(None, mesh, {'type': 'convex'}) for mesh in pieces]
+    cooked, cooker = cook_candidates({'palm': raw}, Path(sys.executable))
+    new = measured([mesh for _, mesh, _ in cooked['palm']], cad, c1, patch,
+                   inherited, BUDGET_MM['palm'])
+    old = read_json(store / 'c2/links.json')[side][link]['b_contact']['pad_regions']['palm_contact']
+    result = {
+        'python': sys.executable,
+        'resources': str(resources),
+        'tool_versions': {key: version(key) for key in
+                          ('sapien','xbox-gamepad-physics','coacd','manifold3d','numpy','trimesh','scipy','rtree')},
+        'upstream': {stage: upstream(store, stage) for stage in ('s0','task','c1','c2')},
+        'scoped_palm_contact': {
+            'left': {'status': 'no palm contact region in the frozen v1b contact map'},
+            'right': {'bounds_m': bounds, 'link': link, 'reference_budget_mm': BUDGET_MM['palm'],
+                      'baseline_v1b_merge_enabled': old, 'p2_merge_disabled': new,
+                      'coacd_parameters': recipe, 'native_cooker': cooker},
+        },
+    }
+    write_json(output, result)
+    print('P2 palm maximum (mm)', new['c1']['outward_max_mm'], flush=True)
+    return 0 if new['c1']['outward_max_within_budget'] else 3
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('store', type=Path)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
+    os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+    sys.exit(run(args.store, args.output))

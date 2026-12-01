@@ -55,7 +55,7 @@ def pad_records(c1, regions, palm_bounds):
     return patches, (cap, real, body)
 
 
-def decompose(mesh, budget_mm, *, is_pad, plan):
+def decompose(mesh, budget_mm, *, is_pad, plan, merge=True):
     actual_m = min(budget_mm / 1000, float(max(mesh.extents)) / 2)
     settings = coacd_parameters(mesh, actual_m)
     if is_pad:
@@ -64,7 +64,7 @@ def decompose(mesh, budget_mm, *, is_pad, plan):
     else:
         # The previous closed palm mesh hit CoACD's exact clipping failure.
         # Body preprocessing uses the same budget-derived voxel size as pads.
-        settings['preprocess_mode'] = 'on'
+        settings.update(preprocess_mode='on', merge=merge)
     dimensions = (mesh.extents * 1000).tolist()
     print('CoACD', 'pad' if is_pad else 'body', budget_mm, dimensions, settings, flush=True)
     output = coacd.run_coacd(coacd.Mesh(mesh.vertices, mesh.faces), **settings)
@@ -72,17 +72,22 @@ def decompose(mesh, budget_mm, *, is_pad, plan):
         'budget_mm': budget_mm, 'normalization_aabb_mm': dimensions, 'parameters': settings}
 
 
-def decompose_components(part, budget_mm, plan):
+def decompose_components(part, budget_mm, plan, *, merge=True):
     meshes, recipes = [], []
     for component in part.decompose():
         if component.volume() <= 1e-15:
             continue
-        output, recipe = decompose(triangles(component), budget_mm, is_pad=False, plan=plan)
+        output, recipe = decompose(triangles(component), budget_mm, is_pad=False, plan=plan, merge=merge)
         meshes.extend(output)
         recipes.append(recipe)
     if not meshes:
         raise ValueError('Body has no positive-volume CoACD pieces')
     return meshes, recipes
+
+
+def decompose_palm_contact(solid, plan):
+    """Use the palm budget and the contact-region merge policy for either hand."""
+    return decompose_components(solid, BUDGET_MM['palm'], plan, merge=plan.get('palm_contact_merge', True))
 
 
 def capsule_mesh(parameters):
@@ -101,7 +106,7 @@ def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_pytho
             meshes, recipe = decompose(patch, BUDGET_MM[klass], is_pad=True, plan=plan)
             recipes[name] = [recipe]
         else:
-            meshes, recipes[name] = decompose_components(solid, BUDGET_MM[klass], plan)
+            meshes, recipes[name] = decompose_palm_contact(solid, plan)
         skin.extend((name, mesh, {'type': 'convex', 'budget_class': klass}) for mesh in meshes)
     body_variants = {'b': (body_budget, 'palm' if body_budget == 2 else 'finger'),
                      'b_contact': (5., 'coarse')}
