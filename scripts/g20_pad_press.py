@@ -24,7 +24,8 @@ UPSTREAM_HASHES = {
 SIDES = ('left', 'right')
 DT_S = .001
 TARGET = .95
-CONTROL_WITHOUT_MAP = {'View', 'Menu', 'Guide', 'Pair'}
+EXTRAPOLATED_CONTROLS = {'View', 'Menu', 'Guide', 'Pair'}
+EXTRAPOLATION_LABEL = 'extrapolation: no task mapping'
 
 
 def digest(path):
@@ -60,8 +61,8 @@ def quat(rotation):
 
 
 def pad_assignment(case_id, plan, side):
-    if case_id in CONTROL_WITHOUT_MAP:
-        return None
+    if case_id in EXTRAPOLATED_CONTROLS:
+        return 'thumb_distal', 'distal'
     if case_id in {'LB', 'RB', 'LT', 'RT'}:
         return 'index_distal', 'distal'
     if plan['kind'] == 'stick':
@@ -101,11 +102,7 @@ def freeze(upstream, store, output):
         direction = np.array(case['plan']['direction'])
         direction /= np.linalg.norm(direction)
         for side in SIDES:
-            assignment = pad_assignment(case['case_id'], case['plan'], side)
-            if assignment is None:
-                posed[side] = None
-                continue
-            link, label = assignment
+            link, label = pad_assignment(case['case_id'], case['plan'], side)
             region = next(pad for pad in pads[side][link] if pad['region'] == label)
             pieces = [p for p in declarations[side]['links'][link]['pieces'] if p['region'] == label]
             if not pieces or any(p['type'] != 'convex' for p in pieces):
@@ -116,6 +113,8 @@ def freeze(upstream, store, output):
             }
         cases.append({k: case[k] for k in ('case_id', 'plan', 'root_pose', 'joint_limits')} |
                      {'pads': posed, 'upstream_v1_sphere_baseline': case['baseline']})
+        if case['case_id'] in EXTRAPOLATED_CONTROLS:
+            cases[-1].update(applicability=EXTRAPOLATION_LABEL, gates_acceptance=False)
     record = {
         'suite_id': SUITE_ID,
         'source': {
@@ -356,6 +355,8 @@ def run(upstream, store, fixture, resources, sphere_path, output, selected):
                 if reference['status'] not in {'passed', 'failed'}:
                     raise ValueError(f'Missing executed sphere reference for {drive} {case.case_id}')
                 row = dict(case=case.case_id, hand=side, drive=drive, sphere_reference=reference)
+                if 'applicability' in frozen:
+                    row.update(applicability=frozen['applicability'], gates_acceptance=frozen['gates_acceptance'])
                 if placement is None:
                     row['status'] = 'unmapped'
                 else:
