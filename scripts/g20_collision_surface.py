@@ -79,9 +79,18 @@ def inside_convex(mesh, points, tolerance=0.):
     return answer
 
 
-def exposed_samples(meshes, samples_per_piece=GEOMETRY_SAMPLES):
-    points = np.vstack([sample(mesh, samples_per_piece) for mesh in meshes])
-    owners = np.repeat(np.arange(len(meshes)), samples_per_piece)
+def exposed_samples(meshes, samples_per_piece=GEOMETRY_SAMPLES, *, total_samples=None):
+    counts = np.full(len(meshes), samples_per_piece, dtype=int)
+    if total_samples is not None:
+        budget = max(total_samples, len(meshes))
+        areas = np.asarray([mesh.area for mesh in meshes])
+        quota = (budget - len(meshes)) * areas / areas.sum()
+        counts = np.floor(quota).astype(int) + 1
+        remainder = budget - counts.sum()
+        largest = np.argsort(-(quota - np.floor(quota)), kind='stable')[:remainder]
+        counts[largest] += 1
+    points = np.vstack([sample(mesh, int(count)) for mesh, count in zip(meshes, counts, strict=True)])
+    owners = np.repeat(np.arange(len(meshes)), counts)
     keep = np.ones(len(points), dtype=bool)
     for index, mesh in enumerate(meshes):
         keep &= (owners == index) | ~inside_convex(mesh, points, SURFACE_TOLERANCE_M)
@@ -123,8 +132,9 @@ def signed_c1_distance(c1, points, magnitudes, *, solid=None):
     return signs * magnitudes, disagreements
 
 
-def pad_residual(meshes, cad, c1, cap, inherited, budget_m, *, samples_per_piece=GEOMETRY_SAMPLES):
-    points = exposed_samples(meshes, samples_per_piece)
+def pad_residual(meshes, cad, c1, cap, inherited, budget_m, *,
+                 samples_per_piece=GEOMETRY_SAMPLES, total_samples=None):
+    points = exposed_samples(meshes, samples_per_piece, total_samples=total_samples)
     patch = cap.submesh([np.flatnonzero(inherited)], append=True)
     reference = sample(patch, GEOMETRY_SAMPLES)
     c1_query = query_mesh(c1)

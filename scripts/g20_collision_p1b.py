@@ -15,7 +15,7 @@ from g20_collision_metrics import clean_cad
 from g20_collision_stages import BUDGET_MM, P1B_VERSION, SIDES, TOOLS, read_json, record, upstream, write_json
 from g20_collision_surface import pad_cap, pad_residual, patch_window
 
-BODY_SAMPLES = 192
+BODY_SAMPLES = 4096
 
 
 def inherited_surface(part, source):
@@ -119,8 +119,9 @@ def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_pytho
     return cooked, (patches, base, body_real), recipes, cooker
 
 
-def measured(meshes, cad, c1, patch, real, budget, samples):
-    return pad_residual(meshes, cad, c1, patch, real, budget, samples_per_piece=samples)
+def measured(meshes, cad, c1, patch, real, budget, *, is_pad=False):
+    return pad_residual(meshes, cad, c1, patch, real, budget,
+                        total_samples=None if is_pad else BODY_SAMPLES)
 
 
 def report_variant(output, side, link, variant, cad, c1, pieces, references, capsules,
@@ -151,13 +152,13 @@ def report_variant(output, side, link, variant, cad, c1, pieces, references, cap
         else:
             owned = [mesh for tag, mesh, _ in pieces if name == tag]
             metrics[name] = measured(owned, cad, c1, patch, real, BUDGET_MM[klass],
-                                     4096 if klass == 'pad' else BODY_SAMPLES)
+                                     is_pad=klass == 'pad')
     body = [mesh for name, mesh, _ in pieces if name is None]
     budget = 5 if variant == 'b_contact' else body_budget
-    metrics['other_surfaces'] = measured(body, cad, c1, base, body_real, budget, BODY_SAMPLES)
+    metrics['other_surfaces'] = measured(body, cad, c1, base, body_real, budget)
     if patches:
         whole = measured([mesh for _, mesh, _ in pieces], cad, c1, c1,
-                         np.ones(len(c1.faces), dtype=bool), budget, BODY_SAMPLES)
+                         np.ones(len(c1.faces), dtype=bool), budget)
     else:
         whole = deepcopy(metrics['other_surfaces'])
     # Whole-link distances span regions with different budgets.
@@ -196,7 +197,7 @@ def mirror_link(output, link, right_base, regions, palm, budget, plan, capsules,
         else:
             error = measured([mesh for _, mesh, _ in pieces], left_cad, left_base,
                              left_base, np.ones(len(left_base.faces), dtype=bool),
-                             5 if variant == 'b_contact' else budget, BODY_SAMPLES)
+                             5 if variant == 'b_contact' else budget)
         mirrored[variant] = {'left_count': left[variant]['piece_count'],
                              'mirrored_right_count': len(pieces), 'left_error': left[variant]['link_error'],
                              'mirrored_right_error': error}
@@ -252,6 +253,7 @@ def build_budget_candidates(output, sapien_python, plan):
                'bounds': 'CoACD threshold at most 1 when the physical budget exceeds the normalizing scale',
                'pad_merge': plan['pad_merge'], 'pad_threshold_divisor': plan['pad_threshold_divisor'],
                'mode_ruling': plan['mode_ruling'], 'native_cooker': cooker,
-               'regional_coacd_parameters': recipes, 'body_samples_per_piece': BODY_SAMPLES,
+               'regional_coacd_parameters': recipes, 'body_surface_sample_budget': BODY_SAMPLES,
+               'body_surface_sample_method': 'area proportional, coverage of every piece',
                'pad_samples_per_piece': 4096, 'cad_reporting': 'unsigned, informational',
                'budget_reference': 'closed C1, ray parity', 'capsule_candidates': plan['has_capsules']})
