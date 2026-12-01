@@ -442,16 +442,20 @@ def allowed_collision_pairs(objects, fixtures=()):
 
 
 def collision_masks(objects, fixtures=()):
-    """Encode the relation; each task object gets an engine-local bit.
+    """Encode the relation with one engine-local bit per colliding task object.
 
     Unique object bits also preserve gamepad's disabled internal collisions.
     """
     nodes = {'robot:left': 2, 'robot:right': 4, 'environment:table': 16}
     nodes.update({'environment:' + f.name: 8 for f in fixtures if f.collision})
-    for index, obj in enumerate(objects):
-        nodes['object:' + obj.name] = 1 << (5 + index)
+    pairs = allowed_collision_pairs(objects, fixtures)
+    active = {node for pair in pairs for node in pair}
+    object_nodes = ['object:' + obj.name for obj in objects]
+    nodes.update(dict.fromkeys(object_nodes, 0))
+    for index, node in enumerate(node for node in object_nodes if node in active):
+        nodes[node] = 1 << (5 + index)
     masks = {node: [bit, 0] for node, bit in nodes.items()}
-    for a, b in allowed_collision_pairs(objects, fixtures):
+    for a, b in pairs:
         masks[a][1] |= nodes[b]
         masks[b][1] |= nodes[a]
     return masks
