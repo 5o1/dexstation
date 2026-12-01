@@ -49,8 +49,9 @@ def _export_gamepad_resources(scene, resource_root, output, assets, description)
 
 
 def _inventory_gamepad(obj, description, root):
+    cfg = dict(obj['extra'], **obj['geometry'])
     names, links = _inventory_urdf(root / description['gamepad_resources'] /
-        'robotwin' / obj['extra']['profile'] / 'mobility.urdf')
+        'robotwin' / cfg['profile'] / 'mobility.urdf')
     return names, links, names
 
 
@@ -59,9 +60,10 @@ def _load_export_gamepad(scene, obj, root, desc, work_dir, sapien, physics_scene
     from xbox_gamepad_physics.robotwin import load_into_scene
     previous = os.environ.get('XBOX_GAMEPAD_PHYSICS_RESOURCES')
     os.environ['XBOX_GAMEPAD_PHYSICS_RESOURCES'] = str(root / desc['gamepad_resources'])
+    cfg = dict(obj.extra, **obj.geometry)
     try:
         gamepad = load_into_scene(physics_scene, pose,
-            fixed_root=obj.extra.get('fixed_root', True), profile=obj.extra['profile'],
+            fixed_root=cfg.get('fixed_root', True), profile=cfg['profile'],
             attach_visual=False, collision=gamepad_collision_mesh(obj))
     finally:
         if previous is None:
