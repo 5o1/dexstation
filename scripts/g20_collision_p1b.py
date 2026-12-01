@@ -119,8 +119,8 @@ def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_pytho
     return cooked, (patches, base, body_real), recipes, cooker
 
 
-def measured(meshes, cad, c1, patch, real, budget, *, is_pad=False):
-    return pad_residual(meshes, cad, c1, patch, real, budget,
+def measured(meshes, cad, c1, patch, real, budget_mm, *, is_pad=False):
+    return pad_residual(meshes, cad, c1, patch, real, budget_mm / 1000,
                         total_samples=None if is_pad else BODY_SAMPLES)
 
 
