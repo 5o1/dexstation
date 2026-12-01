@@ -123,7 +123,8 @@ def measured(meshes, cad, c1, patch, real, budget, samples):
     return pad_residual(meshes, cad, c1, patch, real, budget, samples_per_piece=samples)
 
 
-def report_variant(output, side, link, variant, cad, c1, pieces, references, capsules, cooker, body_budget):
+def report_variant(output, side, link, variant, cad, c1, pieces, references, capsules,
+                   cooker, body_budget, shared_skin):
     patches, base, body_real = references
     directory = output / 'c2' / variant / side / link
     directory.mkdir(parents=True)
@@ -145,6 +146,8 @@ def report_variant(output, side, link, variant, cad, c1, pieces, references, cap
     for name, (klass, patch, real, _) in patches.items():
         if variant == 'c' and capsules.get(name, {}).get('qualified'):
             metrics[name] = capsules[name]
+        elif name in shared_skin:
+            metrics[name] = shared_skin[name]
         else:
             owned = [mesh for tag, mesh, _ in pieces if name == tag]
             metrics[name] = measured(owned, cad, c1, patch, real, BUDGET_MM[klass],
@@ -152,8 +155,11 @@ def report_variant(output, side, link, variant, cad, c1, pieces, references, cap
     body = [mesh for name, mesh, _ in pieces if name is None]
     budget = 5 if variant == 'b_contact' else body_budget
     metrics['other_surfaces'] = measured(body, cad, c1, base, body_real, budget, BODY_SAMPLES)
-    whole = measured([mesh for _, mesh, _ in pieces], cad, c1, c1,
-                     np.ones(len(c1.faces), dtype=bool), budget, BODY_SAMPLES)
+    if patches:
+        whole = measured([mesh for _, mesh, _ in pieces], cad, c1, c1,
+                         np.ones(len(c1.faces), dtype=bool), budget, BODY_SAMPLES)
+    else:
+        whole = deepcopy(metrics['other_surfaces'])
     # Whole-link distances span regions with different budgets.
     whole['c1'].pop('outward_max_within_budget')
     kind = 'coarse' if variant == 'b_contact' else ('palm' if body_budget == 2 else 'finger')
@@ -183,12 +189,18 @@ def mirror_link(output, link, right_base, regions, palm, budget, plan, capsules,
     cooked, _, _, _ = link_candidates(reflected_base, reflected_regions, palm, budget,
                                       plan, reflected_capsules, sapien_python)
     left_cad, left_base = load_link(output, 'left', link)
-    return {variant: {'left_count': left[variant]['piece_count'],
-                      'mirrored_right_count': len(pieces), 'left_error': left[variant]['link_error'],
-                      'mirrored_right_error': measured([mesh for _,mesh,_ in pieces], left_cad, left_base,
-                                                       left_base, np.ones(len(left_base.faces), dtype=bool),
-                                                       5 if variant == 'b_contact' else budget, BODY_SAMPLES)}
-            for variant, pieces in cooked.items()}
+    mirrored = {}
+    for variant, pieces in cooked.items():
+        if variant == 'c' and not any(fit['qualified'] for fit in capsules.values()):
+            error = mirrored['b']['mirrored_right_error']
+        else:
+            error = measured([mesh for _, mesh, _ in pieces], left_cad, left_base,
+                             left_base, np.ones(len(left_base.faces), dtype=bool),
+                             5 if variant == 'b_contact' else budget, BODY_SAMPLES)
+        mirrored[variant] = {'left_count': left[variant]['piece_count'],
+                             'mirrored_right_count': len(pieces), 'left_error': left[variant]['link_error'],
+                             'mirrored_right_error': error}
+    return mirrored
 
 
 def build_budget_candidates(output, sapien_python, plan):
@@ -217,9 +229,17 @@ def build_budget_candidates(output, sapien_python, plan):
             cooked, references, recipe, cooker = link_candidates(c1, regions, palm, budget,
                                                                   plan, capsules, sapien_python)
             recipes[side][link] = recipe
-            reports[side][link] = {variant: report_variant(output, side, link, variant, cad, c1, pieces,
-                                                            references, capsules, cooker, budget)
-                                   for variant, pieces in cooked.items()}
+            link_reports = reports[side][link] = {}
+            shared_skin = {}
+            for variant, pieces in cooked.items():
+                if variant == 'c' and not any(fit['qualified'] for fit in capsules.values()):
+                    link_reports[variant] = link_reports['b']
+                    continue
+                link_reports[variant] = report_variant(output, side, link, variant, cad, c1, pieces,
+                                                        references, capsules, cooker, budget, shared_skin)
+                if variant == 'b':
+                    shared_skin = {name: metrics for name, metrics in link_reports['b']['pad_regions'].items()
+                                   if name != 'other_surfaces'}
             if side == 'right':
                 print('P1b mirror', link, flush=True)
                 mirror[link] = mirror_link(output, link, c1, regions, palm, budget, plan, capsules,

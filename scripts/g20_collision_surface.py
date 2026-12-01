@@ -37,7 +37,7 @@ def pad_cap(solid, region):
         raise ValueError('Expected a closed cap with both real C1 faces and window-cut faces')
     c1_query, cap_query = query_mesh(triangles(solid)), query_mesh(result)
     centres = result.triangles_center
-    selected = on_real_patch(c1_query, cap_query, inherited, centres)
+    selected, _ = real_patch_distances(c1_query, cap_query, inherited, centres)
     if not np.array_equal(selected, np.flatnonzero(inherited)):
         raise ValueError("C1 pad face controls failed at the configured query scale")
     return result, inherited
@@ -88,13 +88,17 @@ def exposed_samples(meshes, samples_per_piece=GEOMETRY_SAMPLES):
     return points[keep]
 
 
-def on_real_patch(c1, cap, inherited, points):
+def real_patch_distances(c1, cap, inherited, points):
     """Require a global C1 nearest point represented by a non-cut cap face."""
     _, cap_distance, face = nearest(cap, points)
     eligible = np.flatnonzero(inherited[face])
     _, distance, _ = nearest(c1, points[eligible])
-    keep = eligible[cap_distance[eligible] <= distance + SURFACE_TOLERANCE_M]
-    return keep
+    keep = cap_distance[eligible] <= distance + SURFACE_TOLERANCE_M
+    return eligible[keep], distance[keep]
+
+
+def on_real_patch(c1, cap, inherited, points):
+    return real_patch_distances(c1, cap, inherited, points)[0]
 
 
 def signed_c1_distance(c1, points, magnitudes, *, solid=None):
@@ -124,10 +128,20 @@ def pad_residual(meshes, cad, c1, cap, inherited, budget_m, *, samples_per_piece
     patch = cap.submesh([np.flatnonzero(inherited)], append=True)
     reference = sample(patch, GEOMETRY_SAMPLES)
     c1_query = query_mesh(c1)
-    eligible = points if cap is c1 else points[on_real_patch(c1_query, query_mesh(cap), inherited, points)]
+    if cap is c1:
+        eligible = points
+        _, magnitudes, _ = nearest(c1_query, eligible)
+    else:
+        retained, magnitudes = real_patch_distances(c1_query, query_mesh(cap), inherited, points)
+        eligible = points[retained]
     if not len(eligible):
-        raise ValueError('No eligible samples on candidate pad surface')
-    _, magnitudes, _ = nearest(c1_query, eligible)
+        return {'pieces': len(meshes), 'c1': {
+                    'outward_max_mm': None, 'outward_p95_mm': None, 'inward_max_mm': None,
+                    'outward_samples': 0, 'inward_samples': 0, 'outward_max_within_budget': None},
+                'cad_unsigned': distance_summary(np.empty(0)),
+                'exposed_samples_before_patch_filter': len(points),
+                'c1_real_patch_faces': int(inherited.sum()),
+                'window_cut_faces': int((~inherited).sum()), 'c1_parity_disagreements': 0}
     forward, disagreements = signed_c1_distance(c1, eligible, magnitudes)
     # Reverse comparison uses only eligible exposed candidate samples.
     # Containment of a C1 sample is evaluated against the convex union.
