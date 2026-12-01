@@ -435,7 +435,7 @@ def test_backend_probe_reports_import_version_scope(monkeypatch):
     import importlib
     import importlib.metadata
     monkeypatch.setattr(importlib,'import_module',lambda name:N())
-    monkeypatch.setattr(importlib.metadata,'version',lambda name:'3.0.3+concon.physx5.6.1.a5' if name=='sapien' else '0.5.0')
+    monkeypatch.setattr(importlib.metadata,'version',lambda name:'3.0.3+concon.physx5.6.1.a5' if name=='sapien' else '0.5.1')
     assert controller.backend_availability()==dict(name='sapien',available=True,reason=None,check='import+version')
     monkeypatch.setattr(importlib.metadata,'version',lambda name:'incorrect')
     value=controller.backend_availability()

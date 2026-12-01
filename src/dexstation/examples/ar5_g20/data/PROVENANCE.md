@@ -2,6 +2,7 @@
 
 Source repository snapshot: `6db85471a9ec6e401037ae8a2f56d50e4df05324` (`codex/wp2`).
 Calibration and baseline inputs below are maintained regular-file clones within this worktree. The base scene is a derived reference; its fixture entries were updated to v3.4.0. No symlinks or runtime reads of an upstream workstation are used.
+The table records the original copy receipts. The current gamepad release pins are in `sources/external_resources.json` and `sources/overrides.json`. See `workbench.json` for those files' current digests.
 
 | Repository source | Local clone | SHA256 |
 |---|---|---|
