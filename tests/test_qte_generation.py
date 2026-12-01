@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 
 from dexstation.contracts.versions import (
-    QTE_DEV_PROFILE, QTE_PROFILE, QTE_REQUIREMENT_END_SPACING, QTE_SESSION_PROFILE,
+    QTE_DEFAULT_PROFILE, QTE_DEV_PROFILE, QTE_PROFILE, QTE_REQUIREMENT_END_SPACING,
+    QTE_SESSION_PROFILE,
 )
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import generator
@@ -26,7 +27,7 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTr
 
 CAPABILITIES_1708 = CHANNELS[:21]
 
-# Full records from main at 6c5cc79dfca03b4360ed49e5ea40cb2d3cd9e2e0.
+# Full records from main at d4c6566, with NumPy provenance fixed at 2.5.4.
 MAIN_NUMPY_VERSION = "2.5.4"
 MAIN_DEV_SCHEDULE_SHA256 = {
     242: "0c5edd6a0bdd9c34a708729e6c1a5821d54fc2eda5b4f8bdb220cf7ef54cbfc9",
@@ -95,11 +96,46 @@ MAIN_V1_SCHEDULE_SHA256 = {
     30: "fa8795ad489346f1467e1defd72f8dcd41206dc6a9c096e2e46fcfb8f976aebc",
 }
 
+MAIN_V2_SCHEDULE_SHA256 = {
+    242: "b0a4ed347e0440403fbd1d2eaf80875c22ac2ab5763d7c01ba18b163cde4edeb",
+    1: "1e1cdcda5410b1b44aecc7b21434f25e536f68c2e5ac08bca654d98eaefceee2",
+    2: "478eaa31123e1bd9e9b73e2ed0ef9a0b9918d9a1ef4601c6ccdd826f4e1be9a9",
+    3: "e50b12f6f962defe72cb31a921588ccf4a21d0a2d7c66e3e4ee43119977db0e9",
+    4: "770e8c5906c275ef10acad851737e0b3ea563ac43bf4a45b56187ae57550b5d4",
+    5: "402be469c6826f65d8364546fc8a673a38c209fefcc3fe65aa4009db7f050f5e",
+    6: "b40717cac0aa30ee5a79289b31dcff52c3436160245d2119874117ae92c65290",
+    7: "5c3103ef5050a465cdc4065b180250d05537a500521315649dfb3be32bc40e44",
+    8: "f2feec656b6fa8e3d2763f8a63eb0fca590a107a03efce658896ef42d6dbd0df",
+    9: "9d2247616a49ccfaf0d397e9b9caf8eb8b9408d7dd893fec9bf5db67807012c5",
+    10: "f4f3da45eb3ffc0a5f407c27c21f0b5942a584d8ae8597e268a725b947382064",
+    11: "d25d0033227117e382f83b747d8d0b93712b895636df4d8039a21a53c07338ff",
+    12: "e9e5302436c98a9ed93f857ba67d2b3c46dfff59f351426464589532b33c81d7",
+    13: "18837ed0aa9656f7a9780a4ee630ebdab9c51ec419ab8e77a0bd47ac4762c10c",
+    14: "1bccf110a4e47388b72d74431eb2de703d8981a7bff94a4767dce40887e08b3f",
+    15: "e88f41b94429ff87301173890291f95867b0a998f19be5bd0920feb43f7515b2",
+    16: "4318b4a02869741e766392965872449fc441096ad08e3cd9067a3608249167c6",
+    17: "9372ffdaa3f7426d96824d5fb95ed59252b8772dde37263a7ba2cd892aa0a4fb",
+    18: "32cf79488a279abfba8dd39e6db1ca3d7ff096b4038b080fc4d8b3cd98baedf0",
+    19: "4d8cff5e27064f9f7be1edef5fca9914b70dd3f1b7075b0cd1ec38d891967208",
+    20: "a1326a214b0aa9db79e5fc40b4866d5163e27e2036b18339223832457c9f14a2",
+    21: "ad7cd352f845f41f2c1b6185891ed5d528b8fe9003b9ab832dac1127a523eccb",
+    22: "54b9bffeabdab19141dd00c03c3c3c86346bcc2005cda555e9fb430441377b24",
+    23: "a23b341c7b5019dd0ee20106b578ed6d1a444e48233aa784a24e87ca9c707874",
+    24: "f4da9e8c04cb8aefe54574bcb77198b7751e28377dc98a3e813d254390a73b01",
+    25: "3afce7191c9720b55e3d6bc8739ffa2e28b51e67baa15cb93c5b29f813599fe1",
+    26: "e1cf48b4b3be4700f137479445a99c844d7f5584a2e0e9545a356defb86e6e14",
+    27: "b3a10fa782d24a5afa0c929c661b018d647756a31d77815d31c9ef84b43ada03",
+    28: "1688826f67f036a31595eefb5408a09d6f2ce4d7a29f415718c3899651366120",
+    29: "35b04f195e5cddb2373a26e93f8e4a25f1c59f59644cf862977eccbe85813ae6",
+    30: "a40ffe7e146724b52bae6ba53b3b5a17bb0bc316a94e7b934e2a0640d72a108a",
+}
+
 
 @pytest.mark.parametrize("profile_id, seed, expected_hash", [
     (profile, seed, digest)
     for profile, hashes in ((QTE_DEV_PROFILE, MAIN_DEV_SCHEDULE_SHA256),
-                            (QTE_PROFILE, MAIN_V1_SCHEDULE_SHA256))
+                            (QTE_PROFILE, MAIN_V1_SCHEDULE_SHA256),
+                            (QTE_SESSION_PROFILE, MAIN_V2_SCHEDULE_SHA256))
     for seed, digest in hashes.items()
 ])
 def test_legacy_schedules_match_main(profile_id, seed, expected_hash):
@@ -155,9 +191,10 @@ def test_v1_schedule_spacing_gap_metadata_and_recording_horizon():
     assert preview_reorders_reveals
 
 
-def test_v2_session_timing_and_episode_strata():
-    profile = load_profile(CAPABILITIES_1708)
-    assert profile.record["id"] == QTE_SESSION_PROFILE
+@pytest.mark.parametrize("profile_id", [QTE_SESSION_PROFILE, QTE_DEFAULT_PROFILE])
+def test_session_timing_and_episode_strata(profile_id):
+    profile = load_profile(CAPABILITIES_1708, PROFILE_DIRECTORY / f"{profile_id}.json")
+    assert profile.record["id"] == profile_id
     leads, gaps = set(), set()
     for seed in (242, *range(1, 31)):
         schedule = generate(seed, profile, "development")
@@ -194,6 +231,37 @@ def test_v2_session_timing_and_episode_strata():
         assert seconds(schedule.end_s) == Fraction(math.ceil(last_decision * 1000), 1000)
     assert leads == {seconds(value) for value in (2.0, 6.273, 8.543)}
     assert gaps == {seconds(value) for value in (0, 1.134)}
+
+
+def test_v3_default_schedules_only_owner_controls():
+    expected = (
+        "a", "b", "x", "y", "lb", "rb", "lt", "rt",
+        "dpad_up", "dpad_down", "dpad_left", "dpad_right", "ls", "rs",
+    )
+    profile = load_profile(CAPABILITIES_1708)
+    assert profile.record["id"] == "qte-v3"
+    assert tuple(profile.record["qte_controls"]["value"]) == expected
+    assert profile.misoperation_exclusions == ("l3", "r3")
+    scheduled = {
+        trial.control
+        for seed in (242, *range(1, 31))
+        for trial in generate(seed, profile, "development").trials
+    }
+    assert scheduled == set(expected)
+
+
+def test_v3_rejects_missing_target_capability():
+    # A stick needs both axes. Declaring just the right X axis cannot supply RS.
+    profile = load_profile(tuple(channel for channel in CAPABILITIES_1708 if channel != "right_y"))
+    with pytest.raises(ValueError, match="QTE controls not declared by the loaded asset: rs"):
+        generate(242, profile, "development")
+
+
+def test_generator_rejects_excluded_target():
+    profile = load_profile(CAPABILITIES_1708)
+    profile.record["qte_controls"]["value"].append("r3")
+    with pytest.raises(AssertionError, match="QTE target controls must not be"):
+        generate(242, profile, "development")
 
 
 @pytest.mark.parametrize("profile_id, builder, rule", [

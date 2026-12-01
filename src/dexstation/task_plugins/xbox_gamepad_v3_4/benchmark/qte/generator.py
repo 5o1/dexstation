@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from dexstation.contracts.versions import (
-    QTE_DECISION_POINT_SPACING, QTE_GENERATOR_VERSION, QTE_REQUIREMENT_END_SPACING,
-    QTE_SESSION_PROFILE,
+    QTE_DECISION_POINT_SPACING, QTE_DEFAULT_PROFILE, QTE_GENERATOR_VERSION,
+    QTE_REQUIREMENT_END_SPACING,
 )
 
 from .decode import PRESS_POINT, declared_controls
@@ -29,11 +29,15 @@ class QteProfile:
     available_channels: tuple
     frozen_controller_revision: str | None = None
 
+    @property
+    def misoperation_exclusions(self) -> tuple[str, ...]:
+        return tuple(self.record.get("misoperation_exclusions", {}).get("value", ()))
+
 
 def load_profile(available_channels, path=None, *, frozen_controller_revision=None):
     """Bind the on-disk profile to the loaded asset's channel declaration."""
     declared_controls(available_channels)
-    path = PROFILE_DIRECTORY / (QTE_SESSION_PROFILE + ".json") if path is None else Path(path)
+    path = PROFILE_DIRECTORY / (QTE_DEFAULT_PROFILE + ".json") if path is None else Path(path)
     return QteProfile(json.loads(path.read_text()), tuple(available_channels),
                       frozen_controller_revision)
 
@@ -231,8 +235,17 @@ def generate(seed, profile, split):
         raise ValueError("held-out seeds must be recorded with a frozen controller revision")
     record = profile.record
     controls = declared_controls(profile.available_channels)
+    if "qte_controls" in record:
+        requested = tuple(record["qte_controls"]["value"])
+        missing = sorted(set(requested).difference(controls))
+        if missing:
+            raise ValueError(f"QTE controls not declared by the loaded asset: {', '.join(missing)}")
+        controls = requested
     if not controls:
         raise ValueError("no QTE controls available from the loaded asset")
+    assert set(controls).isdisjoint(profile.misoperation_exclusions), (
+        "QTE target controls must not be in the misoperation exclusion list"
+    )
     if record["trigger_press_point"]["value"] != PRESS_POINT:
         raise ValueError("trigger press point must match the benchmark predicate")
     cells = tuple(_conditions(record, controls))

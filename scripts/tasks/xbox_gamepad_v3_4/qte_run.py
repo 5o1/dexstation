@@ -13,6 +13,7 @@ from uuid import uuid4
 import numpy as np
 
 from dexstation.backends.gamepad_signals import asset_declarations
+from dexstation.contracts.versions import QTE_DEFAULT_PROFILE
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import (
@@ -113,6 +114,7 @@ def run(args):
             inventory=channels, recording_end=schedule.end_s, run_id=run_id,
             platform_declaration=declaration, deliveries=execution["deliveries"],
             evidence_reasons=evidence_reasons,
+            misoperation_exclusions=profile.misoperation_exclusions,
         )
         if not report["void"]:
             report["split"] = schedule.split
@@ -145,7 +147,8 @@ def main():
     parser.add_argument("--resources", type=Path, required=True)
     parser.add_argument("--session-seed", "--seed", type=int, required=True,
                         help="Seed for the full QTE schedule")
-    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--profile", type=Path,
+                        help=f"Profile JSON path (default is {QTE_DEFAULT_PROFILE})")
     parser.add_argument("--controller", default="null", help="null, legacy, or module:factory")
     parser.add_argument("--controller-revision", help="Required for an external controller")
     parser.add_argument("--run-id")

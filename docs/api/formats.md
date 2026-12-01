@@ -102,7 +102,8 @@ means the identifier exists in code/assets but has no separate schema file in
 | `SDL3_LAYOUT_V2_ID` | `sdl3-gamepad-core-v2` | SDL3 layout with exact binary digital channels. |
 | `QTE_DEV_PROFILE` | `qte-v1-dev` | Development-only QTE population and task grid. |
 | `QTE_PROFILE` | `qte-v1` | Single-episode QTE population and task grid, owner-reviewed 2026-11-30. |
-| `QTE_SESSION_PROFILE` | `qte-v2` | Default QTE profile. Schedule records include `positioning_s` and the session, episode, start, lead-in, and gap on each trial. Score reports group trial IDs and counts by episode under `session`, with positioning edge diagnostics. |
+| `QTE_SESSION_PROFILE` | `qte-v2` | First QTE session profile. Schedule records include `positioning_s` and the session, episode, start, lead-in, and gap on each trial. Score reports group trial IDs and counts by episode under `session`, with positioning edge diagnostics. |
+| `QTE_DEFAULT_PROFILE` | `qte-v3` | Default QTE session profile for `qte-spec-1.1`. Adds `qte_controls` and `misoperation_exclusions` to the profile. The scorer records excluded in-window rising edges with `control` and `time_s` under each trial's `diagnostics.excluded_control_edges`. |
 | `QTE_DECISION_POINT_SPACING` | `decision_point` | Historical spacing rule declared by the development profile's `decision_gap_s`. |
 | `QTE_REQUIREMENT_END_SPACING` | `requirement_end` | Spacing rule declared by `qte-v1`. The schedule's `gap_before_s` records the episode gap. Trial conditions record the same gap after trial one, which records the initial reveal interval. |
 | `QTE_GENERATOR_VERSION` | `qte-generator-v1` | PCG64 generator and serialized QTE schedule. |
