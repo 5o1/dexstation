@@ -2,7 +2,9 @@
 
 ## 中文摘要
 
-本规范经负责人 2026-11-29 审阅，已按 issue 44 至 59 修改，于 2026-11-30 冻结为 `qte-spec-1.0`。实现位于 `benchmark/qte/`，默认配置为 `qte-v2`；手柄资产为 xbox_gamepad_physics v0.5.0。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
+本规范于 2026-12-02 冻结为 `qte-spec-1.1`，取代 2026-11-30 冻结的 `qte-spec-1.0`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
+
+按负责人 2026-12-02 的决定，QTE 目标仅包括 ABXY、LB/RB、LT/RT、十字键四个方向及两个摇杆的倾斜。View、Menu、Guide 的网格尚未调校，仿真交互也未测试，因此不作为目标。倾斜摇杆时仍容易误触按下，游戏中通常不会因此产生损失，所以误操作排外清单仅包括 L3/R3。
 
 按钮与扳机各有两种 QTE：
 - **窗内恰好按 n 次：** 数上升沿，下降沿只用来清除按下状态。
@@ -10,7 +12,7 @@
 
 为了让任何按帧读取输入的游戏都数出同样的次数，每次按下、以及它之前的松开，都必须持续至少一个游戏读取周期 T_s。demo 目标取 1/30 s，另报 1/60 s。
 
-摇杆只测连续保持，逐 1 ms 样本检查方向与幅度：易、中档只判方向，快档与 demo 档误差为 22.5°/0.10。窗内按下未要求的按钮或扳机，该 QTE 失败；窗外的只作诊断。
+摇杆只测连续保持，逐 1 ms 样本检查方向与幅度：易、中档只判方向，快档与 demo 档误差为 22.5°/0.10。窗内 L3/R3 的上升沿只记录控件和时间；其余非目标按钮或扳机（包括 View、Menu、Guide）的上升沿会判该 QTE 失败。窗外的按键上升沿只作诊断。
 
 分工：仿真平台按运行声明有效性，benchmark 只核对声明属于本次运行；手柄资产负责通道、能力与开关语义。
 - 数字键读取资产 v2 的 0/1 输出。
@@ -22,13 +24,15 @@
 
 统计与评估：比较采用逐 QTE 配对设计，95% 双侧区间（按 session 整体重抽的配对 bootstrap），demo 比较的目标半宽为 0.01。留出种子在控制器冻结后当场抽取。旧规范保留为历史记录。
 
-**Status:** frozen as **`qte-spec-1.0`**, November 30, 2026. The owner reviewed
-it on November 29, 2026, and the later owner decisions in issues 44–59 are
-applied. It is implemented in `benchmark/qte/`; `qte-v2` is the default profile,
-on asset xbox_gamepad_physics v0.5.0. Any later change needs a new version id.
+**Frozen as `qte-spec-1.1` on December 2, 2026**, superseding `qte-spec-1.0`
+(November 30, 2026). The revision sets the 14 QTE targets and adds a
+misoperation exclusion list for stick clicks. The implementation is in
+`benchmark/qte/`, with `qte-v3` as the default profile. Any later change needs
+a new version ID.
 In this document, **must** states a requirement and **Open** marks a decision
-not made here. Authority is the owner decisions in issues 28–44, especially
-32–35, 38, 40 and 44; a later issue takes precedence over an earlier one.
+not made here. Authority is the November 29, 2026 owner review, owner decisions
+in issues 28–59, and the December 2, 2026 owner decisions below. A later decision
+takes precedence over an earlier one.
 Private decision material is cited by issue number only.
 
 ## 1. Purpose and ownership
@@ -79,6 +83,9 @@ The benchmark consumes the asset's `sdl3-gamepad-core-v2` contract (issue 43).
 - Read capability from `available_channels()`. Share is absent on model 1708; Guide is available.
 - A missing capability declaration is unknown, never all-available.
 - Do not relabel a controller's failure to serve an available control as an asset limitation.
+
+View, Menu, Guide, L3, and R3 are outside the `qte-v3` QTE target set, and L3
+and R3 are on its misoperation exclusion list.
 
 ## 2. Observer, clock, and evidence
 
@@ -253,11 +260,20 @@ platform declaration in separate fields.
 | Status or flag | Meaning |
 |---|---|
 | `satisfied` / `failed` | The trial predicate of §3.1–3.3 holds / does not hold. |
-| `wrong_control_edges` | Rising edges inside \(W\) on any declared button-class control other than the target: buttons, D-pad directions, stick clicks, LT/RT. Any such edge fails the trial, which is the strictest common game behavior (issue 44). Edges outside every window are diagnostics. Channel identities and timestamps are kept. |
+| `wrong_control_edges` | Rising edges inside \(W\) on declared button-class controls outside both the target and the misoperation exclusion list. Any such edge fails the trial (issue 44). Channel identities and timestamps are kept. |
+| `excluded_control_edges` | Diagnostic only. Rising edges inside \(W\) on controls in the misoperation exclusion list, recorded with the control and timestamp. |
 | `extra_edges` / `insufficient_edges` / `not_initiated` | Press-n count above / below \(n\) / no in-window onset. |
 | `short_pulse` / `short_gap` | An in-window press, or the release before it, lasts fewer than \(m_s=\lceil T_s/\Delta\rceil\) samples (§3.1). |
 | `interrupted_hold` / `out_of_band` | The first button/trigger hold ends before \(t\) / the first stick hold leaves its band before \(t\). |
 | `unavailable` platform validity | No platform declaration matches this run. This is not a physical task-failure diagnosis. |
+
+The `qte-v3` misoperation exclusion list contains L3 and R3 only. Tilting a
+stick can still easily trigger a click by accident, and games usually do not
+penalize accidental stick clicks (owner decision, December 2, 2026).
+View, Menu, and Guide remain wrong-control failures. An accidental Menu press
+can pause gameplay, and Guide can open the system overlay (reviewer decision).
+Historical profiles use an empty exclusion list. Edges outside every window
+remain diagnostic for all profiles.
 
 Each trial also reports, as a diagnostic, whether it would have succeeded
 without its wrong-control edges. Only one QTE window is open at a time (§6),
@@ -289,9 +305,12 @@ equals the demo band: 0.10 is the only radial value with game evidence (the
 baton's 0.90 gate), so fast and demo differ by window and hold duration, not
 by tolerance (issue 39).
 
-Run face buttons, other available buttons (including declared D-pad directions
-and stick clicks), LT, RT, left stick, and right stick as separate control
-strata. Publish individual controls within the button categories; pooled
+Schedule A, B, X, Y, LB, RB, LT, RT, the four D-pad directions, and left and
+right stick tilt as separate control strata (owner decision, December 2, 2026).
+View, Menu, and Guide are outside the target set because their meshes are
+untuned and their interactions are untested in simulation. Stick clicks are
+outside the target set and on the misoperation exclusion list (§3.5).
+Publish individual controls within the button categories. Pooled
 averages must not hide one failing trigger or stick. Use four cardinal stick
 directions at easy and eight directions at the other levels, equally spaced
 by 45°. Use \(r^*\in\{0.50,0.75,1.00\}\) and keep start pose, direction,
@@ -422,13 +441,13 @@ committed. The seeds are recorded with that commit. A new random seed alone
 does not establish compositional generalization.
 
 **Population.**
-- The population is defined over the declared controls and strata, with sampling probabilities and aggregate weights visible.
+- The `qte-v3` population uses the target controls in §4 and the published strata, with sampling probabilities and aggregate weights visible. Every listed target must be declared available by the loaded asset. Historical profiles use the asset's declared controls as their target set.
 - Do not tune windows, start poses, gaps, counts, target mix or ordering to a controller's success, finger assignments or measured travel time.
 - Asset-supported requests that the controller does not serve remain observed failures.
 
 **Schedules.**
 - Pair each comparison on identical QTE instances, starting poses, \(L\) and cue order. Keep the complete evaluator-owned timeline and every scheduled trial.
-- In `qte-v1` and `qte-v2`, within an episode open the next window at the first 1 ms physics tick strictly after the previous trial's requirement end, plus the episode's idle gap. The requirement ends at \(t_c+T_w\) for press-n and \(t_c+T_w+t\) for hold-t. Each edge time belongs to at most one closed window.
+- In `qte-v1`, `qte-v2`, and `qte-v3`, within an episode open the next window at the first 1 ms physics tick strictly after the previous trial's requirement end, plus the episode's idle gap. The requirement ends at \(t_c+T_w\) for press-n and \(t_c+T_w+t\) for hold-t. Each edge time belongs to at most one closed window.
 - Draw one idle gap uniformly per episode from **0 s** (demo, back-to-back arcade handoffs) and **1.134 s** (diagnostic, the minimum visible clearance-to-reveal interval measured in the RE4 Wii capture). Record it in each trial's `gap_before_s` after the first trial, whose gap is empty. [Dragon's Lair tables][arcade-lair], [Cliff Hanger move loop][arcade-cliff], [RE4 Wii laser room][qte-gap-re4-wii], [frame-counted video][qte-gap-re4-wii-mp4].
 - The decision point is \(t_c+T_w+\max(t,T_s)\), with \(t=0\) for press-n. Record through the first physics tick at or after the last decision point plus the profile's recording tail. The game-read check of a trial's last press may overlap the next window.
 - Schedule **13 trials per episode**, the threshold demonstrated in both arcade titles. All three measured titles have a scene with at least seven prompts. [Dragon's Lair Underground River][qte-gap-lair-river], [Cliff Hanger scene tables][qte-gap-cliff-scenes], [RE4 Wii capture][qte-gap-re4-wii].
@@ -436,7 +455,7 @@ does not establish compositional generalization.
 - The default controller poll rate is 60 Hz. With `qte-v1`, each episode is a separate run from the composed scene home pose, its earliest cue reveal is at least **1.0 s** after the first sample, and its statistical planning pilot is **30 episodes** (§7).
 - Historical `qte-v1-dev` schedules use decision-point spacing with the 0.1 s gap before the next cue's lead and independent uniform cell draws.
 
-**Sessions (`qte-v2`).**
+**Sessions (`qte-v2` and `qte-v3`).**
 
 - One run starts in the composed scene home pose and uses a continuous physics clock for a positioning segment, **five scored episodes** (\(E=5\)), and the recording tail. The `positioning_s` profile value is **10.0 s** (setup, not a measurement standard; adjustable). The segment has no cues or scored trials. Its end is fixed by the evaluator clock. Button-class rising edges with timestamps in the segment are diagnostics only.
 - Episode 1 starts at `positioning_s`. Each later episode starts at the first physics tick strictly after the previous episode's final requirement end. The scene and controller state carry across episode boundaries.
@@ -469,7 +488,7 @@ State the population and success endpoint for each contrast.
 rerun, so no missing-pair treatment is needed.
 
 **Interval.**
-- The interval is a **95% two-sided paired cluster bootstrap** with 10,000 resamples and the percentile interval. For `qte-v2`, resample whole paired sessions with replacement, preserving all episodes and both controllers' trial outcomes in each draw. For `qte-v1` and `qte-v1-dev`, resample whole paired episodes with replacement.
+- The interval is a **95% two-sided paired cluster bootstrap** with 10,000 resamples and the percentile interval. For `qte-v2` and `qte-v3`, resample whole paired sessions with replacement, preserving all episodes and both controllers' trial outcomes in each draw. For `qte-v1` and `qte-v1-dev`, resample whole paired episodes with replacement.
 - Report the number of discordant pairs with every interval.
 - Intervals are pointwise per contrast. No simultaneous-coverage claim is made across contrasts.
 
@@ -495,7 +514,7 @@ cues, all-success probability is \(0.98^{10}\approx81.7\%\) versus
 success directly.
 
 **Reporting.**
-- Group `qte-v2` outcomes by session and episode. Report positioning edges as setup diagnostics.
+- Group `qte-v2` and `qte-v3` outcomes by session and episode. Report positioning edges as setup diagnostics.
 - Report each control/type/difficulty/direction/radius/lead/\(T_s\) condition with scheduled counts, outcomes and flags, task parameters and platform status.
 - Attach the specification, scorer, generator, controller, asset and platform revisions, together with the signal contract, declaration references, cue transcript and recorded samples.
 - Do not pool development and held-out results, or different observer, asset or clock contracts, into one unlabeled rate.

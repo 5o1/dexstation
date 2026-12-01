@@ -113,7 +113,8 @@ def _condition_counts(outcomes):
     return list(grouped.values())
 
 
-def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platform, delivery):
+def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platform, delivery,
+                   misoperation_exclusions):
     start = math.ceil(seconds(trial.t_c) * PHYSICS_HZ)
     stop = math.floor(trial.close_time_exact * PHYSICS_HZ)
     control = trial.control
@@ -145,14 +146,19 @@ def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platf
                 flags.append("short_gap")
         diagnostics["rising_edges_s"] = _times(onsets)
 
-    wrong = _edge_records({
+    other_rises = {
         name: _in_window(rises, start, stop)
         for name, (rises, _) in button_edges.items() if name != control
-    })
+    }
+    wrong = _edge_records({name: edges for name, edges in other_rises.items()
+                           if name not in misoperation_exclusions})
+    excluded = _edge_records({name: edges for name, edges in other_rises.items()
+                              if name in misoperation_exclusions})
     without_wrong = not flags
     if wrong:
         flags.append("wrong_control_edges")
     diagnostics.update(wrong_control_edges=wrong,
+                       excluded_control_edges=excluded,
                        would_have_succeeded_without_wrong_control_edges=without_wrong,
                        non_target_stick_max_radius={
                            name: float(radius[start:stop + 1].max(initial=0))
@@ -184,13 +190,15 @@ def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platf
 
 def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
                  inventory=None, recording_end=None, run_id=None,
-                 platform_declaration=None, deliveries=(), evidence_reasons=()):
+                 platform_declaration=None, deliveries=(), evidence_reasons=(),
+                 misoperation_exclusions=()):
     """Score a complete raw trace, optionally with its evaluator evidence metadata.
 
     Inventory is the asset's channel declaration. When capability is unknown,
     the trace still has the contract's named columns and physical values, but
     no availability claim is made. The recording endpoint defaults to the last
     required decision point when the caller has no separate endpoint declaration.
+    In-window non-target rises on misoperation exclusions are diagnostic only.
     """
     inventory = None if inventory is None else tuple(inventory)
     b, xy, decode_reasons = binary_states(times, signals, contract_id, inventory)
@@ -219,8 +227,9 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
     radii = {name: np.hypot(values[:, 0], values[:, 1]) for name, values in xy.items()
              if controls is None or name in controls}
     delivery_by_id = {delivery["id"]: delivery for delivery in deliveries}
+    misoperation_exclusions = frozenset(misoperation_exclusions)
     results = [_trial_outcome(trial, button_states, button_edges, xy, radii, neutral,
-                              platform, delivery_by_id.get(trial.id))
+                              platform, delivery_by_id.get(trial.id), misoperation_exclusions)
                for trial in trials]
     open_window = np.zeros(len(b), dtype=bool)
     for trial in trials:

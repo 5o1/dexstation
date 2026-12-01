@@ -729,3 +729,11 @@ is xbox_gamepad_physics v0.5.0 with contract `sdl3-gamepad-core-v2`. The
 historical profiles `qte-v1` and `qte-v1-dev` reproduce their schedules
 unchanged. Any change to a predicate, a stratum, the schedule structure or
 the statistics needs a new spec version id.
+
+## QTE specification freeze (qte-spec-1.1, December 2, 2026)
+
+`qte-spec-1.1` maps to `qte-v3`, the loader and CLI default. It retains
+the `qte-v2` session design and adds the owner-set target controls and stick
+click misoperation exclusions. In-window L3 and R3 rises are recorded as
+`excluded_control_edges`. View, Menu, and Guide remain wrong-control failures.
+`qte-spec-1.0` maps to the historical session profile `qte-v2`.

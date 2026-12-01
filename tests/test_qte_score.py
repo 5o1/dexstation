@@ -350,6 +350,29 @@ def test_wrong_button_or_trigger_edges(tick):
         assert report["outside_window_button_edges"] == [edge]
 
 
+@pytest.mark.parametrize("control, exclusions, excluded", [
+    ("l3", ("l3", "r3"), True),
+    ("r3", ("l3", "r3"), True),
+    ("r3", (), False),
+    ("view", ("l3", "r3"), False),
+    ("menu", ("l3", "r3"), False),
+    ("guide", ("l3", "r3"), False),
+])
+def test_misoperation_exclusion_preserves_valid_target(control, exclusions, excluded):
+    data = trace()
+    down(data[1], "a", 100, 134)
+    down(data[1], control, 150, 151)
+    result = outcome(data, press(), contract=SDL3_LAYOUT_V2_ID, inventory=CHANNELS[:21],
+                     misoperation_exclusions=exclusions)
+    edge = {"control": control, "time_s": .15}
+    diagnostics = result["diagnostics"]
+    assert result["predicate"] is excluded
+    assert result["flags"] == ([] if excluded else ["wrong_control_edges"])
+    assert diagnostics["excluded_control_edges"] == ([edge] if excluded else [])
+    assert diagnostics["wrong_control_edges"] == ([] if excluded else [edge])
+    assert diagnostics["would_have_succeeded_without_wrong_control_edges"] is True
+
+
 @pytest.mark.parametrize("problem, reason", [
     ("drop", "nonunit_physics_clock"), ("nan", "nonfinite_or_nonnumeric_signals"),
     ("v2", "nonbinary_v2_digital_signal"), ("range", "signal_outside_contract"),
