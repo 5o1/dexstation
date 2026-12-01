@@ -13,7 +13,7 @@ from g20_collision_convex import canonical_hull, store_obj
 from g20_collision_geometry import cook_candidates, shape_report, source_links, source_mesh
 from g20_collision_meshbase import native, triangles, union
 from g20_collision_metrics import clean_cad
-from g20_collision_stages import BUDGET_MM, P1B_VERSION, SIDES, TOOLS, read_json, record, upstream, write_json
+from g20_collision_stages import BUDGET_MM, P1B_VERSION, P2_VERSION, SIDES, TOOLS, read_json, record, upstream, write_json
 from g20_collision_surface import pad_cap, pad_residual, patch_window
 
 BODY_SAMPLES = 4096
@@ -121,6 +121,8 @@ def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_pytho
         skin.extend((name, mesh, {'type': 'convex', 'budget_class': klass}) for mesh in meshes)
     body_variants = {'b': (body_budget, 'palm' if body_budget == 2 else 'finger'),
                      'b_contact': (5., 'coarse')}
+    if plan.get('store_version') == P2_VERSION:
+        del body_variants['b']
     for variant, (budget, klass) in body_variants.items():
         print('body recipe', variant, flush=True)
         meshes, recipes[variant] = decompose_components(body, budget, plan)
@@ -224,10 +226,12 @@ def build_budget_candidates(output, sapien_python, plan):
     coacd.set_log_level('error')
     task = read_json(output / 'task/pads.json')['pads']
     reports, recipes, mirror = {}, {}, {}
-    capsule_result = plan['capsules']
+    version_id = plan.get('store_version', P1B_VERSION)
+    capsule_result = plan.get('capsules', {'fits': {side: {} for side in SIDES}})
     c1_files = read_json(output / "c1/manifest.json")["files"]
-    if {key: sha for key, sha in c1_files.items() if key.endswith(".ply")} != plan["capsule_c1_mesh_sha256"]:
-        raise ValueError("C1 meshes differ from the capsule fit inputs")
+    reference = plan.get('reference_c1_mesh_sha256', plan.get('capsule_c1_mesh_sha256'))
+    if {key: sha for key, sha in c1_files.items() if key.endswith(".ply")} != reference:
+        raise ValueError("C1 meshes differ from the plan's inputs")
     plan['has_capsules'] = any(fit['qualified'] for hand in capsule_result['fits'].values()
                               for link in hand.values() for fit in link.values())
     c2 = output / 'c2'
@@ -264,7 +268,7 @@ def build_budget_candidates(output, sapien_python, plan):
     write_json(c2 / 'links.json', reports)
     write_json(c2 / 'mirror.json', mirror)
     record(c2, 'c2', [upstream(output, name) for name in ('s0','task','c1')], tools=TOOLS,
-           version_id=P1B_VERSION, parameters={
+           version_id=version_id, parameters={
                'threshold_rule': '2 * physical budget / longest AABB side / pad divisor',
                'bounds': 'CoACD threshold at most 1 when the physical budget exceeds the normalizing scale',
                'pad_merge': plan['pad_merge'], 'pad_threshold_divisor': plan['pad_threshold_divisor'],
@@ -272,4 +276,7 @@ def build_budget_candidates(output, sapien_python, plan):
                'regional_coacd_parameters': recipes, 'body_surface_sample_budget': BODY_SAMPLES,
                'body_surface_sample_method': 'area proportional, coverage of every piece',
                'pad_samples_per_piece': 4096, 'cad_reporting': 'unsigned, informational',
-               'budget_reference': 'closed C1, ray parity', 'capsule_candidates': plan['has_capsules']})
+               'budget_reference': 'closed C1, ray parity', 'capsule_candidates': plan['has_capsules'],
+               **({'preprocessing_rule': plan['preprocessing_rule'],
+                   'palm_contact_merge': plan['palm_contact_merge']}
+                  if version_id == P2_VERSION else {})})

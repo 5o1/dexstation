@@ -13,6 +13,7 @@ from derive_g20_l25_hands import ROOT, RESOURCE_ID, SIDES, sha256
 
 VERSION = 'g20_l25_coll_v1'
 P1B_VERSION = "g20_l25_coll_v1b"
+P2_VERSION = "g20_l25_coll_v1c"
 TOOLS = ('coacd', 'manifold3d', 'numpy', 'rtree', 'scipy', 'trimesh')
 TASK = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4'
 WORKBENCH = ROOT / 'src/dexstation/examples/ar5_g20/data/workbench.json'
@@ -117,12 +118,14 @@ def derive_collision(output, sapien_python):
     from g20_collision_geometry import build_c1, build_c2
     read_stage(output, 's0')
     read_stage(output, 'task')
-    plan = output / "task/p1b-plan.json"
-    build_c1(output, version_id=P1B_VERSION if plan.is_file() else VERSION)
+    plan_path = output / "task/p1b-plan.json"
+    plan = read_json(plan_path) if plan_path.is_file() else None
+    version_id = plan.get('store_version', P1B_VERSION) if plan is not None else VERSION
+    build_c1(output, version_id=version_id)
     read_stage(output, "c1")
-    if plan.is_file():
+    if plan is not None:
         from g20_collision_p1b import build_budget_candidates
-        build_budget_candidates(output, sapien_python, read_json(plan))
+        build_budget_candidates(output, sapien_python, plan)
     else:
         build_c2(output, sapien_python)
 
@@ -158,8 +161,10 @@ def run(workspace, ledger, output, stage, sapien_python, p1b_plan=None):
         if p1b_plan is not None:
             task_dir = output / "task"
             task_manifest = read_json(task_dir / "manifest.json")
-            write_json(task_dir / "p1b-plan.json", read_json(p1b_plan))
-            record(task_dir, "task", parameters=task_manifest["parameters"], version_id=P1B_VERSION)
+            plan = read_json(p1b_plan)
+            write_json(task_dir / "p1b-plan.json", plan)
+            record(task_dir, "task", parameters=task_manifest["parameters"],
+                   version_id=plan.get('store_version', P1B_VERSION))
     if stage in ('collision', 'all'):
         derive_collision(output, sapien_python.expanduser().absolute())
     if stage in ('assemble', 'all'):
