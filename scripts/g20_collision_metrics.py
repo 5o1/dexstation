@@ -5,12 +5,19 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import trimesh
 
+from g20_collision_stages import SEED
 from g20_collision_geometry import (PAD_RADIUS, PAD_BACK_DEPTH, cook_candidates, mask_patch, pad_pieces, sample,
                                     source_mesh)
 
 PIECE_SAMPLES = 192
 REFERENCE_SAMPLES = 1024
 SURFACE_EPS_M = 2e-6
+
+
+def seed_ray_retries():
+    # Trimesh uses a separate shared generator for ambiguous containment rays.
+    generator = trimesh.util.random_generator()
+    generator.bit_generator.state = np.random.default_rng(SEED).bit_generator.state
 
 
 def batches(points, size=192):
@@ -52,7 +59,7 @@ def surface_samples(mesh, params, count):
 
 def residual(outward, inward):
     pos = np.maximum(outward, 0) * 1000
-    return {'outward_max_mm': float(pos.max(initial=0)),
+    return {'outward_max_mm': float(pos.max()) if len(pos) else None,
             'outward_p95_mm': float(np.percentile(pos, 95)) if len(pos) else None,
             'inward_max_mm': float(np.maximum(inward, 0).max(initial=0)*1000),
             'outward_samples': len(outward), 'inward_samples': len(inward)}
@@ -60,7 +67,8 @@ def residual(outward, inward):
 
 def budget_residual(values, budget):
     return {**values, 'budget_mm': budget,
-            'outward_max_within_budget': values['outward_max_mm'] <= budget}
+            'outward_max_within_budget': (values['outward_max_mm'] <= budget
+                                           if values['outward_max_mm'] is not None else None)}
 
 
 def clean_cad(mesh):
@@ -79,6 +87,7 @@ def distances(pieces, points):
 
 
 def compare(cad, base, pieces, declarations, regions, budget_class, budgets):
+    seed_ray_retries()
     cad = clean_cad(cad)
     surface_points = [surface_samples(mesh, params, PIECE_SAMPLES) for _, mesh, params in pieces]
     all_points = np.vstack(surface_points)
@@ -135,6 +144,7 @@ def mirror_report(output, name, right_cad, right_base, regions, budget, reports,
     reflected = right_cad.copy().apply_scale(reflection)
     raw = pad_pieces(reflected, right_base.mirror([0, 1, 0]), reflected_regions, budget)
     candidates, _ = cook_candidates(raw, sapien_python)
+    seed_ray_retries()
     left_urdf = output / 's0/left/kinematics.urdf'
     left = clean_cad(source_mesh(left_urdf, ET.parse(left_urdf).find(f"./link[@name='{name}']")))
     base = trimesh.load_mesh(output / f'c1/left/{name}.ply', process=False)

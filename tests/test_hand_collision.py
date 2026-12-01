@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from shutil import copytree
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -24,12 +25,22 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@pytest.fixture(scope="module")
+def station_paths():
+    # Capture the runner settings before conftest isolates the workstation env.
+    return {name: Path(os.environ[key]) for name, key in {
+        "store": "DEXSTATION_HAND_COLLISION_STORE",
+        "render_free": "DEXSTATION_HAND_COLLISION_RENDER_FREE_STORE",
+        "workspace": "DEXSTATION_WORKSPACE",
+    }.items() if key in os.environ}
+
+
 @pytest.fixture(scope='module')
-def store():
-    path = os.environ.get('DEXSTATION_HAND_COLLISION_STORE')
+def store(station_paths):
+    path = station_paths.get('store')
     if not path:
         pytest.skip('requires a station-generated P1 collision store')
-    return Path(path)
+    return path
 
 
 def test_collision_ancestry(store):
@@ -50,11 +61,11 @@ def test_collision_ancestry(store):
     assert parameters['swept_volume_carves'] == []
 
 
-def test_render_free_collision_is_byte_identical(store):
-    path = os.environ.get('DEXSTATION_HAND_COLLISION_RENDER_FREE_STORE')
+def test_render_free_collision_is_byte_identical(store, station_paths):
+    path = station_paths.get('render_free')
     if not path:
         pytest.skip('requires the station render-free regeneration of C1 and C2')
-    clean = Path(path)
+    clean = path
     assert {p.name for p in clean.iterdir()} == {'s0', 'task', 'c1', 'c2'}
     for stage in ('c1', 'c2'):
         expected = {p.relative_to(store / stage): sha256(p)
@@ -66,10 +77,10 @@ def test_render_free_collision_is_byte_identical(store):
 
 @pytest.mark.parametrize('side', ('left','right'))
 @pytest.mark.parametrize('variant', ('a','b'))
-def test_urdf_separates_visual_and_collision_files(store, side, variant):
+def test_urdf_separates_visual_and_collision_files(store, station_paths, side, variant):
     urdf = store / f'g20_{side}_candidate_{variant}.urdf'
     stage = load_json(store / 'r1/manifest.json')
-    source = Path(os.environ['DEXSTATION_WORKSPACE']) / 'assets/derived/g20_l25_d0224b8d'
+    source = station_paths['workspace'] / 'assets/derived/g20_l25_d0224b8d'
     original = source / f'g20_{side}.urdf'
     old, new = ET.parse(original), ET.parse(urdf)
     assert [ET.tostring(j) for j in old.findall('joint')] == [ET.tostring(j) for j in new.findall('joint')]
@@ -133,11 +144,14 @@ def test_declared_shape_set_matches_native_urdf(store, tmp_path, side, variant):
 
 
 @pytest.mark.parametrize('variant', ('a','b'))
-def test_candidate_lockstep_worker_ignores_missing_visuals(store, tmp_path, variant):
+def test_candidate_lockstep_worker_ignores_missing_visuals(store, station_paths, tmp_path, monkeypatch, variant):
     from dexstation.backends.sapien_physics import CollectionSapienBackend
     from dexstation.profiles.compose import compose, load_task, load_workbench
 
-    scene = compose(load_workbench(ROOT / 'src/dexstation/examples/ar5_g20/data'),
+    monkeypatch.setenv('DEXSTATION_WORKSPACE', str(station_paths['workspace']))
+    workbench = tmp_path / 'workbench'
+    copytree(ROOT / 'src/dexstation/examples/ar5_g20/data', workbench)
+    scene = compose(load_workbench(workbench),
                     load_task('xbox_gamepad_v3_4'), 'sapien', seed=0)
     updates, declarations = {}, {}
     for side in ('left', 'right'):
