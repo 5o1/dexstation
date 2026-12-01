@@ -36,7 +36,7 @@
     "left": -84.1,
     "right": 85.85
   },
-  "gamepad_release": "xbox_gamepad_physics==0.5.0",
+  "gamepad_release": "xbox_gamepad_physics==0.5.1",
   "deviations": [
     {
       "field": "left_arm.base_pose orientation / right_arm.base_pose orientation / home_q J1",

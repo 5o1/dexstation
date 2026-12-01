@@ -702,3 +702,38 @@ including exact digital bits under v2. Its offline evaluation reads both
 composed and flat recording rows and reports the task layer's declared
 `layout_id` when available. The gamepad overlay renders the same canonical
 values under the layout declared by the loaded asset.
+
+### QTE sessions
+
+The November 30, 2026 owner decision starts each experiment with one
+positioning segment. `qte-v2` is the loader and CLI default. Use
+`qte_run.py --session-seed` for the full session, or select a single-episode
+profile explicitly with `--profile`. The `--seed` spelling remains an alias.
+The schedule records 10.0 seconds of positioning and five consecutive
+13-trial episodes on one physics clock. The seed determines an independent
+lead-in and gap draw per episode. The runner reports episode outcomes and
+uses the scorer's outside-window button-edge diagnostics for the positioning
+segment. For paired inference, pass `cluster="session"` and
+session-to-episode-to-trial outcome maps to `paired_cluster_bootstrap`.
+
+The two legacy profiles retain their original bytes and canonical schedule
+hashes for seed 242 and seeds 1 through 30 against main at `6c5cc79`.
+
+## QTE specification freeze (qte-spec-1.0, 2026-11-30)
+
+`docs/benchmark/qte-benchmark.md` is frozen as `qte-spec-1.0`, and
+`benchmark/qte/` implements it. The default profile is `qte-v2`: a 10 s
+positioning segment, then five back-to-back scored episodes with lead-in
+strata of 2.0, 6.273 and 8.543 s, and session-cluster statistics. The asset
+is xbox_gamepad_physics v0.5.0 with contract `sdl3-gamepad-core-v2`. The
+historical profiles `qte-v1` and `qte-v1-dev` reproduce their schedules
+unchanged. Any change to a predicate, a stratum, the schedule structure or
+the statistics needs a new spec version id.
+
+## QTE specification freeze (qte-spec-1.1, December 2, 2026)
+
+`qte-spec-1.1` maps to `qte-v3`, the loader and CLI default. It retains
+the `qte-v2` session design and adds the owner-set target controls and stick
+click misoperation exclusions. In-window L3 and R3 rises are recorded as
+`excluded_control_edges`. View, Menu, and Guide remain wrong-control failures.
+`qte-spec-1.0` maps to the historical session profile `qte-v2`.

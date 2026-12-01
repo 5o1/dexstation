@@ -31,7 +31,7 @@ def validate_gamepad_scene(scene, gamepad):
     recommended = recommended_scene_config(scene.get_timestep(), profile=gamepad.profile)
     flags = gamepad.scene_flags
     actual = dict(
-        enable_tgs=bool(scene.physx_system.get_config().enable_tgs),
+        enable_tgs=flags.enable_tgs,
         enable_external_forces_every_iteration=flags.enable_external_forces_every_iteration,
     )
     expected = {name: recommended[name] for name in actual}

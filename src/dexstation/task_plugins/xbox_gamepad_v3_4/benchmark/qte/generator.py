@@ -9,12 +9,14 @@ from pathlib import Path
 import numpy as np
 
 from dexstation.contracts.versions import (
-    QTE_DECISION_POINT_SPACING, QTE_GENERATOR_VERSION, QTE_PROFILE, QTE_REQUIREMENT_END_SPACING,
+    QTE_DECISION_POINT_SPACING, QTE_DEFAULT_PROFILE, QTE_GENERATOR_VERSION,
+    QTE_REQUIREMENT_END_SPACING,
 )
 
 from .decode import PRESS_POINT, declared_controls
 from .trials import (
-    PHYSICS_DT, PHYSICS_HZ, QteTrial, STICKS, first_tick_after, seconds, validate_timeline,
+    PHYSICS_DT, PHYSICS_HZ, QteSessionTrial, QteTrial, STICKS, first_tick_after, seconds,
+    validate_timeline,
 )
 
 
@@ -27,11 +29,15 @@ class QteProfile:
     available_channels: tuple
     frozen_controller_revision: str | None = None
 
+    @property
+    def misoperation_exclusions(self) -> tuple[str, ...]:
+        return tuple(self.record.get("misoperation_exclusions", {}).get("value", ()))
+
 
 def load_profile(available_channels, path=None, *, frozen_controller_revision=None):
     """Bind the on-disk profile to the loaded asset's channel declaration."""
     declared_controls(available_channels)
-    path = PROFILE_DIRECTORY / (QTE_PROFILE + ".json") if path is None else Path(path)
+    path = PROFILE_DIRECTORY / (QTE_DEFAULT_PROFILE + ".json") if path is None else Path(path)
     return QteProfile(json.loads(path.read_text()), tuple(available_channels),
                       frozen_controller_revision)
 
@@ -52,6 +58,7 @@ class QteSchedule:
     physics_dt: float = PHYSICS_DT
     spacing_rule: str | None = None
     gap_before_s: float | None = None
+    positioning_s: float | None = None
 
     def __post_init__(self):
         validate_timeline(self.trials)
@@ -70,9 +77,11 @@ class QteSchedule:
             del record["spacing_rule"]
         if self.gap_before_s is None:
             del record["gap_before_s"]
+        if self.positioning_s is None:
+            del record["positioning_s"]
         for trial in record["trials"]:
             trial["T_s"] = float(trial["T_s"])
-            if trial["gap_before_s"] is None:
+            if self.positioning_s is None and trial["gap_before_s"] is None:
                 del trial["gap_before_s"]
         return record
 
@@ -172,6 +181,52 @@ def _validate_profile_spacing(trials, spacing_rule, gap):
             raise ValueError(f"window opening does not match the {spacing_rule} spacing rule")
 
 
+def _draw_gap(rng, settings):
+    gaps = settings["gap_strata_s"]
+    gap = seconds(gaps[rng.integers(len(gaps))])
+    if gap < 0 or (gap * PHYSICS_HZ).denominator != 1:
+        raise ValueError("requirement-end spacing requires a nonnegative gap in whole ticks")
+    return gap
+
+
+def _session_trials(seed, rng, settings, cells, controls):
+    position_end = seconds(settings["positioning_s"])
+    episode_count = settings["episodes_per_session"]
+    count = settings["trials_per_episode"]
+    lead_ins = tuple(seconds(stratum["seconds"]) for stratum in settings["lead_in_strata_s"])
+    if position_end < 0 or (position_end * PHYSICS_HZ).denominator != 1:
+        raise ValueError("positioning duration must be a nonnegative physics tick")
+    if episode_count < 1 or count < 1:
+        raise ValueError("a QTE session requires scored episodes and trials")
+    if min(lead_ins) < max(seconds(cell["lead_L"]) for cell in cells):
+        raise ValueError("every episode lead-in must cover the maximum trial lead")
+
+    episode_start = position_end
+    trials = []
+    for episode in range(1, episode_count + 1):
+        lead_in = lead_ins[rng.integers(len(lead_ins))]
+        gap = _draw_gap(rng, settings)
+        conditions = _repeat_conditioned_cells(
+            rng, cells, controls, count, settings["same_control_repeat_probability"]
+        )
+        opening = episode_start + lead_in
+        episode_trials = []
+        for condition in conditions:
+            trial = QteSessionTrial(
+                id=f"trial-{len(trials) + len(episode_trials):04d}", t_c=float(opening),
+                gap_before_s=float(gap) if episode_trials else None,
+                session=int(seed), episode=episode, episode_start_s=float(episode_start),
+                lead_in_s=float(lead_in), **condition,
+            )
+            assert trial.reveal_time_exact >= episode_start
+            episode_trials.append(trial)
+            opening = first_tick_after(trial.requirement_end_exact) + gap
+        _validate_profile_spacing(episode_trials, QTE_REQUIREMENT_END_SPACING, gap)
+        trials.extend(episode_trials)
+        episode_start = first_tick_after(trials[-1].requirement_end_exact)
+    return trials
+
+
 def generate(seed, profile, split):
     """Sample profile cells with PCG64 and keep the entire evaluator schedule."""
     if split not in ("development", "held_out"):
@@ -180,8 +235,17 @@ def generate(seed, profile, split):
         raise ValueError("held-out seeds must be recorded with a frozen controller revision")
     record = profile.record
     controls = declared_controls(profile.available_channels)
+    if "qte_controls" in record:
+        requested = tuple(record["qte_controls"]["value"])
+        missing = sorted(set(requested).difference(controls))
+        if missing:
+            raise ValueError(f"QTE controls not declared by the loaded asset: {', '.join(missing)}")
+        controls = requested
     if not controls:
         raise ValueError("no QTE controls available from the loaded asset")
+    assert set(controls).isdisjoint(profile.misoperation_exclusions), (
+        "QTE target controls must not be in the misoperation exclusion list"
+    )
     if record["trigger_press_point"]["value"] != PRESS_POINT:
         raise ValueError("trigger press point must match the benchmark predicate")
     cells = tuple(_conditions(record, controls))
@@ -191,24 +255,27 @@ def generate(seed, profile, split):
     rng = np.random.Generator(np.random.PCG64(seed))
     poses = settings["start_poses"]
     selected_pose = poses[rng.choice(len(poses), p=[pose["probability"] for pose in poses])]
-    ready = seconds(settings["first_reveal_s"])
-    if ready < 1:
-        raise ValueError("profile must provide at least one second of initial evidence")
+    positioning_s = settings.get("positioning_s")
     count = settings["trials_per_episode"]
     # The historical profile declares its rule through decision_gap_s.
     spacing_rule = settings.get("spacing_rule", QTE_DECISION_POINT_SPACING)
     schedule_gap = None
-    if spacing_rule == QTE_DECISION_POINT_SPACING:
+    if positioning_s is None:
+        ready = seconds(settings["first_reveal_s"])
+        if ready < 1:
+            raise ValueError("profile must provide at least one second of initial evidence")
+    if positioning_s is not None:
+        if spacing_rule != QTE_REQUIREMENT_END_SPACING:
+            raise ValueError("QTE sessions require requirement-end spacing")
+        trials = _session_trials(seed, rng, settings, cells, controls)
+    elif spacing_rule == QTE_DECISION_POINT_SPACING:
         gap = seconds(settings["decision_gap_s"])
         if gap <= 0:
             raise ValueError("decision-point spacing requires a positive gap")
         indices = rng.integers(len(cells), size=count)
         trials = _decision_spaced_trials((cells[index] for index in indices), ready, gap)
     elif spacing_rule == QTE_REQUIREMENT_END_SPACING:
-        gaps = settings["gap_strata_s"]
-        gap = seconds(gaps[rng.integers(len(gaps))])
-        if gap < 0 or (gap * PHYSICS_HZ).denominator != 1:
-            raise ValueError("requirement-end spacing requires a nonnegative gap in whole ticks")
+        gap = _draw_gap(rng, settings)
         conditions = _repeat_conditioned_cells(
             rng, cells, controls, count, settings["same_control_repeat_probability"]
         )
@@ -216,12 +283,13 @@ def generate(seed, profile, split):
         schedule_gap = float(gap)
     else:
         raise ValueError("unsupported QTE spacing rule")
-    _validate_profile_spacing(trials, spacing_rule, gap)
+    if positioning_s is None:
+        _validate_profile_spacing(trials, spacing_rule, gap)
     end = (max(trial.decision_time_exact for trial in trials) + seconds(settings["recording_tail_s"])
            if trials else ready)
     return QteSchedule(tuple(trials), math.ceil(end * PHYSICS_HZ) / PHYSICS_HZ,
                        settings["control_hz"], selected_pose["id"], int(seed), record["id"],
                        split, profile.available_channels, len(cells),
                        profile.frozen_controller_revision,
-                       spacing_rule=spacing_rule if schedule_gap is not None else None,
-                       gap_before_s=schedule_gap)
+                       spacing_rule=spacing_rule if spacing_rule == QTE_REQUIREMENT_END_SPACING else None,
+                       gap_before_s=schedule_gap, positioning_s=positioning_s)

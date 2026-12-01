@@ -780,29 +780,29 @@
       "group": "simulation",
       "kind": "files",
       "repository": "https://github.com/5o1/xbox_gamepad_physics",
-      "revision": "v0.5.0",
-      "release": "https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.5.0",
+      "revision": "v0.5.1",
+      "release": "https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.5.1",
       "license": "See upstream release license; wheel and resources are fetched, not bundled",
-      "destination": "assets/xbox_gamepad_physics_v0.5.0/release",
+      "destination": "assets/xbox_gamepad_physics_v0.5.1/release",
       "purpose": "Pinned simulator adapter and gamepad resources",
       "files": [
         {
           "path": "SHA256SUMS",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.0/SHA256SUMS",
-          "sha256": "6d21d97523276ed907301cfd8f75eb7866112ae65a40aca1e074f5efec209c1b",
-          "bytes": 299
+          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/SHA256SUMS",
+          "sha256": "37530e5e4e42938fbc80a75fd24446d9390c53c5e0c6bb6a6d8e6372c7fa9dc9",
+          "bytes": 217
         },
         {
-          "path": "xbox_gamepad_physics-0.5.0-py3-none-any.whl",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.0/xbox_gamepad_physics-0.5.0-py3-none-any.whl",
-          "sha256": "81943b79a981070bc760ede15dec7f8ea8180355ce421442dcfd46fc61e9378d",
-          "bytes": 977949
+          "path": "xbox_gamepad_physics-0.5.1-py3-none-any.whl",
+          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/xbox_gamepad_physics-0.5.1-py3-none-any.whl",
+          "sha256": "d20a1c2096dca3e97a3e9d7fd114a81fd8790d40185a9df2a53d38f2e8138b61",
+          "bytes": 987526
         },
         {
-          "path": "xbox_gamepad_physics-resources-0.5.0.zip",
-          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.0/xbox_gamepad_physics-resources-0.5.0.zip",
-          "sha256": "bb9b6e93c8a6014f6422fe2ff66ae511730af888ea86f7e952df5fa518911bad",
-          "bytes": 72275484
+          "path": "xbox_gamepad_physics-resources-0.5.1.zip",
+          "url": "https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/xbox_gamepad_physics-resources-0.5.1.zip",
+          "sha256": "0f6e1efc75cbae39533e828e49ff8d3b2af1aed82c76067f1edeec05386bf5ca",
+          "bytes": 72293764
         },
         {
           "path": "sapien-3.0.3+concon.physx5.6.1.a5-cp310-cp310-manylinux_2_35_x86_64.whl",
