@@ -48,6 +48,13 @@ def hand_urdf(store, side):
     return store / f'g20_{side}_candidate_b_contact.urdf'
 
 
+def hand_declarations(store):
+    declarations = {side: read_hand_collision(hand_urdf(store, side)) for side in SIDES}
+    if any(d['version'] != 'g20_l25_coll_v1c' for d in declarations.values()):
+        raise ValueError('The pad suite requires the final v1c geometry')
+    return declarations
+
+
 def quat(rotation):
     return rotation.as_quat(scalar_first=True, canonical=True).tolist()
 
@@ -85,7 +92,7 @@ def frozen_pad(region, pieces, direction, sphere_radius):
 def freeze(upstream, store, output):
     files = sources(upstream)
     v1, v2 = (json.loads(files[drive].read_text()) for drive in ('v1', 'v2'))
-    declarations = {side: read_hand_collision(hand_urdf(store, side)) for side in SIDES}
+    declarations = hand_declarations(store)
     task_file = store / 'task/pads.json'
     pads = json.loads(task_file.read_text())['pads']
     cases = []
@@ -132,6 +139,12 @@ def freeze(upstream, store, output):
             'stiffness': 'Hard DOF constraint throughout the case, no finite spring gain',
             'registration': 'Shortest rotation from outward pad normal to press direction. '
                             'The pad point coincides with the forward pole of the reference sphere.',
+        },
+        'contact_events': {
+            'closure': 'First native digital closure or Pair event. Analog channels first reach the scored goal.',
+            'bottom_out': 'Target contact at the signed frozen joint endpoint within 1e-6 m or rad.',
+            'penetration': 'Largest negative PhysX separation with the target link, clipped at zero.',
+            'shell_touch': 'First controller_body contact with nonpositive separation.',
         },
         'cases': cases,
     }
@@ -294,7 +307,21 @@ class Trace:
         self.sink.write(row)
 
 
-def run(upstream, store, fixture, resources, output, selected):
+def sphere_reference(directory, drive):
+    runtime = json.loads((directory / 'runtime.json').read_text())
+    receipt = json.loads((directory / 'input_receipt.json').read_text())
+    results = json.loads((directory / 'results.json').read_text())
+    if (runtime['scene_config'] != 'production' or results['suite_id'] != f'ruling20_sdf303_{drive}'
+            or not receipt['cases'] or any(abs(case['dt'] - DT_S) > 1e-9 for case in receipt['cases'])):
+        raise ValueError(f'Sphere reference must use frozen {drive} inputs and the production 1 ms scene')
+    frozen = f'ruling20_sdf303_{drive}.json'
+    hashes = {Path(path).name: checksum for path, checksum in receipt['sha256'].items()}
+    if hashes.get(frozen) != UPSTREAM_HASHES[drive]:
+        raise ValueError(f'Sphere reference used different upstream {drive} cases')
+    return {row['case']: row for row in results['results']}
+
+
+def run(upstream, store, fixture, resources, sphere_path, output, selected):
     files = sources(upstream)
     record = json.loads(fixture.read_text())
     if record['suite_id'] != SUITE_ID or record['source']['c2_manifest_sha256'] != digest(store / 'c2/manifest.json'):
@@ -310,22 +337,24 @@ def run(upstream, store, fixture, resources, output, selected):
     os.environ['XGP_ACCEPTANCE_PUBLIC_RESOURCES'] = '1'
     run_suite.scene_config = record['scene_config']
     pad_executor = pad_executor_class(executor.RobotwinPressExecutor, sapien)
-    declarations = {side: read_hand_collision(hand_urdf(store, side)) for side in SIDES}
+    declarations = hand_declarations(store)
     output.mkdir(parents=True, exist_ok=False)
     results = []
     for drive, path in files.items():
         sphere = resample_suite(DT_S, load_suite(path))
-        with patch.object(executor, 'create_scene', side_effect=run_suite.cpu_scene):
-            sphere_results = executor.execute_suite(output/'sphere'/drive, case_ids=selected,
-                                                    stop_on_regression=False, suite=sphere)
+        references = sphere_reference(sphere_path / drive, drive)
         for frozen in record['cases']:
             case = sphere.case(frozen['case_id'])
             if selected and case.case_id not in selected:
                 continue
-            if dict(case.plan) != frozen['plan'] or dict(case.joint_limits) != frozen['joint_limits']:
+            root = [*case.root_pose.position_m, *case.root_pose.orientation_wxyz]
+            if (dict(case.plan) != frozen['plan'] or dict(case.joint_limits) != frozen['joint_limits']
+                    or root != frozen['root_pose']):
                 raise ValueError(f'Frozen press location, direction or limits changed for {case.case_id}')
             for side, placement in frozen['pads'].items():
-                reference = next(r for r in sphere_results['results'] if r['case'] == case.case_id)
+                reference = references[case.case_id]
+                if reference['status'] not in {'passed', 'failed'}:
+                    raise ValueError(f'Missing executed sphere reference for {drive} {case.case_id}')
                 row = dict(case=case.case_id, hand=side, drive=drive, sphere_reference=reference)
                 if placement is None:
                     row['status'] = 'unmapped'
@@ -352,6 +381,12 @@ def run(upstream, store, fixture, resources, output, selected):
                                status='passed' if passed else 'failed', physics_passed=passed,
                                signal_passed=reached, target_threshold=target, goal_unreachable=saturated,
                                placement=placement, orientation_error_rad=float(native.maximum_orientation_error_rad),
+                               native_probe={
+                                   'scene': run_suite.scene_readback(native.scene),
+                                   'timestep_s': native.scene.get_timestep(),
+                                   'mass_kg': native.ball.mass,
+                                   'inertia_kg_m2': native.ball.inertia.tolist(),
+                               },
                                **penetration_at(trace.rows, case, target))
                 results.append(row)
                 write_json(output/'results.json', {'suite_id': SUITE_ID, 'results': results})
@@ -365,15 +400,16 @@ def main():
     parser.add_argument('--fixture', type=Path, required=True)
     parser.add_argument('--freeze', action='store_true')
     parser.add_argument('--resources', type=Path)
+    parser.add_argument('--sphere-reference', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--case', action='append')
     args = parser.parse_args()
     if args.freeze:
         freeze(args.upstream, args.store, args.fixture)
     else:
-        if args.resources is None or args.output is None:
-            parser.error('Running the suite requires --resources and --output')
-        run(args.upstream, args.store, args.fixture, args.resources, args.output, args.case)
+        if args.resources is None or args.output is None or args.sphere_reference is None:
+            parser.error('Running the suite requires --resources, --sphere-reference and --output')
+        run(args.upstream, args.store, args.fixture, args.resources, args.sphere_reference, args.output, args.case)
 
 
 if __name__ == '__main__':

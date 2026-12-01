@@ -170,10 +170,13 @@ def pad_residual(meshes, cad, c1, cap, inherited, budget_m, *,
             'c1_parity_disagreements': disagreements}
 
 
-def audit_c1(store, output):
+def audit_c1(store, output, *, contact_regions=False):
     """Reproduce P1 C1 exactly and exclude the surviving occupied-opening faces."""
     task = read_json(store / 'task/pads.json')['pads']
-    rows, openings = [], []
+    rows, openings, region_rows = [], [], []
+    if contact_regions:
+        from g20_collision_p1b import pad_records
+        plan = read_json(store / 'task/p1b-plan.json')
     for side in SIDES:
         urdf, root = source_links(store, side)
         for link in root.findall('link'):
@@ -197,8 +200,23 @@ def audit_c1(store, output):
                                          surviving_c1_faces=int(inherited.sum())))
             authored = original.submesh([np.flatnonzero(keep)], append=True)
             points = sample(authored, GEOMETRY_SAMPLES)
-            data = distance_summary(nearest(query_mesh(clean_cad(cad)), points)[1])
+            cad_query = query_mesh(clean_cad(cad))
+            data = distance_summary(nearest(cad_query, points)[1])
             rows.append(dict(hand=side, link=name, excluded_c1_faces=int((~keep).sum()), **data))
+            if contact_regions:
+                regions = task[side].get(name, [])
+                palm = plan['palm_contact_bounds_m'] if (side, name) == ('right', 'hand_base_link') else None
+                if regions or palm is not None:
+                    patches, _ = pad_records(original, regions, palm)
+                    c1_query = query_mesh(original)
+                    for region, (_, closed_patch, real, _) in patches.items():
+                        patch = closed_patch.submesh([np.flatnonzero(real)], append=True)
+                        draws = sample(patch, GEOMETRY_SAMPLES)
+                        _, _, faces = nearest(c1_query, draws)
+                        eligible = draws[keep[faces]]
+                        data = distance_summary(nearest(cad_query, eligible)[1])
+                        region_rows.append(dict(hand=side, link=name, region=region,
+                                                excluded_samples=int((~keep[faces]).sum()), **data))
             print(side, name, flush=True)
     output.mkdir(parents=True, exist_ok=False)
     with (output / 'c1_vs_cad.csv').open('w') as file:
@@ -206,6 +224,11 @@ def audit_c1(store, output):
         writer.writeheader()
         writer.writerows(rows)
     write_json(output / 'openings.json', {'upstream': upstream(store, 'c1'), 'openings': openings})
+    if region_rows:
+        with (output / 'contact_c1_vs_cad.csv').open('w') as file:
+            writer = csv.DictWriter(file, fieldnames=list(region_rows[0]), lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(region_rows)
 
 
 if __name__ == '__main__':
@@ -214,5 +237,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('store', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--contact-regions', action='store_true')
     args = parser.parse_args()
-    audit_c1(args.store, args.output)
+    audit_c1(args.store, args.output, contact_regions=args.contact_regions)
