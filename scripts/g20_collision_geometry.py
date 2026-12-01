@@ -15,7 +15,7 @@ import trimesh
 
 from g20_collision_convex import canonical_hull, store_obj
 from g20_collision_meshbase import meshbase, native, triangles, SEAM_AREA_M2, OPENING_PROBE_M, OPENING_NORMAL_DOT
-from g20_collision_stages import BUDGET_MM, SEED, SIDES, TOOLS, read_json, record, upstream, write_json
+from g20_collision_stages import BUDGET_MM, VERSION, SEED, SIDES, TOOLS, read_json, record, upstream, write_json
 
 PAD_RADIUS = 0.004
 PAD_BACK_DEPTH = 0.0015
@@ -115,7 +115,7 @@ def pad_pieces(cad, solid, regions, budget):
 
 
 def cook_candidates(candidates, sapien_python):
-    variants = ("a", "b")
+    variants = tuple(candidates)
     raw = {}
     for variant in variants:
         for _, mesh, parameters in candidates[variant]:
@@ -148,7 +148,7 @@ def budget_for(name):
     return 'palm' if name == 'hand_base_link' else 'finger'
 
 
-def build_c1(output):
+def build_c1(output, *, version_id=VERSION):
     task = read_json(output / 'task/pads.json')['pads']
     c1 = output / 'c1'
     c1.mkdir()
@@ -175,7 +175,7 @@ def build_c1(output):
             (side_dir / f'{name}.ply').write_bytes(trimesh.exchange.ply.export_ply(base))
             reports[side][name] = {**shape_report(base), **cleanup}
     write_json(c1 / 'links.json', reports)
-    record(c1, 'c1', [upstream(output, 's0'), upstream(output, 'task')], tools=TOOLS,
+    record(c1, 'c1', [upstream(output, 's0'), upstream(output, 'task')], tools=TOOLS, version_id=version_id,
            parameters={'filter_source': 'src/dexstation/backends/sapien_physics.py:299',
                        'filtered_pairs': filtered, 'unfiltered_intra_hand_pairs': {'left': [], 'right': []},
                        'swept_volume_carves': [],

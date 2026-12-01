@@ -22,7 +22,7 @@ def read_hand_collision(urdf):
     """
     urdf = Path(urdf)
     declaration = json.loads(urdf.with_suffix('.collision.json').read_text())
-    if declaration['version'] != 'g20_l25_coll_v1':
+    if declaration['version'] not in ('g20_l25_coll_v1', 'g20_l25_coll_v1b'):
         raise ValueError('Unsupported hand collision declaration')
     for link in declaration['links'].values():
         for piece in link['pieces']:

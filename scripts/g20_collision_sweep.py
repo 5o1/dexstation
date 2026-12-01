@@ -32,6 +32,10 @@ def source_solid(cad):
 def shape_solid(record):
     if record['type'] == 'sphere':
         return mf.Manifold.sphere(record['radius_m'], 64).translate(record['center_m'])
+    if record["type"] == "capsule":
+        from g20_collision_p1b import capsule_mesh
+        mesh = capsule_mesh(record)
+        return native(mesh.vertices, mesh.faces)
     return native(record['vertices'], record['faces'])
 
 
@@ -101,7 +105,9 @@ def sweep(store, side):
     root = ET.parse(urdf).getroot()
     raw = {link.get('name'): source_solid(source_mesh(urdf, link)) for link in root.findall('link')}
     data['cad'] = {name: rec[0] for name, rec in raw.items()}
-    for variant in ('a', 'b'):
+    variants = sorted(p.stem.removeprefix(f'g20_{side}_candidate_')
+                      for p in store.glob(f'g20_{side}_candidate_*.urdf'))
+    for variant in variants:
         candidate = read_hand_collision(store / f'g20_{side}_candidate_{variant}.urdf')['links']
         data[variant] = {name: union([shape_solid(piece) for piece in record['pieces']])
                          for name, record in candidate.items()}
@@ -123,7 +129,7 @@ def sweep(store, side):
             v = {label: overlap(records[a], records[b]) for label, records in world.items()}
             if any(v.values()):
                 observations.append({'links': [a, b], 'pose': pose_id, 'intersection_mm3': v,
-                                     'pipeline_only': [k for k in ('a','b') if v[k] and not v['cad']]})
+                                     'pipeline_only': [k for k in variants if v[k] and not v['cad']]})
         if (pose_id + 1) % 16 == 0:
             print(side, 'completed poses', pose_id + 1, flush=True)
     return {'poses_rad': positions, 'nonadjacent_pairs': pairs, 'observations': observations,
@@ -140,7 +146,7 @@ def main():
         'comparison': 'sampled, no policy change; source triangles welded and repaired for solid Boolean',
         'sample_seed': SEED, 'latin_hypercube_poses_per_side': RANDOM_POSES,
         'extrema': 'neutral, all lower, all upper, midpoint, single actuator extremes and pairwise roll extrema',
-        'sphere_boolean_circular_segments': 64, 'intersection_resolution_mm3': VOLUME_EPS_MM3,
+        'sphere_boolean_circular_segments': 64, 'capsule_tessellation': [64,64], 'intersection_resolution_mm3': VOLUME_EPS_MM3,
         'sides': {side: sweep(args.store, side) for side in SIDES}})
 
 

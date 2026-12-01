@@ -17,6 +17,15 @@ from dexstation.model.hand_collision import collision_sha256, read_hand_collisio
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def pytest_generate_tests(metafunc):
+    if "variant" not in metafunc.fixturenames:
+        return
+    path = os.environ.get("DEXSTATION_HAND_COLLISION_STORE")
+    variants = sorted(p.stem.removeprefix("g20_left_candidate_")
+                      for p in Path(path).glob("g20_left_candidate_*.urdf")) if path else ["a", "b"]
+    metafunc.parametrize("variant", variants)
+
+
 def load_json(path):
     return json.loads(path.read_text())
 
@@ -76,7 +85,6 @@ def test_render_free_collision_is_byte_identical(store, station_paths):
 
 
 @pytest.mark.parametrize('side', ('left','right'))
-@pytest.mark.parametrize('variant', ('a','b'))
 def test_urdf_separates_visual_and_collision_files(store, station_paths, side, variant):
     urdf = store / f'g20_{side}_candidate_{variant}.urdf'
     stage = load_json(store / 'r1/manifest.json')
@@ -110,6 +118,13 @@ def verify_shape_set(shapes, link_record, label):
             assert type(shape).__name__ == 'PhysxCollisionShapeSphere', ctx
             assert shape.radius == pytest.approx(piece['radius_m'], abs=1e-8), ctx
             np.testing.assert_allclose(pose.p, piece['center_m'], atol=1e-8, rtol=0, err_msg=str(ctx))
+        elif piece["type"] == "capsule":
+            assert type(shape).__name__ == "PhysxCollisionShapeCapsule", ctx
+            assert shape.radius == pytest.approx(piece["radius_m"], abs=1e-8), ctx
+            assert 2 * shape.half_length == pytest.approx(piece["length_m"], abs=1e-8), ctx
+            np.testing.assert_allclose(pose.p, piece["center_m"], atol=1e-8, rtol=0, err_msg=str(ctx))
+            axis = pose.to_transformation_matrix()[:3, 0]
+            assert abs(axis @ piece["axis"]) == pytest.approx(1., abs=1e-6), ctx
         else:
             assert type(shape).__name__ == 'PhysxCollisionShapeConvexMesh', ctx
             np.testing.assert_allclose(pose.to_transformation_matrix(), np.eye(4), atol=1e-8, rtol=0, err_msg=str(ctx))
@@ -120,7 +135,6 @@ def verify_shape_set(shapes, link_record, label):
 
 
 @pytest.mark.parametrize('side', ('left','right'))
-@pytest.mark.parametrize('variant', ('a','b'))
 def test_declared_shape_set_matches_native_urdf(store, tmp_path, side, variant):
     import sapien
     from dexstation.backends.sapien_physics import _physics_urdf
@@ -143,7 +157,6 @@ def test_declared_shape_set_matches_native_urdf(store, tmp_path, side, variant):
         verify_shape_set(link.get_collision_shapes(), data['links'][link.name], (side, variant, link.name))
 
 
-@pytest.mark.parametrize('variant', ('a','b'))
 def test_candidate_lockstep_worker_ignores_missing_visuals(store, station_paths, tmp_path, monkeypatch, variant):
     from dexstation.backends.sapien_physics import CollectionSapienBackend
     from dexstation.profiles.compose import compose, load_task, load_workbench

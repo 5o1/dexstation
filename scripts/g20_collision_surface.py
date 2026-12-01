@@ -79,9 +79,9 @@ def inside_convex(mesh, points, tolerance=0.):
     return answer
 
 
-def exposed_samples(meshes):
-    points = np.vstack([sample(mesh, GEOMETRY_SAMPLES) for mesh in meshes])
-    owners = np.repeat(np.arange(len(meshes)), GEOMETRY_SAMPLES)
+def exposed_samples(meshes, samples_per_piece=GEOMETRY_SAMPLES):
+    points = np.vstack([sample(mesh, samples_per_piece) for mesh in meshes])
+    owners = np.repeat(np.arange(len(meshes)), samples_per_piece)
     keep = np.ones(len(points), dtype=bool)
     for index, mesh in enumerate(meshes):
         keep &= (owners == index) | ~inside_convex(mesh, points, SURFACE_TOLERANCE_M)
@@ -119,12 +119,12 @@ def signed_c1_distance(c1, points, magnitudes, *, solid=None):
     return signs * magnitudes, disagreements
 
 
-def pad_residual(meshes, cad, c1, cap, inherited, budget_m):
-    points = exposed_samples(meshes)
+def pad_residual(meshes, cad, c1, cap, inherited, budget_m, *, samples_per_piece=GEOMETRY_SAMPLES):
+    points = exposed_samples(meshes, samples_per_piece)
     patch = cap.submesh([np.flatnonzero(inherited)], append=True)
     reference = sample(patch, GEOMETRY_SAMPLES)
     c1_query = query_mesh(c1)
-    eligible = points[on_real_patch(c1_query, query_mesh(cap), inherited, points)]
+    eligible = points if cap is c1 else points[on_real_patch(c1_query, query_mesh(cap), inherited, points)]
     if not len(eligible):
         raise ValueError('No eligible samples on candidate pad surface')
     _, magnitudes, _ = nearest(c1_query, eligible)

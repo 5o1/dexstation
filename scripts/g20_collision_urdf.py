@@ -4,7 +4,7 @@ import os
 import sys
 import xml.etree.ElementTree as ET
 
-from g20_collision_stages import ROOT, SIDES, VERSION, read_json, record, sha256, upstream, write_json
+from g20_collision_stages import ROOT, SIDES, read_json, record, sha256, upstream, write_json
 
 
 def assemble_candidates(output, source, c2):
@@ -15,11 +15,11 @@ def assemble_candidates(output, source, c2):
     reports = read_json(output / 'c2/links.json')
     files = {}
     for side in SIDES:
-        for variant in ('a', 'b'):
+        for variant in next(iter(reports[side].values())):
             original = source / f'g20_{side}.urdf'
             urdf = output / f'g20_{side}_candidate_{variant}.urdf'
             root = ET.parse(original).getroot()
-            declaration = {'version': VERSION, 'candidate': variant, 'hand': side, 'links': {},
+            declaration = {'version': c2['version'], 'candidate': variant, 'hand': side, 'links': {},
                            'stages': {stage: upstream(output, stage) for stage in ('s0','c1','c2','task')}}
             for link in root.findall('link'):
                 name = link.get('name')
@@ -39,12 +39,19 @@ def assemble_candidates(output, source, c2):
                         mesh_scale = " ".join([str(piece["mesh_scale"])] * 3)
                         ET.SubElement(geometry, "mesh", filename=piece["file"], scale=mesh_scale)
                         shape['geometry_sha256'] = c2['files'][piece['file'].removeprefix('c2/')]
-                    else:
+                    elif piece['type'] == 'sphere':
                         centre = ' '.join(format(x, '.17g') for x in piece['center_m'])
                         collision.insert(0, ET.Element('origin', xyz=centre))
                         ET.SubElement(geometry, 'sphere', radius=format(piece['radius_m'], '.17g'))
                         shape['geometry_sha256'] = collision_sha256({
                             'center_m': piece['center_m'], 'radius_m': piece['radius_m']})
+                    else:
+                        centre = " ".join(format(x, ".17g") for x in piece["center_m"])
+                        collision.insert(0, ET.Element("origin", xyz=centre))
+                        ET.SubElement(geometry, "capsule", radius=format(piece["radius_m"], ".17g"),
+                                      length=format(piece["length_m"], ".17g"))
+                        shape["geometry_sha256"] = collision_sha256({
+                            key: piece[key] for key in ("center_m", "radius_m", "length_m", "axis")})
                     shape['sha256'] = collision_sha256({k: v for k, v in shape.items()
                                                        if k not in ('error', 'structure')})
                     shapes.append(shape)
@@ -61,6 +68,6 @@ def assemble_candidates(output, source, c2):
             files[urdf.name], files[manifest.name] = sha256(urdf), sha256(manifest)
     directory = output / 'urdf'
     directory.mkdir()
-    record(directory, 'urdf', [upstream(output, stage) for stage in ('s0','r1','c2')],
+    record(directory, 'urdf', [upstream(output, stage) for stage in ('s0','r1','c2')], version_id=c2['version'],
            parameters={'outputs_at_store_root': files, 'contact_offset': CONTACT_OFFSET, 'rest_offset': 0.0,
                        'one_convex_object_per_file': True})

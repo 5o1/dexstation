@@ -92,7 +92,7 @@ def fit_capsule(cad, c1, cap, inherited, region, budget_mm):
         return result
     center_xy = np.array([cx, cy]) / 1000
     z0, z1, r = z0 / 1000, z1 / 1000, r / 1000
-    mesh = trimesh.creation.capsule(height=z1-z0, radius=r, count=(64, 64))
+    mesh = trimesh.creation.capsule(height=(z1-z0)/r, radius=1., count=(64, 64)).apply_scale(r)
     mesh.apply_translation([*center_xy, z0])
     points = sample(mesh, GEOMETRY_SAMPLES)
     radii, axis = segment_distance(points, center_xy, z0, z1)
@@ -122,7 +122,7 @@ def fit_capsule(cad, c1, cap, inherited, region, budget_mm):
     return result
 
 
-def fit_store(store, output):
+def fit_store(store, output, selected_side=None):
     """Measure candidate C on the distal regions from an existing collision store."""
     from g20_collision_geometry import source_links, source_mesh
     from g20_collision_metrics import clean_cad
@@ -131,7 +131,7 @@ def fit_store(store, output):
 
     task = read_json(store / 'task/pads.json')['pads']
     fits = {}
-    for side in SIDES:
+    for side in (selected_side,) if selected_side else SIDES:
         urdf, root = source_links(store, side)
         fits[side] = {}
         for link, regions in sorted(task[side].items()):
@@ -161,5 +161,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('store', type=Path)
     parser.add_argument('report', type=Path)
+    parser.add_argument("--side", choices=("left", "right"))
     args = parser.parse_args()
-    fit_store(args.store, args.report)
+    fit_store(args.store, args.report, args.side)

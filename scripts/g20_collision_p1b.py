@@ -1,0 +1,237 @@
+"""Budget-derived candidate B, its contact-only variant, and certified C pads."""
+
+from copy import deepcopy
+
+import coacd
+import manifold3d as mf
+import numpy as np
+import trimesh
+
+from g20_collision_budget import coacd_parameters
+from g20_collision_convex import canonical_hull, store_obj
+from g20_collision_geometry import cook_candidates, shape_report, source_links, source_mesh
+from g20_collision_meshbase import native, triangles, union
+from g20_collision_metrics import clean_cad
+from g20_collision_stages import BUDGET_MM, P1B_VERSION, SIDES, TOOLS, read_json, record, upstream, write_json
+from g20_collision_surface import pad_cap, pad_residual, patch_window
+
+BODY_SAMPLES = 192
+
+
+def inherited_surface(part, source):
+    mesh = part.to_mesh()
+    mask = np.repeat(np.isin(mesh.run_original_id, source.to_mesh().run_original_id),
+                     np.diff(mesh.run_index) // 3)
+    return triangles(part), mask
+
+
+def palm_window(bounds):
+    lower, upper = np.asarray(bounds)
+    return mf.Manifold.cube(upper-lower).translate(lower)
+
+
+def pad_records(c1, regions, palm_bounds):
+    solid = native(c1.vertices, c1.faces)
+    patches = {}
+    windows = []
+    for region in regions:
+        tag = region['region']
+        window = patch_window(region)
+        if any((window ^ other).volume() > 1e-15 for other in windows):
+            raise ValueError('P1b pad windows overlap')
+        windows.append(window)
+        cap, real = pad_cap(solid, region)
+        patches[tag] = ('pad', cap, real, None)
+    if palm_bounds is not None:
+        window = palm_window(palm_bounds)
+        windows.append(window)
+        solid_patch = solid ^ window
+        cap, real = inherited_surface(solid_patch, solid)
+        if not real.any():
+            raise ValueError('FT-MIMIC palm window has no real C1 surface')
+        patches['palm_contact'] = ('palm', cap, real, solid_patch)
+    body = solid - union(windows) if windows else solid
+    cap, real = inherited_surface(body, solid) if windows else (c1, np.ones(len(c1.faces), dtype=bool))
+    return patches, (cap, real, body)
+
+
+def decompose(mesh, budget_mm, *, is_pad, plan):
+    actual_m = min(budget_mm / 1000, float(max(mesh.extents)) / 2)
+    settings = coacd_parameters(mesh, actual_m)
+    if is_pad:
+        settings.update(merge=plan['pad_merge'],
+                        threshold=settings['threshold'] / plan['pad_threshold_divisor'])
+    else:
+        # The previous closed palm mesh hit CoACD's exact clipping failure.
+        # Body preprocessing uses the same budget-derived voxel size as pads.
+        settings['preprocess_mode'] = 'on'
+    dimensions = (mesh.extents * 1000).tolist()
+    print('CoACD', 'pad' if is_pad else 'body', budget_mm, dimensions, settings, flush=True)
+    output = coacd.run_coacd(coacd.Mesh(mesh.vertices, mesh.faces), **settings)
+    return [canonical_hull(vertices) for vertices, _ in output], {
+        'budget_mm': budget_mm, 'normalization_aabb_mm': dimensions, 'parameters': settings}
+
+
+def decompose_components(part, budget_mm, plan):
+    meshes, recipes = [], []
+    for component in part.decompose():
+        if component.volume() <= 1e-15:
+            continue
+        output, recipe = decompose(triangles(component), budget_mm, is_pad=False, plan=plan)
+        meshes.extend(output)
+        recipes.append(recipe)
+    if not meshes:
+        raise ValueError('Body has no positive-volume CoACD pieces')
+    return meshes, recipes
+
+
+def capsule_mesh(parameters):
+    radius, length = parameters['radius_m'], parameters['length_m']
+    mesh = trimesh.creation.capsule(height=length/radius, radius=1., count=(64,64)).apply_scale(radius)
+    shift = np.array(parameters['center_m']) - np.array([0,0,length/2])
+    return mesh.apply_translation(shift)
+
+
+def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_python):
+    patches, (base, body_real, body) = pad_records(c1, regions, palm)
+    raw, recipes = {}, {}
+    skin = []
+    for name, (klass, patch, _, solid) in patches.items():
+        if klass == 'pad':
+            meshes, recipe = decompose(patch, BUDGET_MM[klass], is_pad=True, plan=plan)
+            recipes[name] = [recipe]
+        else:
+            meshes, recipes[name] = decompose_components(solid, BUDGET_MM[klass], plan)
+        skin.extend((name, mesh, {'type': 'convex', 'budget_class': klass}) for mesh in meshes)
+    body_variants = {'b': (body_budget, 'palm' if body_budget == 2 else 'finger'),
+                     'b_contact': (5., 'coarse')}
+    for variant, (budget, klass) in body_variants.items():
+        print('body recipe', variant, flush=True)
+        meshes, recipes[variant] = decompose_components(body, budget, plan)
+        raw[variant] = [(None, mesh, {'type': 'convex', 'budget_class': klass}) for mesh in meshes] + skin
+    cooked, cooker = cook_candidates(raw, sapien_python)
+    if plan.get('has_capsules'):
+        replacement = {name: fit['parameters'] for name, fit in capsules.items() if fit['qualified']}
+        pieces = [(name, mesh, params) for name, mesh, params in cooked['b'] if name not in replacement]
+        pieces.extend((name, capsule_mesh(params), {**params, 'budget_class': 'pad'})
+                      for name, params in replacement.items())
+        cooked['c'] = pieces
+    return cooked, (patches, base, body_real), recipes, cooker
+
+
+def measured(meshes, cad, c1, patch, real, budget, samples):
+    return pad_residual(meshes, cad, c1, patch, real, budget, samples_per_piece=samples)
+
+
+def report_variant(output, side, link, variant, cad, c1, pieces, references, capsules, cooker, body_budget):
+    patches, base, body_real = references
+    directory = output / 'c2' / variant / side / link
+    directory.mkdir(parents=True)
+    shapes = []
+    for i, (name, mesh, params) in enumerate(pieces):
+        kind = params['type']
+        shape = {'piece': i, 'region': name, **params,
+                 'structure': shape_report(mesh, kind == 'capsule')}
+        if kind == 'convex':
+            path = directory / f'{i:03d}.obj'
+            store_obj(path, mesh, cooker['units_per_metre'])
+            shape['file'] = path.relative_to(output).as_posix()
+            shape['mesh_scale'] = 1 / cooker['units_per_metre']
+        else:
+            shape['structure'].pop('analytic_sphere')
+            shape['structure']['analytic_capsule'] = True
+        shapes.append(shape)
+    metrics = {}
+    for name, (klass, patch, real, _) in patches.items():
+        if variant == 'c' and capsules.get(name, {}).get('qualified'):
+            metrics[name] = capsules[name]
+        else:
+            owned = [mesh for tag, mesh, _ in pieces if name == tag]
+            metrics[name] = measured(owned, cad, c1, patch, real, BUDGET_MM[klass],
+                                     4096 if klass == 'pad' else BODY_SAMPLES)
+    body = [mesh for name, mesh, _ in pieces if name is None]
+    budget = 5 if variant == 'b_contact' else body_budget
+    metrics['other_surfaces'] = measured(body, cad, c1, base, body_real, budget, BODY_SAMPLES)
+    whole = measured([mesh for _, mesh, _ in pieces], cad, c1, c1,
+                     np.ones(len(c1.faces), dtype=bool), budget, BODY_SAMPLES)
+    # Whole-link distances span regions with different budgets.
+    whole['c1'].pop('outward_max_within_budget')
+    kind = 'coarse' if variant == 'b_contact' else ('palm' if body_budget == 2 else 'finger')
+    return {'pieces': shapes, 'piece_count': len(shapes), 'budget_class': kind,
+            'link_error': whole, 'pad_regions': metrics}
+
+
+def load_link(output, side, link):
+    source, xml = source_links(output, side)
+    cad = clean_cad(source_mesh(source, xml.find(f"./link[@name='{link}']")))
+    c1 = trimesh.load_mesh(output / f'c1/{side}/{link}.ply', process=False)
+    return cad, c1
+
+
+def mirror_link(output, link, right_base, regions, palm, budget, plan, capsules, sapien_python, left):
+    reflection = np.array([1, -1, 1])
+    reflected_base = right_base.copy().apply_scale(reflection)
+    reflected_regions = [{**r, 'point_m': r['point_m'] * reflection,
+                          'normal': r['normal'] * reflection} for r in regions]
+    if palm is not None:
+        reflected = np.asarray(palm) * reflection
+        palm = [reflected.min(axis=0), reflected.max(axis=0)]
+    reflected_capsules = deepcopy(capsules)
+    for fit in reflected_capsules.values():
+        if fit['qualified']:
+            fit['parameters']['center_m'] = fit['parameters']['center_m'] * reflection
+    cooked, _, _, _ = link_candidates(reflected_base, reflected_regions, palm, budget,
+                                      plan, reflected_capsules, sapien_python)
+    left_cad, left_base = load_link(output, 'left', link)
+    return {variant: {'left_count': left[variant]['piece_count'],
+                      'mirrored_right_count': len(pieces), 'left_error': left[variant]['link_error'],
+                      'mirrored_right_error': measured([mesh for _,mesh,_ in pieces], left_cad, left_base,
+                                                       left_base, np.ones(len(left_base.faces), dtype=bool),
+                                                       5 if variant == 'b_contact' else budget, BODY_SAMPLES)}
+            for variant, pieces in cooked.items()}
+
+
+def build_budget_candidates(output, sapien_python, plan):
+    coacd.set_log_level('error')
+    task = read_json(output / 'task/pads.json')['pads']
+    reports, recipes, mirror = {}, {}, {}
+    capsule_result = plan['capsules']
+    c1_files = read_json(output / "c1/manifest.json")["files"]
+    if {key: sha for key, sha in c1_files.items() if key.endswith(".ply")} != plan["capsule_c1_mesh_sha256"]:
+        raise ValueError("C1 meshes differ from the capsule fit inputs")
+    plan['has_capsules'] = any(fit['qualified'] for hand in capsule_result['fits'].values()
+                              for link in hand.values() for fit in link.values())
+    c2 = output / 'c2'
+    c2.mkdir()
+    for side in SIDES:
+        reports[side], recipes[side] = {}, {}
+        _, xml = source_links(output, side)
+        for element in xml.findall('link'):
+            link = element.get('name')
+            print('P1b', side, link, flush=True)
+            cad, c1 = load_link(output, side, link)
+            regions = task[side].get(link, [])
+            palm = plan['palm_contact_bounds_m'] if (side, link) == ('right','hand_base_link') else None
+            budget = BUDGET_MM['palm' if link == 'hand_base_link' else 'finger']
+            capsules = capsule_result['fits'][side].get(link, {})
+            cooked, references, recipe, cooker = link_candidates(c1, regions, palm, budget,
+                                                                  plan, capsules, sapien_python)
+            recipes[side][link] = recipe
+            reports[side][link] = {variant: report_variant(output, side, link, variant, cad, c1, pieces,
+                                                            references, capsules, cooker, budget)
+                                   for variant, pieces in cooked.items()}
+            if side == 'right':
+                print('P1b mirror', link, flush=True)
+                mirror[link] = mirror_link(output, link, c1, regions, palm, budget, plan, capsules,
+                                           sapien_python, reports['left'][link])
+    write_json(c2 / 'links.json', reports)
+    write_json(c2 / 'mirror.json', mirror)
+    record(c2, 'c2', [upstream(output, name) for name in ('s0','task','c1')], tools=TOOLS,
+           version_id=P1B_VERSION, parameters={
+               'threshold_rule': '2 * physical budget / longest AABB side / pad divisor',
+               'bounds': 'CoACD threshold at most 1 when the physical budget exceeds the normalizing scale',
+               'pad_merge': plan['pad_merge'], 'pad_threshold_divisor': plan['pad_threshold_divisor'],
+               'mode_ruling': plan['mode_ruling'], 'native_cooker': cooker,
+               'regional_coacd_parameters': recipes, 'body_samples_per_piece': BODY_SAMPLES,
+               'pad_samples_per_piece': 4096, 'cad_reporting': 'unsigned, informational',
+               'budget_reference': 'closed C1, ray parity', 'capsule_candidates': plan['has_capsules']})

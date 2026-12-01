@@ -119,15 +119,16 @@ def main():
     parser.add_argument('--collision-output', type=Path, help='opt-in versioned P1 asset store')
     parser.add_argument('--collision-stage', choices=('all', 'source', 'collision', 'assemble'))
     parser.add_argument('--collision-sapien-python', type=Path, help='read-only interpreter with the project-pinned physics wheel')
+    parser.add_argument('--collision-p1b-plan', type=Path, help='frozen P1b budget and contact-region plan')
     args = parser.parse_args()
-    if (args.collision_stage or args.collision_sapien_python) and args.collision_output is None:
+    if (args.collision_stage or args.collision_sapien_python or args.collision_p1b_plan) and args.collision_output is None:
         parser.error('Collision options require --collision-output')
     if args.collision_output is not None:
         if args.fetch or args.sync_retarget:
             parser.error('The collision derivation consumes the pinned station asset without modifying it')
         from g20_collision_stages import run
         run(args.workspace, args.manifest, args.collision_output,
-            args.collision_stage or 'all', args.collision_sapien_python)
+            args.collision_stage or 'all', args.collision_sapien_python, args.collision_p1b_plan)
         return
     resources = {entry['id']: entry for entry in json.loads(args.manifest.read_text())['resources']}
     entry = resources[RESOURCE_ID]

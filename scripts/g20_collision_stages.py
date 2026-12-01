@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from derive_g20_l25_hands import ROOT, RESOURCE_ID, SIDES, sha256
 
 VERSION = 'g20_l25_coll_v1'
+P1B_VERSION = "g20_l25_coll_v1b"
 TOOLS = ('coacd', 'manifold3d', 'numpy', 'rtree', 'scipy', 'trimesh')
 TASK = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4'
 WORKBENCH = ROOT / 'src/dexstation/examples/ar5_g20/data/workbench.json'
@@ -38,9 +39,9 @@ def upstream(store, stage):
     return {'stage': stage, 'version': read_json(path)['version'], 'sha256': sha256(path)}
 
 
-def record(directory, stage, parents=(), *, parameters, tools=()):
+def record(directory, stage, parents=(), *, parameters, tools=(), version_id=VERSION):
     data = {
-        'stage': stage, 'version': VERSION, 'upstream': list(parents),
+        'stage': stage, 'version': version_id, 'upstream': list(parents),
         'parameters': parameters, 'tool_versions': {
             'python': platform.python_version(), **{name: version(name) for name in tools}},
         'files': inventory(directory),
@@ -116,9 +117,14 @@ def derive_collision(output, sapien_python):
     from g20_collision_geometry import build_c1, build_c2
     read_stage(output, 's0')
     read_stage(output, 'task')
-    build_c1(output)
+    plan = output / "task/p1b-plan.json"
+    build_c1(output, version_id=P1B_VERSION if plan.is_file() else VERSION)
     read_stage(output, "c1")
-    build_c2(output, sapien_python)
+    if plan.is_file():
+        from g20_collision_p1b import build_budget_candidates
+        build_budget_candidates(output, sapien_python, read_json(plan))
+    else:
+        build_c2(output, sapien_python)
 
 
 def assemble(output, source):
@@ -133,12 +139,12 @@ def assemble(output, source):
                 path = (urdf.parent / mesh.get('filename')).resolve()
                 visual_assets[os.path.relpath(path, output)] = sha256(path)
     record(directory, 'r1', [upstream(output, 's0')], parameters={
-        'visual_sha256': visual_assets, 'format': 'existing G20 PBR visual GLB'})
+        'visual_sha256': visual_assets, 'format': 'existing G20 PBR visual GLB'}, version_id=c2['version'])
     from g20_collision_urdf import assemble_candidates
     assemble_candidates(output, source, c2)
 
 
-def run(workspace, ledger, output, stage, sapien_python):
+def run(workspace, ledger, output, stage, sapien_python, p1b_plan=None):
     workspace, output = workspace.resolve(), output.resolve()
     entries = {r['id']: r for r in read_json(ledger)['resources']}
     source = (workspace / entries[RESOURCE_ID]['derived']).resolve()
@@ -149,6 +155,11 @@ def run(workspace, ledger, output, stage, sapien_python):
     if stage in ('source', 'all'):
         output.mkdir(parents=True, exist_ok=False)
         source_stage(output, source)
+        if p1b_plan is not None:
+            task_dir = output / "task"
+            task_manifest = read_json(task_dir / "manifest.json")
+            write_json(task_dir / "p1b-plan.json", read_json(p1b_plan))
+            record(task_dir, "task", parameters=task_manifest["parameters"], version_id=P1B_VERSION)
     if stage in ('collision', 'all'):
         derive_collision(output, sapien_python.expanduser().absolute())
     if stage in ('assemble', 'all'):
