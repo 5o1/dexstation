@@ -97,9 +97,9 @@ def on_real_patch(c1, cap, inherited, points):
     return keep
 
 
-def signed_c1_distance(c1, points, magnitudes):
+def signed_c1_distance(c1, points, magnitudes, *, solid=None):
     """Use the volume's ray parity for sign and the nearest surface for magnitude."""
-    solid = native(c1.vertices, c1.faces)
+    solid = native(c1.vertices, c1.faces) if solid is None else solid
     lo, hi = c1.bounds
     directions = np.array([[1, .41, .53], [-.29, 1, .17], [.37, .23, 1]])
     travel = 3 * np.linalg.norm(hi - lo)
