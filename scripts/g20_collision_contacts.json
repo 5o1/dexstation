@@ -1,0 +1,33 @@
+{
+  "method": "Matched FT-MIMIC active pair rows to the previous same-side tilt target poll. Inverse-transform the strongest contact positions into the robot link frame, take the coordinate-wise median in A, and project onto the CAD surface with normal dot median outward contact normal greater than 0.5. Distal press regions come from the existing CAD-derived task pad points.",
+  "source": {
+    "ft_schema_sha256": "0c952f32f5f06afce65b5776ff9792aa89056802cb23b1000c4be65a80e76ad4",
+    "ft_targets_sha256": "1835f299a194d8188b03463012d8ca804b6241a28c5bcd2381e6c40525d2dfce",
+    "ft_mimic/A": "e8c635148ba83bda525cc5cbbf5b7e3495e1c125345f07d7e23d3d7b4fe0e7da",
+    "ft_mimic/A/ft_body.npy": "ba8c3d2884d8e965794f71767f4eb4ef5c2d36694c6b5f000fca6d8f34046820",
+    "ft_mimic/B": "015c75137838e41fdaa04f636221940dd2bf1509b4ca98140de90e18e267755c",
+    "ft_mimic2/A1": "4b8d8f2f40e28075c1e38f7d63d215e3004f367a6e43ddeb79157fa765834f4f",
+    "ft_mimic2/B1": "8e01192354b88ed1abb214680f8aa6c7c4c6ea8f65fd1b53b691bf84d174ed24"
+  },
+  "controls": {
+    "left": {"thumb_distal": ["dpad_up", "dpad_down", "dpad_left", "dpad_right", "l3"], "thumb_proximal": ["ls"], "index_distal": ["lb", "lt"]},
+    "right": {"thumb_distal": ["a", "b", "x", "y", "r3", "rs"], "index_distal": ["rb", "rt"]}
+  },
+  "pads": {
+    "left": {
+      "thumb_distal": [],
+      "thumb_proximal": [{"region": "stick_side", "point_m": [-0.011653487097705464, -0.0013956854536302569, 0.03175775999294277], "normal": [-0.9937352754120612, -0.0292048598805542, -0.10787621870028562], "tilt_active_rows_a_b": [1818, 1079]}],
+      "index_distal": [],
+      "middle_distal": [],
+      "ring_distal": [],
+      "pinky_distal": []
+    },
+    "right": {
+      "thumb_distal": [{"region": "stick_side", "point_m": [-0.009293005038993225, 0.003365250303751125, 0.016891206811992025], "normal": [-0.9661157836497326, 0.16616515268723295, -0.19750806215264083], "tilt_active_rows_a_b": [1688, 1]}],
+      "index_distal": [],
+      "middle_distal": [],
+      "ring_distal": [],
+      "pinky_distal": []
+    }
+  }
+}

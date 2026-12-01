@@ -1,0 +1,164 @@
+"""P1 acceptance checks for station-generated hand collision assets."""
+
+from dataclasses import replace
+import hashlib
+import json
+import os
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+import numpy as np
+import pytest
+
+from dexstation.model.fixture_collision import configure_sapien_shapes
+from dexstation.model.hand_collision import collision_sha256, read_hand_collision
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_json(path):
+    return json.loads(path.read_text())
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.fixture(scope='module')
+def store():
+    path = os.environ.get('DEXSTATION_HAND_COLLISION_STORE')
+    if not path:
+        pytest.skip('requires a station-generated P1 collision store')
+    return Path(path)
+
+
+def test_collision_ancestry(store):
+    def walk(stage):
+        data = load_json(store / stage / 'manifest.json')
+        assert data['stage'] == stage
+        assert stage in {'s0', 'task', 'c1', 'c2'}
+        for parent in data['upstream']:
+            assert sha256(store / parent['stage'] / 'manifest.json') == parent['sha256']
+            walk(parent['stage'])
+
+    walk('c2')
+    parameters = load_json(store / 'c1/manifest.json')['parameters']
+    for side, pairs in parameters['filtered_pairs'].items():
+        assert len({tuple(p['links']) for p in pairs}) == 231
+        assert sum(p['parent_child'] for p in pairs) == 21
+        assert parameters['unfiltered_intra_hand_pairs'][side] == []
+    assert parameters['swept_volume_carves'] == []
+
+
+def test_render_free_collision_is_byte_identical(store):
+    path = os.environ.get('DEXSTATION_HAND_COLLISION_RENDER_FREE_STORE')
+    if not path:
+        pytest.skip('requires the station render-free regeneration of C1 and C2')
+    clean = Path(path)
+    assert {p.name for p in clean.iterdir()} == {'s0', 'task', 'c1', 'c2'}
+    for stage in ('c1', 'c2'):
+        expected = {p.relative_to(store / stage): sha256(p)
+                    for p in (store / stage).rglob('*') if p.is_file()}
+        actual = {p.relative_to(clean / stage): sha256(p)
+                  for p in (clean / stage).rglob('*') if p.is_file()}
+        assert expected == actual
+
+
+@pytest.mark.parametrize('side', ('left','right'))
+@pytest.mark.parametrize('variant', ('a','b'))
+def test_urdf_separates_visual_and_collision_files(store, side, variant):
+    urdf = store / f'g20_{side}_candidate_{variant}.urdf'
+    stage = load_json(store / 'r1/manifest.json')
+    source = Path(os.environ['DEXSTATION_WORKSPACE']) / 'assets/derived/g20_l25_d0224b8d'
+    original = source / f'g20_{side}.urdf'
+    old, new = ET.parse(original), ET.parse(urdf)
+    assert [ET.tostring(j) for j in old.findall('joint')] == [ET.tostring(j) for j in new.findall('joint')]
+    for a, b in zip(old.findall('link'), new.findall('link'), strict=True):
+        assert a.get('name') == b.get('name')
+        for orig, candidate in zip(a.findall('visual'), b.findall('visual'), strict=True):
+            orig_mesh, mesh = [element.find('geometry/mesh') for element in (orig, candidate)]
+            assert sha256(store / mesh.get('filename')) == stage['parameters']['visual_sha256'][mesh.get('filename')]
+            assert (source / orig_mesh.get('filename')).resolve() == (store / mesh.get('filename')).resolve()
+            mesh.set('filename', orig_mesh.get('filename'))
+            assert ET.tostring(orig).strip() == ET.tostring(candidate).strip()
+        for geom in b.findall('collision/geometry/mesh'):
+            path = store / geom.get('filename')
+            assert path.is_relative_to(store / 'c2')
+            assert path.is_file()
+
+
+def verify_shape_set(shapes, link_record, label):
+    assert len(shapes) == len(link_record['pieces']), label
+    assert link_record['sha256'] == collision_sha256([p['sha256'] for p in link_record['pieces']])
+    for piece, shape in zip(link_record['pieces'], shapes, strict=True):
+        ctx = (label, piece['piece'], piece['type'])
+        assert shape.contact_offset == pytest.approx(piece['contact_offset'], abs=1e-9), ctx
+        assert shape.rest_offset == pytest.approx(piece['rest_offset'], abs=1e-9), ctx
+        pose = shape.local_pose
+        if piece['type'] == 'sphere':
+            assert type(shape).__name__ == 'PhysxCollisionShapeSphere', ctx
+            assert shape.radius == pytest.approx(piece['radius_m'], abs=1e-8), ctx
+            np.testing.assert_allclose(pose.p, piece['center_m'], atol=1e-8, rtol=0, err_msg=str(ctx))
+        else:
+            assert type(shape).__name__ == 'PhysxCollisionShapeConvexMesh', ctx
+            np.testing.assert_allclose(pose.to_transformation_matrix(), np.eye(4), atol=1e-8, rtol=0, err_msg=str(ctx))
+            native = np.asarray(shape.get_vertices()) * shape.scale
+            authored = np.asarray(piece['vertices'], dtype=np.float32)
+            assert len(native) == len(authored), (ctx, len(native), len(authored))
+            assert {tuple(v) for v in native} == {tuple(v) for v in authored}, ctx
+
+
+@pytest.mark.parametrize('side', ('left','right'))
+@pytest.mark.parametrize('variant', ('a','b'))
+def test_declared_shape_set_matches_native_urdf(store, tmp_path, side, variant):
+    import sapien
+    from dexstation.backends.sapien_physics import _physics_urdf
+
+    source = store / f'g20_{side}_candidate_{variant}.urdf'
+    data = read_hand_collision(source)
+    assert data['urdf_sha256'] == sha256(source)
+    for link in data['links'].values():
+        for piece in link['pieces']:
+            if piece['type'] == 'convex':
+                assert sha256(store / piece['file']) == piece['geometry_sha256']
+    path = _physics_urdf(source, tmp_path / 'hand_only.urdf')
+    scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
+    loader = scene.create_urdf_loader()
+    loader.load_multiple_collisions_from_file = True
+    articulation = loader.load(str(path))
+    assert set(data['links']) == {l.name for l in articulation.get_links()}
+    for link in articulation.get_links():
+        configure_sapien_shapes(link)
+        verify_shape_set(link.get_collision_shapes(), data['links'][link.name], (side, variant, link.name))
+
+
+@pytest.mark.parametrize('variant', ('a','b'))
+def test_candidate_lockstep_worker_ignores_missing_visuals(store, tmp_path, variant):
+    from dexstation.backends.sapien_physics import CollectionSapienBackend
+    from dexstation.profiles.compose import compose, load_task, load_workbench
+
+    scene = compose(load_workbench(ROOT / 'src/dexstation/examples/ar5_g20/data'),
+                    load_task('xbox_gamepad_v3_4'), 'sapien', seed=0)
+    updates, declarations = {}, {}
+    for side in ('left', 'right'):
+        source = store / f'g20_{side}_candidate_{variant}.urdf'
+        declarations[side] = read_hand_collision(source)['links']
+        root = ET.parse(source)
+        for mesh in root.iterfind('.//visual/geometry/mesh'):
+            mesh.set('filename', str(tmp_path / 'visuals_are_unmounted.glb'))
+        for mesh in root.iterfind('.//collision/geometry/mesh'):
+            mesh.set('filename', str(store / mesh.get('filename')))
+        path = tmp_path / f'{side}.urdf'
+        root.write(path)
+        name = f'{side}_hand'
+        updates[name] = replace(getattr(scene.spec, name), urdf=str(path))
+    scene = replace(scene, spec=replace(scene.spec, **updates))
+    worker = CollectionSapienBackend(scene, work_dir=tmp_path / 'worker')
+    try:
+        for side in ('left','right'):
+            assert not ET.parse(tmp_path / f'worker/{side}_physics.urdf').findall('.//visual')
+            for name, declaration in declarations[side].items():
+                link = worker.links[side][('right_' if side == 'right' else '')+name]
+                verify_shape_set(link.get_collision_shapes(), declaration, (side, variant, name))
+    finally:
+        worker.close()
