@@ -7,10 +7,11 @@ from pathlib import Path
 import sys
 
 
-def run(store, output):
+def run(store, output, *, preregistration=None, pieces_directory=None):
+    from g20_collision_convex import store_obj
     from g20_collision_geometry import cook_candidates
     from g20_collision_p1b import decompose_palm_contact, load_link, measured, pad_records
-    from g20_collision_stages import BUDGET_MM, read_json, upstream, write_json
+    from g20_collision_stages import BUDGET_MM, read_json, sha256, upstream, write_json
 
     if version('xbox-gamepad-physics') != '0.5.1':
         raise ValueError('P2 requires xbox-gamepad-physics 0.5.1')
@@ -21,6 +22,14 @@ def run(store, output):
     frozen = read_json(store / 'task/p1b-plan.json')
     bounds = frozen['palm_contact_bounds_m']
     plan = dict(frozen, palm_contact_merge=False)
+    trial = None
+    if preregistration is not None:
+        if output.exists() or pieces_directory is None:
+            raise ValueError('The preregistered run needs unused output and piece paths')
+        trial = read_json(preregistration)
+        plan['palm_contact_threshold_divisor'] = trial['threshold_divisor']
+    if pieces_directory is not None:
+        pieces_directory.mkdir()
     side, link = 'right', 'hand_base_link'
     cad, c1 = load_link(store, side, link)
     patches, _ = pad_records(c1, [], bounds)
@@ -30,6 +39,13 @@ def run(store, output):
     cooked, cooker = cook_candidates({'palm': raw}, Path(sys.executable))
     new = measured([mesh for _, mesh, _ in cooked['palm']], cad, c1, patch,
                    inherited, BUDGET_MM['palm'])
+    geometry = []
+    if pieces_directory is not None:
+        for index, (_, mesh, _) in enumerate(cooked['palm']):
+            path = pieces_directory / f'{index:03d}.obj'
+            store_obj(path, mesh, cooker['units_per_metre'])
+            geometry.append({'name': path.name, 'sha256': sha256(path),
+                             'mesh_scale': 1 / cooker['units_per_metre']})
     old = read_json(store / 'c2/links.json')[side][link]['b_contact']['pad_regions']['palm_contact']
     result = {
         'python': sys.executable,
@@ -37,6 +53,9 @@ def run(store, output):
         'tool_versions': {key: version(key) for key in
                           ('sapien','xbox-gamepad-physics','coacd','manifold3d','numpy','trimesh','scipy','rtree')},
         'upstream': {stage: upstream(store, stage) for stage in ('s0','task','c1','c2')},
+        'trial': None if trial is None else {'record': trial, 'sha256': sha256(preregistration)},
+        'palm_contact_threshold_divisor': plan.get('palm_contact_threshold_divisor', 1.0),
+        'cooked_geometry': geometry,
         'scoped_palm_contact': {
             'left': {'status': 'no palm contact region in the frozen v1b contact map'},
             'right': {'bounds_m': bounds, 'link': link, 'reference_budget_mm': BUDGET_MM['palm'],
@@ -53,7 +72,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('store', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--preregistration', type=Path)
+    parser.add_argument('--pieces-directory', type=Path)
     args = parser.parse_args()
     os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    sys.exit(run(args.store, args.output))
+    sys.exit(run(args.store, args.output, preregistration=args.preregistration,
+                 pieces_directory=args.pieces_directory))

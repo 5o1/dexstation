@@ -55,7 +55,7 @@ def pad_records(c1, regions, palm_bounds):
     return patches, (cap, real, body)
 
 
-def decompose(mesh, budget_mm, *, is_pad, plan, merge=True):
+def decompose(mesh, budget_mm, *, is_pad, plan, merge=True, threshold_divisor=1.0):
     actual_m = min(budget_mm / 1000, float(max(mesh.extents)) / 2)
     settings = coacd_parameters(mesh, actual_m)
     if is_pad:
@@ -64,7 +64,8 @@ def decompose(mesh, budget_mm, *, is_pad, plan, merge=True):
     else:
         # The previous closed palm mesh hit CoACD's exact clipping failure.
         # Body preprocessing uses the same budget-derived voxel size as pads.
-        settings.update(preprocess_mode='on', merge=merge)
+        settings.update(preprocess_mode='on', merge=merge,
+                        threshold=settings['threshold'] / threshold_divisor)
     dimensions = (mesh.extents * 1000).tolist()
     print('CoACD', 'pad' if is_pad else 'body', budget_mm, dimensions, settings, flush=True)
     output = coacd.run_coacd(coacd.Mesh(mesh.vertices, mesh.faces), **settings)
@@ -72,12 +73,13 @@ def decompose(mesh, budget_mm, *, is_pad, plan, merge=True):
         'budget_mm': budget_mm, 'normalization_aabb_mm': dimensions, 'parameters': settings}
 
 
-def decompose_components(part, budget_mm, plan, *, merge=True):
+def decompose_components(part, budget_mm, plan, *, merge=True, threshold_divisor=1.0):
     meshes, recipes = [], []
     for component in part.decompose():
         if component.volume() <= 1e-15:
             continue
-        output, recipe = decompose(triangles(component), budget_mm, is_pad=False, plan=plan, merge=merge)
+        output, recipe = decompose(triangles(component), budget_mm, is_pad=False, plan=plan,
+                                   merge=merge, threshold_divisor=threshold_divisor)
         meshes.extend(output)
         recipes.append(recipe)
     if not meshes:
@@ -87,7 +89,9 @@ def decompose_components(part, budget_mm, plan, *, merge=True):
 
 def decompose_palm_contact(solid, plan):
     """Use the palm budget and the contact-region merge policy for either hand."""
-    return decompose_components(solid, BUDGET_MM['palm'], plan, merge=plan.get('palm_contact_merge', True))
+    return decompose_components(solid, BUDGET_MM['palm'], plan,
+                                merge=plan.get('palm_contact_merge', True),
+                                threshold_divisor=plan.get('palm_contact_threshold_divisor', 1.0))
 
 
 def capsule_mesh(parameters):
