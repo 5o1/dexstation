@@ -56,7 +56,7 @@ def pad_records(c1, regions, palm_bounds):
     return patches, (cap, real, body)
 
 
-def decompose(mesh, budget_mm, *, is_pad, plan, merge=True, threshold_divisor=1.0):
+def decompose(mesh, budget_mm, *, is_pad, plan, merge=True, threshold_divisor=1.0, scope=None):
     actual_m = min(budget_mm / 1000, float(max(mesh.extents)) / 2)
     settings = coacd_parameters(mesh, actual_m)
     if is_pad:
@@ -74,19 +74,41 @@ def decompose(mesh, budget_mm, *, is_pad, plan, merge=True, threshold_divisor=1.
         settings.update(preprocess_mode='on',
                         preprocess_resolution=max(5, ceil(4 * float(max(mesh.extents)) * 1000 / budget_mm)))
     dimensions = (mesh.extents * 1000).tolist()
+    fallback = None
+    if scope is not None:
+        for entry in plan.get('preprocessing_fallbacks', []):
+            side, link, region = entry['scope']
+            if (scope in ((side, link, region), (f'mirror_{side}', link, region))
+                    and np.allclose(dimensions, entry['component_aabb_mm'], rtol=0, atol=1e-10)):
+                fallback = entry
+                settings.update(preprocess_mode='on',
+                                preprocess_resolution=ceil(4 * max(dimensions) / budget_mm))
+                if settings != entry['parameters']:
+                    raise ValueError(f'Fallback settings differ from the recorded trial for {scope}')
+                break
+    recipe = {'budget_mm': budget_mm, 'normalization_aabb_mm': dimensions, 'parameters': settings}
+    if plan.get('selection_ruling') == 10:
+        recipe['preprocessing_selection'] = {
+            'mode': settings['preprocess_mode'],
+            'reason': fallback['reason'] if fallback is not None else 'preprocessing_off_completed',
+        }
+    if fallback is not None:
+        recipe['preprocessing_selection']['evidence_sha256'] = fallback['manifest_sha256']
+        if scope[0] == fallback['scope'][0]:
+            print('Reusing the measured fallback', *scope, settings, flush=True)
+            return [canonical_hull(points) for points in fallback['raw_vertices']], recipe
     print('CoACD', 'pad' if is_pad else 'body', budget_mm, dimensions, settings, flush=True)
     output = coacd.run_coacd(coacd.Mesh(mesh.vertices, mesh.faces), **settings)
-    return [canonical_hull(vertices) for vertices, _ in output], {
-        'budget_mm': budget_mm, 'normalization_aabb_mm': dimensions, 'parameters': settings}
+    return [canonical_hull(vertices) for vertices, _ in output], recipe
 
 
-def decompose_components(part, budget_mm, plan, *, merge=True, threshold_divisor=1.0):
+def decompose_components(part, budget_mm, plan, *, merge=True, threshold_divisor=1.0, scope=None):
     meshes, recipes = [], []
     for component in part.decompose():
         if component.volume() <= 1e-15:
             continue
         output, recipe = decompose(triangles(component), budget_mm, is_pad=False, plan=plan,
-                                   merge=merge, threshold_divisor=threshold_divisor)
+                                   merge=merge, threshold_divisor=threshold_divisor, scope=scope)
         meshes.extend(output)
         recipes.append(recipe)
     if not meshes:
@@ -94,11 +116,12 @@ def decompose_components(part, budget_mm, plan, *, merge=True, threshold_divisor
     return meshes, recipes
 
 
-def decompose_palm_contact(solid, plan):
+def decompose_palm_contact(solid, plan, *, scope=None):
     """Use the palm budget and the contact-region merge policy for either hand."""
     return decompose_components(solid, BUDGET_MM['palm'], plan,
                                 merge=plan.get('palm_contact_merge', True),
-                                threshold_divisor=plan.get('palm_contact_threshold_divisor', 1.0))
+                                threshold_divisor=plan.get('palm_contact_threshold_divisor', 1.0),
+                                scope=scope)
 
 
 def capsule_mesh(parameters):
@@ -108,16 +131,17 @@ def capsule_mesh(parameters):
     return mesh.apply_translation(shift)
 
 
-def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_python):
+def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_python, *, scope=None):
     patches, (base, body_real, body) = pad_records(c1, regions, palm)
     raw, recipes = {}, {}
     skin = []
     for name, (klass, patch, _, solid) in patches.items():
+        region_scope = (*scope, name) if scope is not None else None
         if klass == 'pad':
-            meshes, recipe = decompose(patch, BUDGET_MM[klass], is_pad=True, plan=plan)
+            meshes, recipe = decompose(patch, BUDGET_MM[klass], is_pad=True, plan=plan, scope=region_scope)
             recipes[name] = [recipe]
         else:
-            meshes, recipes[name] = decompose_palm_contact(solid, plan)
+            meshes, recipes[name] = decompose_palm_contact(solid, plan, scope=region_scope)
         skin.extend((name, mesh, {'type': 'convex', 'budget_class': klass}) for mesh in meshes)
     body_variants = {'b': (body_budget, 'palm' if body_budget == 2 else 'finger'),
                      'b_contact': (5., 'coarse')}
@@ -125,7 +149,8 @@ def link_candidates(c1, regions, palm, body_budget, plan, capsules, sapien_pytho
         del body_variants['b']
     for variant, (budget, klass) in body_variants.items():
         print('body recipe', variant, flush=True)
-        meshes, recipes[variant] = decompose_components(body, budget, plan)
+        region_scope = (*scope, 'other_surfaces') if scope is not None else None
+        meshes, recipes[variant] = decompose_components(body, budget, plan, scope=region_scope)
         raw[variant] = [(None, mesh, {'type': 'convex', 'budget_class': klass}) for mesh in meshes] + skin
     cooked, cooker = cook_candidates(raw, sapien_python)
     if plan.get('has_capsules'):
@@ -206,7 +231,8 @@ def mirror_link(output, link, right_base, regions, palm, budget, plan, capsules,
         if fit['qualified']:
             fit['parameters']['center_m'] = fit['parameters']['center_m'] * reflection
     cooked, _, _, _ = link_candidates(reflected_base, reflected_regions, palm, budget,
-                                      plan, reflected_capsules, sapien_python)
+                                      plan, reflected_capsules, sapien_python,
+                                      scope=('mirror_right', link))
     left_cad, left_base = load_link(output, 'left', link)
     mirrored = {}
     for variant, pieces in cooked.items():
@@ -248,7 +274,8 @@ def build_budget_candidates(output, sapien_python, plan):
             budget = BUDGET_MM['palm' if link == 'hand_base_link' else 'finger']
             capsules = capsule_result['fits'][side].get(link, {})
             cooked, references, recipe, cooker = link_candidates(c1, regions, palm, budget,
-                                                                  plan, capsules, sapien_python)
+                                                                  plan, capsules, sapien_python,
+                                                                  scope=(side, link))
             recipes[side][link] = recipe
             link_reports = reports[side][link] = {}
             shared_skin = {}
@@ -267,6 +294,20 @@ def build_budget_candidates(output, sapien_python, plan):
                                            sapien_python, reports['left'][link])
     write_json(c2 / 'links.json', reports)
     write_json(c2 / 'mirror.json', mirror)
+    selection = {}
+    if plan.get('selection_ruling') == 10:
+        replayed = [r['preprocessing_selection']['evidence_sha256']
+                    for side in recipes.values() for link in side.values()
+                    for region in link.values() for r in region
+                    if r['parameters']['preprocess_mode'] == 'on']
+        expected = [entry['manifest_sha256'] for entry in plan.get('preprocessing_fallbacks', [])]
+        if sorted(replayed) != sorted(expected):
+            raise ValueError('Each recorded fallback must be used on exactly one physical component')
+        selection = {
+            'preprocessing_selection_ruling': 10,
+            'preprocessing_selection_rule': 'Use off after completion; use budget-derived preprocessing after a memory guard or an exact clipping failure.',
+            'fallback_trial_hashes': expected,
+        }
     record(c2, 'c2', [upstream(output, name) for name in ('s0','task','c1')], tools=TOOLS,
            version_id=version_id, parameters={
                'threshold_rule': '2 * physical budget / longest AABB side / pad divisor',
@@ -279,4 +320,4 @@ def build_budget_candidates(output, sapien_python, plan):
                'budget_reference': 'closed C1, ray parity', 'capsule_candidates': plan['has_capsules'],
                **({'preprocessing_rule': plan['preprocessing_rule'],
                    'palm_contact_merge': plan['palm_contact_merge']}
-                  if version_id == P2_VERSION else {})})
+                  if version_id == P2_VERSION else {}), **selection})
