@@ -970,12 +970,12 @@ def load_sapien_scene(root, *, work_dir):
         actors['environment:' + fixture.name] = actor
     for side, definition in desc['robots'].items():
         source = root / definition['urdf']
-        physics = _physics_urdf(source, work_dir / (side + '.urdf'))
+        robot_urdf = _physics_urdf(source, work_dir / (side + '.urdf'))
         loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
         loader.native_mimic_joints = True
         hand = root / definition['hand_collision_urdf'] if 'hand_collision_urdf' in definition else None
-        robot = _load_robot_urdf(loader, physics, hand, side)
+        robot = _load_robot_urdf(loader, robot_urdf, hand, side)
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():
             if joint.name in definition['arm_joint_names']:
@@ -987,7 +987,7 @@ def load_sapien_scene(root, *, work_dir):
             CollectionSapienBackend._configure(joint, gains)
             joint.set_drive_target(definition['home_q'][joint.name])
         from dexstation.model.physics import joint_model
-        apply_joint_model(robot, joint_model(physics))
+        apply_joint_model(robot, joint_model(robot_urdf))
         robot.set_qpos([definition['home_q'][joint.name] for joint in robot.get_active_joints()])
         robot.set_qvel(np.zeros(len(robot.get_active_joints())))
         robots[side] = robot
