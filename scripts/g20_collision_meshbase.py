@@ -106,6 +106,7 @@ def recover(mesh):
     for rim in directed_rims(faces):
         points = vertices[rim]
         centre, area, normal = triangulate_rim(points)
+        first_face = len(faces) + len(caps)
         if area <= SEAM_AREA_M2:
             repairs.append({'type': 'tessellation_seam', 'area_m2': area, 'edges': len(rim)})
         else:
@@ -114,6 +115,8 @@ def recover(mesh):
                 raise ValueError(f'Open CAD rim with no occupying part, area {area:.6g} m² at {centre}')
             repairs.append({'type': 'occupied_cap', 'area_m2': area, 'edges': len(rim),
                             'occupied_interior_probes': evidence})
+        repairs[-1].update(centre_m=centre.tolist(),
+                           source_face_range=[first_face, first_face + len(rim)])
         hub = len(vertices) + len(extra_vertices)
         extra_vertices.append(centre)
         caps.extend(zip(np.roll(rim, -1), rim, [hub] * len(rim)))
