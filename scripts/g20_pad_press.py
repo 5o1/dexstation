@@ -374,8 +374,8 @@ def run(upstream, store, fixture, resources, sphere_path, output, selected):
                     termination = result['termination']
                     final_force = trace.rows[termination['step']]['probe']['force_n']
                     direction = np.array(case.plan['direction'])
-                    capped_force = (np.linalg.norm(final_force) if drive == 'v1' else
-                                    np.dot(final_force, direction / np.linalg.norm(direction)))
+                    capped_force = float(np.linalg.norm(final_force) if drive == 'v1' else
+                                         np.dot(final_force, direction / np.linalg.norm(direction)))
                     saturated = (termination['reason'] != 'signal_goal' and
                                  abs(capped_force - sphere.settings['force_limit_n']) <= 1e-6)
                     row.update(result, upstream_scoring_passed=result['physics_passed'],
