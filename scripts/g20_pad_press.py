@@ -23,7 +23,7 @@ UPSTREAM_HASHES = {
 }
 SIDES = ('left', 'right')
 DT_S = .001
-TARGET = .95
+G20_UNIFORM_TRAVEL = .95
 EXTRAPOLATED_CONTROLS = {'View', 'Menu', 'Guide', 'Pair'}
 EXTRAPOLATION_LABEL = 'extrapolation: no task mapping'
 
@@ -125,7 +125,12 @@ def freeze(upstream, store, output):
             'c2_manifest_sha256': digest(store / 'c2/manifest.json'),
         },
         'scene_config': 'production', 'timestep_s': DT_S,
-        'settings': v1['settings'], 'press_stop': v1['press_stop'], 'target_min': TARGET,
+        'settings': v1['settings'], 'press_stop': v1['press_stop'],
+        'scoring': {
+            'source': 'Pinned upstream T4 scorer: tests/acceptance/scoring.py',
+            'hold_steps': 'The source hold_steps=125 is at 4 ms. The runner rescales it to 500 steps (0.5 s) at 1 ms.',
+            'g20_uniform_travel_0p95': {'source': 'reviewer design target', 'minimum': G20_UNIFORM_TRAVEL},
+        },
         'upstream_misfire_and_return_criteria': v1['criteria'],
         'fixture': {**v1['fixture'], 'dt_s': DT_S},
         'translation_drives': {
@@ -296,6 +301,16 @@ def penetration_at(rows, case, target):
     }
 
 
+def t4_result(result, rows, case):
+    return {
+        **result,
+        'status': 'passed' if result['physics_passed'] else 'failed',
+        'centered': result['return_passed'],
+        'g20_uniform_travel_0p95': result['target_min'] >= G20_UNIFORM_TRAVEL,
+        **penetration_at(rows, case, result['target_threshold']),
+    }
+
+
 class Trace:
     def __init__(self, sink):
         self.sink = sink
@@ -368,9 +383,6 @@ def run(upstream, store, fixture, resources, sphere_path, output, selected):
                             result = run_case(native, replace(sphere, suite_id=SUITE_ID), case, trace)
                     finally:
                         sink.close()
-                    target = record['target_min']
-                    reached = result['target_min'] >= target
-                    passed = reached and result['no_misfires'] and result['return_passed'] and result['internal_pairs'] == 0
                     termination = result['termination']
                     final_force = trace.rows[termination['step']]['probe']['force_n']
                     direction = np.array(case.plan['direction'])
@@ -378,17 +390,14 @@ def run(upstream, store, fixture, resources, sphere_path, output, selected):
                                          np.dot(final_force, direction / np.linalg.norm(direction)))
                     saturated = (termination['reason'] != 'signal_goal' and
                                  abs(capped_force - sphere.settings['force_limit_n']) <= 1e-6)
-                    row.update(result, upstream_scoring_passed=result['physics_passed'],
-                               status='passed' if passed else 'failed', physics_passed=passed,
-                               signal_passed=reached, target_threshold=target, goal_unreachable=saturated,
+                    row.update(t4_result(result, trace.rows, case), goal_unreachable=saturated,
                                placement=placement, orientation_error_rad=float(native.maximum_orientation_error_rad),
                                native_probe={
                                    'scene': run_suite.scene_readback(native.scene),
                                    'timestep_s': native.scene.get_timestep(),
                                    'mass_kg': native.ball.mass,
                                    'inertia_kg_m2': native.ball.inertia.tolist(),
-                               },
-                               **penetration_at(trace.rows, case, target))
+                               })
                 results.append(row)
                 write_json(output/'results.json', {'suite_id': SUITE_ID, 'results': results})
                 print(drive, side, case.case_id, row['status'], flush=True)
