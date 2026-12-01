@@ -29,6 +29,7 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joi
 from dexstation.model.kinematics import _origin, axis_angle_to_matrix
 from dexstation.config.paths import resolve_workspace_path
 from dexstation.model.robot_description import compose_robot_urdf
+from dexstation.model.hand_collision import axial_tip_height, collision_sha256, hand_collision_path, read_hand_collision
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
 from dexstation.model.spec import matrix_to_pose, pose_to_matrix
 
@@ -556,6 +557,19 @@ class _Assets:
             mesh.set('filename', os.path.relpath(asset, target.parent))
         target.parent.mkdir(parents=True, exist_ok=True)
         tree.write(target, encoding='unicode')
+        declaration = hand_collision_path(source)
+        if declaration.is_file():
+            data = json.loads(declaration.read_text())
+            data['urdf_sha256'] = _hash(target)
+            for link in data['links'].values():
+                for piece in link['pieces']:
+                    if piece['type'] == 'convex':
+                        asset = self.copy(source.parent / piece['file'], area)
+                        piece['file'] = os.path.relpath(asset, target.parent)
+                        piece['sha256'] = collision_sha256({k: v for k, v in piece.items()
+                                                           if k not in ('sha256', 'error', 'structure')})
+                link['sha256'] = collision_sha256([piece['sha256'] for piece in link['pieces']])
+            _write(hand_collision_path(target), data)
         return target
 
 
@@ -589,6 +603,10 @@ def _tip_offsets(spec):
     result = {}
     for side in SIDES:
         hand = Path(getattr(spec, side + '_hand').urdf)
+        if hand_collision_path(hand).is_file():
+            links = read_hand_collision(hand)['links']
+            result[side] = {finger: [0., 0., axial_tip_height(links[f'{finger}_distal'])] for finger in FINGERS}
+            continue
         root = ET.parse(hand).getroot()
         result[side] = {}
         for finger in FINGERS:
@@ -677,6 +695,8 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
         robots[side] = dict(path=str(target), urdf=target.relative_to(output).as_posix(), base_pose=list(arm.base_pose),
             home_q=home, palm_link=prefix + hand.root_link, tip_links={f: prefix + f + '_distal' for f in FINGERS},
             arm_joint_names=list(arm.joint_names), hand_mount=list(hand.mount), mount_status=hand.mount_status)
+        if hand_collision_path(hand.urdf).is_file():
+            robots[side]['load_multiple_collisions_from_file'] = True
     from dexstation.model.mechanics import arm_drive
     for side in robots:
         robots[side]['drive'] = arm_drive(scene.spec, side)
@@ -952,6 +972,8 @@ def load_sapien_scene(root, *, work_dir):
         loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
         loader.native_mimic_joints = True
+        if definition.get('load_multiple_collisions_from_file'):
+            loader.load_multiple_collisions_from_file = True
         robot = loader.load(str(physics))
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():

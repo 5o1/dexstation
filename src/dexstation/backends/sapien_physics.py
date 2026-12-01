@@ -24,6 +24,7 @@ from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
 from dexstation.model.contact import has_robot_contact
+from dexstation.model.hand_collision import hand_collision_path
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
 from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
@@ -248,6 +249,8 @@ class CollectionSapienBackend:
             loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
             loader.fix_root_link = True
             loader.native_mimic_joints = True
+            if hand_collision_path(hand.urdf).is_file():
+                loader.load_multiple_collisions_from_file = True
             robot = loader.load(str(urdf))
             robot.set_root_pose(_pose(sapien, arm.base_pose))
             self.robots[side] = robot

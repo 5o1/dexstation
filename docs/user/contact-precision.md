@@ -1,6 +1,6 @@
 # G20 contact precision
 
-This document describes the published G20/L25 v1c candidate and the Xbox One S `full_controls` asset from `xbox_gamepad_physics` v0.5.1. The hand asset uses link-local convex pieces. The gamepad uses the SAPIEN signed distance field (SDF) collision path.
+These measurements use the G20/L25 v1c hand and the Xbox One S `full_controls` asset on SAPIEN a5 with `xbox_gamepad_physics` v0.5.1. The hand uses link-local convex pieces and the gamepad uses the SAPIEN signed distance field (SDF) path. Repeat the measurements on SAPIEN a6 before applying these results to v0.6.0.
 
 ## Surface calculations
 
@@ -8,7 +8,9 @@ The hand collision meshbase, C1, is closed and outward-wound. Outward and inward
 
 Each declared hand contact shape uses `contact_offset = 0.2 mm` and `rest_offset = 0 mm`. Native readback in the 1 ms press scene found the same offsets on the gamepad shapes. The contact offset allows contact generation before surface intersection. The rest offset sets the target separation for the constraint. Solver penetration is measured separately from these offsets and the geometric residuals.
 
-The gamepad SDF grid spacing is 1 mm. Between samples, PhysX uses trilinear interpolation. Interpolation reproduces a planar signed-distance field where one plane determines the distance throughout the cell. At cap rims and well edges, the nearest surface can change within a cell, so the zero contour can round the edge at subcell scale. The grid spacing defines the sampling scale. The press suite measures resulting solver penetration at the frozen contact locations. [Gamepad full-controls geometry](https://github.com/5o1/xbox_gamepad_physics/blob/v0.5.1/docs/full_controls.md#L81-L93) · [PhysX SDF interpolation](https://github.com/NVIDIA-Omniverse/PhysX/blob/107.3-physx-5.6.1/physx/source/geomutils/src/GuSDF.h#L482-L526)
+The v0.5.1 gamepad sets the SDF grid spacing to 1 mm in `collision_policy.sdf.spacing_m`. The loader passes that value to PhysX. [Pinned full-controls reference](https://github.com/5o1/xbox_gamepad_physics/blob/c2cb1e6b5f192fd5791c2879d18e0219dce5824c/references/full_controls.json#L225-L226) · [Pinned loader](https://github.com/5o1/xbox_gamepad_physics/blob/c2cb1e6b5f192fd5791c2879d18e0219dce5824c/src/xbox_gamepad_physics/robotwin/loader.py#L441-L443)
+
+The collision meshbase preserves the touchable shape. PhysX evaluates the sampled SDF by trilinear interpolation. Where a cell spans a sharp rim, interpolation can shift the zero contour at subcell scale. That is an inference about the interpolated field. This study measured the source meshes and solver penetration and left the interpolated rim displacement unmeasured. [NVIDIA PhysX SDF documentation](https://nvidia-omniverse.github.io/PhysX/physx/5.6.1/docs/Geometry.html#triangle-meshes) · [PhysX trilinear sampler](https://github.com/NVIDIA-Omniverse/PhysX/blob/107.3-physx-5.6.1/physx/source/geomutils/src/GuSDF.h#L482-L526)
 
 ### Contact geometry by surface
 
@@ -36,15 +38,19 @@ The largest non-contact outward error is 5.267551 mm. The seven regions above th
 
 The derived T4 fixture keeps the upstream case location, direction, stroke, 1 ms production scene and translation command. Its 50 g probe uses the sphere reference inertia of `3.2 × 10⁻⁷ kg·m²` per axis. The fixture registers the pad point to the forward pole of the reference sphere and records the rotation that makes the pad's inward normal anti-parallel to the press direction. The v1 rig locks the actor's three angular axes. The v2 rig gives those axes fixed joints. Both rigs use hard constraints with no finite rotational stiffness parameter. [Upstream frozen v2 fixture](https://github.com/5o1/xbox_gamepad_physics/blob/v0.5.1/tests/acceptance/data/ruling20_sdf303_v2.json)
 
-The pad result uses the minimum target travel during the upstream stable window and a threshold of 0.95. Misfires, return after withdrawal and internal contact are evaluated with the upstream rules. The stop policy remains the upstream one. The result labels an unreached press goal at the drive's 16 N saturation as unreachable. It records the first shell contact with nonpositive separation and whether that event preceded the key reaching its endpoint.
+The upstream scorer uses the minimum target travel during the stable window. Thresholds are 0.95 for digital controls, 0.9 for analog controls and 0.3 for the D-pad. A press passes when it reaches its threshold, has no disqualifying misfires, centers after withdrawal and has zero internal pairs. The source's `hold_steps: 125` is for 4 ms. The runner rescales it to 500 steps (0.5 s) at 1 ms. The per-case table also records `g20_uniform_travel_0p95`, a separate reviewer design target. The stop rule and its 16 N saturation are upstream protocol outcomes. [Pinned T4 scorer](https://github.com/5o1/xbox_gamepad_physics/blob/c2cb1e6b5f192fd5791c2879d18e0219dce5824c/tests/acceptance/scoring.py#L34-L73)
 
-Digital signal closure is the first active native signal. The analog closure measurement is taken when the signed native signal first reaches 0.95. Bottom-out requires a target contact at the signed joint endpoint within 1 µm for a translation or 1 µrad for a rotation. Penetration is the magnitude of the most negative native separation with the target link, clipped at zero. Event counts distinguish observed measurements from presses that did not produce the event.
+Digital signal closure is the first active native signal. For analog channels the measurement is taken at the first crossing of the upstream 0.9 threshold. Bottom-out requires a target contact at the signed joint endpoint within 1 µm for a translation or 1 µrad for a rotation. Penetration is the magnitude of the most negative native separation with the target link, clipped at zero. Event counts distinguish observed measurements from presses that did not produce the event.
 
 ABXY, D-pad and stick clicks use the distal thumb patch. Stick tilts use the thumb side patch, on the left proximal link and right distal link. Bumpers and triggers use the distal index patch. View, Menu, Guide and Pair use the distal thumb patch on both hands under the label `extrapolation: no task mapping`. These rows are validity observations with `gates_acceptance=false`. [Frozen fixtures](../../tests/fixtures/ruling20_sdf303_v2_pad_g20.json)
 
 ## Measured results
 
-The two probes measured all 26 frozen cases on both hands, for 104 presses. The 88 task-mapped rows produced 78 passes. The ten failures occurred on D-pad up and D-pad right with both hands and both drives, and on LT with the right hand under both drives. The D-pad failures touched the shell without reaching the joint endpoint and stopped at the 16 N limit. Right-hand LT reached the instantaneous stop signal and the joint endpoint without shell contact. Its stable-window minimum was 0.943 with v1 and 0.909 with v2.
+The two probes measured all 26 frozen cases on both hands, for 104 presses. The upstream scorer passes all 88 task-mapped rows and 4 of 16 center extrapolations. The 0.95 reviewer travel target was reached in 78 of 88 task-mapped rows. Storage retains the reached flag, misfires, observed return time, centering verdict and internal pair count for each case.
+
+In the frozen press pose with the pad normal anti-parallel to world −Z, the full C1 thumb touches the shell rim before D-pad Up and Right bottom-out on either hand. On the same line the matched C1 pad and v1c pieces both hit the rim before Right bottom-out. For Up they retain about 0.08 mm of clearance on that line and intersect the source shell at the recorded lateral offsets. The measured native signal closed in all eight Up and Right runs. Minimum held travel was 0.834–0.879 for Up and 0.575–0.584 for Right, above T4’s 0.3 threshold. The presses ended blocked at 16 N before the joint endpoint. Planners need a different approach for those directions when full travel is required.
+
+The right-hand LT probe reached the instantaneous stop signal and the joint endpoint with the shell clear. Its minimum held travel was 0.943 with v1 and 0.909 with v2, both above the analog threshold.
 
 The two upstream sphere runs each passed 25 of 26 cases under the upstream scoring rules. Pair was the sole sphere failure in each drive. The case record places each sphere outcome alongside the corresponding pad result and records the first shell, closure and endpoint observations. The measured maximum probe orientation error was `9.13e-8 rad`. [All 104 cases](contact-precision-cases.csv)
 
@@ -56,16 +62,16 @@ Each event column shows the number with a measured target depth, followed by med
 | --- | --- | ---: | ---: | ---: |
 | Face button | v1 | 8 / 8 | 8, 0.017 / 0.019 | 4, 0.022 / 0.024 |
 | Face button | v2 | 8 / 8 | 8, 0.016 / 0.019 | 4, 0.021 / 0.024 |
-| D-pad | v1 | 4 / 8 | 8, 0.025 / 0.038 | 1, 0.081 / 0.081 |
-| D-pad | v2 | 4 / 8 | 8, 0.022 / 0.034 | 1, 0.068 / 0.068 |
+| D-pad | v1 | 8 / 8 | 8, 0.025 / 0.038 | 1, 0.081 / 0.081 |
+| D-pad | v2 | 8 / 8 | 8, 0.022 / 0.034 | 1, 0.068 / 0.068 |
 | Stick click | v1 | 4 / 4 | 4, 0.009 / 0.012 | 4, 0.010 / 0.013 |
 | Stick click | v2 | 4 / 4 | 4, 0.007 / 0.009 | 4, 0.008 / 0.009 |
-| Stick tilt | v1 | 16 / 16 | 16, 0.021 / 0.036 | 0, — |
-| Stick tilt | v2 | 16 / 16 | 16, 0.022 / 0.040 | 0, — |
+| Stick tilt | v1 | 16 / 16 | 16, 0.019 / 0.035 | 0, — |
+| Stick tilt | v2 | 16 / 16 | 16, 0.020 / 0.046 | 0, — |
 | Bumper | v1 | 4 / 4 | 4, 0.011 / 0.012 | 0, — |
 | Bumper | v2 | 4 / 4 | 4, 0.010 / 0.011 | 0, — |
-| Trigger | v1 | 3 / 4 | 4, 0.013 / 0.014 | 1, 0.200 / 0.200 |
-| Trigger | v2 | 3 / 4 | 4, 0.013 / 0.013 | 1, 0.197 / 0.197 |
+| Trigger | v1 | 4 / 4 | 4, 0.012 / 0.013 | 1, 0.200 / 0.200 |
+| Trigger | v2 | 4 / 4 | 4, 0.013 / 0.013 | 1, 0.197 / 0.197 |
 | Center control extrapolation | v1 | 2 / 8 | 6, 0.022 / 0.024 | 2, 0.052 / 0.052 |
 | Center control extrapolation | v2 | 2 / 8 | 6, 0.022 / 0.023 | 2, 0.052 / 0.052 |
 

@@ -1060,7 +1060,7 @@
       "base_orientation": "calibration/real_robot.json"
     },
     "left_hand": {
-      "urdf": "workspace://assets/derived/g20_l25_d0224b8d/g20_left.urdf",
+      "urdf": "workspace://assets/derived/g20_l25_coll_v1c/g20_left_candidate_b_contact.urdf",
       "root_link": "hand_base_link",
       "mount": [
         0.0,
@@ -1097,7 +1097,7 @@
       "base_orientation": "calibration/real_robot.json"
     },
     "right_hand": {
-      "urdf": "workspace://assets/derived/g20_l25_d0224b8d/g20_right.urdf",
+      "urdf": "workspace://assets/derived/g20_l25_coll_v1c/g20_right_candidate_b_contact.urdf",
       "root_link": "hand_base_link",
       "mount": [
         0.0,

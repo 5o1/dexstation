@@ -13,6 +13,10 @@ def collision_sha256(record):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
+def hand_collision_path(urdf):
+    return Path(urdf).with_suffix('.collision.json')
+
+
 def read_hand_collision(urdf):
     """Read a candidate URDF's companion declaration, including vertices and faces.
 
@@ -21,7 +25,7 @@ def read_hand_collision(urdf):
     and scale, so callers can use them directly in the link frame.
     """
     urdf = Path(urdf)
-    declaration = json.loads(urdf.with_suffix('.collision.json').read_text())
+    declaration = json.loads(hand_collision_path(urdf).read_text())
     if declaration['version'] not in ('g20_l25_coll_v1', 'g20_l25_coll_v1b', 'g20_l25_coll_v1c'):
         raise ValueError('Unsupported hand collision declaration')
     for link in declaration['links'].values():
@@ -32,3 +36,17 @@ def read_hand_collision(urdf):
                 piece['vertices'] = (vertices * piece['mesh_scale']).tolist()
                 piece['faces'] = faces.tolist()
     return declaration
+
+
+def axial_tip_height(link):
+    """Highest declared point along the distal link's positive Z axis."""
+    heights = []
+    for piece in link['pieces']:
+        if piece['type'] == 'convex':
+            heights.append(max(vertex[2] for vertex in piece['vertices']))
+        else:
+            height = piece['center_m'][2] + piece['radius_m']
+            if piece['type'] == 'capsule':
+                height += abs(piece['axis'][2]) * piece['length_m'] / 2
+            heights.append(height)
+    return max(heights)

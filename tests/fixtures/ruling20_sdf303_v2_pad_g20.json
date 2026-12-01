@@ -8363,6 +8363,14 @@
     "signal_goal": 0.98
   },
   "scene_config": "production",
+  "scoring": {
+    "g20_uniform_travel_0p95": {
+      "minimum": 0.95,
+      "source": "reviewer design target"
+    },
+    "hold_steps": "The source hold_steps=125 is at 4 ms. The runner rescales it to 500 steps (0.5 s) at 1 ms.",
+    "source": "Pinned upstream T4 scorer: tests/acceptance/scoring.py"
+  },
   "settings": {
     "analog_threshold": 0.9,
     "approach_clearance_m": 0.005,
@@ -8390,7 +8398,6 @@
     "tag": "v0.5.1"
   },
   "suite_id": "ruling20_sdf303_v2_pad_g20",
-  "target_min": 0.95,
   "timestep_s": 0.001,
   "translation_drives": {
     "v1": "Upstream per-step PD force, gravity compensation, and 16 N norm limit",

@@ -189,3 +189,63 @@ def test_candidate_lockstep_worker_ignores_missing_visuals(store, station_paths,
                 verify_shape_set(link.get_collision_shapes(), declaration, (side, variant, name))
     finally:
         worker.close()
+
+
+def test_production_workbench_collision_consumers(store, station_paths, tmp_path, monkeypatch):
+    import sapien
+    from dexstation.backends.sapien_physics import CollectionSapienBackend
+    from dexstation.control.workspace_limits import RobotGeometry, surface_points
+    from dexstation.profiles.compose import compose, load_task, load_workbench
+    from dexstation.profiles.export import export_scene, load_sapien_scene
+    from dexstation.profiles.urdf_import import DeclaredUrdfLoader
+    from dexstation.recording.episode import fingertip_offsets
+
+    monkeypatch.setenv('DEXSTATION_WORKSPACE', str(station_paths['workspace']))
+    source = ROOT / 'src/dexstation/examples/ar5_g20/data'
+    scene = compose(load_workbench(source), load_task('xbox_gamepad_v3_4'), 'sapien', seed=0)
+    worker = CollectionSapienBackend(scene, work_dir=tmp_path / 'worker')
+    try:
+        bundle_path = tmp_path / 'bundle'
+        bundle = export_scene(scene, bundle_path, format='sapien', control_hz=30)
+        _, exported, _, _ = load_sapien_scene(bundle_path, work_dir=tmp_path / 'native')
+        assert bundle['fingertip_offsets'] == fingertip_offsets(scene.spec)
+        single_scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
+        for side in ('left', 'right'):
+            hand = getattr(scene.spec, side + '_hand')
+            urdf = Path(hand.urdf)
+            assert urdf == store / f'g20_{side}_candidate_b_contact.urdf'
+            declaration = read_hand_collision(urdf)
+            guard = RobotGeometry(scene.spec, side)
+            portable = bundle_path / bundle['spec'][side + '_hand']['urdf']
+            bundled = read_hand_collision(portable)
+            assert bundled['urdf_sha256'] == sha256(portable)
+            bundled_hand = replace(hand, urdf=str(portable))
+            bundled_spec = replace(scene.spec, **{side + '_hand': bundled_hand})
+            bundled_guard = RobotGeometry(bundled_spec, side)
+            native_links = {link.name: link for link in exported[side].get_links()}
+            for name, expected in declaration['links'].items():
+                label = ('right_' if side == 'right' else '') + name
+                verify_shape_set(worker.links[side][label].get_collision_shapes(), expected, (side, 'worker', name))
+                verify_shape_set(native_links[label].get_collision_shapes(), expected, (side, 'export', name))
+                pieces = bundled['links'][name]['pieces']
+                assert [p['geometry_sha256'] for p in pieces] == [p['geometry_sha256'] for p in expected['pieces']]
+                assert [p['vertices'] for p in pieces] == [p['vertices'] for p in expected['pieces']]
+                points = np.concatenate([surface_points(np.asarray(p['vertices'])[p['faces']])
+                                         for p in expected['pieces']])
+                np.testing.assert_array_equal(guard.hand_points[name], points)
+                np.testing.assert_array_equal(bundled_guard.hand_points[name], points)
+            loader = DeclaredUrdfLoader(single_scene.create_urdf_loader())
+            loader.fix_root_link = True
+            loader.native_mimic_joints = True
+            loader.load_multiple_collisions_from_file = False
+            single = loader.load(str(tmp_path / 'worker' / f'{side}_physics.urdf'))
+            for link in single.get_links():
+                if not link.name.startswith('AR5_'):
+                    continue
+                old = link.get_collision_shapes()
+                new = worker.links[side][link.name].get_collision_shapes()
+                for a, b in zip(old, new, strict=True):
+                    assert type(a) is type(b)
+                    assert {tuple(v) for v in a.get_vertices() * a.scale} == {tuple(v) for v in b.get_vertices() * b.scale}
+    finally:
+        worker.close()

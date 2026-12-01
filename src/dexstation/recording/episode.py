@@ -64,10 +64,15 @@ class Observation:
 
 def fingertip_offsets(spec):
     import trimesh
+    from dexstation.model.hand_collision import axial_tip_height, hand_collision_path, read_hand_collision
     from dexstation.model.kinematics import rpy_to_matrix
     result = {}
     for side in SIDES:
         urdf = Path(getattr(spec, side + "_hand").urdf)
+        if hand_collision_path(urdf).is_file():
+            links = read_hand_collision(urdf)['links']
+            result[side] = {finger: [0., 0., axial_tip_height(links[f'{finger}_distal'])] for finger in FINGERS}
+            continue
         root = ET.parse(urdf).getroot()
         result[side] = {}
         for finger in FINGERS:
