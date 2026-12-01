@@ -19,7 +19,7 @@
       "overrides": {
         "name": "sources/overrides.json",
         "variant": "composition-input",
-        "sha256": "690e570634612e321831af16e9d9e09a5505a046883d68bfe48c0a5b3d9fdf4b"
+        "sha256": "377f0eff591dada21e3e3736f35163dcdb2fa5e07aeeadac4b5b973ec59820c3"
       },
       "base_scene": {
         "name": "sources/base_scene.json",
@@ -29,10 +29,10 @@
       "external_resources": {
         "name": "sources/external_resources.json",
         "variant": "composition-input",
-        "sha256": "924e847254674286d7e14396431d628764b2178e7b44750254a975dab28b79ce"
+        "sha256": "14f0794ec7bf8d3a1bee48a7c3bcd9330ff642470030f35ef833c2fa45f4ca5a"
       }
     },
-    "sha256": "037e0257dd49170479c6616058c2e01551f44efd89650d3247ac88027e8b76ab"
+    "sha256": "ba8bf916b7bdb307a19b9fea13bd452989acf5a8d35501fd411dd30a2daa37e9"
   },
   "world_frame": "world",
   "geometry": {

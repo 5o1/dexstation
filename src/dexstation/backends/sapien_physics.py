@@ -60,6 +60,27 @@ def _physics_urdf(source, destination):
     return destination
 
 
+def _load_robot_urdf(loader, urdf, hand_urdf, side):
+    if hand_urdf is None or not hand_collision_path(hand_urdf).is_file():
+        return loader.load(str(urdf))
+
+    # The per-loader multiple-mesh flag would also split the arm STL hulls.
+    # Keep the composed builder's arm records and parse the declared hand separately.
+    [robot], _, _ = loader.parse(str(urdf))
+    hand_path = _physics_urdf(hand_urdf, urdf.with_name(urdf.stem + '_hand.urdf'))
+    loader.load_multiple_collisions_from_file = True
+    try:
+        [hand], _, _ = loader.parse(str(hand_path))
+    finally:
+        loader.load_multiple_collisions_from_file = False
+    prefix = 'right_' if side == 'right' else ''
+    hand_records = {prefix + link.name: link.collision_records for link in hand.link_builders}
+    for link in robot.link_builders:
+        if link.name in hand_records and link.collision_records:
+            link.collision_records = hand_records[link.name]
+    return robot.build()
+
+
 class _PhysicsLoader:
     """Public-loader adapter for asset URDFs that still contain visual tags."""
     def __init__(self, loader, directory, records=None):
@@ -249,9 +270,7 @@ class CollectionSapienBackend:
             loader = DeclaredUrdfLoader(self.scene.create_urdf_loader(), self._joint_models)
             loader.fix_root_link = True
             loader.native_mimic_joints = True
-            if hand_collision_path(hand.urdf).is_file():
-                loader.load_multiple_collisions_from_file = True
-            robot = loader.load(str(urdf))
+            robot = _load_robot_urdf(loader, urdf, hand.urdf, side)
             robot.set_root_pose(_pose(sapien, arm.base_pose))
             self.robots[side] = robot
             self.joints[side] = {j.name: j for j in robot.get_active_joints()}

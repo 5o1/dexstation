@@ -696,7 +696,7 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
             home_q=home, palm_link=prefix + hand.root_link, tip_links={f: prefix + f + '_distal' for f in FINGERS},
             arm_joint_names=list(arm.joint_names), hand_mount=list(hand.mount), mount_status=hand.mount_status)
         if hand_collision_path(hand.urdf).is_file():
-            robots[side]['load_multiple_collisions_from_file'] = True
+            robots[side]['hand_collision_urdf'] = f'robots/{side}_hand_source.urdf'
     from dexstation.model.mechanics import arm_drive
     for side in robots:
         robots[side]['drive'] = arm_drive(scene.spec, side)
@@ -713,7 +713,7 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
             target = output / 'objects' / obj['name'] / 'object.urdf'
             assets.urdf(source, target, 'objects/meshes')
             geometry['urdf'] = target.relative_to(output).as_posix()
-        if 'mesh' in geometry:
+        if isinstance(geometry.get('mesh'), dict):
             geometry['mesh']['file'] = assets.copy(geometry['mesh']['file'], 'objects/meshes').relative_to(output).as_posix()
     spec = asdict(scene.spec)
     spec.pop('source_dir', None)
@@ -934,7 +934,9 @@ def _load_export_primitive(scene, obj, root, desc, work_dir, sapien, physics_sce
 def load_sapien_scene(root, *, work_dir):
     """Load the portable scene with CPU PhysX, no renderer/ROS/CAN/network."""
     import sapien
-    from dexstation.backends.sapien_physics import _physics_urdf, _PhysicsScene, CollectionSapienBackend, ARM_GAINS, HAND_GAINS
+    from dexstation.backends.sapien_physics import (
+        _load_robot_urdf, _physics_urdf, _PhysicsScene, CollectionSapienBackend, ARM_GAINS, HAND_GAINS,
+    )
     from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
     from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, sapien_shapes
     from dexstation.contracts.profiles import ObjectSpec
@@ -972,9 +974,8 @@ def load_sapien_scene(root, *, work_dir):
         loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
         loader.native_mimic_joints = True
-        if definition.get('load_multiple_collisions_from_file'):
-            loader.load_multiple_collisions_from_file = True
-        robot = loader.load(str(physics))
+        hand = root / definition['hand_collision_urdf'] if 'hand_collision_urdf' in definition else None
+        robot = _load_robot_urdf(loader, physics, hand, side)
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():
             if joint.name in definition['arm_joint_names']:
