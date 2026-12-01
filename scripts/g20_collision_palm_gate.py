@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 
-def run(store, output, *, preregistration=None, pieces_directory=None):
+def run(store, output, *, preregistration=None, pieces_directory=None, preprocessing_rule=None):
     from g20_collision_convex import store_obj
     from g20_collision_geometry import cook_candidates
     from g20_collision_p1b import decompose_palm_contact, load_link, measured, pad_records
@@ -23,6 +23,10 @@ def run(store, output, *, preregistration=None, pieces_directory=None):
     bounds = frozen['palm_contact_bounds_m']
     plan = dict(frozen, palm_contact_merge=False)
     trial = None
+    if preprocessing_rule is not None:
+        if output.exists() or pieces_directory is None or preregistration is not None:
+            raise ValueError('The preprocessing gate requires unused paths and the original threshold')
+        plan.update(preprocessing_rule=preprocessing_rule, palm_contact_threshold_divisor=1.0)
     if preregistration is not None:
         if output.exists() or pieces_directory is None:
             raise ValueError('The preregistered run needs unused output and piece paths')
@@ -55,6 +59,7 @@ def run(store, output, *, preregistration=None, pieces_directory=None):
         'upstream': {stage: upstream(store, stage) for stage in ('s0','task','c1','c2')},
         'trial': None if trial is None else {'record': trial, 'sha256': sha256(preregistration)},
         'palm_contact_threshold_divisor': plan.get('palm_contact_threshold_divisor', 1.0),
+        'preprocessing_rule': plan.get('preprocessing_rule'),
         'cooked_geometry': geometry,
         'scoped_palm_contact': {
             'left': {'status': 'no palm contact region in the frozen v1b contact map'},
@@ -74,8 +79,9 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--preregistration', type=Path)
     parser.add_argument('--pieces-directory', type=Path)
+    parser.add_argument('--preprocessing-rule', choices=('off', 'quarter_budget'))
     args = parser.parse_args()
     os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     sys.exit(run(args.store, args.output, preregistration=args.preregistration,
-                 pieces_directory=args.pieces_directory))
+                 pieces_directory=args.pieces_directory, preprocessing_rule=args.preprocessing_rule))

@@ -1,6 +1,7 @@
 """Budget-derived candidate B, its contact-only variant, and certified C pads."""
 
 from copy import deepcopy
+from math import ceil
 
 import coacd
 import manifold3d as mf
@@ -66,6 +67,12 @@ def decompose(mesh, budget_mm, *, is_pad, plan, merge=True, threshold_divisor=1.
         # Body preprocessing uses the same budget-derived voxel size as pads.
         settings.update(preprocess_mode='on', merge=merge,
                         threshold=settings['threshold'] / threshold_divisor)
+    rule = plan.get('preprocessing_rule')
+    if rule == 'off':
+        settings['preprocess_mode'] = 'off'
+    elif rule == 'quarter_budget':
+        settings.update(preprocess_mode='on',
+                        preprocess_resolution=max(5, ceil(4 * float(max(mesh.extents)) * 1000 / budget_mm)))
     dimensions = (mesh.extents * 1000).tolist()
     print('CoACD', 'pad' if is_pad else 'body', budget_mm, dimensions, settings, flush=True)
     output = coacd.run_coacd(coacd.Mesh(mesh.vertices, mesh.faces), **settings)

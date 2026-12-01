@@ -1,0 +1,19 @@
+{
+  "ruling": 8,
+  "region": {"side": "right", "link": "hand_base_link", "region": "palm_contact"},
+  "budget_mm": 2.0,
+  "merge": false,
+  "threshold_divisor": 1.0,
+  "diagnosis": {
+    "preprocess_resolution": 15,
+    "query": "Closest actual remeshed surface point to the frozen cooked maximum witness, measured against C1 with inherited-patch eligibility",
+    "expected_deviation_mm_at_least": 1.5
+  },
+  "first_gate": {"preprocess_mode": "off", "expected_maximum_mm_at_most": 2.0},
+  "fallback": {
+    "condition": "The preprocessing-off gate hits the exact CoACD clipping failure",
+    "preprocess_mode": "on",
+    "preprocess_resolution": 57,
+    "expected_maximum_mm_at_most": 2.0
+  }
+}
