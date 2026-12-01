@@ -201,12 +201,12 @@ def test_production_workbench_collision_consumers(store, station_paths, tmp_path
     from dexstation.recording.episode import fingertip_offsets
 
     monkeypatch.setenv('DEXSTATION_WORKSPACE', str(station_paths['workspace']))
-    source = ROOT / 'src/dexstation/examples/ar5_g20/data'
-    scene = compose(load_workbench(source), load_task('xbox_gamepad_v3_4'), 'sapien', seed=0)
+    scene = compose(load_workbench('ar5_08_g20_bench_bimanual'), load_task('xbox_gamepad_v3_4'), 'sapien', seed=0)
     worker = CollectionSapienBackend(scene, work_dir=tmp_path / 'worker')
     try:
         bundle_path = tmp_path / 'bundle'
-        bundle = export_scene(scene, bundle_path, format='sapien', control_hz=30)
+        bundle = export_scene(scene, bundle_path, format='sapien', control_hz=30,
+                              resource_root=os.environ['XBOX_GAMEPAD_PHYSICS_RESOURCES'])
         _, exported, _, _ = load_sapien_scene(bundle_path, work_dir=tmp_path / 'native')
         assert bundle['fingertip_offsets'] == fingertip_offsets(scene.spec)
         single_scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
