@@ -4,6 +4,7 @@ from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, VIDEO_EPI
 from dataclasses import dataclass, asdict, field, replace
 import json
 import copy
+import math
 from pathlib import Path
 import queue
 import time
@@ -199,6 +200,8 @@ class TaskRuntime:
         except Exception as exc:
             raise ValueError(f"Task {scene.task['id']} plugin load failed: {' '.join(str(exc).split())}") from exc
         self.cell_callback = getattr(self.module, 'cell_state', None)
+        self.replay_event = getattr(self.module, 'replay_event', None)
+        self.replay_reset = getattr(self.module, 'replay_reset', None)
         self.on_plugin_error = None
         self.last_plugin_error = None
         self.latest = {}
@@ -296,6 +299,66 @@ class TaskRuntime:
         for obj, pose in poses.items():
             self.set_object_state(obj, pose, [0.] * 6)
         return dict(object_poses=poses)
+
+
+class _TaskReplay:
+    """Project the recorded journal on the backend clock."""
+    def __init__(self, task, layer, recording_origin, replay_origin, cycle_s):
+        self.task = task
+        self.recording_origin = recording_origin
+        self.replay_origin = replay_origin
+        self.cycle_s = cycle_s
+        self.events = []
+        audio = layer.meta.get('audio_available') if layer is not None else None
+        self.audio_available = audio if isinstance(audio, bool) else None
+        if task.replay_event is not None and layer is not None:
+            offset = 0.
+            for event in layer.events:
+                payload = event['payload']
+                if isinstance(payload, dict):
+                    if self.audio_available is None and isinstance(payload.get('audio'), bool):
+                        self.audio_available = payload['audio']
+                    stamp = payload.get('sim_time_s')
+                    if type(stamp) in (int, float) and math.isfinite(stamp):
+                        offset = max(offset, stamp - recording_origin)
+                self.events.append((offset, event))
+        self.last_time = None
+        self.cycle = 0
+        self.reset()
+
+    def reset(self):
+        self.index = 0
+        if self.task.replay_reset is not None:
+            self.task.replay_reset(self.task)
+
+    def _deliver(self, origin, through):
+        while self.index < len(self.events):
+            offset, recorded = self.events[self.index]
+            due = origin + offset
+            if due > through + 1e-10:
+                break
+            event = dict(kind=recorded['kind'], payload=copy.deepcopy(recorded['payload']),
+                         recording_start_sim_time_s=self.recording_origin,
+                         audio_available=self.audio_available)
+            self.task.replay_event(self.task, event, due)
+            self.index += 1
+
+    def advance(self, now):
+        if self.last_time is not None and now < self.last_time - 1e-10:
+            self.cycle = 0 if self.cycle_s is None else max(
+                0, int((now - self.replay_origin + 1e-10) // self.cycle_s))
+            self.reset()
+        self.last_time = now
+        origin = self.replay_origin
+        if self.cycle_s is not None:
+            origin += self.cycle * self.cycle_s
+            while now + 1e-10 >= self.replay_origin + (self.cycle + 1) * self.cycle_s:
+                boundary = self.replay_origin + (self.cycle + 1) * self.cycle_s
+                self._deliver(origin, boundary)
+                self.cycle += 1
+                origin = boundary
+                self.reset()
+        self._deliver(origin, now)
 
 
 class LiveControlGate:
@@ -889,6 +952,7 @@ class CollectionController:
         self.replay_task_events = []
         self.replay_task_index = 0
         self.replay_task_origin = 0.
+        self.task_replay = None
 
     def record_plugin_error(self, error):
         journal = self.session.control_log
@@ -1036,6 +1100,11 @@ class CollectionController:
             self.replay_task_index+=1
             if payload['reply'].get('accepted'):
                 self.control(dict(action='task-action',name=payload['name'],params=payload['params'],client='replay'))
+
+    def before_replay_step(self, sim_time_s):
+        if self.task_replay is not None:
+            self.task_replay.advance(sim_time_s)
+        self.replay_actions(sim_time_s)
 
     def before_live_step(self,sim_time_s):
         self.consume_events(self.source.drain_events(),sim_time_s, measure_input=self.clock_stats is not None)
@@ -1189,9 +1258,12 @@ class CollectionController:
                 except EpisodeVideoError as exc:
                     self.fail_video(exc)
                     self.control_result.update(accepted=False, error_code='recording_failed', error=str(exc))
-            if self.session.writer and hasattr(self.source, 'recording_started'):
-                self.source.recording_started()
-                self.session.control(dict(action='note', text=self.source.episode_note()))
+            if self.session.writer:
+                if self.task_runtime and self.task_runtime.replay_reset is not None:
+                    self.task_runtime.replay_reset(self.task_runtime)
+                if hasattr(self.source, 'recording_started'):
+                    self.source.recording_started()
+                    self.session.control(dict(action='note', text=self.source.episode_note()))
         elif action == 'stop' and self.session.writer:
             if hasattr(self.source, 'summary_note'):
                 if self.realtime_source is not None:
@@ -1385,6 +1457,12 @@ class CollectionController:
             self.session.meta['controller_placeholders']={}
             self.session.meta['input_sequence_semantics']='last event delivered to the controller, not latest received'
             if initial:self.session.commands=copy.deepcopy(initial['commands'])
+        if capabilities.replay and self.task_runtime and (
+                self.task_runtime.replay_event is not None or self.task_runtime.replay_reset is not None):
+            self.task_replay = _TaskReplay(
+                self.task_runtime, replay_episode.task if replay_episode is not None else None,
+                replay_meta.get('recording_start_sim_time_s', 0.), self.session.last_sim_time_s,
+                getattr(self.source, 'cycle_s', None) if a.loop_replay else None)
         self.session.meta['retarget'] = a.retarget
         from dexstation.render.camera_shaders import cap_letters_enabled
         self.session.meta.setdefault('session', {}).update(
@@ -1420,7 +1498,8 @@ class CollectionController:
             self.session.meta['realtime_input_policy']=dict(mode='latest_per_native_step',
                 max_delay_s=self.live_input.max_delay_s,
                 stale='discard new stale targets; hold previous target; report stale_channels')
-        if self.replay_task_events:self.backend.before_step=self.replay_actions
+        if self.task_replay is not None or self.replay_task_events:
+            self.backend.before_step = self.before_replay_step
         if a.record:
             self.control(dict(action='start'))
             if self.control_result.get('error_code') == 'recording_rate':
@@ -1490,7 +1569,8 @@ class CollectionController:
                         self.consume_events(self.source.drain_events())
                     if motion is None:
                         self.backend.apply(commands)
-                if self.replay_task_events:self.replay_actions(self.observation_time())
+                if self.task_replay is not None or self.replay_task_events:
+                    self.before_replay_step(self.observation_time())
                 applied_ns = time.monotonic_ns()
                 self.backend.step(schedule.period if self.clock_stats is not None else 1/a.rate_hz)
             except ControlTickError as exc:
@@ -1512,8 +1592,8 @@ class CollectionController:
             elif self.live_input is not None or self.realtime_source is not None:
                 commands = list(self.live_commands.values())
             observation=self.backend.observe()
+            robot = observation.robot if isinstance(observation, StepObservation) else observation
             if simulated:
-                robot = observation.robot if isinstance(observation, StepObservation) else observation
                 for name in ('sim_time_s', 'arm_q', 'hand_q', 'palm_pose_world', 'fingertip_pose_world'):
                     if not np.isfinite(getattr(robot, name)).all():
                         raise FloatingPointError(f'Non-finite physics observation: {name}')
@@ -1521,6 +1601,8 @@ class CollectionController:
                     for name, pose in observation.object_poses.items():
                         if not np.isfinite(pose).all():
                             raise FloatingPointError(f'Non-finite physics observation: {name} pose')
+            if self.task_replay is not None:
+                self.task_replay.advance(robot.sim_time_s)
             if self.realtime_source is None or (tick != n and self.realtime_source.ready()):
                 if hasattr(self.source, 'sense_contacts') and hasattr(self.backend, 'contact_force'):
                     contact = self.backend.contact_force

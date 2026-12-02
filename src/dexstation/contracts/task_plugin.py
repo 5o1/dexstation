@@ -1,4 +1,4 @@
-"""Python action and browser module interfaces (§8.2–8.3, §15.2).
+"""Python task hooks and browser module interfaces (§8.2–8.3, §15.2).
 
 Browser protocols describe the JavaScript surface; no mount implementation lives
 here. unmount is optional. Cell payloads are status.task.cell_state[cell_id].
@@ -25,6 +25,21 @@ class ActionContext(Protocol):
 
 class TaskAction(Protocol):
     def __call__(self, ctx: ActionContext, params: dict) -> object: ...
+
+
+class ReplayEvent(TypedDict):
+    kind: str
+    payload: object
+    recording_start_sim_time_s: float
+    audio_available: bool | None
+
+
+class TaskReplayEvent(Protocol):
+    def __call__(self, task: ActionContext, event: ReplayEvent, sim_time_s: float) -> None: ...
+
+
+class TaskReplayReset(Protocol):
+    def __call__(self, task: ActionContext) -> None: ...
 
 
 class ActionReply(TypedDict):

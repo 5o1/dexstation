@@ -528,6 +528,129 @@ def test_task_action_replay_runs_at_recorded_boundary(simulated,tmp_path):
     c.session.close()
 
 
+@pytest.mark.parametrize('with_hooks', [True, False])
+def test_task_replay_hooks(simulated, monkeypatch, tmp_path, with_hooks):
+    scene = scene_for('tabletop_cube_grasp')
+    backend = SceneBackend(scene)
+    session = Session(tmp_path/'capture', scene, backend, {'kind': 'fake'}, fps=50,
+                      task_format=scene.task['recording']['format'],
+                      task_meta={'runtime_objects': controller._json_value([asdict(obj) for obj in scene.objects])})
+    # A legacy capture starts at a nonzero recording time and restores no snapshot.
+    session.initial_state_provider = None
+    backend._observation.robot.sim_time_s = session.last_sim_time_s = 2.
+    session.control({'action': 'start'})
+    recorded = [
+        ('begin', {'audio': False, 'sim_time_s': 2.}),
+        ('legacy', {'message': 'no timestamp'}),
+        ('signal', {'value': 3, 'sim_time_s': 2.005}),
+        ('action', {'name': 'reset', 'params': {}, 'reply': {'accepted': False}, 'sim_time_s': 2.005}),
+        ('off-grid', {'sim_time_s': 2.007}),
+        ('action', {'name': 'reset', 'params': {}, 'reply': {'accepted': True}, 'sim_time_s': 2.02}),
+        ('end', {'sim_time_s': 2.06}),
+    ]
+    for kind, payload in recorded:
+        session.writer.event('task', kind, payload)
+    for _ in range(3):
+        backend.step(.02)
+        session.record(backend.observe(), [])
+    session.close()
+
+    # The task module reduces events and publishes through the existing cell.
+    fake = ModuleType('fake_task')
+    seen, reset_times, projection = [], [], ['old projection']
+
+    def replay_reset(task):
+        reset_times.append(task.state().robot.sim_time_s)
+        projection.clear()
+
+    def replay_event(task, event, sim_time_s):
+        seen.append((event, sim_time_s, task.state().robot.sim_time_s))
+        projection.append(event['kind'])
+
+    fake.cell_state = lambda task_status: {'replay': list(projection)}
+    if with_hooks:
+        fake.replay_reset = replay_reset
+        fake.replay_event = replay_event
+    register_test_plugin(monkeypatch, fake)
+
+    class NativeSceneBackend(SceneBackend):
+        def step(self, dt):
+            for _ in range(round(dt/.005)):
+                if hasattr(self, 'before_step'):
+                    self.before_step(self.observe().robot.sim_time_s)
+                super().step(.005)
+
+    monkeypatch.setattr(controller, 'create_backend', lambda name, scene, **kw: NativeSceneBackend(scene))
+    options = controller.CollectionOptions('sapien', 'replay', tmp_path/'play', .06,
+        replay=session.output/'episode-000000', rate_hz=50)
+    c = controller.CollectionController(options)
+    c.run()
+    journal = [json.loads(line) for line in (options.output/'events.jsonl').read_text().splitlines()]
+    assert [e['sim_time_s'] for e in journal if e['action'] == 'task/action'] == [.02]
+    assert c.replay_task_index == 2
+    if not with_hooks:
+        assert seen == reset_times == []
+        assert c.status()['task']['cell_state']['replay'] == ['old projection']
+        return
+
+    assert reset_times == [0.]
+    assert [(event['kind'], event['payload']) for event, _, _ in seen] == recorded
+    assert all(event['recording_start_sim_time_s'] == 2. and event['audio_available'] is False
+               for event, _, _ in seen)
+    assert [due for _, due, _ in seen] == pytest.approx([0., 0., .005, .005, .007, .02, .06])
+    assert [actual for _, _, actual in seen] == pytest.approx([0., 0., .005, .005, .01, .02, .06])
+    assert c.status()['task']['cell_state']['replay'] == [kind for kind, _ in recorded]
+
+    c.backend.reset()
+    c.before_replay_step(0.)
+    assert reset_times == [0., 0.]
+    assert c.status()['task']['cell_state']['replay'] == ['begin', 'legacy']
+    assert c.replay_task_index == 2
+
+
+def test_task_replay_reset_on_each_new_recording(simulated, monkeypatch, tmp_path):
+    scene = scene_for('tabletop_cube_grasp')
+    resets = []
+    register_test_plugin(monkeypatch, N(replay_reset=lambda task: resets.append(task.state().robot.sim_time_s)))
+    options = controller.CollectionOptions('sapien', 'udp', tmp_path/'session', 1.)
+    c = controller.CollectionController(options)
+    c.scene = scene
+    c.backend = SceneBackend(scene)
+    c.task_runtime = controller.TaskRuntime(scene)
+    c.task_runtime.backend = c.backend
+    c.session = Session(options.output, scene, c.backend, {'kind': 'fake'}, fps=50,
+                        task_format=scene.task['recording']['format'])
+    c.source = N(health=InputHealth(), boundary=lambda: ([], 0))
+
+    c.control({'action': 'start', 'force': True})
+    c.control({'action': 'start', 'force': True})
+    assert c.control_result['error_code'] == 'recording_active'
+    c.backend.step(.02)
+    c.session.record(c.backend.observe(), [])
+    c.control({'action': 'stop'})
+    c.session.wait_saved()
+    c.control({'action': 'start', 'force': True})
+    assert resets == [0., .02]
+    c.session.close()
+
+
+def test_task_replay_wraps_at_loop_boundary():
+    observed = []
+    task = N(replay_reset=lambda task: observed.append('reset'),
+             replay_event=lambda task, event, now: observed.append((event['kind'], now, event['audio_available'])))
+    layer = N(meta={'audio_available': True}, events=[
+        {'kind': 'begin', 'payload': {'sim_time_s': 2., 'audio': False}},
+        {'kind': 'end', 'payload': {'sim_time_s': 3.}},
+    ])
+    replay = controller._TaskReplay(task, layer, 2., 4., 1.)
+    replay.advance(4.)
+    replay.advance(5.)
+    assert observed == ['reset', ('begin', 4., True), ('end', 5., True),
+                        'reset', ('begin', 5., True)]
+    replay.advance(4.)
+    assert observed[-2:] == ['reset', ('begin', 4., True)]
+
+
 def test_layered_episode_replay_records_same_task_without_current_profiles(simulated,monkeypatch,tmp_path):
     replay=replay_npz(tmp_path/'states.npz')
     first=tmp_path/'first'

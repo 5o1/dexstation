@@ -114,7 +114,7 @@ class TaskPlugin:
             actions = getattr(provider, 'ACTIONS', {})
             if not isinstance(actions, dict) or any(not callable(hook) for hook in actions.values()):
                 raise ValueError('task ACTIONS must map symbols to callables')
-            for name in ('cell_state', 'task_sets'):
+            for name in ('cell_state', 'task_sets', 'replay_event', 'replay_reset'):
                 if hasattr(provider, name) and not callable(getattr(provider, name)):
                     raise ValueError(f'task {name} must be callable')
         return provider

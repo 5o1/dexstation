@@ -207,10 +207,37 @@ The implemented Python hooks are:
 | --- | --- | --- |
 | `ACTIONS` | `dict[str, Callable[[ActionContext, dict], object]]` | `TaskRuntime` resolves each declared action's `plugin` symbol at session start; invokes it on an accepted action. Existing named callable attributes also remain supported. Recording/action policy is unchanged. |
 | `cell_state` | `(task_status: dict) -> dict[str, JSONValue]` | `TaskRuntime.status()` passes a copy of task identity/channels/actions; merges validated results by cell ID. Existing error isolation and journal behavior apply. |
+| `replay_event` | `(task: ActionContext, event: ReplayEvent, sim_time_s: float) -> None` | The replay controller delivers each recorded task event in journal order at the corresponding simulation boundary. |
+| `replay_reset` | `(task: ActionContext) -> None` | Clears the task's projection when a recording starts, a replay session starts, or the replay clock rewinds or loops. |
 | Declared source | `SourceEntry.factory(SourceContext) -> source` and optional `validate(options) -> None` | R2 source registry validates the options and constructs the source. `TaskRuntime` resolves the task profile's source `module` through its registered entry before construction. The source protocol and capability values are unchanged. |
 | Object/channel registration | `activate() -> None` | Profile loading calls this before validating object/channel kinds. Register using `register_object_type(ObjectType(...))` and `register_channel_type(ChannelType(...))`. Object handlers can be lazy callables. |
 | `task_sets` | `(data_directory: Path, source: str | None) -> list[str]` | The config catalog and session-start resolver ask the task entry for its task sets. The gamepad hook reads the existing `sources[].task_sets` glob from its profile. Returned paths are strings. |
 | `evaluate` | `(episode: Path, **kwargs) -> object` | Offline consumers call `task_plugin(id).evaluate(episode, **kwargs)`. It resolves `task.json`'s `evaluation.offline` module and invokes its `evaluate` function. The gamepad implementation accepts `tasks_path=None` and returns the existing `(summary, results, false_events)` tuple. |
+
+Export either replay hook from the task package alongside `cell_state`.
+`ActionContext` and `ReplayEvent` are defined in
+`dexstation.contracts.task_plugin`. The hooks run synchronously in the physics
+controller. Publish derived data by returning it from `cell_state`; it appears
+in `status.task.cell_state`. See the [fake task](../../tests/test_session_compose.py)
+for an example.
+
+`ReplayEvent` contains the recorded `kind` and a copy of its `payload`, the
+original `recording_start_sim_time_s`, and `audio_available` (`True`, `False`,
+or `None` when unknown). Audio availability comes from the task-layer
+`audio_available` metadata or the first boolean `payload.audio` marker in the
+journal. Set `payload.sim_time_s` to the recording's backend simulation time
+when writing a task event. The callback's `sim_time_s` is the event's scheduled
+time on the replay backend clock: replay start plus the elapsed time from the
+recording start to that event. The event arrives at the first available physics
+boundary at or after that time. Equal timestamps retain journal order. Older events
+without timestamps and events earlier than a preceding journal entry are
+delivered at the most recent scheduled time, starting at replay time zero
+relative to the restored backend clock.
+
+Recorded `action` entries are included in the hook stream, including rejected
+actions. The platform continues to execute accepted recorded actions on its
+existing schedule. Use the replay hooks to update the state projected by
+`cell_state`. An exception in a replay hook fails the controller session.
 
 Set optional `sources[].default_task_set` to an existing file relative to the task data directory and matched by that source's `task_sets` glob. The task catalog lists each source's `files` and declared `default` in `tasks[].task_sets`. When the selected task and source have no declared default, session starts and the gamepad cell use their first sorted file.
 
