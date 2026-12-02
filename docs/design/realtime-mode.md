@@ -55,13 +55,16 @@ an individual ratio slightly greater than one. The `intervals` list covers
 successive blocks of approximately one simulated second and includes the
 last partial block. Tick indices are one-based within the session. The
 status API exposes `time_scale.mean` and `time_scale.latest_interval`.
-The completed session result and episode manifest expose the full series.
+The completed realtime session result and episode manifest expose the full series.
+Lockstep has no clock-tick samples or time scale.
 LeRobot export carries the source manifest in `meta/collection.json`.
 
 `platform_validity` reports `valid`, `invalid`, or `unavailable` (no samples
 or breaks). It gives tick and simulation-time bounds for each affected
 interval. Input intervals also name the channel. Timing and recording
-integrity are reported independently.
+integrity are reported independently. A camera frame-count mismatch fails
+the recording and records the affected range, using one-based episode row
+indices in lockstep.
 
 | Reason | Treatment |
 | --- | --- |

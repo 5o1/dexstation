@@ -96,31 +96,41 @@ def test_expected_channel_missing_before_first_sample():
     assert policy.tick_breaks == {('live_input_missing', 'left_arm')}
 
 
-def test_video_count_mismatch_marks_the_missing_camera_rows(tmp_path, monkeypatch):
+@pytest.mark.parametrize('clock', ('lockstep', 'realtime'))
+def test_video_count_mismatch_fails_only_the_episode_and_marks_missing_rows(tmp_path, monkeypatch, clock):
     from dexstation.recording import session as module
     from helpers import observation
 
     monkeypatch.setattr(module, 'ProcessPoolExecutor', SavePool)
     session = session_for(tmp_path/'frame-count')
-    session.meta['session'] = dict(clock='realtime')
+    session.meta['session'] = dict(clock=clock)
     session.control(dict(action='start'))
     path = session.writer.path
     session.writer.meta['recording_cameras'] = ['camera_3']
     schedule = RealtimeSchedule(0, 0., 50)
     for tick in (1, 2):
         session.record(observation(.02*tick), [])
-        start = 20_000_000*tick
-        session.record_clock_tick(schedule.sample(tick, start, start+5_000_000, start+20_000_000,
-                                                  .02*(tick-1), .02*tick, {}))
+        if clock == 'realtime':
+            start = 20_000_000*tick
+            session.record_clock_tick(schedule.sample(tick, start, start+5_000_000, start+20_000_000,
+                                                      .02*(tick-1), .02*tick, {}))
     session.finish_video = lambda: [dict(name='camera_3', frame_count=1)]
-    with pytest.raises(module.VideoFrameMismatch, match='2 control rows'):
-        session.finish()
+    session.finish()
     meta = read_episode_manifest(path)
-    assert meta['status'] == 'interrupted'
+    assert meta['status'] == 'failed'
+    assert 'camera_3 has 1 frames for 2 rows' in meta['recording_error']
+    assert session.writer is None and session.recording_state == 'failed'
+    assert module.read_integrity(path)['errors'] == [meta['recording_error']]
     assert meta['platform_validity']['status'] == 'invalid'
     interval, = meta['platform_validity']['invalid_intervals']
     assert interval['reason'] == 'recording_frame_lost'
     assert interval['first_tick'] == interval['last_tick'] == 2
     assert (interval['start_sim_time_s'], interval['end_sim_time_s']) == (.02, .04)
-    assert meta['time_scale']['mean'] == pytest.approx(1.)
+    if clock == 'realtime':
+        assert meta['time_scale']['mean'] == pytest.approx(1.)
+    else:
+        assert 'time_scale' not in meta
+    session.control(dict(action='start'))
+    assert session.writer.path != path
+    session.writer.close('interrupted')
     session.control_log.close()

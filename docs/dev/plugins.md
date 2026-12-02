@@ -38,7 +38,8 @@ registration order.
 `requires={"workbench": ["ar5_08_g20_bench_bimanual"]}` when its inputs or
 assets depend on a particular bench. The selected bench or any of its ancestors
 can satisfy the requirement. An omitted requirement or empty list applies to
-every workbench.
+every workbench. Set `requires={"linkerta_can": true}` for a source that uses
+LinkerTA. The service checks the LinkerTA CAN role at session start for that source.
 
 `SourceCapabilities` declares:
 

@@ -271,13 +271,16 @@ def motor_positions_to_joint_positions(hand: str, motor_positions: Sequence[floa
 
 def apply_mimic_joint_positions(hand: str, joint_positions: Sequence[float],
                                 joint_names: Sequence[str] = G20_JOINT_NAMES, *,
-                                hand_model: str | None = L25_G20_HAND_MODEL) -> list[float]:
+                                hand_model: str | None = L25_G20_HAND_MODEL, clamp=True) -> list[float]:
     """Return the requested named order with coupled joints recomputed."""
     _validate_hand(hand)
     positions = dict(zip(joint_names, map(float, joint_positions)))
     for name, (driver, ratio) in mimic_joints(hand, hand_model).items():
-        positions[name] = _clamp(positions.get(driver, 0.0) * ratio, *G20_JOINT_LIMITS[hand][name])
-    return [_clamp(positions.get(name, 0.0), *G20_JOINT_LIMITS[hand][name]) for name in joint_names]
+        positions[name] = positions.get(driver, 0.0) * ratio
+    values = [positions.get(name, 0.0) for name in joint_names]
+    if clamp:
+        return [_clamp(value, *G20_JOINT_LIMITS[hand][name]) for name, value in zip(joint_names, values)]
+    return values
 
 
 def joint_positions_to_motor_positions(hand: str, joint_positions: Sequence[float] | Mapping[str, float],

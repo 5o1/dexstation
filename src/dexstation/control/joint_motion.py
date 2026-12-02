@@ -1,5 +1,6 @@
 """Timestamped joint motion. Station host rules and vendor simulation gains are separate."""
 from collections import Counter
+from dexstation.contracts.backend import ControlTickError
 from dexstation.contracts.versions import MOTION_PROFILE_VERSION, MOTION_SNAPSHOT_VERSION
 import copy
 import heapq
@@ -197,12 +198,12 @@ class JointMotion:
                 if self.ramp_start is None:self.ramp_start=now
             elif isinstance(command,HandCommand):
                 key=command.side+'_hand';target=vector([command.joint_positions[n] for n in G20_JOINT_NAMES],21,key)
-                self.input_commands[key]=command
                 if self.profile['hand']['motor_quantization'] and command.motor_positions is not None:
                     motors=vector(command.motor_positions,20,'hand motors')
-                    if np.any((motors<0)|(motors>255)):raise ValueError('hand motors outside 0..255')
+                    if np.any((motors<0)|(motors>255)):raise ControlTickError('hand motors outside 0..255')
                     target=np.asarray(motor_positions_to_joint_positions(command.side, np.trunc(motors), hand_model=self.hand_model))
                 target=np.clip(apply_mimic_joint_positions(command.side, target, hand_model=self.hand_model),*self._bounds_for(key))
+                self.input_commands[key]=command
             else:raise TypeError('expected arm or hand command')
             self.requested[key]=target;self.active.add(key)
             self._issued_goals = True
@@ -239,7 +240,7 @@ class JointMotion:
             replace(command, joint_positions=dict(zip(G20_JOINT_NAMES, value)), motor_positions=None))
 
     def advance_to(self,time_s,*,return_commands=True):
-        if not math.isfinite(time_s) or time_s<self._last_advance-1e-10:raise ValueError('invalid or backwards motion clock')
+        if not math.isfinite(time_s) or time_s<self._last_advance-1e-10:raise ControlTickError('invalid or backwards motion clock')
         self._last_advance=float(time_s)
         arm = self.profile['arm']
         while self.ticks*.001<=time_s+1e-10:

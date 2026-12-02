@@ -57,6 +57,7 @@ def test_manager_hardware_conflict_is_409_and_replay_has_no_lock(monkeypatch,tmp
     async def scenario():
         a,b=manager_at(tmp_path/'a'),manager_at(tmp_path/'b')
         a.service_port=9001
+        monkeypatch.setattr(a.services, 'can_system', N(require=lambda role: {'ready': True}))
         await a.start(dict(backend='sapien',source='ros2',task='xbox_gamepad_v3_4'))
         service=TestServer(make_app(b,enable_remote_control=True,frame_provider=lambda:{}))
         await service.start_server()

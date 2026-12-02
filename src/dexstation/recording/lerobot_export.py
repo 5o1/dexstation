@@ -18,6 +18,8 @@ def export_episode(source, destination, *, video=None):
     import pyarrow.parquet as pq
     episode = read_episode(source)
     meta, rows = episode.meta, episode.workbench.rows
+    if meta['status'] not in ('complete', 'partial'):
+        raise ValueError('cannot export an incomplete episode')
     profile = episode.task.meta.get('task_profile') if episode.task else EMPTY_TASK
     if episode.task and profile is None:
         profile = json.loads(episode.task.meta['task_profile_text'])
@@ -113,6 +115,8 @@ def export_episode(source, destination, *, video=None):
                         dataset_from_index=[0], dataset_to_index=[n],
                         **{"data/chunk_index": [0], "data/file_index": [0],
                            "meta/episodes/chunk_index": [0], "meta/episodes/file_index": [0]})
+    if meta['status'] == 'partial':
+        episode_meta.update(collection_status=['partial'], recovered_rows=[meta['recovery']['recovered_rows']])
     videos = dict(episode.video_streams) if n else {}
     if video and n:
         probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",

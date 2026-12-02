@@ -285,3 +285,105 @@ def test_episode_video_probe_stderr_is_a_warning(tmp_path, monkeypatch, failure)
         episode = read_episode(writer.path)
         assert episode.warnings == {'sample': 'decoder warning'}
         assert episode.video_streams['sample'][0] == path
+
+
+@pytest.mark.parametrize('fault, reason', [
+    ('worker', 'operator view render worker failed'),
+    ('timeout', 'Timed out waiting'),
+    ('row', 'unexpected control row'),
+    ('full', 'transport is full'),
+])
+def test_recorder_transport_faults_are_typed(fault, reason):
+    ring = FakeTransport()
+    worker = lambda: 'operator view render worker failed' if fault == 'worker' else None
+    now = [0]
+    video = episode_video.EpisodeTicks(ring, worker, clock=lambda: now[0],
+        sleep=lambda _: now.__setitem__(0, episode_video.WORKER_TIMEOUT_S*10**9))
+    for step in range(2):
+        video.submit(dict(applied_ns=1), sample(step))
+    if fault == 'row':
+        ring.complete(1, 2)
+        ring.ack[1][0]['step'] = 4
+    with pytest.raises(episode_video.EpisodeVideoError, match=reason):
+        if fault == 'full':
+            video.submit(dict(applied_ns=1), sample(2))
+        else:
+            video.await_slot()
+
+
+def test_recovery_intersects_rows_and_each_camera_pts(tmp_path, monkeypatch):
+    from dexstation.recording import integrity, video
+
+    writer = writer_for(tmp_path/'episode')
+    writer.meta.update(fps=60, recording_cameras=['short', 'drift'])
+    for step in range(5):
+        obs = next(observations())
+        obs.robot.sim_time_s = (step+1)/60
+        append(writer, obs)
+    writer.close('interrupted')
+    timeline = {'short': [0, 1000, 2000, 3000], 'drift': [0, 1000, 2000, 3100, 4000]}
+    for name in timeline:
+        file = writer.path/'videos'/f'{name}.mp4'
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps(timeline[name]))
+
+    def probe(path, **kwargs):
+        return (dict(time_base='1/60000', has_b_frames=0, width=16, height=16),
+                json.loads(path.read_text()), '')
+    def trim(source, target, count):
+        target.write_text(json.dumps(json.loads(source.read_text())[:count]))
+    for module in (integrity, video):
+        monkeypatch.setattr(module, 'probe_timeline', probe)
+    monkeypatch.setattr(integrity, 'trim_video', trim)
+    recovered = integrity.recover_episode(writer.path)
+    assert recovered.meta['status'] == 'partial'
+    assert len(recovered.workbench.rows) == 3
+    assert all(camera['frame_count'] == 3 for camera in recovered.camera_videos.values())
+    for path, _ in recovered.video_streams.values():
+        assert json.loads(path.read_text()) == [0, 1000, 2000]
+    validate_instance(json.loads((writer.path/'episode.json').read_text()), load_schema('episode'))
+
+
+def test_recovery_rolls_back_a_truncated_mp4_fragment(tmp_path):
+    import subprocess
+    from dexstation.recording.integrity import recover_episode
+    from dexstation.recording.video import ffmpeg_tool
+
+    if not shutil.which(ffmpeg_tool('ffmpeg')) or not shutil.which(ffmpeg_tool('ffprobe')):
+        pytest.skip('video fixture requires FFmpeg and ffprobe')
+    writer = writer_for(tmp_path/'episode')
+    writer.meta.update(fps=60, recording_cameras=['sample'])
+    path = writer.path/'videos/sample.mp4'
+    path.parent.mkdir()
+    for step in range(6):
+        obs = next(observations())
+        obs.robot.sim_time_s = (step+1)/60
+        append(writer, obs)
+    writer.close('interrupted')
+    subprocess.run([ffmpeg_tool('ffmpeg'), '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+        '-video_size', '16x16', '-framerate', '60', '-i', 'pipe:0',
+        '-c:v', 'libx264rgb', '-threads', '1', '-g', '2', '-bf', '0',
+        '-movflags', '+empty_moov+frag_keyframe+default_base_moof',
+        '-video_track_timescale', '60000', str(path)], input=bytes(16*16*3*6), check=True)
+    content = path.read_bytes()
+    fragments, offset = [], 0
+    while offset < len(content):
+        length = int.from_bytes(content[offset:offset+4], 'big')
+        assert length >= 8
+        if content[offset+4:offset+8] == b'moof':
+            fragments.append(offset)
+        offset += length
+    assert len(fragments) == 3
+    path.write_bytes(content[:fragments[-1]+8])
+    episode = recover_episode(writer.path)
+    assert episode.meta['status'] == 'partial'
+    assert episode.meta['rows'] == episode.camera_videos['sample']['frame_count'] == 4
+    assert [step for step, _ in episode.camera_frames('sample')] == [0, 1, 2, 3]
+
+
+def test_operator_worker_exit_fails_finalize_even_with_all_video_receipts():
+    ring = FakeTransport()
+    video = episode_video.EpisodeTicks(ring, lambda: 'operator view gateway worker failed')
+    with pytest.raises(episode_video.EpisodeVideoError, match='gateway worker failed'):
+        video.finish()
+    assert video.needs_restart

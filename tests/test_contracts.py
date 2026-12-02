@@ -49,7 +49,7 @@ EXAMPLE_SCHEMAS = {
     'articulated_hinge': 'task',
     'ar5_08_g20_bench_bimanual': 'workbench', 'limits': 'limits', 'takeover': 'takeover',
     'calibration_teleop': 'calibration', 'calibration_real_robot': 'calibration',
-    'episode_empty': 'episode', 'episode_gamepad': 'episode',
+    'episode_empty': 'episode', 'episode_gamepad': 'episode', 'episode_partial': 'episode',
     **{name: 'http' for name in ('http_config', 'http_task_cells', 'http_task_web',
                                 'http_session_start', 'http_task_action',
                                 'http_task_action_recording', 'http_status', 'http_episodes')},

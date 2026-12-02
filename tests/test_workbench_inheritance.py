@@ -172,7 +172,8 @@ def test_source_workbench_requirements_filter_config_and_reject_api_starts(prese
 
 
 @pytest.mark.parametrize('requires,error', [
-    ({'hand_model': 'redundant'}, 'only the workbench'),
+    ({'hand_model': 'redundant'}, 'supports workbench and linkerta_can'),
+    ({'linkerta_can': 'yes'}, 'must be a boolean'),
     ({'workbench': 'bench'}, 'list of workbench IDs'),
     ({'workbench': ['bad bench']}, 'list of workbench IDs'),
 ])
