@@ -54,9 +54,13 @@ def test_actual_backend_step_methods_share_update_phase(cache):
    if commands:ref[0]=commands[0].positions[0]
   if name=='sapien':
    robot=SimpleNamespace(compute_passive_force=lambda **kw:[0.],set_qf=lambda _:None,get_qpos=lambda:np.zeros(1))
-   f=SimpleNamespace(motion=m,_ticks=0,_requested_time=0.,robots={'left':robot},_has_robot_contact=lambda:False,_apply_targets=apply,
-    scene=SimpleNamespace(step=lambda:records.append(ref[0])))
-   CollectionSapienBackend.step(f,.002)
+   f=CollectionSapienBackend.__new__(CollectionSapienBackend)
+   f.motion=m;f._ticks=0;f._requested_time=0.;f.robots={'left':robot}
+   f._has_robot_contact=lambda:False
+   f._target_writers={'left_arm':(lambda value:ref.__setitem__(0,value),)+(lambda _:None,)*6}
+   f.applied_reference={}
+   f.scene=SimpleNamespace(step=lambda:records.append(ref[0]))
+   f.step(.002)
   else:
    enum=SimpleNamespace(mjWARN_BADQPOS=0,mjWARN_BADQVEL=1,mjWARN_BADQACC=2)
    mj=SimpleNamespace(mj_step=lambda *a:records.append(ref[0]),mj_forward=lambda *a:None,mjtWarning=enum)

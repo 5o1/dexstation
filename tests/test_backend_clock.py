@@ -56,6 +56,33 @@ def test_b3_every_call_runs_one_substep():
     assert plant._requested_time == Fraction(113867, 1000)
 
 
+def test_sapien_contact_checks_all_substeps_and_requires_robot_penetration():
+    plant = backend('physics')
+    del plant._has_robot_contact
+    robot, environment = object(), object()
+    plant._robot_entities = {robot}
+
+    def contact(entity, *distances):
+        return SimpleNamespace(bodies=[SimpleNamespace(entity=entity)],
+                               points=[SimpleNamespace(separation=d) for d in distances])
+
+    observations = [
+        [contact(environment, -.1), contact(robot, .001)],
+        [contact(robot, .001, -0.)],
+        [contact(robot, .002)],
+        [contact(environment, -.1)],
+        [contact(environment, float('nan'))],
+    ]
+    plant.scene.get_contacts = lambda: observations[plant.scene.calls - 1]
+    plant.step(.003)
+    assert plant._robot_contact
+    assert not plant._has_robot_contact()
+    plant.step(.001)
+    assert not plant._robot_contact
+    with pytest.raises(ValueError, match='contact distance must be finite'):
+        plant.step(.001)
+
+
 @pytest.mark.parametrize('kind', ['physics', 'render'])
 def test_random_integer_multiples_run_exactly_n_substeps(kind):
     plant = backend(kind)

@@ -23,7 +23,6 @@ from dexstation.backends.clock import advance_requested_time, exact_time
 from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
-from dexstation.model.contact import has_robot_contact
 from dexstation.model.hand_collision import hand_collision_path
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
@@ -324,6 +323,13 @@ class CollectionSapienBackend:
                     shape.set_collision_groups(groups)
         self.teleop_hand_bounds = {s: np.array([self.joints[s][('right_' if s=='right' else '')+n].get_limits()[0]
                                   for n in G20_JOINT_NAMES]).T.tolist() for s in SIDES}
+        self._target_writers = {}
+        for side in SIDES:
+            prefix = 'right_' if side == 'right' else ''
+            for kind, names in (('arm', getattr(spec, side+'_arm').joint_names),
+                                ('hand', (prefix+n for n in G20_JOINT_NAMES))):
+                self._target_writers[side+'_'+kind] = tuple(
+                    self.joints[side][name].set_drive_target for name in names)
         if self.motion is not None:self._reset_robot_pose()
         previous_resources = os.environ.get("XBOX_GAMEPAD_PHYSICS_RESOURCES")
         if resource_root is not None:
@@ -527,21 +533,31 @@ class CollectionSapienBackend:
             if isinstance(command, HandCommand):
                 values = apply_mimic_joint_positions(side, [command.joint_positions[n] for n in G20_JOINT_NAMES],
                                                      hand_model=getattr(self.spec, "hand_model", None))
-                prefix = "right_" if side == "right" else ""
-                targets = zip((prefix + n for n in G20_JOINT_NAMES), values)
+                key = side+'_hand'
             elif isinstance(command, ArmCommand):
                 values = np.asarray(command.positions, float)
                 if values.shape != (7,):
                     raise ValueError("arm command requires seven radians")
-                targets = zip(getattr(self.spec, side + "_arm").joint_names, values)
+                key = side+'_arm'
             else:
                 raise TypeError("unsupported collection command")
-            targets = list(targets)
-            if not all(math.isfinite(float(value)) for _, value in targets):
-                raise ValueError("drive targets must be finite")
-            for name, value in targets:
-                self.joints[side][name].set_drive_target(float(value))
-            self.applied_reference[side+('_arm' if isinstance(command,ArmCommand) else '_hand')] = [float(v) for _,v in targets]
+            self._write_drive_targets(key, values)
+
+    def _apply_motion_targets(self):
+        for key, values in self.motion.drive_references():
+            if key.endswith('_hand'):
+                values = apply_mimic_joint_positions(key.split('_')[0], values,
+                                                    hand_model=getattr(self.spec, "hand_model", None))
+            self._write_drive_targets(key, values)
+
+    def _write_drive_targets(self, key, values):
+        values = np.asarray(values, dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError("drive targets must be finite")
+        targets = values.tolist()
+        for write, target in zip(self._target_writers[key], targets):
+            write(target)
+        self.applied_reference[key] = targets
 
     def step(self, dt):
         self._requested_time = advance_requested_time(self._requested_time, dt)
@@ -551,7 +567,8 @@ class CollectionSapienBackend:
             before_step = getattr(self, 'before_step', None)
             if before_step is not None:before_step(self._ticks*PHYSICS_DT)
             if self.motion is not None:
-                self._apply_targets(self.motion.advance_to(self._ticks*PHYSICS_DT))
+                self.motion.advance_to(self._ticks*PHYSICS_DT, return_commands=False)
+                self._apply_motion_targets()
             after_input = getattr(self, 'after_input', None)
             if after_input is not None:after_input()
             for robot in self.robots.values():
@@ -590,9 +607,17 @@ class CollectionSapienBackend:
     def _has_robot_contact(self):
         # PhysX reports contact-offset candidates before surfaces meet. Match
         # MuJoCo's geometric dist <= 0 convention, not merely point presence.
-        return has_robot_contact(
-            (float(point.separation), any(body.entity in self._robot_entities for body in contact.bodies))
-            for contact in self.scene.get_contacts() for point in contact.points)
+        for contact in self.scene.get_contacts():
+            robot_pair = None
+            for point in contact.points:
+                distance = float(point.separation)
+                if robot_pair is None:
+                    robot_pair = any(body.entity in self._robot_entities for body in contact.bodies)
+                if not math.isfinite(distance):
+                    raise ValueError("contact distance must be finite")
+                if robot_pair and distance <= 0.:
+                    return True
+        return False
 
     def observe(self):
         hands, arms, palms, tips = [], [], [], []
@@ -685,6 +710,7 @@ class CollectionSapienBackend:
         self.gamepad = None
         self.objects.clear()
         self.links.clear()
+        self._target_writers.clear()
         self.joints.clear()
         self.robots.clear()
         self._robot_entities.clear()

@@ -98,6 +98,24 @@ class JointMotion:
         self._arm_drives={}
         from dexstation.model.mechanics import command_limits
         self.command_limits={s:command_limits(spec,s) for s in ('left','right')}
+        self._hand_step = {}
+        speed = self.profile['hand'].get('max_speed_rad_s')
+        if speed is not None:
+            for side in ('left','right'):
+                coupled = vector(speed, 21, 'hand speed')
+                for child, (parent, ratio) in mimic_joints(side, self.hand_model).items():
+                    i, j = G20_JOINT_NAMES.index(parent), G20_JOINT_NAMES.index(child)
+                    coupled[i] = min(coupled[i], coupled[j]/abs(ratio))
+                step = coupled*.001
+                self._hand_step[side+'_hand'] = (-step, step)
+        self._filter_weights = {}
+        for kind in ('arm', 'hand'):
+            cutoff = self.profile[kind].get('filter_hz')
+            if cutoff is not None and cutoff < 1000:
+                with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+                    period = np.float64(.001)
+                    weight = period / (period + 1. / (2. * math.pi * np.float64(cutoff)))
+                self._filter_weights[kind] = weight, 1. - weight
         self.admission=None
         self.reset()
 
@@ -115,6 +133,25 @@ class JointMotion:
                 self.requested[key]=initial.copy();self.accepted_goal[key]=initial.copy();self.reference[key]=initial.copy();self.filtered[key]=initial.copy();self.velocity[key]=np.zeros(count)
 
     def bounds(self,key):
+        low, high = self._bounds_for(key)
+        return low.copy(), high.copy()
+
+    @property
+    def limits(self):
+        return self._limits
+
+    @limits.setter
+    def limits(self, value):
+        self._limits = value
+        self._bounds = {}
+
+    def _bounds_for(self, key):
+        bounds = self._bounds.get(key)
+        if bounds is None:
+            bounds = self._bounds[key] = self._compute_bounds(key)
+        return bounds
+
+    def _compute_bounds(self,key):
         if key.endswith('_arm'):
             bounds = self.command_limits[key.split('_')[0]]
             low, high = np.asarray(bounds['lower_rad']), np.asarray(bounds['upper_rad'])
@@ -146,7 +183,7 @@ class JointMotion:
         for command in commands:
             if command.side not in ('left','right'):raise ValueError('unknown side')
             if isinstance(command,ArmCommand):
-                key=command.side+'_arm';target=np.clip(vector(command.positions,7,key),*self.bounds(key))
+                key=command.side+'_arm';target=np.clip(vector(command.positions,7,key),*self._bounds_for(key))
                 self.input_commands[key]=command
                 if self.math.difference(np.rad2deg(target),np.rad2deg(self.requested[key]))<self.profile['arm']['deadband_deg']:continue
                 if self.ramp_start is None:self.ramp_start=now
@@ -157,7 +194,7 @@ class JointMotion:
                     motors=vector(command.motor_positions,20,'hand motors')
                     if np.any((motors<0)|(motors>255)):raise ValueError('hand motors outside 0..255')
                     target=np.asarray(motor_positions_to_joint_positions(command.side, np.trunc(motors), hand_model=self.hand_model))
-                target=np.clip(apply_mimic_joint_positions(command.side, target, hand_model=self.hand_model),*self.bounds(key))
+                target=np.clip(apply_mimic_joint_positions(command.side, target, hand_model=self.hand_model),*self._bounds_for(key))
             else:raise TypeError('expected arm or hand command')
             self.requested[key]=target;self.active.add(key)
 
@@ -179,50 +216,59 @@ class JointMotion:
         self.input_commands[channel] = (replace(command, positions=tuple(value)) if arm else
             replace(command, joint_positions=dict(zip(G20_JOINT_NAMES, value)), motor_positions=None))
 
-    def advance_to(self,time_s):
+    def advance_to(self,time_s,*,return_commands=True):
         if not math.isfinite(time_s) or time_s<self._last_advance-1e-10:raise ValueError('invalid or backwards motion clock')
         self._last_advance=float(time_s)
+        arm = self.profile['arm']
         while self.ticks*.001<=time_s+1e-10:
             now=self.ticks*.001
             while self.pending and self.pending[0][0]<=now+1e-10:
                 _,_,command,sequence=heapq.heappop(self.pending)
                 self.accept([command])
                 if sequence is not None:self.input_sequences[command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')]=sequence
-            arm,hand=self.profile['arm'],self.profile['hand']
             # Admission sees goals, never an unsent intermediate reference.
-            goals=self.commands(values=self.requested)
-            goals,held=(goals,set()) if self.admission is None else self.admission(goals)
-            for command in goals:
-                key=command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')
-                if key not in held:
-                    self.accepted_goal[key]=vector(command.positions if isinstance(command,ArmCommand) else
-                        [command.joint_positions[n] for n in G20_JOINT_NAMES],7 if key.endswith('_arm') else 21,key)
+            if self.admission is None:
+                held = ()
+                for key in sorted(self.active):
+                    self.accepted_goal[key] = vector(self.requested[key], 7 if key.endswith('_arm') else 21, key)
+            else:
+                goals, held = self.admission(self.commands(values=self.requested))
+                for command in goals:
+                    key=command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')
+                    if key not in held:
+                        self.accepted_goal[key]=vector(command.positions if isinstance(command,ArmCommand) else
+                            [command.joint_positions[n] for n in G20_JOINT_NAMES],7 if key.endswith('_arm') else 21,key)
             for key in sorted(self.active):
                 if key in held:
                     self.velocity[key]=np.zeros_like(self.reference[key])
                     continue
                 target,old=self.accepted_goal[key],self.reference[key]
-                if key.endswith('_arm'):
+                side, kind = key.split('_')
+                if kind == 'arm':
                     elapsed=max(0.,now-self.ramp_start)
                     elapsed=math.floor(elapsed/arm['ramp_update_s']+1e-8)*arm['ramp_update_s']
                     step=math.radians(self.math.ramp_step_deg(arm['max_speed_deg_s'],arm['speed_ramp_s'],elapsed))
                     value=self.math.step(old,target,step)
                 else:
-                    speed=hand.get('max_speed_rad_s')
-                    if speed is None:value=target.copy()
-                    else:
-                        speed=vector(speed,21,'hand speed')
-                        for child,(parent,ratio) in mimic_joints(key.split('_')[0], self.hand_model).items():
-                            i,j=G20_JOINT_NAMES.index(parent),G20_JOINT_NAMES.index(child);speed[i]=min(speed[i],speed[j]/abs(ratio))
-                        value=old+np.clip(target-old,-speed*.001,speed*.001)
-                    value=np.asarray(apply_mimic_joint_positions(key.split('_')[0], value, hand_model=self.hand_model))
-                value=np.clip(value,*self.bounds(key));self.velocity[key]=(value-old)/.001;self.reference[key]=value
-                cutoff=(arm if key.endswith('_arm') else hand).get('filter_hz')
-                if cutoff is None or cutoff>=1000:self.filtered[key]=value.copy()
-                else:self.filtered[key]=np.array([self.math.lowpass(.001,x,y,cutoff) for x,y in zip(value,self.filtered[key])])
-                self.filtered[key]=np.clip(self.filtered[key],*self.bounds(key))
+                    step = self._hand_step.get(key)
+                    value = target if step is None else old + np.clip(target-old, *step)
+                    value=np.asarray(apply_mimic_joint_positions(side, value, hand_model=self.hand_model))
+                bounds = self._bounds_for(key)
+                value=np.clip(value,*bounds);self.velocity[key]=(value-old)/.001;self.reference[key]=value
+                weights = self._filter_weights.get(kind)
+                if weights is not None:
+                    # Separate ufuncs preserve the scalar multiply, multiply, add order.
+                    with np.errstate(invalid='ignore', over='ignore'):
+                        value = weights[0]*value + weights[1]*self.filtered[key]
+                self.filtered[key]=np.clip(value,*bounds)
             self.ticks+=1
-        return self.commands()
+        if return_commands:
+            return self.commands()
+
+    def drive_references(self):
+        """Yield active filtered arrays in the command ordering."""
+        for key in sorted(self.active):
+            yield key, self.filtered[key]
 
     def commands(self, *, values=None):
         result=[]
