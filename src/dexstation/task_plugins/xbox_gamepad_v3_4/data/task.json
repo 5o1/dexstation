@@ -50,11 +50,6 @@
       "name": "gamepad",
       "kind": "gamepad_sdl3_core_v1",
       "object": "gamepad"
-    },
-    {
-      "name": "qte_clock",
-      "kind": "xbox_qte_clock_v1",
-      "object": "gamepad"
     }
   ],
   "sources": [

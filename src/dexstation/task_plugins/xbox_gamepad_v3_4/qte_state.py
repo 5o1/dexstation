@@ -1,6 +1,6 @@
 """Project QTE task events against the live or replay simulation clock."""
 
-from itertools import count
+from contextvars import ContextVar
 import json
 from pathlib import Path
 from weakref import WeakValueDictionary
@@ -11,13 +11,11 @@ from .benchmark.qte.trials import PHYSICS_HZ
 
 
 _sources = WeakValueDictionary()
-_states = WeakValueDictionary()
-_tokens = count(1)
+_projection = ContextVar('qte_projection', default=None)
 
 
 class QtePaneState:
     def __init__(self, *, replay=False):
-        self.token = next(_tokens)
         self.replay = replay
         self.session = None
         self.cues = {}
@@ -25,7 +23,6 @@ class QtePaneState:
         self.verdicts = {}
         self.episode = 0
         self.complete = False
-        _states[self.token] = self
 
     def apply(self, kind, payload):
         if kind == 'qte_session':
@@ -92,39 +89,42 @@ def bind_source(scene, source):
     _sources[id(scene)] = source
 
 
-def observe_clock(backend, obj, channel, raw):
-    """Use the task observation hook once to attach to the assembled session."""
+def observe_clock(backend):
+    """Bind the assembled session and project events at the existing physics clock."""
     state = getattr(backend, '_xbox_qte_state', None)
     if state is None:
         gate = getattr(backend, 'control_gate', None)
-        if gate is None:
-            return [0, 0]
-        input_source = gate.session.meta['input_source']
-        if input_source['kind'] == 'qte':
-            source = _sources[id(backend.runtime_scene)]
-            source.attach(backend, gate.session)
-            state = source.state
-        elif input_source['kind'] == 'replay':
-            event_path = Path(input_source['replay']) / 'task' / backend.runtime_scene.task['id'] / FILES['events']
-            if event_path.is_file():
-                with event_path.open(encoding='utf-8') as events:
-                    replay = QteReplay(json.loads(line) for line in events)
-                if replay.events:
-                    backend._xbox_qte_replay = replay
-                    state = replay.state
-        # Cache ordinary collection and old recordings too.
-        backend._xbox_qte_state = state if state is not None else False
+        if gate is not None:
+            state = _bind_backend(backend, gate.session)
+            backend._xbox_qte_state = state if state is not None else False
     if not state:
-        return [0, 0]
+        if _projection.get() is not None:
+            _projection.set(None)
+        return
     tick = backend._ticks
     if replay := getattr(backend, '_xbox_qte_replay', None):
         state = replay.advance(tick)
-    return [state.token, tick]
+    _projection.set((state, tick))
 
 
-def project(clock):
-    if clock is not None:
-        token, tick = clock
-        state = _states.get(token)
-        if state is not None:
-            return state.at(tick / PHYSICS_HZ)
+def _bind_backend(backend, session):
+    source = session.meta['input_source']
+    if source['kind'] == 'qte':
+        live = _sources[id(backend.runtime_scene)]
+        live.attach(backend, session)
+        return live.state
+    if source['kind'] == 'replay':
+        event_path = Path(source['replay']) / 'task' / backend.runtime_scene.task['id'] / FILES['events']
+        if event_path.is_file():
+            with event_path.open(encoding='utf-8') as events:
+                replay = QteReplay(json.loads(line) for line in events)
+            if replay.events:
+                backend._xbox_qte_replay = replay
+                return replay.state
+    return None
+
+
+def project():
+    if current := _projection.get():
+        state, tick = current
+        return state.at(tick / PHYSICS_HZ)

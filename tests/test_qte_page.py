@@ -1,19 +1,21 @@
 from fractions import Fraction
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from dexstation.backends.channel_types import channel_type
+from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND, SDL3_LAYOUT_ID
 from dexstation.inputs.registry import get_source
+from dexstation.profiles.compose import load_task
 from dexstation.runtime.controller import CollectionOptions
 from dexstation.runtime.plugins import task_plugin
 from dexstation.task_plugins.xbox_gamepad_v3_4 import cell_state
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import QteSchedule
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
-from dexstation.task_plugins.xbox_gamepad_v3_4.qte_source import QteSource
-from dexstation.task_plugins.xbox_gamepad_v3_4.qte_state import QteReplay
 
 
 def options(**kwargs):
@@ -50,8 +52,10 @@ def test_qte_rejects_incompatible_options(kwargs, message):
 def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     from dexstation.task_plugins.xbox_gamepad_v3_4 import qte_source
     from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import legacy
-    from dexstation.contracts.versions import SDL3_LAYOUT_ID
 
+    task = load_task('xbox_gamepad_v3_4')
+    assert task['observations'] == [dict(name='gamepad', kind=GAMEPAD_CHANNEL_KIND, object='gamepad')]
+    observer = channel_type(GAMEPAD_CHANNEL_KIND)
     trial = QteTrial('trial', 'a', 'press_n', t_c=.100, T_w=.050, n=1,
                      lead_L=.050, stratum=('easy',))
     schedule = QteSchedule((trial,), .184, 60, 'composed_scene_home', 1,
@@ -62,10 +66,16 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
         stick_neutral={'left_x':.1, 'right_x':.1}))
     polls = []
     pad = SimpleNamespace(available_mask=np.ones(len(CHANNELS), dtype=bool), values=np.zeros(len(CHANNELS)))
-    gamepad = SimpleNamespace(gamepad_state=lambda: pad)
-    scene = SimpleNamespace(identity={'code': {'git_commit': 'test'}})
+    gamepad = SimpleNamespace(gamepad_state=lambda: pad, joint_positions=lambda: {'button_a': .01})
+    obj = SimpleNamespace(gamepad=gamepad)
+    scene = SimpleNamespace(task=task, identity={'code': {'git_commit': 'test'}})
     backend = SimpleNamespace(gamepad=gamepad, _ticks=0, _requested_time=Fraction(0),
-        runtime_scene=scene, observe=lambda: None, apply=lambda commands: None)
+        runtime_scene=scene, apply=lambda commands: None)
+
+    def observe_gamepad(backend):
+        return observer.observe_sapien(backend, obj, None, None, {})
+
+    backend.observe = lambda: observe_gamepad(backend)
 
     def native_step(dt):
         assert dt == .001
@@ -79,28 +89,49 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     monkeypatch.setattr(legacy, 'make_legacy_controller', lambda *args, **kwargs: controller)
     events = []
     session = SimpleNamespace(output=tmp_path, record_inputs=lambda events: None,
+        meta={'input_source': {'kind': 'qte'}},
         writer=SimpleNamespace(event=lambda layer, kind, payload: events.append(dict(kind=kind, payload=payload))))
-    source = QteSource(options(rate_hz=60))
-    get_source('qte').validate(source.options)
-    source.attach(backend, session)
+    backend.control_gate = SimpleNamespace(session=session)
+    entry = get_source('qte')
+    selected = options(rate_hz=60)
+    entry.validate(selected)
+    source = entry.factory(SimpleNamespace(scene=scene, options=selected))
+    assert backend.observe() == dict(values=[0.] * 32, available_mask=[True] * 32,
+                                     control_joint_positions={'button_a': .01})
+    assert source.backend is backend and backend._ticks == 0
     for _ in range(round(source.options.duration * source.options.rate_hz)):
         backend.step(1 / 60)
+        signals = backend.observe()
     assert source.finished and backend._ticks == 200 and source.count == 185
+    live = cell_state({'channels': {'gamepad': signals}})['qte']
+    assert live['complete'] and live['now_s'] == .184 and not live['replay']
     assert polls[:5] == [0, .017, .034, .050, .067]
     assert (np.load(tmp_path / 'physics_clock.npy')[:, :2] == np.arange(185)[:, None]).all()
     expected = [('qte_reveal', .050), ('qte_window_open', .100), ('qte_window_close', .150),
                 ('qte_verdict', .184), ('qte_complete', .184)]
     assert [(e['kind'], e['payload']['sim_time_s']) for e in events[2:]] == expected
-    replay = QteReplay(events)
+    episode = tmp_path / 'episode-000000'
+    event_file = episode / 'task' / task['id'] / 'events.jsonl'
+    event_file.parent.mkdir(parents=True)
+    event_file.write_text(''.join(json.dumps(event) + '\n' for event in events))
+    session = SimpleNamespace(meta={'input_source': {'kind': 'replay', 'replay': str(episode)}})
+    replay = SimpleNamespace(runtime_scene=scene, control_gate=SimpleNamespace(session=session))
     for tick in (49, 50, 100, 149, 150, 183, 184):
-        saved = replay.advance(tick)
-        actual = cell_state({'channels': {'qte_clock': [saved.token, tick]}})['qte']
+        replay._ticks = tick
+        signals = observe_gamepad(replay)
+        actual = cell_state({'channels': {'gamepad': signals}})['qte']
         assert actual['replay']
         assert actual['window_open'] == (100 <= tick < 150)
         assert bool(actual['reveals']) == (tick >= 50)
         assert bool(actual['verdicts']) == (tick == 184)
     assert actual['verdicts'][0]['status'] == 'satisfied'
     assert actual['levels'] == {'easy': {'passed': 1, 'judged': 1}}
-    assert replay.advance(50).at(.050)['verdicts'] == []
+    replay._ticks = 50
+    observe_gamepad(replay)
+    assert cell_state({})['qte']['verdicts'] == []
+    ordinary = SimpleNamespace(control_gate=SimpleNamespace(
+        session=SimpleNamespace(meta={'input_source': {'kind': 'ik_autopilot'}})))
+    signals = observe_gamepad(ordinary)
+    assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}
     source.close()
     assert backend.step == native_step

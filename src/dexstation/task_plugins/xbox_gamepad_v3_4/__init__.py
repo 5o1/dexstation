@@ -6,9 +6,8 @@ ACTIONS = {}
 def cell_state(task):
     from .qte_state import project
 
-    channels = task.get('channels', {})
-    result = {'signals': {name: value for name, value in channels.items() if name != 'qte_clock'}}
-    qte = project(channels.get('qte_clock'))
+    result = {'signals': task.get('channels', {})}
+    qte = project()
     if qte is not None:
         result['qte'] = qte
     return result
@@ -24,12 +23,21 @@ def task_sets(data_directory, source=None):
         for path in root.glob(declaration.get('task_sets', '')) if path.is_file())
 
 
-def _register_qte_clock():
-    from dexstation.backends.channel_types import ChannelType, register_channel_type
-    from dexstation.runtime.plugins import lazy_factory
+def _extend_gamepad_observer():
+    from . import gamepad_types
 
-    register_channel_type(ChannelType('xbox_qte_clock_v1', ((2,), 'int64', 'ticks'),
-        lazy_factory(__name__ + '.qte_state', 'observe_clock')))
+    # Task activation registers this observer. Keep its recorded values and
+    # metadata intact while using the observation boundary for QTE status.
+    original = gamepad_types._observe_gamepad
+
+    def observe(backend, obj, channel, raw):
+        from .qte_state import observe_clock
+
+        values = original(backend, obj, channel, raw)
+        observe_clock(backend)
+        return values
+
+    gamepad_types._observe_gamepad = observe
 
 
-_register_qte_clock()
+_extend_gamepad_observer()
