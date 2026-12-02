@@ -721,8 +721,10 @@ class AuxiliaryStreams(OperatorStream):
         channels = [c.state()['stream'] for c in self.allocation.channels]
         now = time.monotonic_ns()
         rates = {name: fps for channel in self.allocation.channels for name, fps in channel.view_fps(now)}
-        views = {name: dict(target_fps=self.cfg['camera_fps'][name], fps=rates.get(name, 0.))
-                 for name in self.requested_views}
+        minimum = self.cfg['aux_min_fps']
+        declared = self.cfg['camera_fps']
+        views = {name: dict(target_fps=declared[name], minimum_fps=min(declared[name], minimum),
+                            fps=rates.get(name, 0.)) for name in self.requested_views}
         result['stream'].pop('target_fps')
         result['stream']['views'] = views
         result['stream']['fps'] = min((view['fps'] for view in views.values()), default=0.)

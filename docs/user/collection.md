@@ -169,6 +169,11 @@ its declared rate and the main view's remaining frame time permit another
 exposure. The pane menu shows the declared rate and stream status reports
 the achieved rate per subscribed camera.
 
+The site setting `operator.aux_min_fps` defaults to `0`. With a positive
+setting, an overdue subscribed auxiliary camera can render after a completed
+main frame and delay the next main frame. The effective minimum is capped by
+each camera's declared rate. Scheduled recording ticks retain priority.
+
 ### Simulation episode video
 
 Use a 60 Hz simulation session with the operator view to capture episode video.

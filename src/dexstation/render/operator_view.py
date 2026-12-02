@@ -17,7 +17,7 @@ import time
 from dexstation.config.site import site_value
 from dexstation.render.camera_shaders import CameraRenderer, cap_letters_enabled
 from dexstation.render.episode_video import EpisodeTicks, POLL_S, RenderRecording, TickRing
-from dexstation.render.frame_budget import MAIN_TIMING, AuxiliaryBudget, time_left
+from dexstation.render.frame_budget import MAIN_TIMING, AuxiliaryBudget, FrameTurn, completed_slot, time_left
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 
 
@@ -34,6 +34,7 @@ def load_config(path):
         raise ValueError('rt_samples_per_pixel must be a positive integer')
     main['samples_per_pixel'] = samples
     cfg['main_view_renderer'] = main
+    cfg['aux_min_fps'] = site_value('operator.aux_min_fps')
     size = cfg.get('collection_main', {})
     if size.get('exact_size') and any(type(size.get(axis)) is not int or size[axis] < 2 or size[axis] % 2
                                       for axis in ('width', 'height')):
@@ -397,7 +398,10 @@ def render_auxiliary(run):
     primary = cfg['view'] if cfg.get('twin_still_identities') else None
     available = cfg['auxiliary_views']
     rates = cfg['camera_fps']
-    budget = AuxiliaryBudget(rates)
+    minimum_fps = cfg['aux_min_fps']
+    budget = AuxiliaryBudget(rates, minimum_fps)
+    turn = FrameTurn(run, minimum_fps > 0)
+    borrowed_slot = None
     timing = diagnostic_file(run, 'aux_render_timing.jsonl', cfg)
     previews = {}
     warmed = set()
@@ -480,7 +484,7 @@ def render_auxiliary(run):
                 for name in images.keys() & tiles.keys():
                     if not budget.due(name, start):
                         continue
-                    budget.last_start[name] = start
+                    budget.captured(name, start)
                     width, height = (tiles[name][key] for key in ('width', 'height'))
                     image = images[name]
                     if image.shape[:2] != (height, width):
@@ -492,16 +496,20 @@ def render_auxiliary(run):
                 time.sleep(.002 if recording.cameras else .05)
                 continue
             now = time.monotonic_ns()
-            remaining = time_left(main_timing.read(), now)
-            if not remaining:
+            main = main_timing.read()
+            remaining = time_left(main, now)
+            live = minimum_fps and main is not None and MAIN_TIMING.unpack(main[1])[2] > 0
+            overdue = [name for name in names
+                       if budget.needs_minimum(name, now) and budget.due(name, now)] if live else []
+            if not remaining and not overdue:
                 time.sleep(.001)
                 continue
             candidates = {name: (tile['width'], tile['height']) for name, tile in tiles.items()}
             for name in twin_frames.keys() - candidates.keys():
                 candidates[name] = (cfg['width'], cfg['height']) if name == primary else tile_size(cfg, [480, 270])
-            eligible = [name for name, size in candidates.items()
-                        if budget.fits((name, size), remaining) and
-                        budget.due(name, now, interval=0 if name in tiles else 100_000_000)]
+            eligible = overdue or [name for name, size in candidates.items()
+                                   if budget.fits((name, size), remaining) and
+                                   budget.due(name, now, interval=0 if name in tiles else 100_000_000)]
             if not eligible:
                 time.sleep(.001)
                 continue
@@ -516,40 +524,56 @@ def render_auxiliary(run):
             apply_render_state(backend, state, update_render=False)
             update_live_overlay(backend, state)
             start = None
+            locked = False
+            borrowed = False
 
             def admit():
-                nonlocal start
+                nonlocal start, locked, borrowed, borrowed_slot
+                if not turn.acquire(wait=name in overdue):
+                    return False
+                locked = True
                 timestamp = time.monotonic_ns()
-                if budget.fits(key, time_left(main_timing.read(), timestamp)):
-                    start = timestamp
-                    return True
-                return False
+                slot = completed_slot(main_timing.read(), timestamp)
+                if slot is None:
+                    return False
+                main_start, due = slot
+                if not budget.fits(key, due - timestamp):
+                    if name not in overdue or main_start == borrowed_slot:
+                        return False
+                    borrowed_slot = main_start
+                    borrowed = True
+                start = timestamp
+                return True
 
             if name in cameras.camera_sizes and cameras.camera_sizes[name] != key[1]:
                 warmed.discard((name, cameras.camera_sizes[name]))
             cold = key not in warmed
-            if name == primary:
-                cold = primary_still is None
-                if cold:
-                    primary_still = create_collection_camera(backend, cfg, cameras.renderer)
-                backend.scene.update_render()
-                if not admit():
-                    continue
-                primary_still.take_picture()
-                rgb = color_to_rgb8(primary_still.get_picture('Color'))
-            else:
-                render_sizes = sizes if name in tiles else {name: [480, 270]}
-                rgb = cameras.capture([name], render_sizes, admit=admit)
-                if rgb is None:
-                    continue
+            try:
+                if name == primary:
+                    cold = primary_still is None
+                    if cold:
+                        primary_still = create_collection_camera(backend, cfg, cameras.renderer)
+                    backend.scene.update_render()
+                    if not admit():
+                        continue
+                    primary_still.take_picture()
+                    rgb = color_to_rgb8(primary_still.get_picture('Color'))
+                else:
+                    render_sizes = sizes if name in tiles else {name: [480, 270]}
+                    rgb = cameras.capture([name], render_sizes, admit=admit)
+                    if rgb is None:
+                        continue
+            finally:
+                if locked:
+                    turn.release()
             end = time.monotonic_ns()
             if cold:
                 warmed.add(key)
                 # Initial pipeline compilation differs from recurring exposure cost.
-                budget.last_start[name] = start
+                budget.captured(name, start)
             else:
                 budget.observed(key, start, end)
-            timing.json(dict(view=name, size=key[1], start_ns=start, capture_ns=end, cold=cold))
+            timing.json(dict(view=name, size=key[1], start_ns=start, capture_ns=end, cold=cold, borrowed=borrowed))
             if name in twin_frames:
                 width, height = key[1]
                 twin_frames[name].write(packet(dict(width=width, height=height,
@@ -560,6 +584,7 @@ def render_auxiliary(run):
         source.close()
         demand.close()
         main_timing.close()
+        turn.close()
         output.close()
         recording.close()
         timing.close()
@@ -598,6 +623,8 @@ def render(run):
     from dexstation.render.auxiliary_views import frame_capacity
     output = Latest(run/'frame.mmap', frame_capacity(cfg['width'],cfg['height']))
     main_timing = Latest(run/'main-timing.mmap', MAIN_TIMING.size) if cfg.get('collection') else None
+    shared_turn = bool(main_timing and cfg['aux_min_fps'])
+    turn = FrameTurn(run, shared_turn)
     # SAPIEN's render configuration is process-global. Set it before scene creation.
     kind = configure_operator_rendering(cfg)
     if cfg.get('resources'):
@@ -668,6 +695,9 @@ def render(run):
                     # Read again after sleeping: render the newest completed state.
                     data = source.read() or data
                     state = json.loads(data[1])
+                if shared_turn:
+                    turn.acquire()
+                    start = time.monotonic_ns()
                 deadline = start/1e9 if tick else max(deadline+1/cfg['fps'], start/1e9)
                 next_due = 0 if tick or recording.active else round(deadline * 1e9)
                 if main_timing:
@@ -716,6 +746,7 @@ def render(run):
                 end = time.monotonic_ns()
                 if main_timing:
                     main_timing.write(MAIN_TIMING.pack(start, end, next_due))
+                turn.release()
                 meta = dict(view=selected, frame_id=frame_id,width=cfg['width'],height=cfg['height'],capture_ns=end,
                             render_ns=end-start,update_ns=updated_ns-start,
                             main_camera_ns=main_ns-updated_ns,pip_ns=end-main_ns,
@@ -743,6 +774,7 @@ def render(run):
         output.close()
         if main_timing:
             main_timing.close()
+        turn.close()
         backend.close()
 
 
