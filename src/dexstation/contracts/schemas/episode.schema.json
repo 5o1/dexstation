@@ -244,6 +244,19 @@
         },
         "forced": {
           "type": "boolean"
+        },
+        "clock": {
+          "enum": ["lockstep", "realtime"]
+        },
+        "simulated_camera_render": {
+          "type": "object",
+          "properties": {
+            "cap_letters": {
+              "type": "boolean"
+            }
+          },
+          "required": ["cap_letters"],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -262,6 +275,9 @@
       "items": {
         "type": "object"
       }
+    },
+    "platform_validity": {
+      "type": "object"
     },
     "realtime_metrics": {
       "type": "object"

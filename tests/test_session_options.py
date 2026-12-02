@@ -45,7 +45,7 @@ def test_external_start_and_new_page_share_accepted_session_options(tmp_path):
                 scene_variant='full', seed=23, rate_hz=60, replay=None, loop_replay=False,
                 autopilot_tasks=task_set, motion_profile=server.defaults()['motion_profile'],
                 retarget='manus_anatomical', duration=125., arm_startup='none', ros_topic_prefix='',
-                diagnostics=True, episode=None)
+                diagnostics=True, episode=None, clock='lockstep')
             # A worker status packet has no options: the manager retains the authoritative snapshot.
             progress = {'opaque': ['unchanged', 17]}
             manager.latest = dict(session_state='running', autopilot=progress)
@@ -56,6 +56,10 @@ def test_external_start_and_new_page_share_accepted_session_options(tmp_path):
             config = await (await browser.get('/api/v1/config')).json()
             assert config['state']['session_options'] == options
             assert config['defaults']['source'] == 'udp'
+            assert config['session_option_declarations']['clock'] == {
+                'modes':['simulation'], 'values':['lockstep','realtime']}
+            assert config['source_defaults']['udp']['clock'] == 'realtime'
+            assert config['source_defaults']['ik_autopilot']['clock'] == 'lockstep'
             manager.latest['session_state'] = 'stopping'
             assert manager.refresh()['session_options'] == options
             response = await browser.post('/api/v1/session/stop', json={}, headers={'X-Dexstation-Client':'other-client'})
@@ -71,6 +75,7 @@ def test_resolved_replay_options_and_failed_start_do_not_publish_requests(tmp_pa
     resolved = server.resolve_start_options({'episode':'saved', 'source':'udp', 'duration_s':999,
         'loop_replay':True}, episode=lambda identifier: root)
     assert resolved.source == 'replay' and resolved.replay == root
+    assert resolved.clock == 'lockstep'
     assert resolved.duration == 2 and resolved.rate_hz == 50 and resolved.loop_replay is False
     manager = manager_with_fake_worker(tmp_path/'failed')
     manager.ctx.Process = lambda **kw: SimpleNamespace(start=lambda: (_ for _ in ()).throw(RuntimeError('spawn failed')),
@@ -89,3 +94,25 @@ def test_http_schema_accepts_complete_options_and_rejects_bad_types():
     _minimal_validate(options, model, root=schema)
     with pytest.raises(ContractValidationError):
         _minimal_validate(dict(options, loop_replay='yes'), model, root=schema)
+
+
+def test_legacy_realtime_request_selects_lockstep_and_reports_deprecation():
+    resolved = server.resolve_start_options({'source':'udp', 'realtime':True})
+    accepted = server.describe_session_options(resolved)
+    assert accepted['clock'] == 'lockstep'
+    assert 'deprecated' in accepted['clock_deprecation']
+    assert server.resolve_start_options({'source':'udp', 'realtime':False}).clock == 'lockstep'
+    assert server.resolve_start_options({'source':'udp', 'clock':'realtime', 'realtime':True}).clock == 'realtime'
+    assert server.resolve_start_options({'source':'udp'}).clock == 'realtime'
+    with pytest.raises(ValueError, match='lockstep or realtime'):
+        server.resolve_start_options({'source':'udp', 'clock':'paced'})
+
+
+def test_source_time_domain_and_session_clock_can_be_declared_independently():
+    from dexstation.inputs.registry import SourceCapabilities, resolve_clock
+
+    source = SourceCapabilities(clock='wall', default_clock='lockstep')
+    assert resolve_clock(source, 'simulation') == ('lockstep', None)
+    assert resolve_clock(source, 'real_robot') == ('realtime', None)
+    with pytest.raises(ValueError, match='fixed to realtime'):
+        resolve_clock(source, 'real_robot', 'lockstep')

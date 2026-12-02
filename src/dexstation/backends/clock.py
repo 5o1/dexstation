@@ -9,7 +9,7 @@ def exact_time(value):
 
 
 def advance_requested_time(requested, dt):
-    dt = float(dt)
-    if not math.isfinite(dt) or dt <= 0:
+    value = float(dt)
+    if not math.isfinite(value) or value <= 0:
         raise ValueError("step duration must be finite and positive")
-    return exact_time(requested) + exact_time(dt)
+    return exact_time(requested) + exact_time(dt if isinstance(dt, Fraction) else value)

@@ -1,6 +1,7 @@
 """Status routes and supporting operations."""
 from aiohttp import web, ClientSession, ClientTimeout, ClientError
 from dexstation.server import app as server
+from dexstation.config.defaults import CLOCK_OPTION
 from dexstation.server.handlers.state import APP_STATE
 from dexstation.server.handlers.tasks import camera_panes
 from dexstation.profiles.workbenches import workbench_catalog, workbench_lineage
@@ -35,7 +36,9 @@ async def config(request):
     requirements = {entry.name: dict(workbench=entry.required_workbenches)
                     for entry in source_entries(api=True) if entry.required_workbenches}
     lineage = workbench_lineage(scene.identity['workbench']['name']) if requirements else None
-    return app_state.response(dict(managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
+    return app_state.response(dict(session_option_declarations=dict(clock=CLOCK_OPTION),
+        source_defaults={entry.name: dict(clock=entry.capabilities.default_clock) for entry in source_entries(api=True)},
+        managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
         **{key: app_state.modes.status()[key] for key in ('mode', 'modes', 'capabilities')},
         mechanics=mechanics_snapshot(app_state.scene.spec),
         retarget_methods=list(app_state.services.retarget_methods),

@@ -302,5 +302,7 @@ def evaluate_episode(path, tasks_path=None):
                                     false_triggers=sum(1 for e in false_events if e['task'] == t['task'] and e['cycle'] == t['cycle']))
                                for t in scored]
     summary['realtime'] = meta.get('realtime_metrics')
+    summary['clock'] = meta.get('session', {}).get('clock')
+    summary['platform_validity'] = meta.get('platform_validity')
     summary['notes'] = [n['text'] for n in meta.get('operator_notes', [])]
     return summary, results, false_events

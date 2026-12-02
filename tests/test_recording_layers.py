@@ -235,7 +235,11 @@ def test_manifest_matches_episode_schema(tmp_path):
     from helpers import validate_instance, load_schema
     for task in ('empty','xbox_gamepad_v3_4'):
         path=saved(tmp_path/task,task)
-        validate_instance(json.loads((path/'episode.json').read_text()),load_schema('episode'))
+        manifest = json.loads((path/'episode.json').read_text())
+        schema = load_schema('episode')
+        validate_instance(manifest, schema)
+        manifest['session'].update(clock='realtime', simulated_camera_render={'cap_letters': True})
+        validate_instance(manifest, schema)
 
 
 def test_receive_sequence_gap_roundtrips(tmp_path):

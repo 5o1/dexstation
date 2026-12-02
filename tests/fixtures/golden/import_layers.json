@@ -33,6 +33,7 @@
     "dexstation.contracts.profiles": "contracts",
     "dexstation.contracts.recording": "contracts",
     "dexstation.contracts.services": "contracts",
+    "dexstation.contracts.session_clock": "contracts",
     "dexstation.contracts.takeover": "contracts",
     "dexstation.contracts.task_plugin": "contracts",
     "dexstation.contracts.validation": "contracts",

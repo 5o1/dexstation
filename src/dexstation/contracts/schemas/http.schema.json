@@ -2476,6 +2476,12 @@
         "backend": {
           "type": "string"
         },
+        "clock": {
+          "enum": ["lockstep", "realtime"]
+        },
+        "clock_deprecation": {
+          "type": "string"
+        },
         "source": {
           "type": "string"
         },
