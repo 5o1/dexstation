@@ -58,7 +58,6 @@ def test_external_start_and_new_page_share_accepted_session_options(tmp_path):
             assert config['defaults']['source'] == 'udp'
             assert config['session_option_declarations']['clock'] == {
                 'modes':['simulation'], 'values':['lockstep','realtime']}
-            assert config['main_view_renderer'] == server.site_value('operator.main_view_renderer')
             assert config['source_defaults']['udp']['clock'] == 'realtime'
             assert config['source_defaults']['ik_autopilot']['clock'] == 'lockstep'
             manager.latest['session_state'] = 'stopping'

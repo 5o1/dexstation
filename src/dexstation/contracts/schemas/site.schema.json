@@ -550,7 +550,7 @@
         "main_view_renderer": {
           "type": "object",
           "description": "Renderer for the simulated main operator stream. Sampling, denoising and depth apply to RT.",
-          "x-read-by": ["render.operator_view", "server.handlers.status"],
+          "x-read-by": ["render.operator_view"],
           "properties": {
             "renderer": {"enum": ["raster", "rt"], "default": "rt"},
             "samples_per_pixel": {"type": "integer", "minimum": 1, "default": 1},

@@ -26,6 +26,17 @@ def test_main_view_loads_declared_site_defaults_and_overrides(tmp_path, monkeypa
         effective, renderer='raster', path_depth=4)
 
 
+def test_site_schema_and_example_declare_the_main_view_only():
+    from helpers import ROOT, load_schema
+
+    setting = load_schema('site')['properties']['operator']['properties']['main_view_renderer']
+    defaults = {key: value['default'] for key, value in setting['properties'].items()}
+    example = json.loads((ROOT/'configs/site.example.json').read_text())
+    assert example['operator']['main_view_renderer'] == defaults
+    assert setting['properties']['renderer']['enum'] == ['raster', 'rt']
+    assert setting['x-read-by'] == ['render.operator_view']
+
+
 @pytest.mark.parametrize(('key', 'value'), [('renderer', 'auto'), ('samples_per_pixel', 0),
                                             ('denoiser', 'auto'), ('path_depth', False)])
 def test_bad_main_view_setting_names_field(tmp_path, monkeypatch, key, value):
@@ -76,6 +87,7 @@ def test_worker_failure_keeps_the_renderer_cause(tmp_path, monkeypatch, failure)
         raise RuntimeError(failure)
 
     monkeypatch.setattr(operator_view, 'render', fail)
+    monkeypatch.setattr(operator_view.signal, 'signal', lambda *_: None)
     monkeypatch.setattr(sys, 'argv', ['operator_view', 'render', '--run', str(tmp_path)])
     with pytest.raises(RuntimeError, match=failure):
         operator_view.main()

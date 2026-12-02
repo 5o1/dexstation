@@ -37,7 +37,6 @@ async def config(request):
                     for entry in source_entries(api=True) if entry.required_workbenches}
     lineage = workbench_lineage(scene.identity['workbench']['name']) if requirements else None
     return app_state.response(dict(session_option_declarations=dict(clock=CLOCK_OPTION),
-        main_view_renderer=server.site_value('operator.main_view_renderer'),
         source_defaults={entry.name: dict(clock=entry.capabilities.default_clock) for entry in source_entries(api=True)},
         managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
         **{key: app_state.modes.status()[key] for key in ('mode', 'modes', 'capabilities')},
