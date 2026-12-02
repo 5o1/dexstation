@@ -18,7 +18,8 @@ class OperatorStream:
         self.name = 'aux' if auxiliary else 'main'
         self.width = options['width'] if auxiliary else cfg['width']
         self.height = options['height'] if auxiliary else cfg['height']
-        self.fps = max(cfg['camera_fps'].values(), default=cfg['fps']) if auxiliary else cfg['fps']
+        self.fps = (max((cfg['camera_fps'][name] for name in cfg['auxiliary_views']), default=cfg['fps'])
+                    if auxiliary else cfg['fps'])
         capacity = auxiliary_frame_capacity(cfg) if auxiliary else frame_capacity(self.width, self.height)
         self.frames = Latest(run/('aux-frame.mmap' if auxiliary else 'frame.mmap'), capacity)
         self.demand = Latest(run/'aux-demand.mmap', 4096) if auxiliary else None
@@ -722,6 +723,7 @@ class AuxiliaryStreams(OperatorStream):
         rates = {name: fps for channel in self.allocation.channels for name, fps in channel.view_fps(now)}
         views = {name: dict(target_fps=self.cfg['camera_fps'][name], fps=rates.get(name, 0.))
                  for name in self.requested_views}
+        result['stream'].pop('target_fps')
         result['stream']['views'] = views
         result['stream']['fps'] = min((view['fps'] for view in views.values()), default=0.)
         for field in ('apply_to_encode_p50_ms', 'apply_to_encode_p95_ms'):
