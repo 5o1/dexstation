@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from dexstation.config.site import site_value
+from dexstation.render.camera_shaders import CameraRenderer, cap_letters_enabled
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 
 
@@ -23,6 +24,14 @@ def load_config(path):
     cfg = yaml.safe_load(Path(path).read_text())
     if cfg['candidate'] not in ('rt', 'raster') or cfg['fps'] < 30:
         raise ValueError('expected rt/raster and fps >= 30')
+    samples = cfg.get('rt_samples_per_pixel', 1)
+    if type(samples) is not int or samples < 1:
+        raise ValueError('rt_samples_per_pixel must be a positive integer')
+    size = cfg.get('collection_main', {})
+    if size.get('exact_size') and any(type(size.get(axis)) is not int or size[axis] < 2 or size[axis] % 2
+                                      for axis in ('width', 'height')):
+        raise ValueError('exact collection_main size requires positive even width and height')
+    cfg['cap_letters'] = cap_letters_enabled()
     return cfg
 
 
@@ -67,8 +76,11 @@ class OperatorView:
             size = cfg.get('collection_main', {})
             primary = cameras.get(self.primary_camera)
             width, height = (primary.intrinsics.width, primary.intrinsics.height) if primary else (0, 0)
-            cfg.update(width=max(width, size.get('width', 1280)),
-                       height=max(height, size.get('height', 720)), view=self.primary_camera)
+            if size.get('exact_size'):
+                width, height = size['width'], size['height']
+            else:
+                width, height = max(width, size.get('width', 1280)), max(height, size.get('height', 720))
+            cfg.update(width=width, height=height, view=self.primary_camera)
             cfg['pip'] = dict(enabled=False)
             if real_twin and runtime is not None:
                 from dexstation.render.twin_stills import still_identities
@@ -147,7 +159,8 @@ class OperatorView:
         if metadata['epoch'] != epoch:
             return {}
         return {name: (pixels[start:end], dict(capture_ns=metadata['capture_ns'],
-                    applied_ns=metadata['applied_ns'], render_step=metadata['step']))
+                    applied_ns=metadata['applied_ns'], render_step=metadata['step'],
+                    cap_letters=metadata.get('cap_letters')))
                 for name, (start, end) in metadata['images'].items()}
 
     def events(self):
@@ -277,20 +290,27 @@ def load_render_scene(run, cfg):
     return load_spec((run/'spec_path.txt').read_text())
 
 
-def configure_operator_rendering(cfg):
+def configure_operator_rendering(cfg, *, auxiliary=False):
     import sapien
     from xbox_gamepad_physics.teleop.views import RENDER_CANDIDATES
-    sapien.render.set_camera_shader_dir(RENDER_CANDIDATES[cfg['candidate']]['shader'])
-    if cfg.get('collection') and cfg['candidate'] == 'raster':
+    candidate = 'raster' if auxiliary else cfg['candidate']
+    settings = RENDER_CANDIDATES[candidate]
+    if candidate == 'rt':
+        from xbox_gamepad_physics.robotwin import apply_review_rendering
+        apply_review_rendering(**dict(settings, samples_per_pixel=
+            cfg.get('rt_samples_per_pixel', settings['samples_per_pixel'])))
+    else:
+        sapien.render.set_camera_shader_dir(settings['shader'])
+    if cfg.get('collection') and candidate == 'raster':
         # The operator pipeline produces RGB8. Avoid downloading RGBA float32
         # (4x the bytes) before converting to the same 8-bit display format.
         sapien.render.set_picture_format('Color', 'r8g8b8a8unorm')
+    return settings['shader']
 
 
 def render_auxiliary(run):
     """Same operator scene and mmap pipeline, isolated from the 60 Hz main view."""
     import sapien
-    from xbox_gamepad_physics.teleop.views import RENDER_CANDIDATES
     from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY, packet
     from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_options, auxiliary_frame_capacity, atlas_tiles
     from dexstation.backends.sapien_render import SapienBackend
@@ -337,7 +357,7 @@ def render_auxiliary(run):
                 time.sleep(.01 if epoch else .05)
                 continue
             if backend is None:
-                configure_operator_rendering(cfg)
+                configure_operator_rendering(cfg, auxiliary=True)
                 if cfg.get('resources'):
                     os.environ['XBOX_GAMEPAD_PHYSICS_RESOURCES'] = cfg['resources']
                 spec = load_render_scene(run, cfg)
@@ -395,7 +415,8 @@ def render_auxiliary(run):
                     pixels.extend(png.tobytes())
                     images[name] = (offset, len(pixels))
                 recording.write(packet(dict(epoch=epoch, images=images, capture_ns=capture_ns,
-                    applied_ns=state['applied_ns'], step=state.get('step')), bytes(pixels)))
+                    applied_ns=state['applied_ns'], step=state.get('step'),
+                    cap_letters=cameras.renderer.cap_letters), bytes(pixels)))
                 next_record = time.monotonic() + .1
                 last_record_epoch = epoch
             if not names:
@@ -426,7 +447,6 @@ def render(run):
     from PIL import Image
     import sapien
     from xbox_gamepad_physics.examples.scene import look_at
-    from xbox_gamepad_physics.teleop.views import RENDER_CANDIDATES
     from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY, packet
     from dexstation.backends.sapien_render import SapienBackend
     from dexstation.model.spec import load_spec, pose_to_matrix
@@ -438,15 +458,16 @@ def render(run):
     output = Latest(run/'frame.mmap', frame_capacity(cfg['width'],cfg['height']))
     # Select raster BEFORE constructing a scene, rather than initializing RT
     # and changing its shader after the fact.
-    configure_operator_rendering(cfg)
+    kind = configure_operator_rendering(cfg)
     if cfg.get('resources'):
         os.environ['XBOX_GAMEPAD_PHYSICS_RESOURCES'] = cfg['resources']
     backend = SapienBackend(spec, render=True, work_dir=run/'render_work')
+    renderer = CameraRenderer(backend, cfg, kind=kind)
     spec = backend.spec
     camera = None
     if spec.gamepad is not None and (not cfg.get('collection') or cfg.get('review_camera')):
         c = cfg['camera']
-        camera = backend.scene.add_camera('operator_only', cfg['width'],cfg['height'],
+        camera = renderer.add('operator_only', cfg['width'],cfg['height'],
                                          math.radians(c['fovy_degrees']), .001, 20.)
         transform = pose_to_matrix(spec.gamepad.root_pose)
         def world(point):return (transform @ np.r_[point,1])[:3]
@@ -461,19 +482,19 @@ def render(run):
         definition = next((camera for camera in spec.cameras if camera.name == name), None)
         if definition is None and cfg.get('collection'):
             from dexstation.render.auxiliary_views import FOVY, NEAR, table_vectors
-            ego = backend.scene.add_camera(name, cfg['width'], cfg['height'], FOVY, NEAR, 20.)
+            ego = renderer.add(name, cfg['width'], cfg['height'], FOVY, NEAR, 20.)
             ego.entity.set_pose(look_at(*table_vectors(cfg)))
         else:
             if definition is None:
                 raise ValueError(f'Unknown calibrated camera: {name}')
             ego = create_spec_camera(backend, scaled_camera_definition(definition, cfg['width'], cfg['height'])
-                                     if cfg.get('collection') else definition)
+                                     if cfg.get('collection') else definition, renderer=renderer)
     over = cfg.get('overview', {})
     overview = None
     if over.get('enabled') and not cfg.get('collection'):
         # World-fixed debug camera above the table centre, looking straight down;
         # never a calibrated dataset camera.
-        overview = backend.scene.add_camera('overview_only', over.get('render_width', 640),
+        overview = renderer.add('overview_only', over.get('render_width', 640),
                                             over.get('render_height', 360),
                                             math.radians(over['fovy_degrees']), .01, 20.)
         overview.entity.set_pose(look_at(over['position'], over['target'], over['up']))

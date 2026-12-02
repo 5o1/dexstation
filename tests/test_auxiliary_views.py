@@ -67,7 +67,7 @@ def test_selected_cameras_submit_before_readback(monkeypatch,size):
     backend=SimpleNamespace(scene=scene,spec=SimpleNamespace(gamepad=SimpleNamespace(root_pose=(0,0,0,1,0,0,0))))
     from helpers import fake_mesh
     fake_mesh(backend,monkeypatch)
-    cameras=AuxiliaryCameras(backend,{'auxiliary':dict(width=size[0],height=size[1])})
+    cameras=AuxiliaryCameras(backend,{'cap_letters':False, 'auxiliary':dict(width=size[0],height=size[1])})
     assert not cameras.capture([]).any() and calls==[]
     cameras.capture(['face','right']);cameras.capture(['right'])
     assert calls==['aux_face','aux_right','aux_right']

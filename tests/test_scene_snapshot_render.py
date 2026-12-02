@@ -15,7 +15,7 @@ from dexstation.render.auxiliary_views import TABLE_VIEW
 @pytest.mark.parametrize('native_size',[(1280,720),(1920,1080)])
 def test_six_independent_native_cameras_and_extrinsics(tmp_path,monkeypatch,native_size,show_overlay):
     native_width,native_height=native_size
-    cfg=dict(spec_text='{}',code_identity={'test':'fake'},width=native_width,height=native_height)
+    cfg=dict(spec_text='{}',code_identity={'test':'fake'},width=native_width,height=native_height,cap_letters=False)
     from dexstation.render import review as render_review
     monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.examples.scene',SimpleNamespace(look_at=lambda *args:args))
     calls=[];created=[];last={'camera':None};visibility={'overlay':False}
@@ -38,7 +38,7 @@ def test_six_independent_native_cameras_and_extrinsics(tmp_path,monkeypatch,nati
         def get_intrinsic_matrix(self):return np.diag([1000.,1000.,1.])
     removed=[]
     scene=SimpleNamespace(remove_entity=removed.append,add_camera=lambda name,w,h,*args:Camera(name,w,h),update_render=lambda:None)
-    monkeypatch.setattr(render_review,'create_spec_camera',lambda backend,definition:Camera(definition.name,definition.intrinsics.width,definition.intrinsics.height))
+    monkeypatch.setattr(render_review,'create_spec_camera',lambda backend,definition,**kw:Camera(definition.name,definition.intrinsics.width,definition.intrinsics.height))
     intr=IntrinsicsSpec(1280,720,800,800,640,360,(), 'pinhole')
     spec=SimpleNamespace(name='frozen-test',left_arm=SimpleNamespace(joint_names=['l'+str(i) for i in range(7)]),right_arm=SimpleNamespace(joint_names=['r'+str(i) for i in range(7)]),gamepad=SimpleNamespace(root_pose=(0,0,0,1,0,0,0)),
                          cameras=[CameraSpec(name,'','','world',(0,0,0,1,0,0,0),intr,'estimated','fake')
@@ -55,6 +55,7 @@ def test_six_independent_native_cameras_and_extrinsics(tmp_path,monkeypatch,nati
     render_pending_snapshot(backend,dict(folder=str(tmp_path),width=1280,height=720,max_bytes=64*1024*1024),cfg)
     result=json.loads((tmp_path/'render-result.json').read_text());assert 'error' not in result,result
     assert result['camera_count']==6 and len(calls)==6*(2 if show_overlay else 1) and len(set(calls))==6
+    assert result['cap_letters'] is False
     assert set(result['cameras'])=={'camera_3','aux_face','aux_back','aux_left','aux_right','aux_table'}
     table=next(c for c in created if c.name=='snapshot_aux_table')
     table_vectors=tuple(v.copy() for v in table.vectors)
@@ -86,7 +87,7 @@ def test_six_independent_native_cameras_and_extrinsics(tmp_path,monkeypatch,nati
     # SAPIEN mounted cameras share the robot link entity; keep its body intact.
     body=object();owner=SimpleNamespace(components=[body])
     owner.remove_component=lambda component:owner.components.remove(component)
-    def mounted(backend,definition):
+    def mounted(backend,definition,**kw):
         camera=Camera(definition.name,definition.intrinsics.width,definition.intrinsics.height)
         camera.entity=owner;owner.components.append(camera);return camera
     monkeypatch.setattr(render_review,'create_spec_camera',mounted)

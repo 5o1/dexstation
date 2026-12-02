@@ -693,6 +693,7 @@ class CollectionOptions:
     note: str = ''
     view: bool = False
     diagnostics: bool = False
+    view_config: Path | None = None
     host: str = '127.0.0.1'
     port: int = 8780
     udp_host: str = '127.0.0.1'
@@ -1164,12 +1165,16 @@ class CollectionController:
             self.session.meta['input_sequence_semantics']='last event delivered to the controller, not latest received'
             if initial:self.session.commands=copy.deepcopy(initial['commands'])
         self.session.meta['retarget'] = a.retarget
+        from dexstation.render.camera_shaders import cap_letters_enabled
+        self.session.meta.setdefault('session', {})['simulated_camera_render'] = dict(
+            cap_letters=cap_letters_enabled())
         self.session.on_status = lambda: self.emit(True)
         if a.note:
             self.control(dict(action='note', text=a.note))
         if a.view:
             from dexstation.render.operator_view import OperatorView
-            self.view = getattr(self.backend, 'view_factory', OperatorView)(self.backend, Path(__file__).parents[1]/'render/data/operator_view.yaml',
+            view_config = a.view_config or Path(__file__).parents[1]/'render/data/operator_view.yaml'
+            self.view = getattr(self.backend, 'view_factory', OperatorView)(self.backend, view_config,
                 a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
                 geometry_provider=self.services.geometry_provider, retarget=a.retarget)
             self.emit(True)

@@ -35,7 +35,7 @@ def test_packing_preserves_native_tile_pixels(monkeypatch,names,shape):
     cfg={'runtime_scene':{'task':gamepad_camera_task()}}
     cameras=AuxiliaryCameras(backend,cfg)
     cameras.gpu_background=True;cameras.shader_dir='unused'
-    monkeypatch.setitem(sys.modules,'sapien',SimpleNamespace(render=SimpleNamespace(set_camera_shader_dir=lambda p:None)))
+    cameras.renderer.add=lambda *args, **kwargs: backend.scene.add_camera(*args)
     cameras.framing=SimpleNamespace(vectors=lambda *a:())
     atlas=cameras.capture(names)
     assert atlas.shape==shape

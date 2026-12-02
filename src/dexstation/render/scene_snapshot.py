@@ -37,19 +37,21 @@ def code_identity(*, geometry_provider=None, retarget='manus_anatomical'):
         dirty = bool(status.stdout) if status and status.returncode == 0 else None
     except OSError:
         revision = dirty = None
-    files = ('render/operator_view.py', 'render/operator_stream.py', 'render/auxiliary_views.py', 'render/scene_snapshot.py', 'server/app.py', 'backends/sapien_physics.py', 'backends/sapien_render.py', 'cameras/image.py', 'render/snapshots.py', 'inputs/replay.py', 'runtime/controller.py', 'inputs/arm_mapping.py', 'examples/ar5_g20/mapping.py', 'inputs/glove_overlay.py', 'inputs/retarget_anatomy.py')
+    files = ('render/operator_view.py', 'render/operator_stream.py', 'render/auxiliary_views.py', 'render/camera_shaders.py', 'render/review.py', 'render/scene_snapshot.py', 'server/app.py', 'backends/sapien_physics.py', 'backends/sapien_render.py', 'cameras/image.py', 'render/snapshots.py', 'inputs/replay.py', 'runtime/controller.py', 'inputs/arm_mapping.py', 'examples/ar5_g20/mapping.py', 'inputs/glove_overlay.py', 'inputs/retarget_anatomy.py')
     here = Path(__file__).parents[1]
     return dict(git_revision=revision, git_worktree_dirty=dirty,
                 source_sha256={name:hashlib.sha256((here/name).read_bytes()).hexdigest() for name in files},
                 overlay_provider=provider_fingerprint(geometry_provider, retarget=retarget))
 
 
-def snapshot_cameras(backend, width, height, names=None, cfg=None):
+def snapshot_cameras(backend, width, height, names=None, cfg=None, *, renderer=None):
     """Dedicated native-resolution cameras; caller owns their lifetimes."""
     from xbox_gamepad_physics.examples.scene import look_at
     from dexstation.render.auxiliary_views import available_views, AuxiliaryFraming, FOVY, NEAR, scaled_camera_definition
     from dexstation.render.review import create_spec_camera
+    from dexstation.render.camera_shaders import CameraRenderer
     from dexstation.contracts.profiles import primary_camera_name
+    renderer = renderer if renderer is not None else CameraRenderer(backend, cfg)
     calibrated = {camera.name: camera for camera in backend.spec.cameras}
     primary = primary_camera_name(calibrated)
     original = calibrated.get(primary)
@@ -59,10 +61,10 @@ def snapshot_cameras(backend, width, height, names=None, cfg=None):
         width, height = max(width, original.intrinsics.width), max(height, original.intrinsics.height)
         if primary in selected:
             definition = scaled_camera_definition(original, width, height)
-            cameras[primary] = create_spec_camera(backend, replace(definition, name='snapshot_' + primary))
+            cameras[primary] = create_spec_camera(backend, replace(definition, name='snapshot_' + primary), renderer=renderer)
     elif primary in selected:
         from dexstation.render.auxiliary_views import table_vectors
-        camera = backend.scene.add_camera('snapshot_table', width, height, FOVY, NEAR, 20.)
+        camera = renderer.add('snapshot_table', width, height, FOVY, NEAR, 20.)
         camera.entity.set_pose(look_at(*table_vectors(cfg)))
         cameras[primary] = camera
     framing = AuxiliaryFraming(backend, cfg)
@@ -75,9 +77,9 @@ def snapshot_cameras(backend, width, height, names=None, cfg=None):
         aux_width, aux_height = unit*16, unit*9
         if name in calibrated:
             definition = scaled_camera_definition(calibrated[name], aux_width, aux_height)
-            camera = create_spec_camera(backend, replace(definition, name='snapshot_aux_' + name))
+            camera = create_spec_camera(backend, replace(definition, name='snapshot_aux_' + name), renderer=renderer)
         else:
-            camera = backend.scene.add_camera('snapshot_aux_'+name, aux_width, aux_height, FOVY, NEAR, 20.)
+            camera = renderer.add('snapshot_aux_'+name, aux_width, aux_height, FOVY, NEAR, 20.)
             camera.entity.set_pose(look_at(*framing.vectors(name, aux_width, aux_height)))
         cameras['aux_'+name] = camera
     return cameras
@@ -88,10 +90,12 @@ def render_pending_snapshot(backend, job, cfg):
     import numpy as np
     from PIL import Image
     from dexstation.render.operator_view import apply_render_state
+    from dexstation.render.camera_shaders import CameraRenderer
     from dexstation.cameras.image import color_to_rgb8
     folder = Path(job['folder'])
     result = {}
     try:
+        renderer = CameraRenderer(backend, cfg)
         state = json.loads((folder/'state.json').read_text())
         apply_render_state(backend, state)
         from dexstation.inputs.glove_overlay import update_live_overlay
@@ -105,7 +109,7 @@ def render_pending_snapshot(backend, job, cfg):
         for name in (primary, *('aux_'+n for n in available_views(backend, cfg))):
             if not folder.exists():
                 return  # The API owner abandoned a timed-out request.
-            camera = snapshot_cameras(backend, width, height, [name], cfg)[name]
+            camera = snapshot_cameras(backend, width, height, [name], cfg, renderer=renderer)[name]
             try:
                 backend.scene.update_render()
                 start = time.monotonic_ns()
@@ -153,7 +157,7 @@ def render_pending_snapshot(backend, job, cfg):
                     backend.scene.remove_entity(entity)
                 del camera
         from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
-        result = dict(cameras=images, camera_count=len(images), frozen_step=state.get('step'),
+        result = dict(cameras=images, camera_count=len(images), frozen_step=state.get('step'), cap_letters=renderer.cap_letters,
             arm_joint_names={side:list(getattr(backend.spec,side+'_arm').joint_names) for side in ('left','right')},
             hand_joint_names=list(G20_JOINT_NAMES), gamepad_joint_names=[] if backend.gamepad is None else [j.name for j in backend.gamepad.articulation.get_active_joints()],
             object_poses=state.get('object_poses', {}),
