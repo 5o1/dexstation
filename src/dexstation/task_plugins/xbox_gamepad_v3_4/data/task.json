@@ -50,6 +50,11 @@
       "name": "gamepad",
       "kind": "gamepad_sdl3_core_v1",
       "object": "gamepad"
+    },
+    {
+      "name": "qte_clock",
+      "kind": "xbox_qte_clock_v1",
+      "object": "gamepad"
     }
   ],
   "sources": [
@@ -58,6 +63,12 @@
       "module": "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot",
       "task_sets": "autopilot/game_combos_*.json",
       "default_task_set": "autopilot/game_combos_v2.json"
+    },
+    {
+      "id": "qte",
+      "module": "dexstation.task_plugins.xbox_gamepad_v3_4.qte_source",
+      "task_sets": "benchmark/profiles/qte-v*.json",
+      "default_task_set": "benchmark/profiles/qte-v3.json"
     }
   ],
   "cells": [],
@@ -259,6 +270,27 @@
       "module": "web/autopilot-status.mjs",
       "visible_when": {
         "source": "ik_autopilot"
+      }
+    },
+    {
+      "id": "qte",
+      "title": "QTE",
+      "weight": 85,
+      "module": "web/qte.mjs",
+      "modes": ["simulation"],
+      "visible_when": {
+        "source": "qte"
+      }
+    },
+    {
+      "id": "qte_replay",
+      "title": "QTE",
+      "weight": 85,
+      "module": "web/qte.mjs",
+      "modes": ["simulation"],
+      "visible_when": {
+        "source": "replay",
+        "task.cell_state.qte.active": true
       }
     }
   ]
