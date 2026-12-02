@@ -13,26 +13,16 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import struct
 import xml.etree.ElementTree as ET
 
 import numpy as np
 
+from hand_collision_meshes import collision_meshes, union_exterior
+
 FINGERS = ('thumb', 'index', 'middle', 'ring', 'pinky')
 
 
-def load_stl(path):
-    data = Path(path).read_bytes()
-    count = struct.unpack('<I', data[80:84])[0]
-    if 84 + 50 * count == len(data):
-        record = np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')])
-        return np.frombuffer(data[84:84 + 50 * count], dtype=record)['v'].astype(float)
-    values = [list(map(float, line.split()[1:4])) for line in data.decode().splitlines()
-              if line.strip().startswith('vertex')]
-    return np.asarray(values).reshape(-1, 3, 3)
-
-
-def pad(triangles, angle_deg, patch):
+def pad(triangles, angle_deg, patch, *, outward_wound=False):
     a = math.radians(angle_deg)
     direction = np.array([math.cos(a), 0., math.sin(a)])
     vertices = triangles.reshape(-1, 3)
@@ -41,8 +31,9 @@ def pad(triangles, angle_deg, patch):
     area = np.linalg.norm(normals, axis=1)
     keep = area > 1e-14
     centres, normals, area = triangles[keep].mean(1), normals[keep] / area[keep, None], area[keep]
-    flip = np.einsum('ij,ij->i', normals, centres - vertices.mean(0)) < 0
-    normals[flip] *= -1
+    if not outward_wound:
+        flip = np.einsum('ij,ij->i', normals, centres - vertices.mean(0)) < 0
+        normals[flip] *= -1
     near = np.linalg.norm(centres - point, axis=1) < patch
     normal = (normals[near] * area[near, None]).sum(0)
     return point, normal / np.linalg.norm(normal)
@@ -59,27 +50,42 @@ def surface(triangles, spacing=.0025):
 
 def derive(urdf_dir, angle_deg=45., patch_mm=3.):
     urdf_dir = Path(urdf_dir)
-    result, sources = {}, {}
+    result, sources, union_links = {}, {}, []
     for side in ('left', 'right'):
         urdf = urdf_dir / f'g20_{side}.urdf'
+        if not urdf.is_file():
+            urdf = urdf_dir / f'g20_{side}_candidate_b_contact.urdf'
         sources[urdf.name] = hashlib.sha256(urdf.read_bytes()).hexdigest()
         root = ET.parse(urdf).getroot()
         result[side] = {}
         for finger in FINGERS:
-            collision = root.find(f"link[@name='{finger}_distal']/collision")
-            origin = collision.find('origin')
-            if origin is not None and any(float(v) for v in origin.get('xyz', '0 0 0').split() + origin.get('rpy', '0 0 0').split()):
-                raise ValueError('distal collision origins must be identity')
-            mesh = (urdf.parent / collision.find('geometry/mesh').get('filename')).resolve()
-            sources[f'{side}/{mesh.name}'] = hashlib.sha256(mesh.read_bytes()).hexdigest()
-            triangles = load_stl(mesh)
-            point, normal = pad(triangles, angle_deg, patch_mm / 1000)
+            link_name = f'{finger}_distal'
+            link = root.find(f"link[@name='{link_name}']")
+            pieces = list(collision_meshes(urdf, link))
+            if not pieces:
+                raise ValueError(f'{urdf}: {link_name} has no collision meshes')
+            multiple = len(pieces) > 1
+            for filename, _ in pieces:
+                mesh = urdf.parent / filename
+                key = f'{side}/{filename if multiple else mesh.name}'
+                sources[key] = hashlib.sha256(mesh.read_bytes()).hexdigest()
+            if multiple:
+                triangles = union_exterior(pieces)
+                union_links.append(f'{side}/{link_name}')
+            else:
+                triangles = pieces[0][1]
+            point, normal = pad(triangles, angle_deg, patch_mm / 1000, outward_wound=multiple)
             result[side][finger] = dict(point=point.tolist(), normal=normal.tolist(),
                                         surface=np.round(surface(triangles), 5).tolist())
+    source = dict(package='g20_pbr_description v0.1.1 collision meshes', sha256=sources)
+    if union_links:
+        source.update(package='G20 URDF collision meshes',
+                      union=dict(method='manifold3d.Manifold.batch_boolean (OpType.Add, Mesh64)',
+                                 links=union_links))
     return dict(schema='dexhand-autopilot-finger-pads-v1', frame='<finger>_distal link', units='m',
                 surface='collision-mesh vertices within 10 mm of the fingertip along palmar+distal, 2.5 mm voxels',
                 rule=dict(direction_angle_deg_from_palmar_toward_distal=angle_deg, patch_mm=patch_mm),
-                source=dict(package='g20_pbr_description v0.1.1 collision meshes', sha256=sources), pads=result)
+                source=source, pads=result)
 
 
 def main():
