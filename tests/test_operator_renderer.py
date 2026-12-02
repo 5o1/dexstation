@@ -47,7 +47,8 @@ def test_main_selects_rt_pack_or_stock_and_applies_sampling(monkeypatch, letters
         RenderCameraComponent=lambda w, h, shader: SimpleNamespace(
             shader=shader, set_fovy=lambda *a, **kw: None))
     monkeypatch.setitem(sys.modules, 'sapien', SimpleNamespace(render=render,
-        _oidn_tricks=SimpleNamespace(oidn_dll=object()),
+        _oidn_tricks=SimpleNamespace(oidn_dll=SimpleNamespace(oidnIsCUDADeviceSupported=lambda index: index == 0)),
+        Device=lambda _: SimpleNamespace(is_cuda=lambda: True, cuda_id=0),
         Entity=lambda: SimpleNamespace(add_component=lambda _: None)))
     monkeypatch.setattr(robotwin, 'apply_review_rendering', lambda **kw: calls.append(('review', kw)))
     monkeypatch.setattr(cap_letters, 'shader_directory', lambda kind: '/shader/' + kind)
@@ -94,3 +95,11 @@ def test_oidn_unavailable_fails_before_creating_scene(monkeypatch):
     with pytest.raises(RuntimeError, match='could not load.*OIDN'):
         operator_view.configure_operator_rendering(dict(main_view_renderer=dict(
             renderer='rt', samples_per_pixel=1, denoiser='oidn', path_depth=8)))
+
+
+def test_oidn_names_unsupported_cuda_device():
+    device = SimpleNamespace(is_cuda=lambda: True, cuda_id=0, name='example GPU')
+    library = SimpleNamespace(oidnIsCUDADeviceSupported=lambda _: False)
+    sapien = SimpleNamespace(Device=lambda _: device, _oidn_tricks=SimpleNamespace(oidn_dll=library))
+    with pytest.raises(RuntimeError, match='OIDN.*selected CUDA device.*example GPU'):
+        operator_view.require_oidn(sapien)

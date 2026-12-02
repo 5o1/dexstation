@@ -135,9 +135,10 @@ class OperatorView:
             **{role: child.pid for role, child in zip(self.roles, self.children)},'port':port}))
 
     def worker_error(self, *, closing=False):
-        for role, child in zip(self.roles, self.children):
+        for index, child in enumerate(self.children):
             code = child.poll() if not closing else child.returncode
             if code is not None and (code or not closing):
+                role = self.roles[index]
                 failure = self.run / f'{role}-error.txt'
                 reason = failure.read_text().strip() if failure.is_file() else f'exit code {code}'
                 return f'operator view {role} worker failed: {reason}; see {self.run / (role + ".log")}'
@@ -307,14 +308,33 @@ def load_render_scene(run, cfg):
     return load_spec((run/'spec_path.txt').read_text())
 
 
+def require_oidn(sapien):
+    from ctypes import c_bool, c_int
+    from dexstation.config.environment import environment
+
+    library = getattr(getattr(sapien, '_oidn_tricks', None), 'oidn_dll', None)
+    if library is None:
+        raise RuntimeError('SAPIEN could not load the Open Image Denoise (OIDN) library')
+    try:
+        device = sapien.Device(environment('RENDER_DEVICE') or 'cuda')
+        supported = library.oidnIsCUDADeviceSupported
+        supported.argtypes = (c_int,)
+        supported.restype = c_bool
+        if device.is_cuda() and supported(device.cuda_id):
+            return
+    except (RuntimeError, AttributeError) as error:
+        raise RuntimeError(f'OIDN CUDA device detection failed: {error}') from error
+    raise RuntimeError(f'OIDN does not support the selected CUDA device: {device}')
+
+
 def configure_operator_rendering(cfg, *, auxiliary=False):
     import sapien
     settings = None if auxiliary else cfg['main_view_renderer']
     if settings and settings['renderer'] == 'rt':
         from xbox_gamepad_physics.robotwin import apply_review_rendering
         denoiser = settings['denoiser']
-        if denoiser == 'oidn' and not getattr(getattr(sapien, '_oidn_tricks', None), 'oidn_dll', None):
-            raise RuntimeError('SAPIEN could not load the Open Image Denoise (OIDN) library')
+        if denoiser == 'oidn':
+            require_oidn(sapien)
         apply_review_rendering(samples_per_pixel=settings['samples_per_pixel'], denoiser=denoiser)
         sapien.render.set_ray_tracing_path_depth(settings['path_depth'])
         return 'rt'
