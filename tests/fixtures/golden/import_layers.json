@@ -111,6 +111,7 @@
     "dexstation.render.operator_view": "render",
     "dexstation.render.review": "render",
     "dexstation.render.scene_snapshot": "render",
+    "dexstation.render.snapshot_ipc": "render",
     "dexstation.render.snapshots": "render",
     "dexstation.render.twin_stills": "render",
     "dexstation.runtime": "runtime",
