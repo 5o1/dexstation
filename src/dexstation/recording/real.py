@@ -128,7 +128,7 @@ class RealRecordingSession(Session):
                     recording=self.writer is not None, recording_status=self.status())
 
     def status(self):
-        return dict(super().status(), cameras=list(self.backend.camera_captures))
+        return dict(super().status(), cameras=list(self.backend.camera_captures) if self.writer else [])
 
     def finish(self, status='complete'):
         writer, self.writer = self.writer, None

@@ -175,7 +175,7 @@ def test_episode_video_reader_integrity_and_lerobot_round_trip(tmp_path, monkeyp
 
     assert check_integrity(writer.path)['checks']['camera_video_timeline']
     episode = read_episode(writer.path)
-    validate_instance(episode.meta, load_schema('episode'))
+    validate_instance(json.loads((writer.path/'episode.json').read_text()), load_schema('episode'))
     assert list(episode.camera_frames('sample')) == list(enumerate(colors))
     destination = tmp_path/'lerobot'
     exported = export_episode(writer.path, destination)

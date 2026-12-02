@@ -107,7 +107,8 @@ class OperatorView:
                 from dexstation.render.auxiliary_views import available_views
                 cfg['auxiliary_views'] = list(available_views(cfg=cfg))
                 if not real_twin:
-                    cfg['episode_cameras'] = episode_camera_settings(runtime.camera_catalog, cfg)
+                    cfg['episode_cameras'] = episode_camera_settings(runtime.camera_catalog,
+                        dict(cfg, cap_letters=cfg['cap_letters'] and definition.gamepad is not None))
             if real_twin and runtime is not None:
                 from dexstation.render.twin_stills import still_identities
                 cfg['twin_still_identities'] = still_identities(runtime, cfg)
@@ -624,12 +625,15 @@ def render(run):
                 downloaded_ns = time.monotonic_ns()
                 rgb = color_to_rgb8(color)
                 main_ns = time.monotonic_ns()
+                pixels = None
                 if tick:
-                    recording.captured(tick, {cfg['view']: rgb.tobytes()},
+                    pixels = rgb.tobytes()
+                    recording.captured(tick, {cfg['view']: pixels},
                         dict(update_ns=updated_ns-start, exposure_submit_ns=taken_ns-updated_ns,
                              readback_ns=downloaded_ns-taken_ns, rgb_ns=main_ns-downloaded_ns))
                     if rgb.shape[:2] != (cfg['height'], cfg['width']):
                         rgb = cv2.resize(rgb, (cfg['width'], cfg['height']), interpolation=cv2.INTER_AREA)
+                        pixels = None
                 if ego is not None and pip.get("enabled"):
                     ego.take_picture()
                     small = cv2.cvtColor(cv2.convertScaleAbs(ego.get_picture('Color'),alpha=255),cv2.COLOR_RGBA2RGB)
@@ -657,7 +661,7 @@ def render(run):
                 live['main_view_renderer'] = cfg['main_view_renderer']
                 if cfg.get('twin_still_identities') and selected not in cfg['twin_aux_frames']:
                     live['capture_wall_ns'] = time.time_ns()
-                output.write(packet(live,rgb.tobytes()))
+                output.write(packet(live, pixels if pixels is not None else rgb.tobytes()))
                 timing.json(meta)
                 # Three evidence frames, after a new command has physically settled.
                 slot = state['command_id']
