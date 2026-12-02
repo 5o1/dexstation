@@ -49,7 +49,7 @@ class UdpSource:
                 if isinstance(packet, HandCommandPacket):
                     physical = physical_hand_packet(packet)
                     command = hand_command_from_packet(physical,
-                        reject_limits=getattr(self.arm_mapper, 'reject_hand_limits', False))
+                        preserve_joint_overshoot=getattr(self.arm_mapper, 'clip_hand_joints', False))
                     if packet.hand_motor_convention == HANDCORE_LEFT5:
                         physical_data = encode(physical)
                 elif isinstance(packet, ArmCommandPacket):

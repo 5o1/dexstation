@@ -33,6 +33,7 @@ def encode_command(path, width, height):
             '-color_range', c['color_range'], '-profile:v', c['profile'],
             '-color_primaries', c['color_primaries'], '-color_trc', c['color_transfer'],
             '-tune', 'ull', '-rc', c['rate_control'], '-qp', str(c['qp']),
+            '-movflags', '+empty_moov+frag_keyframe+default_base_moof',
             '-video_track_timescale', str(TIMESCALE), str(path)]
 
 
@@ -55,21 +56,48 @@ def read_video(episode, camera, *, rows=None):
         raise ValueError('Episode camera frame count differs from control rows')
     if not path.resolve().is_relative_to(Path(episode).resolve()):
         raise ValueError('Episode video is outside its directory')
-    command = [ffmpeg_tool('ffprobe'), '-v', 'error', '-threads', '4', '-select_streams', 'v:0',
+    stream, pts, warnings = probe_timeline(path)
+    if len(pts) != count or aligned_video_prefix(stream, pts) != count:
+        raise ValueError(f'Invalid frame count or PTS for episode video {path}')
+    return path, stream, warnings
+
+
+def probe_timeline(path, *, recovering=False):
+    decode_errors = ['-err_detect', 'explode'] if recovering else []
+    command = [ffmpeg_tool('ffprobe'), '-v', 'error', *decode_errors, '-threads', '4', '-select_streams', 'v:0',
                '-show_frames', '-show_streams', '-show_entries',
                'frame=pts,pkt_pts:stream=codec_name,pix_fmt,width,height,r_frame_rate,time_base,has_b_frames',
                '-of', 'json', str(path)]
     try:
-        result = subprocess.run(command, capture_output=True, check=True, text=True)
+        result = subprocess.run(command, capture_output=True, check=not recovering, text=True)
         probe = json.loads(result.stdout)
         stream, = probe['streams']
         pts = [frame.get('pts', frame.get('pkt_pts')) for frame in probe.get('frames', [])]
-        pts_per_frame = 1 / (FPS * Fraction(stream['time_base']))
+        return stream, pts, result.stderr.strip()
     except (OSError, subprocess.CalledProcessError, KeyError, ValueError, ZeroDivisionError) as exc:
         raise ValueError(f'Could not decode episode video {path}: {exc}') from exc
-    if len(pts) != count or any(pts_value != step * pts_per_frame for step, pts_value in enumerate(pts)):
-        raise ValueError(f'Invalid frame count or PTS for episode video {path}')
-    return path, stream, result.stderr.strip()
+
+
+def aligned_video_prefix(stream, pts):
+    try:
+        pts_per_frame = 1 / (FPS * Fraction(stream['time_base']))
+    except (KeyError, ValueError, ZeroDivisionError) as exc:
+        raise ValueError('Invalid episode video time base') from exc
+    for step, value in enumerate(pts):
+        if type(value) is not int or value != step * pts_per_frame:
+            return step
+    return len(pts)
+
+
+def trim_video(source, target, count):
+    """Copy the initial frames of a recording with no reordered packets."""
+    command = [ffmpeg_tool('ffmpeg'), '-nostdin', '-v', 'error', '-copyts', '-i', str(source),
+               '-map', '0:v:0', '-c:v', 'copy', '-frames:v', str(count),
+               '-video_track_timescale', str(TIMESCALE), str(target)]
+    try:
+        subprocess.run(command, capture_output=True, check=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f'Could not recover {source}: {getattr(exc, "stderr", None) or exc}') from exc
 
 
 def decode_video(episode, camera):

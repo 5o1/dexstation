@@ -42,7 +42,11 @@ class SourceEntry:
     validate: Callable | None = None
     api_order: int = 100
     modes: tuple[str, ...] = ('simulation',)
-    requires: Mapping[str, list[str]] | None = None
+    requires: Mapping[str, list[str] | bool] | None = None
+
+    @property
+    def requires_linkerta_can(self):
+        return (self.requires or {}).get('linkerta_can', False)
 
     @property
     def required_workbenches(self):
@@ -78,8 +82,10 @@ def validate_source_entry(entry):
         raise ValueError('source API order must be an integer')
     if not isinstance(entry.modes, tuple) or not entry.modes or any(not isinstance(mode, str) or not mode.strip() for mode in entry.modes):
         raise ValueError('source modes must be a nonempty tuple of mode IDs')
-    if entry.requires is not None and (not isinstance(entry.requires, Mapping) or set(entry.requires) - {'workbench'}):
-        raise ValueError('source requires supports only the workbench field')
+    if entry.requires is not None and (not isinstance(entry.requires, Mapping) or set(entry.requires) - {'workbench', 'linkerta_can'}):
+        raise ValueError('source requires supports workbench and linkerta_can')
+    if type(entry.requires_linkerta_can) is not bool:
+        raise ValueError('source requires.linkerta_can must be a boolean')
     required = entry.required_workbenches
     if not isinstance(required, list) or any(not isinstance(wb, str) or not re.fullmatch(r'[a-z][a-z0-9_]*', wb) for wb in required):
         raise ValueError('source requires.workbench must be a list of workbench IDs')
@@ -178,7 +184,7 @@ def _require_replay(options):
 register_source(SourceEntry('ros2', lazy_factory('dexstation.inputs.factories', 'ros2'),
     SourceCapabilities(default_clock='realtime', hardware_lease=True, teleop_calibration=True, motion_profile='station',
         real_robot_mirror=True, latest_input=True, ros_topics=True, input_chain=True, health_gate=True, glove_recording=True), api_order=0,
-    modes=('simulation', 'real_robot')))
+    modes=('simulation', 'real_robot'), requires={'linkerta_can': True}))
 register_source(SourceEntry('udp', lazy_factory('dexstation.inputs.factories', 'udp'),
     SourceCapabilities(default_clock='realtime', teleop_calibration=True, motion_profile='station', latest_input=True), api_order=2,
     modes=('simulation', 'real_robot')))

@@ -126,6 +126,8 @@ class Session:
         self.initial_state_provider = backend.snapshot_motion_state if self.runtime_scene else None
         self.runtime_metrics = self.clock_stats = None
         self.finish_video = None
+        self.hand_joint_clips = 0
+        self.last_failure = None
         self.latest_runtime_metrics = {}
         self.runtime_dropped_start = 0
 
@@ -142,7 +144,9 @@ class Session:
                                              motion_initial_state=initial,
                                              started_by=event.get('client','cli'), stopped_by=None,
                                              forced=bool(event.get('force',False)),
-                                             recording_start_health=health),
+                                             recording_start_health=health,
+                                             recording_cameras=getattr(self, 'recording_cameras', []),
+                                             recording_camera_settings=getattr(self, 'recording_camera_settings', [])),
                                         scene=getattr(self, 'runtime_scene', None),
                                         task_format=getattr(self, 'task_format', None),
                                         workbench_meta=getattr(self, 'workbench_meta', None),
@@ -166,6 +170,18 @@ class Session:
         elif action not in {"start", "stop", "note"}:
             raise ValueError("unknown recording event")
 
+    def record_hand_clips(self, side, amounts, *, new_input):
+        from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
+        if new_input:
+            self.hand_joint_clips += sum(amount > 0 for amount in amounts.tolist())
+        if self.writer:
+            joints = self.writer.meta.setdefault('hand_joint_clips', {}).setdefault(side, {})
+            for name, amount in zip(G20_JOINT_NAMES, amounts.tolist()):
+                if amount > 0:
+                    stats = joints.setdefault(name, dict(max_rad=0., count=0))
+                    stats['max_rad'] = max(stats['max_rad'], amount)
+                    stats['count'] += 1
+
     def record_input_recoveries(self, health):
         for channel, start_age in list(self.unhealthy_at_start.items()):
             if channel in health and not health[channel]['warning']:
@@ -176,7 +192,10 @@ class Session:
 
     def record_inputs(self, events):
         if self.writer:
-            self.writer.append_inputs(events)
+            try:
+                self.writer.append_inputs(events)
+            except (ValueError, KeyError, TypeError) as exc:
+                self.finish(error=f'Input journal: {exc}')
 
     def record_clock_tick(self, sample):
         self.control_log.write(json.dumps(dict(action='clock/tick', **sample))+'\n')
@@ -187,6 +206,8 @@ class Session:
             self.writer.event('workbench', 'clock_tick', sample)
 
     def record_video_receipt(self, receipt):
+        if not self.writer:
+            return
         if self.clock_stats is None:
             self.clock_stats = ClockStats(episode_id(self.writer.path))
         self.clock_stats.add_recording(receipt)
@@ -219,12 +240,22 @@ class Session:
             kind = "hand" if isinstance(c, HandCommand) else "arm"
             self.commands[c.side + "_" + kind] = asdict(c)
         self.input_sequences.update(input_sequences or {})
-        overlay = overlay_state(observation, getattr(self, 'gamepad_signals', None))
+        row_failed = False
         if self.writer:
-            self.writer.append(observation, self.commands, applied_monotonic_ns=applied_monotonic_ns,
-                               input_sequences=self.input_sequences, arm_clamps=self.arm_clamps(),
-                               motion_reference=motion_reference)
-        values = json.loads(_json(asdict(observation))) if isinstance(observation, StepObservation) else observation.to_dict()
+            try:
+                self.writer.append(observation, self.commands, applied_monotonic_ns=applied_monotonic_ns,
+                                   input_sequences=self.input_sequences, arm_clamps=self.arm_clamps(),
+                                   motion_reference=motion_reference)
+            except (ValueError, KeyError, TypeError) as exc:
+                self.finish(error=f'Control row: {exc}')
+                row_failed = True
+        try:
+            overlay = overlay_state(observation, getattr(self, 'gamepad_signals', None))
+            values = json.loads(_json(asdict(observation))) if isinstance(observation, StepObservation) else observation.to_dict()
+        except (ValueError, KeyError, TypeError):
+            if not row_failed:
+                raise
+            return None
         if isinstance(observation, StepObservation):
             values = dict(values, sim_time_s=observation.robot.sim_time_s)
         return dict(values, commands=dict(self.commands), overlay=overlay,
@@ -243,29 +274,46 @@ class Session:
                     rows=writer.meta['rows'] if writer else (self.last_saved or {}).get('rows', 0),
                     notes=writer.meta.get('operator_notes',[]) if writer else (self.last_saved or {}).get('notes',[]),
                     cameras=getattr(self, 'recording_cameras', []),
+                    last_failure=getattr(self, 'last_failure', None),
+                    hand_joint_clips=getattr(self, 'hand_joint_clips', 0),
                     unhealthy_at_start=dict(self.unhealthy_at_start) if writer else {},
                     duration_s=max(0., self.last_sim_time_s-writer.meta['recording_start_sim_time_s']) if writer else
                                (self.last_saved or {}).get('duration_s', 0.), last_saved=self.last_saved)
 
-    def finish(self, status='complete'):
+    def finish(self, status='complete', *, error=None):
         writer = self.writer
         self.recording_state = 'saving'
         self.current_integrity = pending_integrity(writer.path,'saving')
         self.on_status()
         if writer.meta.get('stopped_by') is None:
             writer.meta['stopped_by'] = 'session_end'
-        writer.meta['recording_end_sim_time_s'] = self.last_sim_time_s
-        video_error = None
+        writer.meta['recording_end_sim_time_s'] = (
+            writer.last_sim_time if writer.meta['rows'] else writer.meta['recording_start_sim_time_s'])
         if finish_video := getattr(self, 'finish_video', None):
             self.finish_video = None
             try:
                 writer.meta['camera_videos'] = finish_video()
-                if any(camera['frame_count'] != writer.meta['rows'] for camera in writer.meta['camera_videos']):
-                    raise ValueError('Episode video frame count differs from control rows')
+                rows = writer.meta['rows']
+                counts = {camera['name']: camera['frame_count'] for camera in writer.meta['camera_videos']}
+                if rows:
+                    for camera in sorted(set(writer.meta.get('recording_cameras', ())) | counts.keys()):
+                        if counts.get(camera, 0) != rows:
+                            raise ValueError(f'Episode video frame count differs from control rows: '
+                                             f'{camera} has {counts.get(camera, 0)} frames for {rows} rows')
+                elif any(counts.values()):
+                    raise ValueError(f'Episode video frame count differs from control rows: {counts} for 0 rows')
             except Exception as exc:
-                video_error = exc
-                status = 'interrupted'
-                writer.meta['recording_error'] = str(exc)
+                reason = f'Could not finalize episode video: {exc}'
+                error = f'{error}; {reason}' if error else reason
+        if error:
+            status = 'failed' if status == 'complete' else status
+            writer.meta['recording_error'] = error
+            self.last_failure = dict(episode=writer.path.name, episode_id=episode_id(writer.path),
+                                     reason=error, wall_time_ns=time.time_ns())
+            writer.event('workbench', 'recording_failed', self.last_failure)
+            self.control_log.write(json.dumps(dict(action='recording/failed', **self.last_failure))+'\n')
+            self.current_integrity = dict(pending_integrity(writer.path), state='failed', passed=False, errors=[error])
+            self.recording_state = 'failed'
         if getattr(self, 'clock_stats', None) is not None:
             if self.clock_stats.ticks:
                 writer.meta['platform_validity'] = self.clock_stats.validity()
@@ -275,15 +323,14 @@ class Session:
                 metrics['recording_pipeline'] = pipeline
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, episode_id=episode_id(writer.path), rows=writer.meta['rows'], notes=writer.meta.get('operator_notes',[]),
-                               duration_s=self.last_sim_time_s-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)
+                               duration_s=writer.meta['recording_end_sim_time_s']-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)
         store_integrity(writer.path,self.current_integrity)
         self.writer = None
-        if getattr(self,'save_pool',None) is None:
-            self.save_pool = ProcessPoolExecutor(max_workers=1,mp_context=mp.get_context('spawn'))
-        self.save_futures[writer.path] = self.save_pool.submit(check_and_store, writer.path)
+        if not error:
+            if getattr(self,'save_pool',None) is None:
+                self.save_pool = ProcessPoolExecutor(max_workers=1,mp_context=mp.get_context('spawn'))
+            self.save_futures[writer.path] = self.save_pool.submit(check_and_store, writer.path)
         self.on_status()
-        if video_error is not None:
-            raise RuntimeError('Could not finalize episode video') from video_error
 
     def update_save(self):
         for path, future in list(self.save_futures.items()):

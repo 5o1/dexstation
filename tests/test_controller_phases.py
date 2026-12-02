@@ -95,7 +95,7 @@ def test_setup_failure_still_finalizes_owned_resources(tmp_path):
     assert not (tmp_path / 'result.json').exists()
 
 
-@pytest.mark.parametrize('failure', [KeyboardInterrupt, RuntimeError, asyncio.CancelledError])
+@pytest.mark.parametrize('failure', [KeyboardInterrupt, RuntimeError, FloatingPointError, asyncio.CancelledError])
 def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monkeypatch, failure):
     import json
     from dexstation.runtime import controller as module
@@ -125,7 +125,7 @@ def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monke
     assert controller.backend.closed
     assert controller.session.control_log.closed
     assert controller.session.writer is None
-    assert controller.state == ('failed' if failure is RuntimeError else 'stopped')
+    assert controller.state == ('failed' if failure in (RuntimeError, FloatingPointError) else 'stopped')
     episode = json.loads((output / 'episode-000000/episode.json').read_text())
     assert episode['status'] == 'interrupted'
     assert episode['rows'] == 1
@@ -159,3 +159,44 @@ def test_duration_limit_names_the_recording_stop(tmp_path, monkeypatch, stop_rec
     assert episode['status'] == 'complete'
     assert episode['session']['stopped_by'] == ('operator' if stop_recording_first else 'duration_limit')
 
+
+
+@pytest.mark.parametrize('reason', [
+    'hand motors outside 0..255',
+    'invalid or backwards motion clock',
+    'takeover timestamps must be finite and monotonic per side',
+])
+def test_rejected_control_tick_keeps_collection_running(simulated, tmp_path, monkeypatch, reason):
+    import json
+    from dexstation.contracts.backend import ControlTickError
+    from dexstation.runtime import controller as module
+    from test_session_compose import SceneBackend, replay_npz
+
+    class Backend(SceneBackend):
+        steps = 0
+
+        def step(self, dt):
+            self.steps += 1
+            if self.steps == 2:
+                raise ControlTickError(reason)
+            super().step(dt)
+
+    monkeypatch.setattr(module, 'create_backend', lambda name, scene, **kwargs: Backend(scene))
+    output = tmp_path/'collection'
+    controller = CollectionController(CollectionOptions(
+        'sapien', 'replay', output, .08, replay=replay_npz(tmp_path/'input.npz'),
+        motion_profile='legacy', record=True, rate_hz=50))
+    captured = []
+    def publish(status):
+        recording = status['recording_status']
+        if recording.get('last_failure') and not captured:
+            captured.append(status)
+            controller.controls.put(dict(action='start'))
+    controller.publish = publish
+    assert controller.run()['ticks'] == 4
+    assert captured[0]['session_state'] == 'running'
+    assert captured[0]['recording_status']['last_failure']['reason'] == f'Control tick: {reason}'
+    first, second = sorted(output.glob('episode-*/episode.json'))
+    assert json.loads(first.read_text())['status'] == 'failed'
+    assert json.loads(second.read_text())['status'] == 'complete'
+    assert json.loads(second.read_text())['rows'] == 2

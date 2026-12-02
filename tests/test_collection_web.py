@@ -280,3 +280,98 @@ def test_safety_policy_is_supplied_by_the_caller(tmp_path):
     assert detect_safety(tmp_path)['safe']
     state = detect_safety(tmp_path, identity=lambda args: hardware_process_identity(args, prefixes=('example_driver',)))
     assert not state['safe'] and state['matches'][0]['identity'] == 'example_driver.node'
+
+
+@pytest.mark.parametrize('fault,reason', [
+    ('clock', 'simulation timestamps must increase'),
+    ('journal', 'input events must preserve receive order'),
+    ('count', 'sample has 1 frames for 2 rows'),
+])
+def test_recording_fault_is_loud_and_next_episode_saves(tmp_path, fault, reason):
+    from dexstation.inputs.replay import command_event
+    from dexstation.control.commands import ArmCommand
+    from dexstation.recording.integrity import read_integrity
+    session = session_for(tmp_path)
+    controller = CollectionController(CollectionOptions('sapien', 'udp', tmp_path, None))
+    controller.session = session
+    controller.source = SimpleNamespace(boundary=lambda: ([], 0), health=InputHealth())
+    controller.state = 'running'
+    snapshots = []
+    session.on_status = lambda: snapshots.append(session.status())
+    controller.control(dict(action='start'))
+    session.record(observation(.02), [])
+    if fault == 'clock':
+        session.record(observation(.02), [])
+    elif fault == 'journal':
+        event = command_event(ArmCommand('left', (0.,)*7, 0.), 0)
+        session.record_inputs([event, event])
+    else:
+        session.record(observation(.04), [])
+        session.finish_video = lambda: [dict(name='sample', frame_count=1)]
+        controller.control(dict(action='stop'))
+    path = tmp_path/'episode-000000'
+    manifest = json.loads((path/'episode.json').read_text())
+    failure = snapshots[-1]['last_failure']
+    assert manifest['status'] == 'failed' and reason in manifest['recording_error']
+    assert failure['reason'] == manifest['recording_error']
+    assert read_integrity(path)['errors'] == [failure['reason']]
+    events = (path/'workbench/events.jsonl').read_text()
+    assert 'recording_failed' in events and reason in events
+    assert controller.state == 'running'
+    controller.control(dict(action='start'))
+    session.record(observation(session.last_sim_time_s+.02), [])
+    controller.control(dict(action='stop'))
+    session.wait_saved()
+    assert session.status()['state'] == 'saved'
+    assert session.status()['last_failure'] == failure
+    session.close()
+
+
+@pytest.mark.parametrize('requires_can', [False, True])
+def test_input_chain_can_preflight_is_declared_by_selected_source(tmp_path, monkeypatch, requires_can):
+    from dataclasses import replace
+    from dexstation.inputs.linkerta_reader import CanPreflightError
+    from dexstation.inputs.registry import get_source
+    from dexstation.server import app as server
+
+    calls = []
+
+    def check_can():
+        calls.append('can')
+        raise CanPreflightError(dict(reason='test CAN interface is unavailable'))
+
+    class SpawnReached(Exception):
+        pass
+
+    def process(**kwargs):
+        raise SpawnReached
+
+    entry = replace(get_source('ros2'), requires={'linkerta_can': requires_can},
+                    capabilities=replace(get_source('ros2').capabilities, hardware_lease=False))
+    monkeypatch.setattr(server, 'get_source', lambda name: entry)
+    manager = server.SessionManager(tmp_path, default_values={'source': 'ros2'},
+        input_chain_factory=lambda: SimpleNamespace(preflight=lambda: calls.append('preflight'),
+            check_publishers=lambda: calls.append('publishers'), check_can=check_can))
+    manager.ctx = SimpleNamespace(Queue=lambda **kwargs: queue.Queue(), Event=lambda: object(), Process=process)
+    with pytest.raises(CanPreflightError if requires_can else SpawnReached):
+        asyncio.run(manager.start({}))
+    assert calls == ['preflight', 'publishers'] + (['can'] if requires_can else [])
+
+
+def test_manager_accepts_partial_export(tmp_path, monkeypatch):
+    from dexstation.server import app as server
+    from dexstation.recording.integrity import recover_episode
+
+    path = episode(tmp_path/'session-1/episode-000000')
+    recover_episode(path)
+    monkeypatch.setenv('DEXSTATION_ROS_OVERLAY', 'test')
+    calls = []
+    async def spawn(*args, **kwargs):
+        async def communicate():
+            return b'', b''
+        calls.append(args)
+        return SimpleNamespace(returncode=0, communicate=communicate)
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', spawn)
+    result = asyncio.run(server.SessionManager(tmp_path).export('session-1~episode-000000'))
+    assert result['exported'] and result['status'] == 'partial'
+    assert calls[0][2] == str(path)

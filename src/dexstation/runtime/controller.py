@@ -15,11 +15,11 @@ from dexstation.control.workspace_limits import WorkspaceLimits, decide_release,
 from dexstation.contracts.limits import LimitReport
 from dexstation.contracts.takeover import ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
-from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
+from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, joint_positions_to_motor_positions
 import numpy as np
 from dexstation.recording.session import Session, create_backend as _legacy_create_backend
 from dexstation.contracts.profiles import RuntimeScene
-from dexstation.contracts.backend import StepObservation
+from dexstation.contracts.backend import ControlTickError, StepObservation
 from dexstation.contracts.takeover import FakeTakeover
 from dexstation.runtime.health import HardwareLease
 from dexstation.config.service_defaults import configured_services
@@ -316,6 +316,7 @@ class LiveControlGate:
         self._next_map_s = 0.
         self._native_conditions = None
         self._issued_release = None
+        self.hand_clip_samples = {}
 
     def _admission_conditions(self):
         now = self.clock()
@@ -547,11 +548,27 @@ class LiveControlGate:
             command = self.latest.get(channel)
             if command is not None and (self.clock()-self.received[channel])/1e9 <= LIVE_INPUT_MAX_DELAY_S:
                 values = [command.joint_positions[n] for n in G20_JOINT_NAMES]
-                if self._inside_motion_bounds(side, 'hand', values):
-                    hands[side] = values
-                    hand_commands[side] = command
-                else:
+                if not np.isfinite(values).all():
                     hand_invalid.add(side)
+                    continue
+                hands[side] = np.clip(values, *self._motion_bounds(side, 'hand')).tolist()
+                amounts = np.abs(np.subtract(values, hands[side]))
+                if np.any(amounts):
+                    previous, previous_episode = self.hand_clip_samples.get(side, (None, None))
+                    writer = getattr(self.session, 'writer', None)
+                    episode = writer.path if writer else None
+                    if previous is not command or previous_episode != episode:
+                        record_clips = getattr(self.session, 'record_hand_clips', None)
+                        if record_clips is not None:
+                            record_clips(side, amounts, new_input=previous is not command)
+                        self.hand_clip_samples[side] = (command, episode)
+                    positions = dict(zip(G20_JOINT_NAMES, hands[side]))
+                    motors = command.motor_positions
+                    if motors is not None:
+                        motors = tuple(joint_positions_to_motor_positions(side, positions,
+                            hand_model=getattr(self.scene.spec, 'hand_model', None)))
+                    command = replace(command, joint_positions=positions, motor_positions=motors)
+                hand_commands[side] = command
         release = self._limits(arms, hands) if self.limits is not None and (arm_commands or hand_commands) else None
         if type(self.limits) is WorkspaceLimits and release is not None and release.report.ok:
             self._issued_release = (self.limits, release)
@@ -568,7 +585,7 @@ class LiveControlGate:
                     self.decisions[side]['accepted_target_rad'] = target.tolist()
                     output.append(arm_commands[side])
             self.decisions[side]['hand_release'] = side not in hand_invalid and (release is None or release.hand_release[side])
-            self.decisions[side]['hand_reasons'] = (['hand_model_limit'] if side in hand_invalid else
+            self.decisions[side]['hand_reasons'] = (['invalid_hand_input'] if side in hand_invalid else
                                                     [] if release is None or release.hand_release[side] else release.reasons[side])
             if side in hand_commands and (release is None or release.hand_release[side]):
                 output.append(hand_commands[side])
@@ -885,6 +902,8 @@ class CollectionController:
                     motion_profile_resolved=None if self.backend is None else ('station' if motion is not None else 'legacy'),
                     motion_profile_name=getattr(motion,'profile',{}).get('name'),
                     control_result=self.control_result,
+                    operator_view_error=getattr(self, "view_fault", None),
+                    control_tick_error=getattr(self, "control_tick_error", None),
                     recording_status=self.session.status() if self.session else dict(state='idle'),
                     input_health=self.source.health.snapshot() if self.source else {},
                     glove_health=self.source.glove_status() if hasattr(self.source, 'glove_status') else {},
@@ -925,9 +944,30 @@ class CollectionController:
     def emit(self, force=False):
         if force or time.monotonic()-self.last_publish >= .1:
             self.publish(self.status())
-            if force and self.view and self.last_row:
-                self.view.publish(self.status(include_inputs=True))
+            if force and self.last_row:
+                self.publish_view()
             self.last_publish = time.monotonic()
+
+    def fail_video(self, exc):
+        self.view_fault = str(exc)
+        if self.session.writer:
+            self.session.finish_video = None
+            self.session.finish(error=f'Episode video: {exc}')
+        else:
+            self.session.control_log.write(json.dumps(dict(action='operator_view/failed', reason=str(exc)))+'\n')
+
+    def publish_view(self, **kwargs):
+        if (self.view is None or getattr(self, 'view_fault', None) or
+                self.session.writer and self.session.recording_state == 'saving'):
+            return
+        if getattr(getattr(self.view, 'episode_ticks', None), 'needs_restart', False):
+            self.view_fault = self.session.last_failure['reason']
+            return
+        from dexstation.render.episode_video import EpisodeVideoError
+        try:
+            self.view.publish(self.status(include_inputs=True), **kwargs)
+        except EpisodeVideoError as exc:
+            self.fail_video(exc)
 
     def boundary(self):
         events, count = self.source.boundary()
@@ -939,8 +979,8 @@ class CollectionController:
         if self.live_pose and self.gate is not None:
             self.gate.flush_events()
         if self.pending_input_journal:
-            self.session.record_inputs(self.pending_input_journal)
-            self.pending_input_journal.clear()
+            events, self.pending_input_journal = self.pending_input_journal, []
+            self.session.record_inputs(events)
 
     def consume_events(self,events,sim_time_s=None):
         motion=getattr(self.backend,'motion',None)
@@ -1110,12 +1150,20 @@ class CollectionController:
             self.session.control(event)
             self.session.writer.meta.update(receive_start_sequence=self.receiver_start,
                                              receive_end_sequence=self.receiver_start, received_input_messages=0)
-            if video := getattr(self.view, 'episode_ticks', None):
-                self.view.warm_recording_view()
-                self.session.writer.meta['recording_cameras'] = self.view.recording_cameras
-                self.session.finish_video = video.finish
-                video.start(self.session.writer.path.name, self.recording_receipt)
-            if hasattr(self.source, 'recording_started'):
+            if self.view:
+                from dexstation.render.episode_video import EpisodeVideoError
+                try:
+                    if getattr(self, 'view_fault', None):
+                        self.view.restart_recording_workers()
+                        self.view_fault = None
+                    if video := getattr(self.view, 'episode_ticks', None):
+                        self.view.warm_recording_view()
+                        video.start(self.session.writer.path.name, self.recording_receipt)
+                        self.session.finish_video = video.finish
+                except EpisodeVideoError as exc:
+                    self.fail_video(exc)
+                    self.control_result.update(accepted=False, error_code='recording_failed', error=str(exc))
+            if self.session.writer and hasattr(self.source, 'recording_started'):
                 self.source.recording_started()
                 self.session.control(dict(action='note', text=self.source.episode_note()))
         elif action == 'stop' and self.session.writer:
@@ -1125,8 +1173,9 @@ class CollectionController:
                 self.session.control(dict(action='note', text=self.source.summary_note()))
             count = self.boundary()
             self.session.record_runtime_metrics(self.realtime_metrics())
-            self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
-            self.session.control(event)
+            if self.session.writer:
+                self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
+                self.session.control(event)
         else:
             self.session.control(event)
         self.emit(True)
@@ -1314,6 +1363,7 @@ class CollectionController:
                 a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
                 geometry_provider=self.services.geometry_provider, retarget=a.retarget)
             self.session.recording_cameras = getattr(self.view, 'recording_cameras', [])
+            self.session.recording_camera_settings = getattr(self.view, 'recording_camera_settings', [])
             if main_view := getattr(self.view, 'main_view_renderer', None):
                 self.session.meta['session']['main_view_renderer'] = main_view
             self.emit(True)
@@ -1373,26 +1423,42 @@ class CollectionController:
                     self.control(event)
             video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
             if video:
-                occupancy, queue_wait_s = video.await_slot()
+                from dexstation.render.episode_video import EpisodeVideoError
+                try:
+                    occupancy, queue_wait_s = video.await_slot()
+                except EpisodeVideoError as exc:
+                    self.fail_video(exc)
+                    video = None
             now = {
                 'simulation': lambda: ((progress.ticks+(1 if motion is not None else 0))/a.rate_hz
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
                 'wall': time.monotonic,
             }[capabilities.clock]()
             commands = self.source.poll(now) if self.realtime_source is None else []
-            if self.live_input is not None and capabilities.teleop_calibration and motion is None:
-                self.before_live_step(self.observation_time())
-            if self.realtime_source is not None:
-                self.realtime_source.check()
-                if motion is None:self.before_realtime_source_step(self.observation_time())
-            elif self.live_input is None:
-                if motion is not None or self.clock_stats is not None:
-                    self.consume_events(self.source.drain_events())
-                if motion is None:
-                    self.backend.apply(commands)
-            if self.replay_task_events:self.replay_actions(self.observation_time())
-            applied_ns = time.monotonic_ns()
-            self.backend.step(schedule.period if self.clock_stats is not None else 1/a.rate_hz)
+            try:
+                if self.live_input is not None and capabilities.teleop_calibration and motion is None:
+                    self.before_live_step(self.observation_time())
+                if self.realtime_source is not None:
+                    self.realtime_source.check()
+                    if motion is None:self.before_realtime_source_step(self.observation_time())
+                elif self.live_input is None:
+                    if motion is not None or self.clock_stats is not None:
+                        self.consume_events(self.source.drain_events())
+                    if motion is None:
+                        self.backend.apply(commands)
+                if self.replay_task_events:self.replay_actions(self.observation_time())
+                applied_ns = time.monotonic_ns()
+                self.backend.step(schedule.period if self.clock_stats is not None else 1/a.rate_hz)
+            except ControlTickError as exc:
+                if self.session.writer:
+                    self.session.finish(error=f'Control tick: {exc}')
+                elif getattr(self, 'control_tick_error', None) != str(exc):
+                    self.session.control_log.write(json.dumps(dict(action='control/tick_failed', reason=str(exc)))+'\n')
+                self.control_tick_error = str(exc)
+                progress.ticks += 1
+                self.emit(True)
+                continue
+            self.control_tick_error = None
             self.flush_input_journal()
             motion_state = None if motion is None else motion.status()
             if capabilities.teleop_calibration:commands=list(self.gate.input_commands.values())
@@ -1400,6 +1466,14 @@ class CollectionController:
             elif self.live_input is not None or self.realtime_source is not None:
                 commands = list(self.live_commands.values())
             observation=self.backend.observe()
+            robot = observation.robot if isinstance(observation, StepObservation) else observation
+            for name in ('sim_time_s', 'arm_q', 'hand_q', 'palm_pose_world', 'fingertip_pose_world'):
+                if not np.isfinite(getattr(robot, name)).all():
+                    raise FloatingPointError(f'Non-finite physics observation: {name}')
+            if isinstance(observation, StepObservation):
+                for name, pose in observation.object_poses.items():
+                    if not np.isfinite(pose).all():
+                        raise FloatingPointError(f'Non-finite physics observation: {name} pose')
             if self.realtime_source is None or (tick != n and self.realtime_source.ready()):
                 if hasattr(self.source, 'sense_contacts') and hasattr(self.backend, 'contact_force'):
                     contact = self.backend.contact_force
@@ -1423,12 +1497,17 @@ class CollectionController:
                          getattr(self.source, 'polled_sequences', None))
             if writer is not None and self.session.unhealthy_at_start:
                 self.session.record_input_recoveries(self.source.health.snapshot())
-            self.last_row = self.session.record(observation, commands,
+            row = self.session.record(observation, commands,
                 applied_monotonic_ns=applied_ns, input_sequences=sequences,
                 motion_reference=None if motion_state is None else
                     dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference),
                          **{key:motion_state[key] for key in ('accepted_goal','submitted_command','filtered_drive_reference')
                             if key in motion_state}))
+            if row is None:
+                progress.ticks += 1
+                self.emit()
+                continue
+            self.last_row = row
             if isinstance(observation,StepObservation):
                 self.last_row.update(_json_value(asdict(observation.robot)))
                 self.last_row.update(_json_value(observation.task))
@@ -1436,12 +1515,12 @@ class CollectionController:
                 self.last_row['motion_state'] = motion_state
             self.teleop_monitor.update(observation.robot if isinstance(observation,StepObservation) else observation, self.last_row.get('commands', {}),
                 getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
-            if video:
-                self.view.publish(self.status(include_inputs=True), recording_tick=dict(
+            if video and self.session.writer:
+                self.publish_view(recording_tick=dict(
                     step=writer.meta['rows']-1, realtime=schedule is not None,
                     queue_occupancy=occupancy, queue_wait_s=queue_wait_s))
-            elif self.view:
-                self.view.publish(self.status(include_inputs=True))
+            else:
+                self.publish_view()
             progress.ticks += 1
             self.emit()
             if self.clock_stats is not None:
@@ -1510,7 +1589,10 @@ class CollectionController:
             try:
                 if self.view:
                     closing_view, self.view = self.view, None
-                    closing_view.close(cancelled=bool(self.stop and self.stop.is_set()))
+                    close_options = dict(cancelled=bool(self.stop and self.stop.is_set()))
+                    if getattr(self, 'view_fault', None):
+                        close_options['tolerate_worker_failure'] = True
+                    closing_view.close(**close_options)
             finally:
                 try:
                     if self.backend:

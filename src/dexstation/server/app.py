@@ -28,7 +28,7 @@ from dexstation.config.service_defaults import configured_services
 from dexstation.inputs.glove_recording import WebGloveRecording, GloveRecordingConflict, PROTOCOL
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_entries
-from dexstation.inputs.registry import resolve_clock, source_names, source_capabilities, validate_source_mode, validate_source_workbench
+from dexstation.inputs.registry import get_source, resolve_clock, source_names, source_capabilities, validate_source_mode, validate_source_workbench
 from dexstation.runtime.plugins import plugin_status, task_plugin, task_plugins
 from dexstation.contracts.versions import API_PREFIX
 
@@ -375,20 +375,26 @@ class SessionManager:
             if options.replay and not options.replay.exists():
                 raise ValueError('replay file does not exist; select a file in station configuration')
             await self.finish_inputs()
-            chain = self.input_chain_factory() if source_capabilities(options.source).input_chain else None
-            if source_capabilities(options.source).hardware_lease:
+            source_entry = get_source(options.source)
+            chain = self.input_chain_factory() if source_entry.capabilities.input_chain else None
+            if source_entry.capabilities.hardware_lease:
                 self.hardware=HardwareLease()
                 options.hardware_lease=self.hardware.acquire(port=self.service_port,task=options.task)
-            if chain:
-                chain.retarget = options.retarget
-                # Only read-only conflict inspection precedes simulation spawn.
-                # Environment preparation and input readiness run concurrently.
+            if chain or source_entry.requires_linkerta_can:
+                # Only read-only conflict and device inspection precede simulation spawn.
                 try:
-                    await asyncio.to_thread(chain.preflight)
-                    if hasattr(chain, 'check_publishers'):
-                        await asyncio.to_thread(chain.check_publishers)
-                    if hasattr(chain, 'check_can'):
-                        await asyncio.to_thread(chain.check_can)
+                    if chain:
+                        chain.retarget = options.retarget
+                        await asyncio.to_thread(chain.preflight)
+                        if hasattr(chain, 'check_publishers'):
+                            await asyncio.to_thread(chain.check_publishers)
+                    if source_entry.requires_linkerta_can:
+                        if check_can := getattr(chain, 'check_can', None):
+                            await asyncio.to_thread(check_can)
+                        else:
+                            from dexstation.inputs.linkerta_reader import CanSystem
+                            can = self.services.can_system or CanSystem()
+                            await asyncio.to_thread(can.require, 'linkerta')
                 except InputConflict as exc:
                     self.input_state = dict(state='failed', components={}, error=str(exc))
                     if self.hardware:self.hardware.close()
@@ -488,7 +494,8 @@ class SessionManager:
 
     async def export(self, identifier):
         path = self.episode(identifier)
-        if json.loads((path/'episode.json').read_text())['status'] != 'complete':
+        status = json.loads((path/'episode.json').read_text())['status']
+        if status not in ('complete', 'partial'):
             raise ValueError('cannot export an incomplete episode')
         if os.environ.get('DEXSTATION_ROS_OVERLAY'):
             executable = Path(sys.executable)
@@ -505,7 +512,7 @@ class SessionManager:
         output, _ = await self.export_process.communicate()
         if self.export_process.returncode:
             raise ValueError('LeRobot export failed (check data-tools environment): '+output.decode(errors='replace')[-2000:])
-        return dict(exported=True, output=str(target.relative_to(self.root)))
+        return dict(exported=True, output=str(target.relative_to(self.root)), status=status)
 
 
 class ApiError(Exception):

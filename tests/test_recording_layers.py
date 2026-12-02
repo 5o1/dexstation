@@ -143,7 +143,7 @@ writer.append(backend.observe(),{},applied_monotonic_ns=0,input_sequences={},arm
     assert before=={str(p.relative_to(path)):p.read_bytes() for p in path.rglob('*') if p.is_file()}
     assert not check_integrity(path)['passed']
     result=recover_episode(path)
-    assert result.meta['status']=='interrupted'
+    assert result.meta['status']=='partial'
     assert len(result.joined())==len(result.workbench.rows)==len(result.task.rows)==2
     audit=json.loads((path/'integrity.json').read_text())['recovery']
     assert audit['recovered_rows']==2
@@ -165,7 +165,7 @@ def test_recovery_stops_at_first_invalid_aligned_row(tmp_path,damage):
         with file.open('ab') as stream:stream.write(b'{"incomplete":')
     episode=recover_episode(path)
     assert len(episode.joined())==(2 if damage in {'events','commands'} else 1)
-    assert episode.meta['status']=='interrupted'
+    assert episode.meta['status']=='partial'
 
 
 def test_empty_interruption_and_completed_corruption_require_explicit_recovery(tmp_path):
@@ -178,7 +178,7 @@ def test_empty_interruption_and_completed_corruption_require_explicit_recovery(t
     steps=path/'workbench/steps.jsonl';steps.write_bytes(steps.read_bytes()[:-25])
     with pytest.raises(ValueError,match='truncated'):read_episode(path)
     result=recover_episode(path)
-    assert result.meta['status']=='interrupted' and len(result.workbench.rows)==1
+    assert result.meta['status']=='partial' and len(result.workbench.rows)==1
     assert json.loads((path/'integrity.json').read_text())['recovery']['original_status']=='complete'
 
 
@@ -342,7 +342,7 @@ def test_recover_cli_keeps_the_original_and_refuses_a_second_backup(tmp_path):
     assert main([str(path)])==0
     backup=path.with_name('ep.before-recover')
     assert before=={str(p.relative_to(backup)):p.read_bytes() for p in backup.rglob('*') if p.is_file()}
-    assert read_episode(path).meta['status']=='interrupted'
+    assert read_episode(path).meta['status']=='partial'
     with pytest.raises(SystemExit):main([str(path)])
 
 

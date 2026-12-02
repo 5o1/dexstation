@@ -17,6 +17,10 @@ POLL_S = .0005
 WORKER_TIMEOUT_S = 60
 
 
+class EpisodeVideoError(RuntimeError):
+    pass
+
+
 def _json(value):
     return json.dumps(value, separators=(',', ':')).encode()
 
@@ -78,6 +82,7 @@ class EpisodeTicks:
         self.sleep = sleep
         self.pending = deque()
         self.on_receipt = None
+        self.needs_restart = False
 
     def _ready(self, sequence, *, wait):
         expires = self.clock() + WORKER_TIMEOUT_S * 10**9
@@ -85,9 +90,9 @@ class EpisodeTicks:
             if not wait:
                 return
             if error := self.worker_error():
-                raise RuntimeError(error)
+                raise EpisodeVideoError(error)
             if self.clock() >= expires:
-                raise RuntimeError('Timed out waiting for episode video worker')
+                raise EpisodeVideoError('Timed out waiting for episode video worker')
             self.sleep(POLL_S)
         return replies
 
@@ -99,7 +104,7 @@ class EpisodeTicks:
         self.pending.popleft()
         for reply in replies:
             if reply['step'] != sample['step']:
-                raise RuntimeError('Episode render returned an unexpected control row')
+                raise EpisodeVideoError('Episode render returned an unexpected control row')
         timings = {name.removesuffix('_ns') + '_s': duration / 1e9
                    for reply in replies for name, duration in reply['timing_ns'].items()}
         if self.on_receipt is not None:
@@ -122,7 +127,7 @@ class EpisodeTicks:
 
     def submit(self, state, sample):
         if len(self.pending) >= TICK_SLOTS:
-            raise RuntimeError('Episode tick transport is full')
+            raise EpisodeVideoError('Episode tick transport is full')
         sample = dict(sample, applied_ns=state['applied_ns'], queue_capacity=TICK_SLOTS)
         self.pending.append((self.ring.send(dict(kind='frame', state=state, step=sample['step'])), sample))
 
@@ -131,11 +136,16 @@ class EpisodeTicks:
         self._ready(self.ring.send(dict(kind='start', episode=episode)), wait=True)
 
     def finish(self):
-        while self.pending:
-            self._reap(wait=True)
-        replies = self._ready(self.ring.send(dict(kind='finish')), wait=True)
-        self.on_receipt = None
-        return [camera for reply in replies for camera in reply['cameras']]
+        try:
+            while self.pending:
+                self._reap(wait=True)
+            replies = self._ready(self.ring.send(dict(kind='finish')), wait=True)
+            return [camera for reply in replies for camera in reply['cameras']]
+        except EpisodeVideoError:
+            self.needs_restart = True
+            raise
+        finally:
+            self.on_receipt = None
 
 
 class VideoEncoder:

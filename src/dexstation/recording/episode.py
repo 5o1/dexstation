@@ -294,8 +294,9 @@ class EpisodeWriter:
             session=session, operator_notes=self.meta["operator_notes"],
             realtime_metrics=self.meta.get("realtime_metrics", {}),
             camera_videos=self.meta.get("camera_videos", []))
-        if "platform_validity" in self.meta:
-            manifest["platform_validity"] = self.meta["platform_validity"]
+        for key in ("platform_validity", "recording_error", "hand_joint_clips"):
+            if key in self.meta:
+                manifest[key] = self.meta[key]
         # Keep legacy controller metadata in the workbench journal, not in the
         # index. WP8a will supply full RuntimeScene provenance at construction.
         excluded = set(manifest) | {"session", "motion_initial_state", "gamepad_solver"}
@@ -478,6 +479,8 @@ def read_episode(path):
     _check_rows(layers)
     if manifest["status"] == "recording" or manifest["rows"] != len(layers[0].rows):
         raise ValueError("episode length/status indicates an interrupted recording")
+    if manifest['status'] == 'partial' and manifest.get('recovery', {}).get('recovered_rows') != manifest['rows']:
+        raise ValueError('partial recovery length differs from control rows')
     videos = {}
     if manifest['format'] == EPISODE_FORMAT:
         for camera in manifest['camera_videos']:
@@ -526,9 +529,13 @@ def read_input_events(path, *, meta=None):
         raise ValueError("input journal length differs from metadata")
     previous_sequence = previous_receive = -1
     for event in events:
-        if event["sequence"] <= previous_sequence or event["received_monotonic_ns"] < previous_receive:
-            raise ValueError("input journal receive order is invalid")
-        if event["received_wall_time_ns"] <= 0 or not isinstance(event["header"]["stamp"]["nanosec"], int):
-            raise ValueError("invalid input clocks")
-        previous_sequence, previous_receive = event["sequence"], event["received_monotonic_ns"]
+        previous_sequence, previous_receive = _check_input_event(event, previous_sequence, previous_receive)
     return events
+
+
+def _check_input_event(event, previous_sequence, previous_receive):
+    if event["sequence"] <= previous_sequence or event["received_monotonic_ns"] < previous_receive:
+        raise ValueError("input journal receive order is invalid")
+    if event["received_wall_time_ns"] <= 0 or not isinstance(event["header"]["stamp"]["nanosec"], int):
+        raise ValueError("invalid input clocks")
+    return event["sequence"], event["received_monotonic_ns"]

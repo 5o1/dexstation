@@ -81,7 +81,7 @@ class MasterIntentMapper:
     This adapter does no IK or takeover in the input receiver thread. The live
     controller must consume raw_master_deg through MasterPoseMapper before apply.
     """
-    reject_hand_limits = True
+    clip_hand_joints = True
 
     def __init__(self, scene, *, startup='spec', margin_deg=3.):
         self.startup, self.margin = startup, margin_deg
