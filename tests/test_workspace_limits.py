@@ -1,4 +1,5 @@
 import copy
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -327,6 +328,82 @@ def test_cached_uncached_and_reference_agree_over_jumps_and_boundaries(toy):
     for x in (.019,.02,.021):
         toy.obstacles=[wl.Obstacle.box('margin',[.51+x,0,1,1,0,0,0],[.01]*3)]
         _assert_reports_equal(toy.check({'left':[0.]*7},{'left':[0.]*21}),toy.check_uncached({'left':[0.]*7},{'left':[0.]*21}))
+
+
+def _report_bytes(report):
+    return json.dumps(asdict(report), separators=(',', ':'), allow_nan=False).encode()
+
+
+def test_workspace_report_is_identical_across_temporal_anchor(toy):
+    robot = toy.robots['left']
+    points = np.array([
+        [0.05522570195442909, -0.46548448623892325, -0.05929289145066874],
+        [0.14484063326923158, -0.39877461172217066, 0.0],
+    ])
+    robot.clustered['link1'] = ('arm', wl.PointClusters.build(points))
+    half = np.array([.09, .08, .05])
+    corner_gap = np.sqrt(.02865**2 - 2*.0199**2)
+    hi = np.array([.3, -.3, 1.]) - [.0199, .0199, corner_gap]
+    toy.obstacles = [wl.Obstacle.box('corner', [*(hi-half), 1., 0., 0., 0.], half)]
+    hands = {'left': [0.]*21}
+    prior = {'left': [.442] + [0.]*6}
+    target = {'left': [.437] + [0.]*6}
+
+    toy.check(prior, hands)
+    warm, warm_stats = toy.check_profiled(target, hands)
+    for _ in range(28):
+        assert _report_bytes(toy.check(target, hands)) == _report_bytes(warm)
+    anchor, anchor_stats = toy.check_profiled(target, hands)
+
+    assert (warm_stats['temporal_anchor'], warm_stats['exact_points']) == (0, 1)
+    assert (anchor_stats['temporal_anchor'], anchor_stats['exact_points']) == (1, 2)
+    assert _report_bytes(warm) == _report_bytes(anchor) == _report_bytes(toy.check_uncached(target, hands))
+
+
+def test_bimanual_workspace_report_has_no_temporal_history(toy):
+    spec = toy.scene.spec
+    spec.right_arm = replace(spec.left_arm, base_pose=(0, .018, 1, 1, 0, 0, 0))
+    spec.right_hand = spec.left_hand
+    scene = toy.scene
+    warm = wl.WorkspaceLimits(PARAMETERS, scene, cache_dir=toy.cache_dir)
+    obstacle = wl.Obstacle.box('corner', [.49, .005, 1, .96, .1, .22, -.1], [.025, .03, .02])
+    warm.obstacles = [obstacle]
+    rng = np.random.default_rng(7371)
+
+    def goals(scale):
+        return tuple({s: rng.normal(0, scale, n) for s in ('left', 'right')} for n in (7, 21))
+
+    for index in range(64):
+        target = goals(.025 if index % 3 else .22)
+        if index % 7 == 0:
+            warm.clear_temporal_cache()
+            for _ in range(int(rng.integers(0, 31))):
+                warm.check(*goals(.015))
+        warm.check(*goals(.005 if index % 4 else .5))
+        actual = warm.check(*target)
+        fresh = wl.WorkspaceLimits(PARAMETERS, scene, cache_dir=toy.cache_dir)
+        fresh.obstacles = [obstacle]
+        assert _report_bytes(actual) == _report_bytes(warm.check_uncached(*target)) == _report_bytes(fresh.check(*target))
+    assert warm._temporal_pairs
+
+
+def test_mesh_distance_rows_are_batch_invariant():
+    trimesh = pytest.importorskip('trimesh')
+    pytest.importorskip('rtree')
+    vertices = np.array([[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]], float)*.02
+    faces = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 5], [3, 4, 5]])
+    models = (trimesh.creation.box(extents=[.04]*3),
+              trimesh.creation.extrude_triangulation(vertices, faces, height=.02))
+    rng = np.random.default_rng(781)
+    points = np.vstack((rng.uniform(-.03, .05, (271, 3)), [[.01, .01, .01], [.03, .03, .01]]))
+    for model in models:
+        obstacle = wl.Obstacle.convex('mesh', model.triangles)
+        expected = obstacle.signed_distances(points)
+        permuted = rng.permutation(len(points))
+        assert expected[permuted].tobytes() == obstacle.signed_distances(points[permuted]).tobytes()
+        for i in (0, 129, 255, 256, 270, 271, 272):
+            assert expected[i:i+1].tobytes() == obstacle.signed_distances(points[i:i+1]).tobytes()
+        assert expected[271] < 0 < expected[272]
 
 
 @pytest.fixture

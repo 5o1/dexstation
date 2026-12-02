@@ -41,6 +41,19 @@ def _transform(points, pose):
     return points @ pose[:3, :3].T + pose[:3, 3]
 
 
+def _dot3(a, b):
+    """Fixed binary64 operation order across rows, slices and batch sizes."""
+    return (a[..., 0]*b[..., 0] + a[..., 1]*b[..., 1]) + a[..., 2]*b[..., 2]
+
+
+def _norm3(v):
+    return np.sqrt(_dot3(v, v))
+
+
+def _transform_rows(points, pose):
+    return _dot3(points[..., None, :], pose[:3, :3]) + pose[:3, 3]
+
+
 def surface_points(triangles):
     """Deterministic <10 mm surface coverage; retained points stay on the mesh."""
     triangles = np.asarray(triangles, float)
@@ -111,22 +124,23 @@ def _triangle_closest_exact(triangles, points):
     triangles, points = np.asarray(triangles, float), np.asarray(points, float)
     a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
     normal = np.cross(b-a, c-a)
-    n2 = np.einsum('ij,ij->i', normal, normal)
-    factor = np.divide(np.einsum('ij,ij->i', points-a, normal), n2,
+    n2 = _dot3(normal, normal)
+    factor = np.divide(_dot3(points-a, normal), n2,
                        out=np.zeros(len(points)), where=n2 > 0)
     projection = points-factor[:, None]*normal
     inside = n2 > 0
     for u, v in ((a,b), (b,c), (c,a)):
-        inside &= np.einsum('ij,ij->i', np.cross(v-u, projection-u), normal) >= 0
+        inside &= _dot3(np.cross(v-u, projection-u), normal) >= 0
     result = projection.copy()
-    best = np.where(inside, np.einsum('ij,ij->i', points-projection, points-projection), np.inf)
+    best = np.where(inside, _dot3(points-projection, points-projection), np.inf)
     for u, v in ((a,b), (b,c), (c,a)):
         edge = v-u
-        squared = np.einsum('ij,ij->i', edge, edge)
-        t = np.divide(np.einsum('ij,ij->i', points-u, edge), squared,
+        squared = _dot3(edge, edge)
+        t = np.divide(_dot3(points-u, edge), squared,
                       out=np.zeros(len(points)), where=squared > 0)
         closest = u+np.clip(t, 0, 1)[:, None]*edge
-        distance = np.einsum('ij,ij->i', points-closest, points-closest)
+        delta = points-closest
+        distance = _dot3(delta, delta)
         take = distance < best
         result[take], best[take] = closest[take], distance[take]
     return result
@@ -145,9 +159,30 @@ def _mesh_unsigned_exact(mesh, points):
             r, f = rows[begin:begin+20000], faces[begin:begin+20000]
             nearest = _triangle_closest_exact(mesh.triangles[f], p[r])
             delta = p[r]-nearest
-            np.minimum.at(best, r, np.einsum('ij,ij->i', delta, delta))
+            np.minimum.at(best, r, _dot3(delta, delta))
         distances[start:start+len(p)] = np.sqrt(best)
     return distances
+
+
+def _mesh_contains(mesh, points):
+    """Use the mesh's bidirectional ray test with a fixed retry per point."""
+    from trimesh.bounds import contains
+
+    inside = np.zeros(len(points), dtype=bool)
+    directions = (np.array([0.4395064455, 0.617598629942, 0.652231566745]),
+                  np.array([0.8017837257372732, -0.2672612419124244, 0.5345224838248488]))
+    for i in np.flatnonzero(contains(mesh.bounds, points)):
+        origins = np.repeat(points[i:i+1], 2, axis=0)
+        for direction in directions:
+            _, rays, _ = mesh.ray.intersects_location(origins, np.stack((direction, -direction)))
+            hits = np.bincount(rays, minlength=2)
+            odd = hits % 2
+            if odd[0] == odd[1]:
+                inside[i] = bool(odd[0])
+                break
+            if not hits.all():
+                break
+    return inside
 
 @dataclass
 class Obstacle:
@@ -198,24 +233,26 @@ class Obstacle:
         if not len(points):
             return np.empty(0)
         if self.half is not None:
-            local = (points-self.transform[:3, 3]) @ self.transform[:3, :3]
+            local = _dot3((points-self.transform[:3, 3])[:, None, :], self.transform[:3, :3].T)
             excess = np.abs(local)-self.half
-            return np.linalg.norm(np.maximum(excess, 0.), axis=1)+np.minimum(excess.max(1), 0.)
+            return _norm3(np.maximum(excess, 0.))+np.minimum(excess.max(1), 0.)
         if self.is_convex_solid:
             # Inside a convex solid, the nearest boundary distance is the
             # minimum supporting-plane slack. Outside, only triangle distance
             # is exact at edges and corners.
             signed = np.empty(len(points))
             for start in range(0, len(points), 256):
-                signed[start:start+256] = (points[start:start+256] @ self.normals.T-self.offsets).max(1)
+                signed[start:start+256] = (_dot3(points[start:start+256, None, :], self.normals)-self.offsets).max(1)
             outside = signed > 0
             signed[outside] = _mesh_unsigned_exact(self.mesh, points[outside])
             return signed
         unsigned = _mesh_unsigned_exact(self.mesh, points)
-        return np.where(self.mesh.contains(points), -unsigned, unsigned)
+        return np.where((unsigned != 0.) & _mesh_contains(self.mesh, points), -unsigned, unsigned)
 
     def distance(self, points):
-        return float(self.signed_distances(points).min())
+        distance = float(self.signed_distances(points).min())
+        # Equal minima can only differ in their representation at zero.
+        return 0. if distance == 0. else distance
 
     def fingerprint(self, digest):
         digest.update(self.name.encode())
@@ -288,7 +325,7 @@ class DistanceField:
         self.values = None
         if not obstacles:
             return
-        digest = hashlib.sha256(b'wp5-euclidean-field-v2-exact-triangles-float64')
+        digest = hashlib.sha256(b'wp5-euclidean-field-v3-fixed-row-float64')
         digest.update(np.r_[self.lo, self.shape, spacing, self.band].tobytes())
         for obstacle in obstacles:
             obstacle.fingerprint(digest)
@@ -356,12 +393,12 @@ class PlacedSurface:
     centre: np.ndarray
 
     def transform_points(self, indices):
-        return _transform(self.clusters.points[indices], self.pose)
+        return _transform_rows(self.clusters.points[indices], self.pose)
 
 
 def _centre_displacement(current, previous):
     """Rigid-cluster centre displacement; radii are fixed in link coordinates."""
-    return np.linalg.norm(current-previous, axis=-1)
+    return _norm3(current-previous)
 
 
 class TemporalBounds:
@@ -411,14 +448,14 @@ class TemporalPairBounds:
     def screen(self, left, right, cap):
         a, b = left.clusters, right.clusters
         if self.lower is None or self.lower.shape != (len(a.centres), len(b.centres)):
-            self.lower = np.linalg.norm(left.centres[:, None]-right.centres[None], axis=2)-a.radii[:, None]-b.radii[None]
+            self.lower = _norm3(left.centres[:, None]-right.centres[None])-a.radii[:, None]-b.radii[None]
         else:
             da = _centre_displacement(left.centres, self.left)
             db = _centre_displacement(right.centres, self.right)
             self.lower = self.lower-da[:, None]-db[None]
             i, j = np.nonzero(self.lower <= cap+1e-12)
             if len(i):
-                self.lower[i, j] = np.linalg.norm(left.centres[i]-right.centres[j], axis=1)-a.radii[i]-b.radii[j]
+                self.lower[i, j] = _norm3(left.centres[i]-right.centres[j])-a.radii[i]-b.radii[j]
         self.left, self.right = left.centres.copy(), right.centres.copy()
         return self.lower <= cap+1e-12
 
@@ -426,7 +463,7 @@ class TemporalPairBounds:
 def _cluster_pair_distance(left, right, cap, metrics, temporal=None):
     from scipy.spatial import cKDTree
     a, b = left.clusters, right.clusters
-    if np.linalg.norm(left.centre-right.centre)-a.radius-b.radius > cap:
+    if _norm3(left.centre-right.centre)-a.radius-b.radius > cap:
         return cap
     # Spheres at both levels enclose every retained original point. A point
     # closer than cap must lie in a pair of clusters not excluded here.
@@ -437,8 +474,9 @@ def _cluster_pair_distance(left, right, cap, metrics, temporal=None):
         possible_a, possible_b = near.any(1), near.any(0)
     else:
         for start in range(0, len(a.centres), 128):
-            distances = np.linalg.norm(left.centres[start:start+128, None]-right.centres[None], axis=2)
-            near = distances-a.radii[start:start+128, None]-b.radii[None] <= cap
+            distances = _norm3(left.centres[start:start+128, None]-right.centres[None])
+            # Apply the same existing roundoff allowance as the temporal path.
+            near = distances-a.radii[start:start+128, None]-b.radii[None] <= cap+1e-12
             possible_a[start:start+128] = near.any(1)
             possible_b |= near.any(0)
     ia, ib = a.point_indices(possible_a), b.point_indices(possible_b)
@@ -447,7 +485,8 @@ def _cluster_pair_distance(left, right, cap, metrics, temporal=None):
     pa, pb = left.transform_points(ia), right.transform_points(ib)
     metrics['transformed_points'] += len(pa)+len(pb)
     metrics['exact_points'] += len(pa)+len(pb)
-    # eps=0, one worker: exact query and no implicit parallelism.
+    # The three-coordinate L2 kernel in cKDTree evaluates each pair in fixed
+    # order. Its minimum does not depend on point order or search direction.
     if len(pa) > len(pb):
         pa, pb = pb, pa
     distances = cKDTree(pb).query(pa, k=1, eps=0, workers=1)[0]
@@ -538,7 +577,7 @@ class RobotGeometry:
         for name, (kind, clusters) in self.clustered.items():
             pose = frames[name] if kind == 'arm' else hand_frames[name]
             result.append(PlacedSurface(side, name, kind, clusters, pose,
-                _transform(clusters.centres, pose), _transform(clusters.centre, pose)))
+                _transform_rows(clusters.centres, pose), _transform_rows(clusters.centre, pose)))
         return result
 
     def world(self, arm_q, hand_q):
@@ -766,7 +805,7 @@ class WorkspaceLimits:
                 t = clock() if profile else 0.
                 # Vectorized link-sphere screening before any cluster products.
                 left, right = bodies['left'], bodies['right']
-                gap = np.linalg.norm(np.array([s.centre for s in left])[:, None]-np.array([s.centre for s in right])[None], axis=2)
+                gap = _norm3(np.array([s.centre for s in left])[:, None]-np.array([s.centre for s in right])[None])
                 gap -= np.array([s.clusters.radius for s in left])[:, None]
                 gap -= np.array([s.clusters.radius for s in right])[None]
                 for i, j in np.argwhere(gap <= self.margin):
