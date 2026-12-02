@@ -1,5 +1,4 @@
 # Operator-only virtual camera, never a calibrated dataset camera.
-candidate: raster
 fps: 60
 width: 960
 height: 540

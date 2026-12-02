@@ -547,6 +547,18 @@
           "description": "Render the Xbox One S ABXY relief in simulated cameras. Requires the SAPIEN a6 cap-letter pack.",
           "x-read-by": ["render.camera_shaders"]
         },
+        "main_view_renderer": {
+          "type": "object",
+          "description": "Renderer for the simulated main operator stream. Sampling, denoising and depth apply to RT.",
+          "x-read-by": ["render.operator_view", "server.handlers.status"],
+          "properties": {
+            "renderer": {"enum": ["raster", "rt"], "default": "rt"},
+            "samples_per_pixel": {"type": "integer", "minimum": 1, "default": 1},
+            "denoiser": {"enum": ["none", "oidn"], "default": "oidn"},
+            "path_depth": {"type": "integer", "minimum": 1, "default": 8}
+          },
+          "additionalProperties": false
+        },
         "bind_host": {
           "type": "string",
           "default": "127.0.0.1",

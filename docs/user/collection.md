@@ -15,6 +15,14 @@ Set `operator.cap_letters` to `false` for a legacy renderer. Episodes carry
 `session.simulated_camera_render.cap_letters`, and each simulated camera image carries
 its effective `cap_letters` value. Older metadata can lack these fields.
 
+The simulated main operator stream defaults to ray tracing with one sample per
+pixel, Open Image Denoise (OIDN), and a path depth of eight. Configure it with
+`operator.main_view_renderer` in the site file. Set its `renderer` to `raster`
+to select rasterization. The RT options are `samples_per_pixel`, `denoiser`
+(`oidn` or `none`), and `path_depth`. Auxiliary streams, recording cameras,
+scene snapshots, and saved twin stills use rasterization. Status and episode
+metadata report `main_view_renderer` separately from recording-camera settings.
+
 ```bash
 dexstation-server --host 127.0.0.1 --port 8780
 ```

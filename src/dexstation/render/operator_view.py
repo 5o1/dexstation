@@ -22,11 +22,16 @@ from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 def load_config(path):
     import yaml
     cfg = yaml.safe_load(Path(path).read_text())
-    if cfg['candidate'] not in ('rt', 'raster') or cfg['fps'] < 30:
+    main = site_value('operator.main_view_renderer')
+    # Preserve the existing explicit YAML overrides used by collection probes.
+    main['renderer'] = cfg.pop('candidate', main['renderer'])
+    if main['renderer'] not in ('rt', 'raster') or cfg['fps'] < 30:
         raise ValueError('expected rt/raster and fps >= 30')
-    samples = cfg.get('rt_samples_per_pixel', 1)
+    samples = cfg.pop('rt_samples_per_pixel', main['samples_per_pixel'])
     if type(samples) is not int or samples < 1:
         raise ValueError('rt_samples_per_pixel must be a positive integer')
+    main['samples_per_pixel'] = samples
+    cfg['main_view_renderer'] = main
     size = cfg.get('collection_main', {})
     if size.get('exact_size') and any(type(size.get(axis)) is not int or size[axis] < 2 or size[axis] % 2
                                       for axis in ('width', 'height')):
@@ -53,6 +58,7 @@ class OperatorView:
         self.run = Path(run).resolve()
         self.run.mkdir(parents=True, exist_ok=False)
         cfg = load_config(config)
+        self.main_view_renderer = cfg.get('main_view_renderer')
         cfg.update(collection=collection, host=host, resources=None if resources is None else str(resources),
                    diagnostics=diagnostics is True, diagnostics_started=time.monotonic())
         from dexstation.contracts.profiles import RuntimeScene, primary_camera_name
@@ -86,6 +92,8 @@ class OperatorView:
                 from dexstation.render.twin_stills import still_identities
                 cfg['twin_still_identities'] = still_identities(runtime, cfg)
                 cfg['twin_aux_frames'] = [name for name in cfg['auxiliary_views'] if name != self.primary_camera]
+                if self.main_view_renderer['renderer'] == 'rt':
+                    cfg['twin_aux_frames'].append(self.primary_camera)
         self.collection = collection
         self.roles = ('render', 'auxiliary', 'gateway') if collection else ('render', 'gateway')
         self.port = port
@@ -126,19 +134,28 @@ class OperatorView:
         (self.run/'pids.json').write_text(json.dumps({'physics':os.getpid(),
             **{role: child.pid for role, child in zip(self.roles, self.children)},'port':port}))
 
+    def worker_error(self, *, closing=False):
+        for role, child in zip(self.roles, self.children):
+            code = child.poll() if not closing else child.returncode
+            if code is not None and (code or not closing):
+                failure = self.run / f'{role}-error.txt'
+                reason = failure.read_text().strip() if failure.is_file() else f'exit code {code}'
+                return f'operator view {role} worker failed: {reason}; see {self.run / (role + ".log")}'
+        return None
+
     def wait_ready(self, cancelled=None, timeout=120):
         deadline = time.monotonic()+timeout
         while not (self.run/'ready').exists():
-            if any(c.poll() is not None for c in self.children):
-                raise RuntimeError(f'operator view worker exited; see {self.run}')
+            if error := self.worker_error():
+                raise RuntimeError(error)
             if cancelled and cancelled.is_set():return False
             if time.monotonic()>deadline:raise RuntimeError('operator view startup exceeded 120 s')
             time.sleep(.05)
         return True
 
     def publish(self, row):
-        if any(c.poll() is not None for c in self.children):
-            raise RuntimeError(f'operator view worker exited; see {self.run}')
+        if error := self.worker_error():
+            raise RuntimeError(error)
         state = dict(row, step=self.step_id, applied_ns=row['applied_monotonic_ns'],
                      signals=row.get('gamepad_signal', []), command_id=0, command_applied_ns=None)
         state.setdefault('object_poses', {})
@@ -245,8 +262,8 @@ class OperatorView:
         if self.backend is not None:self.backend.close()
         statuses = {role:child.returncode for role,child in zip(self.roles,self.children)}
         (self.run/'worker_exit.json').write_text(json.dumps(statuses))
-        if any(statuses.values()):
-            raise RuntimeError(f'operator view worker failed: {statuses}; see {self.run}')
+        if error := self.worker_error(closing=True):
+            raise RuntimeError(error)
 
 
 def apply_render_state(backend, state, *, collection=True, update_render=True):
@@ -292,20 +309,21 @@ def load_render_scene(run, cfg):
 
 def configure_operator_rendering(cfg, *, auxiliary=False):
     import sapien
-    from xbox_gamepad_physics.teleop.views import RENDER_CANDIDATES
-    candidate = 'raster' if auxiliary else cfg['candidate']
-    settings = RENDER_CANDIDATES[candidate]
-    if candidate == 'rt':
+    settings = None if auxiliary else cfg['main_view_renderer']
+    if settings and settings['renderer'] == 'rt':
         from xbox_gamepad_physics.robotwin import apply_review_rendering
-        apply_review_rendering(**dict(settings, samples_per_pixel=
-            cfg.get('rt_samples_per_pixel', settings['samples_per_pixel'])))
-    else:
-        sapien.render.set_camera_shader_dir(settings['shader'])
-    if cfg.get('collection') and candidate == 'raster':
+        denoiser = settings['denoiser']
+        if denoiser == 'oidn' and not getattr(getattr(sapien, '_oidn_tricks', None), 'oidn_dll', None):
+            raise RuntimeError('SAPIEN could not load the Open Image Denoise (OIDN) library')
+        apply_review_rendering(samples_per_pixel=settings['samples_per_pixel'], denoiser=denoiser)
+        sapien.render.set_ray_tracing_path_depth(settings['path_depth'])
+        return 'rt'
+    sapien.render.set_camera_shader_dir('default')
+    if cfg.get('collection'):
         # The operator pipeline produces RGB8. Avoid downloading RGBA float32
         # (4x the bytes) before converting to the same 8-bit display format.
         sapien.render.set_picture_format('Color', 'r8g8b8a8unorm')
-    return settings['shader']
+    return 'default'
 
 
 def render_auxiliary(run):
@@ -326,10 +344,12 @@ def render_auxiliary(run):
     from dexstation.render.twin_stills import open_aux_frames
     twin_frames = open_aux_frames(run, cfg, create=True)
     next_still = next_record = 0.
+    primary = cfg['view'] if cfg.get('twin_still_identities') else None
+    primary_still = None
 
     def remember(rgb, tiles):
         wall = time.time_ns()
-        for name in tiles.keys() & twin_frames.keys():
+        for name in (tiles.keys() & twin_frames.keys()) - {primary}:
             tile = tiles[name]
             x, y, w, h = (tile[key] for key in ('x', 'y', 'width', 'height'))
             twin_frames[name].write(packet(dict(width=w, height=h, capture_wall_ns=wall),
@@ -387,7 +407,16 @@ def render_auxiliary(run):
             names = [name for name in names if name in available_views(backend, cfg)]
             epoch = state.get('recording_camera_epoch')
             if capture_still:
-                missing = [name for name in twin_frames if name not in names and
+                if primary in twin_frames:
+                    from dexstation.cameras.image import color_to_rgb8
+                    if primary_still is None:
+                        primary_still = create_collection_camera(backend, cfg, cameras.renderer)
+                    backend.scene.update_render()
+                    primary_still.take_picture()
+                    image = color_to_rgb8(primary_still.get_picture('Color'))
+                    twin_frames[primary].write(packet(dict(width=cfg['width'], height=cfg['height'],
+                        capture_wall_ns=time.time_ns()), image.tobytes()))
+                missing = [name for name in twin_frames if name != primary and name not in names and
                            not (capture_record and epoch and name in recording_views)]
                 if missing:
                     preview_sizes = dict.fromkeys(missing, [480, 270])
@@ -441,6 +470,19 @@ def render_auxiliary(run):
             backend.close()
 
 
+def create_collection_camera(backend, cfg, renderer):
+    from xbox_gamepad_physics.examples.scene import look_at
+    from dexstation.render.auxiliary_views import FOVY, NEAR, scaled_camera_definition, table_vectors
+    from dexstation.render.review import create_spec_camera
+    name, width, height = (cfg[key] for key in ('view', 'width', 'height'))
+    definition = next((camera for camera in backend.spec.cameras if camera.name == name), None)
+    if definition is not None:
+        return create_spec_camera(backend, scaled_camera_definition(definition, width, height), renderer=renderer)
+    camera = renderer.add(name, width, height, FOVY, NEAR, 20.)
+    camera.entity.set_pose(look_at(*table_vectors(cfg)))
+    return camera
+
+
 def render(run):
     import numpy as np
     import cv2
@@ -454,10 +496,9 @@ def render(run):
     cfg = json.loads((run/'config.json').read_text())
     spec = load_render_scene(run, cfg)
     source = Latest(run/'snapshot.mmap', SNAPSHOT_CAPACITY)
-    from dexstation.render.auxiliary_views import frame_capacity, scaled_camera_definition
+    from dexstation.render.auxiliary_views import frame_capacity
     output = Latest(run/'frame.mmap', frame_capacity(cfg['width'],cfg['height']))
-    # Select raster BEFORE constructing a scene, rather than initializing RT
-    # and changing its shader after the fact.
+    # SAPIEN's render configuration is process-global. Set it before scene creation.
     kind = configure_operator_rendering(cfg)
     if cfg.get('resources'):
         os.environ['XBOX_GAMEPAD_PHYSICS_RESOURCES'] = cfg['resources']
@@ -477,18 +518,14 @@ def render(run):
     if spec.gamepad is None:
         pip['enabled'] = False
     ego = None
-    if pip.get('enabled') or cfg.get('collection') or camera is None:
-        name = cfg['view'] if cfg.get('collection') else pip.get('camera', 'camera_3')
+    if cfg.get('collection'):
+        ego = create_collection_camera(backend, cfg, renderer)
+    elif pip.get('enabled') or camera is None:
+        name = pip.get('camera', 'camera_3')
         definition = next((camera for camera in spec.cameras if camera.name == name), None)
-        if definition is None and cfg.get('collection'):
-            from dexstation.render.auxiliary_views import FOVY, NEAR, table_vectors
-            ego = renderer.add(name, cfg['width'], cfg['height'], FOVY, NEAR, 20.)
-            ego.entity.set_pose(look_at(*table_vectors(cfg)))
-        else:
-            if definition is None:
-                raise ValueError(f'Unknown calibrated camera: {name}')
-            ego = create_spec_camera(backend, scaled_camera_definition(definition, cfg['width'], cfg['height'])
-                                     if cfg.get('collection') else definition, renderer=renderer)
+        if definition is None:
+            raise ValueError(f'Unknown calibrated camera: {name}')
+        ego = create_spec_camera(backend, definition, renderer=renderer)
     over = cfg.get('overview', {})
     overview = None
     if over.get('enabled') and not cfg.get('collection'):
@@ -555,7 +592,8 @@ def render(run):
             # Only the live stream needs overlay data; never journal simulation state.
             meta.update({k:state[k] for k in ('step','applied_ns','command_id','command_applied_ns') if k in state})
             live = dict(meta, **{k:state[k] for k in ('overlay','signals','gamepad_signal','sim_time_s','arm_clamps','candidate_side') if k in state})
-            if cfg.get('twin_still_identities'):
+            live['main_view_renderer'] = cfg['main_view_renderer']
+            if cfg.get('twin_still_identities') and selected not in cfg['twin_aux_frames']:
                 live['capture_wall_ns'] = time.time_ns()
             output.write(packet(live,rgb.tobytes()))
             timing.json(meta)
@@ -671,9 +709,13 @@ def main():
     parser.add_argument('--port',type=int,default=8780)
     args = parser.parse_args()
     signal.signal(signal.SIGTERM,lambda *_:(args.run/'stop').touch())
-    if args.role=='render':render(args.run)
-    elif args.role=='auxiliary':render_auxiliary(args.run)
-    else:asyncio.run(gateway(args.run,args.port))
+    try:
+        if args.role=='render':render(args.run)
+        elif args.role=='auxiliary':render_auxiliary(args.run)
+        else:asyncio.run(gateway(args.run,args.port))
+    except Exception as error:
+        (args.run/f'{args.role}-error.txt').write_text(f'{type(error).__name__}: {error}\n')
+        raise
 
 
 if __name__=='__main__':main()

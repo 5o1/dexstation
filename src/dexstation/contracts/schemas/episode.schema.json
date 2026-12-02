@@ -248,6 +248,17 @@
         "clock": {
           "enum": ["lockstep", "realtime"]
         },
+        "main_view_renderer": {
+          "type": "object",
+          "properties": {
+            "renderer": {"enum": ["raster", "rt"]},
+            "samples_per_pixel": {"type": "integer", "minimum": 1},
+            "denoiser": {"enum": ["none", "oidn"]},
+            "path_depth": {"type": "integer", "minimum": 1}
+          },
+          "required": ["renderer", "samples_per_pixel", "denoiser", "path_depth"],
+          "additionalProperties": false
+        },
         "simulated_camera_render": {
           "type": "object",
           "properties": {

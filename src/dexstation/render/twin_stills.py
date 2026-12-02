@@ -108,7 +108,8 @@ def open_aux_frames(run, cfg, *, create=False):
     options = auxiliary_options(cfg)
     capacity = frame_capacity(options['width'] // 2, options['height'] // 3)
     names = cfg.get('twin_aux_frames', ())
-    return {name: Latest(aux_path(run, name), capacity, create)
+    return {name: Latest(aux_path(run, name),
+                         frame_capacity(cfg['width'], cfg['height']) if name == cfg['view'] else capacity, create)
             for name in names if create or aux_path(run, name).is_file()}
 
 
@@ -122,7 +123,8 @@ def save_rendered_stills(run, root, session):
     identities = cfg['twin_still_identities']
     frames = open_aux_frames(run, cfg)
     primary = cfg['view']
-    frames[primary] = Latest(run/'frame.mmap', frame_capacity(cfg['width'], cfg['height']))
+    if primary not in cfg.get('twin_aux_frames', ()):
+        frames[primary] = Latest(run/'frame.mmap', frame_capacity(cfg['width'], cfg['height']))
     for name, latest in frames.items():
         try:
             sample = latest.read()
