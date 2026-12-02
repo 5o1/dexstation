@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from derive_autopilot_controls import joints, link_offsets
-from derive_autopilot_pads import load_stl
+from hand_collision_meshes import collision_meshes
 
 
 def voxel(points, size):
@@ -26,10 +26,10 @@ class HandPoints:
         root = ET.parse(urdf).getroot()
         self.links = {}
         for link in root.findall('link'):
-            mesh = link.find('collision/geometry/mesh')
-            if mesh is not None:
-                tri = load_stl((Path(urdf).parent / mesh.get('filename')).resolve())
-                self.links[link.get('name')] = voxel(np.concatenate([tri.reshape(-1, 3), tri.mean(1)]), size)
+            pieces = [tri for _, tri in collision_meshes(urdf, link)]
+            if pieces:
+                points = [np.concatenate([tri.reshape(-1, 3), tri.mean(1)]) for tri in pieces]
+                self.links[link.get('name')] = voxel(np.concatenate(points), size)
 
     def world(self, hand, finger_q, palm):
         """{link: (N, 3) world points} for finger joint vectors {finger: q}."""
