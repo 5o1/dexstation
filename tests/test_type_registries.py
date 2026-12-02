@@ -65,8 +65,13 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
     runtime=replace(runtime,spec=replace(runtime.spec,mechanics=parameters,**{s+'_'+k:getattr(physical,s+'_'+k) for s in ('left','right') for k in ('arm','hand')}))
     robots = []
     for side in ('left', 'right'):
+        prefix = 'right_' if side == 'right' else ''
         names = list(getattr(runtime.spec, side + '_arm').joint_names)
-        names += [('right_' if side == 'right' else '') + name for name in native.G20_JOINT_NAMES]
+        names += [prefix + name for name in native.G20_JOINT_NAMES]
+        hand = getattr(runtime.spec, side + '_hand')
+        link_names = (hand.root_link, *(finger + '_distal' for finger in native.FINGERS))
+        links = [NS(name=prefix + name, entity=object(), get_collision_shapes=lambda: [],
+                    get_entity_pose=Pose) for name in link_names]
         joints = []
         for name in names:
             joint=NS(name=name,drive={},armature=None,get_limits=lambda:[[-3.,3.]],set_drive_target=lambda value:None)
@@ -77,7 +82,7 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
             joint.set_max_velocity=lambda value,joint=joint:setattr(joint,'max_velocity',value)
             joint.set_armature=lambda values,joint=joint:setattr(joint,'armature',values)
             joints.append(joint)
-        robots.append(NS(get_active_joints=lambda joints=joints: joints, get_links=lambda: [],
+        robots.append(NS(get_active_joints=lambda joints=joints: joints, get_links=lambda links=links: links,
             get_qpos=lambda names=names: np.zeros(len(names)),
             set_qpos=lambda values: None, set_qvel=lambda values: None,
             set_qf=lambda value: None, compute_passive_force=lambda **kw: []))
@@ -98,7 +103,9 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
         PhysxCpuSystem=create_system, PhysxMaterial=lambda *args: None,
         PhysxRigidDynamicComponent=Actor, PhysxRigidStaticComponent=Actor))
     monkeypatch.setitem(sys.modules, 'sapien', sapien)
-    monkeypatch.setattr(native, 'fingertip_offsets', lambda spec: {})
+    monkeypatch.setattr(native, 'fingertip_offsets', lambda spec: {
+        side: {finger: [0., 0., .02] for finger in native.FINGERS} for side in native.SIDES
+    })
     monkeypatch.setattr(native, 'add_sapien_fixture_collision', lambda *args: None)
     monkeypatch.setattr(native, 'configure_sapien_shapes', lambda *args, **kwargs: None)
     monkeypatch.setattr(native, 'configure_category_shapes', lambda *args, **kwargs: None)
@@ -109,6 +116,7 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
         assert backend._ticks == 2 and len(ticks) == 2
         assert set(backend.objects) == {obj.name for obj in runtime.objects}
         assert backend.gamepad is None
+        assert backend.observe().robot.fingertip_pose_world[:, :, 2].tolist() == [[.02] * 5] * 2
         from dexstation.model.mechanics import arm_drive
         for side in ('left','right'):
             expected=arm_drive(runtime.spec,side)

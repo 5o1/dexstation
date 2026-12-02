@@ -24,7 +24,7 @@ from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
 from dexstation.model.hand_collision import hand_collision_path
-from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
+from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
 from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
 from dexstation.model.robot_description import compose_robot_urdf
@@ -147,6 +147,26 @@ def _world_pose(link):
     return values
 
 
+def _fingertip_poses(distal_poses, offsets):
+    """Translate the native distal-link poses to the recorded fingertip origins."""
+    # The scalar tip_pose path normalizes the quaternion again for its rotation
+    # matrix while keeping the orientation from _world_pose in the returned pose.
+    if not np.isfinite(distal_poses).all():
+        raise ValueError("pose must contain only finite numbers")
+    quaternions = distal_poses[:, 3:]
+    norms = np.array([np.linalg.norm(quaternion) for quaternion in quaternions])
+    if np.any(norms == 0):
+        raise ValueError("pose quaternion must be non-zero")
+    w, x, y, z = (quaternions / norms[:, None]).T
+    rotation = np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]).transpose(2, 0, 1).copy()
+    distal_poses[:, :3] += (rotation @ offsets[:, :, None])[:, :, 0]
+    return distal_poses
+
+
 def _part_joints(spec, side):
     prefix = "right_" if side == "right" else ""
     return {
@@ -230,6 +250,10 @@ class CollectionSapienBackend:
             self.scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
         self.scene.set_timestep(PHYSICS_DT)
         self.tip_offsets = fingertip_offsets(spec)
+        self._observation_tip_offsets = np.asarray(
+            [self.tip_offsets[side][finger] for side in SIDES for finger in FINGERS],
+            dtype=float,
+        )
         self._fixed_actors = []
         table = self.scene.create_actor_builder()
         if self.environment_collisions:
@@ -261,6 +285,8 @@ class CollectionSapienBackend:
                     self.objects[obj.name] = load_task_object(self.scene, obj, work_dir=self.work_dir, collisions=self.environment_collisions)
         self.robots, self.joints, self.links, self.joint_order = {}, {}, {}, {}
         self._robot_entities = set()
+        self._observation_joints = {}
+        self._observation_links = []
         self.motion_drives = {}
         for index, side in enumerate(SIDES):
             arm, hand = getattr(spec, side + "_arm"), getattr(spec, side + "_hand")
@@ -276,6 +302,16 @@ class CollectionSapienBackend:
             self.joint_order[side] = list(self.joints[side])
             self.links[side] = {link.name: link for link in robot.get_links()}
             prefix = "right_" if side == "right" else ""
+            indices = {name: i for i, name in enumerate(self.joint_order[side])}
+            self._observation_joints[side] = (
+                [indices[prefix + name] for name in G20_JOINT_NAMES],
+                [indices[name] for name in arm.joint_names],
+            )
+            links = self.links[side]
+            self._observation_links.append((
+                links[prefix + hand.root_link],
+                tuple(links[prefix + finger + "_distal"] for finger in FINGERS),
+            ))
             from dexstation.model.mechanics import arm_drive
             drive = arm_drive(spec, side, armature=ARM_GAINS['armature'])
             for i, name in enumerate(arm.joint_names):
@@ -620,18 +656,18 @@ class CollectionSapienBackend:
         return False
 
     def observe(self):
-        hands, arms, palms, tips = [], [], [], []
+        hands, arms = [], []
         for side in SIDES:
-            q = dict(zip(self.joint_order[side], self.robots[side].get_qpos()))
-            prefix = "right_" if side == "right" else ""
-            hands.append([q[prefix + n] for n in G20_JOINT_NAMES])
-            arms.append([q[n] for n in getattr(self.spec, side + "_arm").joint_names])
-            palms.append(_world_pose(self.links[side][prefix + getattr(self.spec, side + "_hand").root_link]))
-            tips.append([tip_pose(_world_pose(self.links[side][prefix + finger + "_distal"]),
-                                  self.tip_offsets[side][finger]) for finger in FINGERS])
+            q = self.robots[side].get_qpos()
+            hand_joints, arm_joints = self._observation_joints[side]
+            hands.append(q[hand_joints])
+            arms.append(q[arm_joints])
+        palms = np.asarray([_world_pose(palm) for palm, _ in self._observation_links])
+        distals = np.asarray([_world_pose(link) for _, links in self._observation_links for link in links])
+        tips = _fingertip_poses(distals, self._observation_tip_offsets).reshape(len(SIDES), len(FINGERS), 7)
         if self.runtime_scene is not None:
             robot = RobotObservation(self._ticks * PHYSICS_DT, time.time_ns(),
-                np.asarray(hands), np.asarray(arms), np.asarray(palms), np.asarray(tips),
+                np.asarray(hands), np.asarray(arms), palms, tips,
                 bool(self._robot_contact or self._has_robot_contact()))
             return StepObservation(robot, self._task_observations(),
                                    {name: obj.pose() for name, obj in self.objects.items()})
@@ -639,7 +675,7 @@ class CollectionSapienBackend:
         observation = Observation(
             sim_time_s=self._ticks * PHYSICS_DT, wall_time_ns=time.time_ns(),
             hand_q=np.asarray(hands), arm_q=np.asarray(arms),
-            palm_pose_world=np.asarray(palms), fingertip_pose_world=np.asarray(tips),
+            palm_pose_world=palms, fingertip_pose_world=tips,
             gamepad_signal=np.asarray(state.values, float), gamepad_mask=np.asarray(state.available_mask, bool),
             control_joint_positions=self.gamepad.joint_positions(),
             robot_contact=bool(self._robot_contact or self._has_robot_contact()), backend=self.name)
@@ -710,6 +746,7 @@ class CollectionSapienBackend:
         self.gamepad = None
         self.objects.clear()
         self.links.clear()
+        self._observation_links.clear()
         self._target_writers.clear()
         self.joints.clear()
         self.robots.clear()
