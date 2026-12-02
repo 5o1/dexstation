@@ -38,6 +38,7 @@ def main():
     p.add_argument("--note", default="")
     p.add_argument("--diagnostics", action="store_true", help="bounded diagnostic capture for this session only")
     p.add_argument("--view", action="store_true")
+    p.add_argument("--view-config", type=Path, help="operator view YAML for this run")
     p.add_argument("--host", default=site_value("operator.bind_host", "127.0.0.1"))
     p.add_argument("--port", type=int, default=site_value("operator.port", 8780))
     p.add_argument("--udp-host", default=site_value("udp.bind_host", "127.0.0.1"))

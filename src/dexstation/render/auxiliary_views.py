@@ -197,21 +197,37 @@ def auxiliary_rgb(camera, cfg=None, background_ids=(), *, background=None):
     return rgb
 
 
-def auxiliary_shader(directory, background_ids, color):
+def _copy_writable(source, destination):
+    """Copy a shader tree into the run's work directory as owner-writable files.
+
+    Shader packs may come from a read-only resource root; copytree would carry
+    the read-only modes over and the compositor patch below could not be written.
+    """
+    import os
+    import shutil
+    import stat
+    shutil.copytree(source, destination, dirs_exist_ok=True, copy_function=shutil.copyfile)
+    for root, dirs, files in os.walk(destination):
+        for name in (*dirs, *files):
+            path = os.path.join(root, name)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR | stat.S_IRUSR)
+    os.chmod(destination, os.stat(destination).st_mode | stat.S_IWUSR | stat.S_IRUSR)
+
+
+def auxiliary_shader(directory, background_ids, color, *, source=None):
     """Apply the same entity mask in the raster compositor before RGB8 output.
 
-    Copy the installed SAPIEN default shaders, retaining their license notices
-    and every lighting/overlay operation. Only the final auxiliary Color output
-    changes; snapshot and main cameras continue to use the default shaders.
+    Extend the selected raster pack, retaining its common includes and lighting.
     """
     from pathlib import Path
     import shutil
-    import sapien
     directory = Path(directory)
-    source = Path(sapien.__file__).resolve().parent/'vulkan_shader'/'default'
-    shutil.copytree(source, directory/'default', dirs_exist_ok=True)
+    if source is None:
+        import sapien
+        source = Path(sapien.__file__).resolve().parent/'vulkan_shader'/'default'
+    _copy_writable(source, directory/'default')
     # Default shader includes refer to ../common as well as local files.
-    shutil.copytree(source.parent/'common', directory/'common', dirs_exist_ok=True)
+    _copy_writable(source.parent/'common', directory/'common')
     shader = directory/'default'/'composite0.frag'
     text = shader.read_text()
     condition = ' || '.join(f'seg.y == {int(value)}u' for value in (0, *background_ids))
@@ -310,15 +326,17 @@ class AuxiliaryCameras:
     """Lazy camera creation; disabled cameras never take a picture."""
     def __init__(self, backend, cfg=None):
         import numpy as np
+        from dexstation.render.camera_shaders import CameraRenderer
         self.backend = backend
         self.cfg = cfg or {}
+        self.renderer = CameraRenderer(backend, self.cfg)
         self.options = auxiliary_options(self.cfg)
         self.framing = AuxiliaryFraming(backend, cfg)
         self.background_ids = background_entity_ids(backend)
         self.background = np.empty((self.options['height']//3, self.options['width']//2, 3), dtype=np.uint8)
         color = self.options['background_color']
         self.background[:] = [int(color[i:i+2], 16) for i in (1, 3, 5)]
-        self.gpu_background = self.cfg.get('collection') and self.cfg.get('candidate') == 'raster'
+        self.gpu_background = self.cfg.get('collection')
         self.shader_dir = None
         self.cameras = {}
         self.camera_sizes = {}
@@ -337,27 +355,24 @@ class AuxiliaryCameras:
             tile = tiles[name]
             size = (tile['width'], tile['height'])
             if name in self.cameras and self.camera_sizes[name] != size:
-                self.backend.scene.remove_camera(self.cameras.pop(name))
+                camera = self.cameras.pop(name)
+                definition = self.calibrated.get(name)
+                if definition is not None and definition.parent != self.backend.spec.world_frame:
+                    camera.entity.remove_component(camera)
+                else:
+                    self.backend.scene.remove_camera(camera)
             if name not in self.cameras:
-                if self.gpu_background:
-                    import sapien
-                    if self.shader_dir is None:
-                        self.shader_dir = auxiliary_shader(self.backend._work_dir/'auxiliary-shader',
-                            self.background_ids, self.options['background_color'])
-                    # The auxiliary worker also serves snapshots. Restore the
-                    # default immediately so their native cameras stay unchanged.
-                    sapien.render.set_camera_shader_dir(str(self.shader_dir))
-                try:
-                    if name in self.calibrated:
-                        from dataclasses import replace
-                        from dexstation.render.review import create_spec_camera
-                        definition = scaled_camera_definition(self.calibrated[name], *size)
-                        camera = create_spec_camera(self.backend, replace(definition, name='aux_' + name))
-                    else:
-                        camera = self.backend.scene.add_camera('aux_' + name, *size, FOVY, NEAR, 20.)
-                finally:
-                    if self.gpu_background:
-                        sapien.render.set_camera_shader_dir('default')
+                if self.gpu_background and self.shader_dir is None:
+                    self.shader_dir = auxiliary_shader(self.backend._work_dir/'auxiliary-shader',
+                        self.background_ids, self.options['background_color'], source=self.renderer.pack)
+                if name in self.calibrated:
+                    from dataclasses import replace
+                    from dexstation.render.review import create_spec_camera
+                    definition = scaled_camera_definition(self.calibrated[name], *size)
+                    camera = create_spec_camera(self.backend, replace(definition, name='aux_' + name),
+                                                renderer=self.renderer, shader_dir=self.shader_dir)
+                else:
+                    camera = self.renderer.add('aux_' + name, *size, FOVY, NEAR, 20., shader_dir=self.shader_dir)
                 self.cameras[name] = camera
                 self.camera_sizes[name] = size
                 if sizes is not None and name not in self.calibrated:

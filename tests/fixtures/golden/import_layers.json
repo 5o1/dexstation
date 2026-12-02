@@ -102,6 +102,7 @@
     "dexstation.recording.session": "recording",
     "dexstation.render": "render",
     "dexstation.render.auxiliary_views": "render",
+    "dexstation.render.camera_shaders": "render",
     "dexstation.render.operator_stream": "render",
     "dexstation.render.operator_view": "render",
     "dexstation.render.review": "render",

@@ -34,7 +34,6 @@ def test_mixed_shelf_packing_is_slot_ordered_and_pixels_match_metadata(monkeypat
     from dexstation.cameras import image
     monkeypatch.setattr(image,'color_to_rgb8',lambda x:x)
     monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.examples.scene',NS(look_at=lambda *a:a))
-    monkeypatch.setitem(sys.modules,'sapien',NS(render=NS(set_camera_shader_dir=lambda p:None)))
     made={}
     class Camera:
         entity=NS(set_pose=lambda pose:None)
@@ -44,6 +43,7 @@ def test_mixed_shelf_packing_is_slot_ordered_and_pixels_match_metadata(monkeypat
         def get_picture(self,kind):assert kind=='Color';return self.rgb
     backend=NS(table=NS(per_scene_id=1),fixtures=[],scene=NS(add_camera=lambda n,w,h,*a:Camera(n,w,h),update_render=lambda:None))
     cameras=AuxiliaryCameras(backend,config());cameras.gpu_background=True;cameras.shader_dir='unused'
+    cameras.renderer.add=lambda *args, **kwargs: backend.scene.add_camera(*args)
     cameras.framing=NS(vectors=lambda *a:())
     sizes={'face':[320,180],'back':[640,360],'left':[320,180],'right':[960,540],'table':[320,180]}
     names=['table','right','back','face','left']
@@ -69,7 +69,6 @@ def test_camera_resize_scales_intrinsics_keeps_pose_and_offline_declared_size(mo
     monkeypatch.setitem(sys.modules,'xbox_gamepad_physics.examples.scene',NS(look_at=lambda *a:a))
     from dexstation.cameras import image
     monkeypatch.setattr(image,'color_to_rgb8',lambda x:x)
-    monkeypatch.setitem(sys.modules,'sapien',NS(render=NS(set_camera_shader_dir=lambda p:None)))
     made=[];removed=[];framing=[]
     class Camera:
         entity=NS(set_pose=lambda pose:None)
@@ -79,6 +78,7 @@ def test_camera_resize_scales_intrinsics_keeps_pose_and_offline_declared_size(mo
         def get_picture(self,kind):return np.zeros((self.height,self.width,3),np.uint8)
     backend=NS(table=NS(per_scene_id=1),fixtures=[],scene=NS(add_camera=lambda *a:Camera(*a[:3]),remove_camera=removed.append,update_render=lambda:None))
     cameras=AuxiliaryCameras(backend,config());cameras.gpu_background=True;cameras.shader_dir='unused'
+    cameras.renderer.add=lambda *args, **kwargs: backend.scene.add_camera(*args)
     cameras.framing=NS(vectors=lambda *a:framing.append(a) or ())
     cameras.capture(['table'],{'table':[300,600]})
     small=made[-1];assert (small.width,small.height)==(300,168)

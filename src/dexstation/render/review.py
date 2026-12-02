@@ -4,6 +4,7 @@ import math
 import numpy as np
 
 from dexstation.model.spec import optical_to_sapien_pose, compose
+from dexstation.render.camera_shaders import CameraRenderer
 
 
 def camera_world_optical(camera_spec, backend):
@@ -16,20 +17,21 @@ def camera_world_optical(camera_spec, backend):
     return compose(backend.link_pose(link), camera_spec.pose_optical)
 
 
-def create_spec_camera(backend, camera_spec):
+def create_spec_camera(backend, camera_spec, *, renderer=None, shader_dir=None):
     """Use explicit K and optical centre, never a look-at/FOV approximation."""
     import sapien
+    renderer = renderer if renderer is not None else CameraRenderer(backend)
     intr = camera_spec.intrinsics
     fovy = 2*math.atan(intr.height/(2*intr.fy))
+    pose = optical_to_sapien_pose(camera_spec.pose_optical)
+    pose = sapien.Pose(pose[:3], pose[3:])
+    args = (camera_spec.name, intr.width, intr.height, fovy, .001, 20.)
     if camera_spec.parent == backend.spec.world_frame:
-        camera = backend.scene.add_camera(camera_spec.name, intr.width, intr.height, fovy, .001, 20.)
-        pose = optical_to_sapien_pose(camera_spec.pose_optical)
-        camera.entity.set_pose(sapien.Pose(pose[:3],pose[3:]))
+        camera = renderer.add(*args, shader_dir=shader_dir)
+        camera.entity.set_pose(pose)
     else:
-        pose = optical_to_sapien_pose(camera_spec.pose_optical)
-        camera = backend.scene.add_mounted_camera(camera_spec.name,
-                    backend.camera_parent_entity(camera_spec.parent),
-                    sapien.Pose(pose[:3],pose[3:]), intr.width,intr.height,fovy,.001,20.)
+        camera = renderer.add(*args, mount=backend.camera_parent_entity(camera_spec.parent),
+                              pose=pose, shader_dir=shader_dir)
     camera.set_perspective_parameters(.001,20.,intr.fx,intr.fy,intr.cx,intr.cy,0.)
     return camera
 
