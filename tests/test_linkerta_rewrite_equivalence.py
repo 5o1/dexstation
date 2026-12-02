@@ -20,7 +20,14 @@ with gzip.open(ROOT / 'tests/fixtures/linkerta_equivalence/w2-measurement-stamps
     MEASUREMENT_EXPECTATIONS = json.load(stream)
 
 
-@pytest.mark.parametrize('record', FIXTURE['records'], ids=lambda r: r['case']['name'])
+# These historical fixtures deliberately encode the superseded jump policy.
+# The wrap, cutoff, and recovery behavior is tested in test_linkerta_reader.py.
+UNCHANGED = [r for r in FIXTURE['records']
+             if r['case']['name'] != 'jumps-interleaving-recovery'
+             and not r['case']['name'].startswith('seeded-stream-')]
+
+
+@pytest.mark.parametrize('record', UNCHANGED, ids=lambda r: r['case']['name'])
 def test_baseline_exact(record):
     case = record['case']
     expected = MEASUREMENT_EXPECTATIONS.get(case['name'], record['expected'])

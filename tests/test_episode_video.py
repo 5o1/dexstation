@@ -250,3 +250,38 @@ def test_episode_video_reader_integrity_and_lerobot_round_trip(tmp_path, monkeyp
     manifest.write_text(json.dumps(meta))
     with pytest.raises(ValueError, match='video set differs'):
         read_episode(writer.path)
+
+
+@pytest.mark.parametrize('failure', [None, 'nonzero', 'count', 'pts'])
+def test_episode_video_probe_stderr_is_a_warning(tmp_path, monkeypatch, failure):
+    import subprocess
+    from dexstation.recording import video
+
+    writer = writer_for(tmp_path/'episode')
+    writer.meta.update(fps=60, recording_cameras=['sample'])
+    for obs in observations():
+        append(writer, obs)
+    camera = dict(name='sample', file='videos/sample.mp4', frame_count=2,
+                  mapping=dict(first_frame=0, first_step=0, step_stride=1))
+    path = writer.path/camera['file']
+    path.parent.mkdir()
+    path.touch()
+    writer.meta['camera_videos'] = [camera]
+    writer.close()
+
+    def ffprobe(command, *, check, **kwargs):
+        assert check
+        if failure == 'nonzero':
+            raise subprocess.CalledProcessError(1, command)
+        frames = {'count': [0], 'pts': [0, 1010]}.get(failure, [0, 1000])
+        probe = dict(streams=[dict(time_base='1/60000')], frames=[dict(pts=pts) for pts in frames])
+        return subprocess.CompletedProcess(command, 0, json.dumps(probe), 'decoder warning\n')
+
+    monkeypatch.setattr(video.subprocess, 'run', ffprobe)
+    if failure:
+        with pytest.raises(ValueError, match='Could not decode|Invalid frame count or PTS'):
+            read_episode(writer.path)
+    else:
+        episode = read_episode(writer.path)
+        assert episode.warnings == {'sample': 'decoder warning'}
+        assert episode.video_streams['sample'][0] == path

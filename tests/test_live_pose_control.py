@@ -338,16 +338,55 @@ def test_new_pose_recording_replays_slave_rows_without_master_intents(monkeypatc
     assert not hasattr(result,'motion_journal'), 'Never replay the raw master pose journal as robot joint targets'
 
 
-def test_live_missing_limits_never_releases_arms_or_hands(rig):
-    rig.gate.limits=None
-    for t in (0.,.51,.52):
-        feed(rig,[0.]*7,t=t)
-        assert rig.gate.filter()==[]
-    assert rig.gate.decisions['left']['state']=='hold'
-    assert rig.gate.decisions['left']['hand_release'] is False
-    assert rig.gate.last['left']==[0.]*7
-    rig.gate.filter_targets([])
-    assert rig.gate.decisions['right']['state']=='waiting'
+def test_live_without_workspace_limits_releases_arms_and_hands(rig):
+    rig.gate.limits = None
+    feed(rig, [.01, 0, 0, 0, 0, 0, 0])
+    hand = HandCommand('left', dict.fromkeys(G20_JOINT_NAMES, .2), 0.)
+    rig.gate.receive([dict(channel='left_hand', error=None, converted_command=asdict(hand),
+                           received_monotonic_ns=rig.clock[0])])
+    commands = rig.gate.filter_targets(rig.gate.filter())
+    assert any(isinstance(command, ArmCommand) for command in commands)
+    assert hand in commands
+    assert rig.gate.decisions['left']['hand_release']
+    assert rig.gate.decisions['left']['state'] == 'following'
+    assert rig.gate.decisions['right']['state'] == 'waiting'
+
+
+def test_arm_violation_does_not_hold_hand_in_arm_only_scope(rig):
+    feed(rig, [0.]*7)
+    rig.gate.filter_targets(rig.gate.filter())
+    rig.gate.limits.reject_arm = True
+    rig.gate.limits.robots['left'].hand_points = set()
+    feed(rig, [.01, 0, 0, 0, 0, 0, 0], t=.01)
+    hand = HandCommand('left', dict.fromkeys(G20_JOINT_NAMES, .2), .01)
+    rig.gate.receive([dict(channel='left_hand', error=None, converted_command=asdict(hand),
+                           received_monotonic_ns=rig.clock[0])])
+    commands = rig.gate.filter_targets(rig.gate.filter())
+    assert rig.gate.decisions['left']['state'] == 'hold'
+    assert rig.gate.decisions['left']['hand_release']
+    assert 'left_arm' in rig.gate.held and 'left_hand' not in rig.gate.held
+    assert hand in commands
+
+
+def test_linkerta_wrap_preserves_continuity_of_fk_target(rig):
+    import struct
+    from dexstation.inputs.linkerta_reader import LinkertaReader
+
+    reader = LinkertaReader(channel='fake', negation=[1]*14, offset_deg=[0]*14,
+                           inspect=lambda _: dict(up=True))
+    reader.accept_frame(0x65, struct.pack('!4h', 0, 0, 0, 0))
+    mapper = rig.mappers['left']
+    targets = []
+    for encoded in (1799, -1799):
+        reader.accept_frame(0x66, struct.pack('!3h', 0, 0, encoded))
+        angles = reader.snapshot()[0]['left']
+        assert angles[-1] == encoded / 10
+        target, elbow = mapper.frames(np.deg2rad([np.asarray(angles) + mapper.offset_deg]))
+        targets.append((target[0], elbow[0]))
+    before, after = targets
+    np.testing.assert_allclose(before[0][:3, 3], after[0][:3, 3], atol=1e-3)
+    np.testing.assert_allclose(before[1], after[1], atol=1e-3)
+    assert 0 < np.linalg.norm(before[0][:3, :3] - after[0][:3, :3]) < .006
 
 
 def test_native_hold_freezes_reference_and_expired_input_waits(rig):

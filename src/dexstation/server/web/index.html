@@ -23,6 +23,7 @@
 <button class="icon-button" id="sound" type="button" aria-label="Sound" data-tooltip="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="sound-off" d="m16 9 6 6m0-6-6 6"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
+<small id="limitsStatus" role="status" class="warn" hidden>Limits off</small>
 <small id="clockValidity" role="status" class="warn" hidden>Realtime session interrupted</small>
 </div>
 
@@ -30,6 +31,7 @@
 <div id="recordingGroup" role="group" aria-label="Recording"><div id="recording" role="status">Idle</div>
 <button class="icon-button" aria-label="Record (R)" data-tooltip="Record (R)" id="startRecord" data-action="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg></button><button class="icon-button" aria-label="Stop recording (S)" data-tooltip="Stop recording (S)" id="stopRecord" data-action="stop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/></svg></button>
 <div id="recordDetails"></div></div>
+<small id="recordInputWarning" role="status" class="warn" hidden></small>
 <input id="note" placeholder="Note (N)" aria-label="Note"><button class="icon-button" aria-label="Add note (N focuses note)" data-tooltip="Add note (N focuses note)" id="addNote" data-action="note" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
 <div id="inputChain" role="status" aria-live="polite"></div>
 <span id="gloveControls" role="group" aria-label="Glove overlay layers"><button class="icon-button" aria-label="Glove overlay" data-tooltip="Glove overlay" type="button" data-layer="enabled" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></button><button class="icon-button" aria-label="Glove skeleton · tubes" data-tooltip="Glove skeleton · tubes" type="button" data-layer="A" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 20 4-8 3 3 4-9M9 12 6 5M12 15l7 2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="6" r="2"/></svg></button><button class="icon-button" aria-label="Dexhand · joint rings" data-tooltip="Dexhand · joint rings" type="button" data-layer="C" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="17" r="3"/><circle cx="12" cy="10" r="3"/><circle cx="19" cy="5" r="3"/><path d="m8 15 2-3m4-4 3-2"/></svg></button></span>
@@ -252,7 +254,7 @@ function showInputLamps(state){
   $('signalSource').disabled=true;
   if(document.activeElement!==$('signalSource'))$('signalSource').value=state.signal_source||'teleop';
  }
- const record=$('startRecord');if(record)record.disabled=state.capabilities?.recording===false||!['running'].includes(state.session_state)||['recording','saving','checking'].includes(state.recording_status?.state);
+ const record=$('startRecord');if(record)record.disabled=state.capabilities?.recording===false||state.session_state!=='running'||state.recording_status?.state==='recording';
  const mode=state.capabilities?.['parts.sync']?'parts':!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
  if(lampMode!==mode){
   for(const entry of inputLamps.values())entry.animation?.cancel();
@@ -318,6 +320,10 @@ const settings=showSessionSettings(state);tabs.update(state);announceArmInput(st
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
+const limitsStatus=$('limitsStatus');limitsStatus.hidden=state.mode==='real_robot'||state.session_state!=='running'||state.limits?.enabled!==false;
+const inputWarning=$('recordInputWarning'), startupWarnings=Object.entries(recording.unhealthy_at_start||{});
+inputWarning.hidden=startupWarnings.length===0;
+inputWarning.textContent=startupWarnings.length?'Recording started with stale inputs · '+startupWarnings.map(([channel,age])=>channel+' ('+(age===null?'no input':age.toFixed(3)+' s')+')').join(', '):'';
 $('gridRecording').textContent=recording.state==='recording'?'':labels[recording.state]||'—';
 $('notesState').textContent='Notes: '+(recording.notes||[]).map(n=>n.text).join('; ');
 $('recentEvents').replaceChildren();const eventLabels={'recording/start':'Start recording','recording/stop':'Stop recording','session/start':'Start session','session/stop':'Stop session',notes:'Notes','episodes/void':'Void','episodes/export':'Export','remote-control':'Toggle remote control',view:'Change view',snapshot:'Schedule snapshot','snapshot/cancel':'Cancel snapshot'};for(const e of [...(state.recent_control_events||[])].reverse()){const li=document.createElement('li');li.textContent=`${new Date(e.wall_time_ns/1e6).toLocaleTimeString('en-US')} ${eventLabels[e.operation]||e.operation} (${e.client})`;$('recentEvents').append(li)}
@@ -328,7 +334,7 @@ $('snapshotStatus').classList.toggle('countdown',snap.state==='countdown');
 $('snapshotStatus').textContent=snap.state==='countdown'?`Snapshot in ${Math.ceil(snap.remaining_s||0)} s${snap.label?' · '+snap.label:''}`:snap.state==='capturing'?'Capturing all views…':snap.state==='saved'?`Snapshot saved: ${snap.name}`:snap.state==='failed'?`Snapshot failed: ${snap.error}`:snap.state==='cancelled'?'Snapshot cancelled':'Snapshot idle';
 const snapKey=JSON.stringify([snap.id,snap.state]);if(snap.state==='saved'&&snapKey!==snapshotSignature){snapshotSignature=snapKey;savedSnapshots().catch(message);}
 showSessionChip($('sessionStatus'),state);$('launch').disabled=managed&&['starting','running','stopping'].includes(state.session_state);stopControls.update(state,managed);
-$('startRecord').disabled=state.capabilities?.recording===false||!active||['recording','saving','checking'].includes(recording.state);$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
+$('startRecord').disabled=state.capabilities?.recording===false||!active||recording.state==='recording';$('stopRecord').disabled=!active||recording.state!=='recording';$('addNote').disabled=!active;
 const check=state.integrity||recording.integrity;
 $('integrity').dataset.episodeId=check?.episode_id||'';$('integrity').dataset.state=check?.state||'pending';
 const checkLabels={pending:recording.state==='recording'?'pending (recording)':'pending (saving)',running:'checking',passed:'passed',failed:'failed'};
@@ -350,7 +356,7 @@ if(state.error)message(state.error);
 }
 async function episodes(){if(!managed)return;const list=await api('/api/v1/episodes');const signature=JSON.stringify(list);if(signature===listSignature)return;listSignature=signature;$('episodes').replaceChildren();for(const ep of list){const tr=document.createElement('tr');for(const text of [new Date(ep.created_wall_time_ns/1e6).toLocaleString('en-US')+' / '+ep.id,`${ep.duration_s==null?'Unknown':Number(ep.duration_s).toFixed(2)+' s'} / ${ep.rows??'Unknown'} rows${ep.stopped_by==='duration_limit'?' · ended by session time limit':''}`,(ep.notes||[]).map(n=>n.text).join('; '),`${ep.integrity?({pending:'Pending',running:'Checking',passed:'Passed',failed:'Failed'}[ep.integrity.state]||'Unknown'):'Not checked'}${ep.discarded?' · Void':''}`]){const td=document.createElement('td');td.textContent=text;tr.append(td)}const actions=document.createElement('td');for(const [label,fn] of [['Replay',()=>api('/api/v1/session/start',{episode:ep.id})],['Void',()=>api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/void',{reason:'Marked as void via web page'})],['Export LeRobot',async()=>{message('Exporting…');const result=await api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/export',{});message(`Exported: ${result.output}`)}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(async()=>{await fn();await episodes()});actions.append(b)}for(const camera of ep.camera_videos||[]){const link=document.createElement('a');link.textContent=`${camera} MP4`;link.href='/api/v1/episodes/'+encodeURIComponent(ep.id)+'/video/'+encodeURIComponent(camera);actions.append(link)}tr.append(actions);$('episodes').append(tr)}}
 let episodeKey='';
-async function receive(state){show(state);const key=JSON.stringify([state.revision,state.recording_status?.state,state.recording_status?.episode]);if(key!==episodeKey){episodeKey=key;await episodes()}}
+async function receive(state){show(state);const key=JSON.stringify([state.revision,state.recording_status?.state,state.recording_status?.episode,state.recording_status?.last_saved?.integrity?.state]);if(key!==episodeKey){episodeKey=key;await episodes()}}
 const events=new EventSource('/api/v1/events');
 events.onopen=()=>action(async()=>receive(await api('/api/v1/status')));
 events.onmessage=e=>{try{receive(JSON.parse(e.data)).catch(message)}catch(error){message(error)}};

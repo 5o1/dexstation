@@ -20,5 +20,7 @@ def session_for(output, *, operator_notes=()):
     session.on_status = lambda: None
     session.commands = dict.fromkeys(('left_arm', 'right_arm', 'left_hand', 'right_hand'))
     session.input_sequences = {}
-    session.save_pool = session.save_future = None
+    session.save_pool = None
+    session.save_futures = {}
+    session.unhealthy_at_start = {}
     return session

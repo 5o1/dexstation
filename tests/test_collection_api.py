@@ -9,7 +9,7 @@ pytest.importorskip('aiohttp')
 from aiohttp import ClientSession, CookieJar
 from aiohttp.test_utils import TestServer
 
-from dexstation.server.app import SessionManager, make_app
+from dexstation.server.app import IdleSession, SessionManager, make_app
 from dexstation.runtime.controller import CollectionController, CollectionOptions
 from dexstation.runtime.health import InputHealth
 from session_helpers import session_for
@@ -89,6 +89,26 @@ def test_all_api_contracts_and_audit_force(tmp_path):
             assert code==200 and detail['integrity']['passed']
             assert detail['meta']['forced'] and len(detail['meta']['recording_start_health'])==4
             assert detail['meta']['started_by']==detail['meta']['stopped_by']=='cli'
+            health = m.controller.source.health
+            now = [0.]
+            health.clock = lambda: now[0]
+            health.receive('left_arm')
+            now[0] = .3
+            code, r = await call('recording/start', {}, session=browser, h=web_headers)
+            assert code == 200
+            assert r['state']['recording_status']['unhealthy_at_start']['left_arm'] == .3
+            web_episode = r['episode_id']
+            health.receive('left_arm')
+            m.controller.session.record_input_recoveries(health.snapshot())
+            assert 'left_arm' not in m.controller.session.status()['unhealthy_at_start']
+            assert (await call('recording/stop',{},session=browser,h=web_headers))[0]==200
+            m.controller.session.wait_saved()
+            from dexstation.recording.episode import read_episode
+            recorded = read_episode(m.episode(web_episode))
+            assert not recorded.meta['session']['forced']
+            assert recorded.workbench.meta['recording_start_health']['left_arm']['age_s'] == .3
+            assert [(e['payload']['channel'], e['payload']['start_age_s'], e['payload']['age_s'])
+                    for e in recorded.workbench.events if e['kind'] == 'recording_input_recovered'] == [('left_arm', .3, 0.)]
             assert (await call('recording/stop',{}))[0]==200
             assert (await call('episodes/missing'))[0]==400
             assert (await call('episodes/missing/void',{}))[0]==400
@@ -137,14 +157,20 @@ def test_idle_stop_and_read_polling_with_fake_clock(tmp_path):
                 if app['idle_session'].connections==0:break
                 await asyncio.sleep(.01)
             assert app['idle_session'].connections==0
-            # Browser polling also counts as presence; CLI read polling does not.
+            # Browser polling and identified API reads count as presence.
             async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as browser:
                 async with browser.get(server.make_url('/')) as r:assert r.status==200
                 now[0]+=7000
                 async with browser.get(server.make_url('/api/v1/status')) as r:assert r.status==200
                 now[0]+=7000
                 await app['stop_idle']();assert m.alive
-            now[0]+=200
+            for name in ('cli', 'mcp'):
+                now[0] += 7300
+                async with cli.get(server.make_url('/api/v1/status'), headers={'X-Dexstation-Client': name}) as r:
+                    assert r.status == 200
+                await app['stop_idle']()
+                assert m.alive
+            now[0] += 7300
             for path in ('status','episodes','config'):
                 async with cli.get(server.make_url('/api/v1/'+path)) as r:assert r.status==200
             await app['stop_idle']()
@@ -323,3 +349,12 @@ def test_optional_service_provenance_is_a_fixed_startup_snapshot(tmp_path, monke
         finally:
             await server.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(('recording', 'duration'), [('recording', None), ('idle', 86400.)])
+def test_recording_and_finite_sessions_are_exempt_from_idle_stop(recording, duration):
+    now = [0.]
+    idle = IdleSession(clock=lambda: now[0])
+    now[0] = 7300.
+    assert not idle.expired(dict(session_state='running', recording_status=dict(state=recording),
+                                 session_options=dict(duration=duration)))

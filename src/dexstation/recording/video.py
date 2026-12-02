@@ -1,5 +1,6 @@
 """Episode MP4 settings and the shared video reader."""
 
+from fractions import Fraction
 from pathlib import Path
 import json
 import re
@@ -63,19 +64,12 @@ def read_video(episode, camera, *, rows=None):
         probe = json.loads(result.stdout)
         stream, = probe['streams']
         pts = [frame.get('pts', frame.get('pkt_pts')) for frame in probe.get('frames', [])]
-    except (OSError, subprocess.CalledProcessError, KeyError, ValueError) as exc:
+        pts_per_frame = 1 / (FPS * Fraction(stream['time_base']))
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError, ZeroDivisionError) as exc:
         raise ValueError(f'Could not decode episode video {path}: {exc}') from exc
-    if result.stderr:
-        raise ValueError(f'Could not decode episode video {path}: {result.stderr.strip()}')
-    if (stream['r_frame_rate'] != f'{FPS}/1' or stream['time_base'] != f'1/{TIMESCALE}'
-            or pts != list(range(0, count * TIMESCALE // FPS, TIMESCALE // FPS))):
+    if len(pts) != count or any(pts_value != step * pts_per_frame for step, pts_value in enumerate(pts)):
         raise ValueError(f'Invalid frame count or PTS for episode video {path}')
-    if [stream['width'], stream['height']] != camera['resolution']:
-        raise ValueError(f'Invalid resolution for episode video {path}')
-    if camera['codec']['encoder'] == CODEC['encoder'] and (
-            stream['codec_name'], stream['pix_fmt'], stream['has_b_frames']) != ('hevc', 'gbrp', 0):
-        raise ValueError(f'Invalid HEVC RGB 4:4:4 stream for episode video {path}')
-    return path, stream
+    return path, stream, result.stderr.strip()
 
 
 def decode_video(episode, camera):

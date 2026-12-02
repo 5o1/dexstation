@@ -22,6 +22,11 @@ QUERY_ID = 0x04
 REPLIES = {0x65: (0, 4), 0x66: (4, 3), 0x67: (7, 4), 0x68: (11, 3)}
 READER_NODE = 'dexhand_linkerta_reader'
 MEASUREMENT_FRAME = 'linkerta_encoder'
+# Station receipts show about 100 Hz per joint group. At that rate a 90°
+# jump takes about 9,000°/s, beyond plausible human master-arm motion.
+MAX_REPLY_JUMP_DEG = 90.0
+RECOVERY_SPREAD_DEG = 2.0
+RECOVERY_REPLIES = 3
 
 
 def measurement_age_ns(frame_id, sec, nanosec, wall_ns, max_age_s):
@@ -97,6 +102,10 @@ def _angle_degrees(data, offset):
     return positive - 180.0
 
 
+def _angle_distance(a, b):
+    return round(abs(math.remainder(a - b, 360.0)), 1)
+
+
 class LinkertaReader:
     def __init__(self, *, channel, negation, offset_deg, max_age_s=.30,
                  bus_factory=SocketCanBus, inspect=interface_state, clock=time.monotonic):
@@ -116,6 +125,7 @@ class LinkertaReader:
         self.bus = None
         self.positions = [math.nan for _ in range(14)]
         self.received = [None for _ in range(14)]
+        self.recovery = [[] for _ in range(14)]
         self.rejected = [0 for _ in range(14)]
         self.rejection_reason = [None for _ in range(14)]
         self.interface = self.inspect(self.channel)
@@ -136,17 +146,25 @@ class LinkertaReader:
             index = start + slot
             angle = _angle_degrees(data, slot * 2)
             previous = self.positions[index]
-            distance = abs(angle - previous)
-            if math.isfinite(previous) and distance >= 180.0:
-                self.rejected[index] += 1
-                arm = SIDES[index // 7]
-                joint_number = 1 + index % 7
-                self.rejection_reason[index] = (
-                    f'{arm} J{joint_number} reply rejected: jump {distance:.1f} deg')
-            else:
-                self.positions[index] = round(angle, 1)
-                self.received[index] = arrival
-                self.rejection_reason[index] = None
+            pending = self.recovery[index]
+            if math.isfinite(previous) and (distance := _angle_distance(angle, previous)) >= MAX_REPLY_JUMP_DEG:
+                # Keep the contiguous suffix that agrees with the new reply.
+                for position in reversed(range(len(pending))):
+                    if _angle_distance(angle, pending[position]) > RECOVERY_SPREAD_DEG:
+                        del pending[:position + 1]
+                        break
+                pending.append(angle)
+                if len(pending) < RECOVERY_REPLIES:
+                    self.rejected[index] += 1
+                    arm = SIDES[index // 7]
+                    joint_number = 1 + index % 7
+                    self.rejection_reason[index] = (
+                        f'{arm} J{joint_number} reply rejected: jump {distance:.1f} deg')
+                    continue
+            pending.clear()
+            self.positions[index] = round(angle, 1)
+            self.received[index] = arrival
+            self.rejection_reason[index] = None
 
     def step(self):
         self.interface = self.inspect(self.channel)

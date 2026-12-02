@@ -171,6 +171,9 @@ async def contract(request,handler):
         result=web.json_response(dict(error_code='operation_failed',message=f'Operation failed. Check the service log before retrying: {exc}',state=app_state.snapshot(),safety=app_state.safety),status=503)
     except web.HTTPException as exc:
         result=web.json_response(dict(error_code='not_found' if exc.status==404 else 'http_error',message='Endpoint or method not found. Check the API v1 documentation.',state=app_state.snapshot(),safety=app_state.safety),status=exc.status)
+    if (is_api and request.method in ('GET', 'HEAD') and result.status < 400
+            and who and app_state.remote_enabled):
+        app_state.idle.touch()
     if is_api and (request.method not in ('GET','HEAD','OPTIONS') or result.status>=400):
         body=server.json.loads(result.text) if isinstance(result,web.Response) and result.content_type=='application/json' else {}
         app_state.audit.write(server.json.dumps(dict(wall_time_ns=server.time.time_ns(),endpoint=request.path,method=request.method,

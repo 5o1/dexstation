@@ -156,7 +156,7 @@ def test_each_tool_mapping_and_headers_over_stdio():
                 ('/session/start', start), ('/session/start', dict(source='autopilot')),
                 ('/session/stop', {}), ('/snapshot', dict(delay_s=0))]
             assert all(item['client'] == 'mcp' for item in writes)
-            assert all(item['client'] is None for item in platform.requests if item['method'] == 'GET')
+            assert all(item['client'] == 'mcp' for item in platform.requests if item['method'] == 'GET')
             photos = [item for item in platform.requests if item['path'] == '/camera/photos/first photo.png']
             assert photos[0]['params'] == dict(camera_name='camera_3')
             assert photos[1]['params'] == {}
@@ -204,7 +204,7 @@ def test_real_camera_tools_request_mapping_and_content():
 
             assert value(await call('list_cameras')) == platform.cameras
             assert platform.requests[-1] == dict(method='GET', path='/cameras', payload=None,
-                                                 client=None, params={})
+                                                 client='mcp', params={})
             platform.state['mode'] = 'real_robot'
             assert value(await call('list_cameras')) == platform.cameras
             assert value(await call('camera_start', dict(usb_port='2-1')))['state'] == 'starting'
@@ -225,7 +225,7 @@ def test_real_camera_tools_request_mapping_and_content():
                 assert base64.b64decode(image.data) == PNG
                 assert platform.requests[-2:] == [
                     dict(method='POST', path='/camera/snapshot', client='mcp', params=target, payload=label),
-                    dict(method='GET', path='/camera/photos/board photo.png', client=None, params=target, payload=None),
+                    dict(method='GET', path='/camera/photos/board photo.png', client='mcp', params=target, payload=None),
                 ]
 
             problem = dict(error_code='camera_busy', message='Start preview first.')

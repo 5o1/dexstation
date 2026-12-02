@@ -92,16 +92,16 @@ def test_rejected_jump_does_not_refresh_any_measurement_evidence():
     first, _ = reader.step()  # first -170 accepted, no fictional zero baseline
     assert first['left'][0] == -170
     original = reader.received[0]
-    for elapsed in (.1, .2, .31):
+    for elapsed, value in ((.1, 60), (.2, 70), (.31, 60)):
         now[0] = 10+elapsed
-        bus.frames = [frame(0x65, [60, 0, 0, 0]), frame(0x66, [0]*3)]
+        bus.frames = [frame(0x65, [value, 0, 0, 0]), frame(0x66, [0]*3)]
         output, status = reader.step()
         assert reader.positions[0] == -170 and reader.received[0] == original
         if elapsed < .3:assert output['left'] == first['left']
         else:assert output == {}
     left = status['sides']['left']
     assert left['rejected_counts'][0] == 3
-    assert left['reason'] == 'left J1 reply rejected: jump 230.0 deg'
+    assert left['reason'] == 'left J1 reply rejected: jump 130.0 deg'
     bus.frames = [frame(0x65, [-160, 0, 0, 0])]
     assert reader.step()[0]['left'][0] == -160
 
@@ -109,13 +109,33 @@ def test_rejected_jump_does_not_refresh_any_measurement_evidence():
     bus.frames=[frame(0x65,[-170,0,0,0]),frame(0x66,[0]*3)]
     assert 'left' in reader.step()[0]
     now[0]+=.31
-    # Both packets arrive, but one joint's >=180-degree jump is rejected.
+    # Both packets arrive, but one joint's over-threshold jump is rejected.
     bus.frames=[frame(0x65,[60,1,1,1]),frame(0x66,[1]*3)]
     output,status=reader.step()
     assert output=={}
     assert sum(age <= .30 for age in status['sides']['left']['joint_age_s'])==6
     bus.frames=[frame(0x65,[-160,1,1,1])]
     assert 'left' in reader.step()[0]
+
+
+def test_wrap_and_three_consecutive_replies_reanchor():
+    reader, now, bus, _ = rig()
+
+    def reply(angle):
+        now[0] += .01
+        bus.frames = [frame(0x65, [angle, 0, 0, 0]), frame(0x66, [0]*3)]
+        return reader.step()[0]['left'][0]
+
+    assert reply(179.9) == 179.9
+    assert reply(-179.9) == -179.9
+    assert reader.rejected[0] == 0
+    assert reply(-89.9) == -179.9  # 90° is rejected.
+    assert reply(-88.) == -179.9
+    assert reply(-87.) == -179.9  # Three neighbors are insufficient if the spread exceeds 2°.
+    assert reply(-86.) == -86.
+    assert reader.received[0] == now[0]
+    assert reader.rejection_reason[0] is None
+    assert reply(-85.) == -85.
 
 
 def test_frames_cannot_invent_missing_bytes_or_accept_can_flags():
