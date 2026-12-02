@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from dexstation.inputs.arm_mapping import ArmMapper, HIGH_DEG, LOW_DEG
-from dexstation.control.commands import ArmCommand, hand_command_from_packet
+from dexstation.control.commands import ArmCommand, HandCommand, hand_command_from_packet
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from dexstation.examples.ar5_g20.model import L25_G20_HAND_MODEL
 from dexstation.control.joint_motion import JointMotion, load_profile, resolve_profile
@@ -39,6 +39,30 @@ def test_filter_matches_frozen_actual_sdk_outputs(native):
     for x in ref['samples'][::8]:
         assert native.lowpass(x['dt'],x['input'],x['previous'],x['cutoff'])==pytest.approx(x['output'],abs=1e-14)
     assert native.lowpass(.001,1,0,100)==pytest.approx(.3858695450950375)
+
+@pytest.mark.parametrize('cutoff', [None, 1., 100., 999., 1000., 5e-324])
+def test_motion_filter_is_bit_exact(native, cutoff):
+    profile = load_profile('station')
+    profile['arm']['deadband_deg'] = 0.
+    profile['hand']['filter_hz'] = cutoff
+    motion = JointMotion(spec(), profile)
+    rng = np.random.default_rng(17)
+    expected = {key: value.copy() for key, value in motion.filtered.items()}
+    for tick in range(150):
+        now = tick*.001
+        for side in ('left', 'right'):
+            arm = rng.uniform(-3., 3., 7) if tick else np.full(7, -0.)
+            hand = rng.uniform(-1., 2., 21) if tick else np.full(21, -0.)
+            motion.accept([ArmCommand(side, tuple(arm), now),
+                           HandCommand(side, dict(zip(G20_JOINT_NAMES, hand)), now)])
+        motion.advance_to(now)
+        for key, reference in motion.reference.items():
+            hz = profile[key.split('_')[1]]['filter_hz']
+            result = reference if hz is None or hz >= 1000 else [
+                native.lowpass(.001, value, old, hz)
+                for value, old in zip(reference, expected[key])]
+            expected[key] = np.clip(result, *motion.bounds(key))
+            assert motion.filtered[key].tobytes() == expected[key].tobytes(), (key, tick)
 
 def test_configured_gains_reach_drives_and_effort_caps_remain_unmodeled(native,tmp_path):
     m=JointMotion(physical_spec(tmp_path),'station');values=m.drive_parameters('left');profile=load_profile('station')
