@@ -139,14 +139,14 @@ class Session:
             self.unhealthy_at_start = {channel: values['age_s'] for channel, values in health.items()
                                        if values['warning']}
             initial = self.initial_state_provider() if getattr(self,'initial_state_provider',None) else None
-            self.writer = EpisodeWriter(self.output / f"episode-{self.episode_index:06d}",
-                                        dict(self.meta, recording_start_sim_time_s=self.last_sim_time_s,
-                                             motion_initial_state=initial,
-                                             started_by=event.get('client','cli'), stopped_by=None,
-                                             forced=bool(event.get('force',False)),
-                                             recording_start_health=health,
-                                             recording_cameras=getattr(self, 'recording_cameras', []),
-                                             recording_camera_settings=getattr(self, 'recording_camera_settings', [])),
+            metadata = dict(self.meta, recording_start_sim_time_s=self.last_sim_time_s,
+                            motion_initial_state=initial, started_by=event.get('client', 'cli'),
+                            stopped_by=None, forced=bool(event.get('force', False)),
+                            recording_start_health=health)
+            if cameras := getattr(self, 'recording_cameras', []):
+                metadata.update(recording_cameras=cameras,
+                                recording_camera_settings=getattr(self, 'recording_camera_settings', []))
+            self.writer = EpisodeWriter(self.output / f"episode-{self.episode_index:06d}", metadata,
                                         scene=getattr(self, 'runtime_scene', None),
                                         task_format=getattr(self, 'task_format', None),
                                         workbench_meta=getattr(self, 'workbench_meta', None),

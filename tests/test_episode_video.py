@@ -381,3 +381,11 @@ def test_recovery_rolls_back_a_truncated_mp4_fragment(tmp_path):
     assert episode.meta['status'] == 'partial'
     assert episode.meta['rows'] == episode.camera_videos['sample']['frame_count'] == 4
     assert [step for step, _ in episode.camera_frames('sample')] == [0, 1, 2, 3]
+
+
+def test_operator_worker_exit_fails_finalize_even_with_all_video_receipts():
+    ring = FakeTransport()
+    video = episode_video.EpisodeTicks(ring, lambda: 'operator view gateway worker failed')
+    with pytest.raises(episode_video.EpisodeVideoError, match='gateway worker failed'):
+        video.finish()
+    assert video.needs_restart

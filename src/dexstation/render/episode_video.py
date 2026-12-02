@@ -140,6 +140,8 @@ class EpisodeTicks:
             while self.pending:
                 self._reap(wait=True)
             replies = self._ready(self.ring.send(dict(kind='finish')), wait=True)
+            if error := self.worker_error():
+                raise EpisodeVideoError(error)
             return [camera for reply in replies for camera in reply['cameras']]
         except EpisodeVideoError:
             self.needs_restart = True
