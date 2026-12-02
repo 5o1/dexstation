@@ -18,7 +18,7 @@ def test_control_disconnect_holds_channels_until_rejoin_expiry_or_stop(monkeypat
         stream = streams.AuxiliaryStreams.__new__(streams.AuxiliaryStreams)
         names = ['face', 'back', 'left', 'right', 'table']
         stream.cfg = {'auxiliary_views': names, 'runtime_scene': {'task': {'auxiliary_cameras': [
-            {'id': n, 'atlas_slot': i} for i, n in enumerate(names[:-1])]}}}
+            {'id': n, 'atlas_slot': i, 'fps': 30} for i, n in enumerate(names)]}}}
         stream.auxiliary = True
         stream.closing = False
         stream.peers = {}
