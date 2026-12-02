@@ -308,7 +308,10 @@ function showSessionSettings(state){
  return binding;
 }
 function show(state){lastState=state;
-$('clockValidity').hidden=state.platform_validity?.status!=='invalid';const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+const validity=state.platform_validity||{};
+$('clockValidity').hidden=validity.status!=='invalid';
+$('clockValidity').textContent=validity.recording_frame_misses?(validity.deadline_misses?'Realtime deadline missed · Recording queue full':'Recording queue full'):'Realtime deadline missed';
+const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');

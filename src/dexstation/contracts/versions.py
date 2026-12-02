@@ -129,6 +129,7 @@ VERSIONS = {
     "qte_runner": QTE_RUNNER_VERSION,
     "qte_stats": QTE_STATS_VERSION,
     "episode": EPISODE_FORMAT,
+    "png_episode": PNG_EPISODE_FORMAT,
     "legacy_episode": LEGACY_EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
     "real_recording": REAL_RECORDING_FORMAT,

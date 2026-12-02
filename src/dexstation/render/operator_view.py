@@ -57,8 +57,9 @@ def episode_camera_settings(catalog, cfg):
     for camera in recorded_cameras(catalog):
         name = camera['name']
         main = name == cfg['view']
-        settings = cfg['main_view_renderer'] if main else dict(
-            renderer='raster', samples_per_pixel=1, denoiser='none', path_depth=None)
+        settings = cfg['main_view_renderer'] if main else None
+        if settings is None or settings['renderer'] == 'raster':
+            settings = dict(renderer='raster', samples_per_pixel=1, denoiser='none', path_depth=None)
         intrinsics = camera['sim']['intrinsics'] if camera['sim'] is not None else None
         size = [intrinsics['width'], intrinsics['height']] if intrinsics else list(tile_size(cfg))
         roles.setdefault('render' if main else 'auxiliary', []).append(dict(
@@ -396,6 +397,8 @@ def render_auxiliary(run):
     last_job = None
     frame_id = 0
     deadline = time.monotonic()
+    job_path = run/'scene-snapshot-request.json'
+
     def prepare():
         nonlocal backend, cameras
         if backend is None:
@@ -408,6 +411,13 @@ def render_auxiliary(run):
 
     try:
         while not (run/'stop').exists():
+            if job_path.exists():
+                job = json.loads(job_path.read_text())
+                if job['id'] != last_job:
+                    prepare()
+                    render_pending_snapshot(backend, job, cfg)
+                    last_job = job['id']
+                    continue
             tick = recording.request(prepare=prepare)
             if recording.active and tick is None:
                 time.sleep(POLL_S)
@@ -415,19 +425,12 @@ def render_auxiliary(run):
             wanted = demand.read()
             requested = json.loads(wanted[1]) if wanted else []
             names = requested['views'] if isinstance(requested, dict) else requested
-            job_path = run/'scene-snapshot-request.json'
-            job = json.loads(job_path.read_text()) if job_path.exists() else None
-            pending = tick is None and job and job['id'] != last_job
             data = source.read()
             capture_still = twin_frames and time.monotonic() >= next_still
-            if tick is None and not names and not pending and not capture_still:
+            if tick is None and not names and not capture_still:
                 time.sleep(.002 if recording.cameras else .05)
                 continue
             prepare()
-            if pending:
-                render_pending_snapshot(backend, job, cfg)
-                last_job = job['id']
-                continue
             if tick is None:
                 if not data:
                     time.sleep(.005)
