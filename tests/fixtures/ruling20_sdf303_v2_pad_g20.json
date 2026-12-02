@@ -8387,7 +8387,7 @@
     "stiffness_n_m": 3000.0
   },
   "source": {
-    "c2_manifest_sha256": "8b02666c589e01562b4e2750df87c5ae1ba8757723d01e02726c90d887ad1e18",
+    "c2_manifest_sha256": "a67e690e32282927d5ee2e00498a5559b843d367379a6c034a63c6a395248495",
     "commit": "c2cb1e6b5f192fd5791c2879d18e0219dce5824c",
     "contact_map_sha256": "21874f22ccae2ded179e74be4836fe52b670deab2d77cc88f6e3e51b06e2ddef",
     "frozen_suite_sha256": {

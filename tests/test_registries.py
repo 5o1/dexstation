@@ -14,6 +14,16 @@ from dexstation.inputs.registry import SourceEntry, SourceCapabilities
 from test_session_compose import simulated
 
 
+def declared_source_names(*extensions, api=False):
+    core = ('ros2', 'replay', 'udp') if api else ('ros2', 'udp', 'replay')
+    entries = (*plugins.task_sources(), *extensions)
+    if api:
+        # Core API orders are 0 through 2. Merge by rank, preserving core ties.
+        ranked = [*enumerate(core), *((e.api_order, e.name) for e in entries)]
+        return tuple(name for _, name in sorted(ranked, key=lambda row: row[0]))
+    return (*core, *(entry.name for entry in entries))
+
+
 @pytest.fixture
 def entry_points(monkeypatch):
     # A new discovery lifetime per test; restore process-wide state afterward.
@@ -79,17 +89,17 @@ def test_fake_entry_point_reaches_cli_api_and_controller(entry_points, simulated
         calls.append(context)
         return Source()
 
-    entry_points['dexstation.sources'] = [endpoint('lab_input', SourceEntry('lab_input', factory,
-        SourceCapabilities(clock=clock, hardware_lease=lease)), loads=loads)]
+    lab = SourceEntry('lab_input', factory, SourceCapabilities(clock=clock, hardware_lease=lease))
+    entry_points['dexstation.sources'] = [endpoint('lab_input', lab, loads=loads)]
     caplog.set_level('INFO', logger=plugins.__name__)
     names = source_registry.source_names()
-    assert names == ('ros2', 'udp', 'replay', 'ik_autopilot', 'qte', 'lab_input')
+    assert names == declared_source_names(lab)
     cli = cli_module('collection_ctl.py')
     assert cli.parser().parse_args(['session-start', '--backend', 'sapien', '--source', 'lab_input']).source == 'lab_input'
     from dexstation.config import defaults
     assert defaults.COLLECTION_SOURCES == names
     result = asyncio.run(config(server.SessionManager(tmp_path / 'api')))
-    assert result['sources'] == ['ros2', 'replay', 'udp', 'ik_autopilot', 'qte', 'lab_input']
+    assert result['sources'] == list(declared_source_names(lab, api=True))
     assert 'plugin_status' not in result
     monkeypatch.setattr(controller, 'HardwareLease', Lease)
     c = controller.CollectionController(controller.CollectionOptions('sapien', 'lab_input', tmp_path / 'run', .1, rate_hz=30))
@@ -117,7 +127,7 @@ def test_broken_plugins_are_status_not_api_failures(entry_points, tmp_path):
     errors = result['plugin_status']['errors']
     assert {e['group'] for e in errors} == set(groups)
     assert len(errors) == 5
-    assert result['sources'] == ['ros2', 'replay', 'udp', 'ik_autopilot', 'qte']
+    assert result['sources'] == list(declared_source_names(api=True))
     assert [e['name'] for e in result['backends']] == ['sapien']
     assert len(plugins.plugin_status()['plugin_status']['errors']) == 5
 
@@ -142,13 +152,14 @@ def test_backend_entry_probes_versions_and_online_policy(entry_points, monkeypat
 
 def test_builtin_sources_keep_capabilities_and_order(entry_points):
     from dexstation.config import defaults
-    assert defaults.COLLECTION_SOURCES == ('ros2', 'udp', 'replay', 'ik_autopilot', 'qte')
-    assert defaults.API_COLLECTION_SOURCES == ('ros2', 'replay', 'udp', 'ik_autopilot', 'qte')
+    assert defaults.COLLECTION_SOURCES == declared_source_names()
+    assert defaults.API_COLLECTION_SOURCES == declared_source_names(api=True)
     caps = {e.name: e.capabilities for e in source_registry.source_entries()}
     assert caps['ros2'].hardware_lease and caps['ros2'].real_robot_mirror
     assert caps['ros2'].teleop_calibration and caps['udp'].teleop_calibration
-    assert caps['replay'].clock == caps['ik_autopilot'].clock == 'simulation'
-    assert caps['ik_autopilot'].task_declared
+    assert caps['replay'].clock == 'simulation'
+    for entry in plugins.task_sources():
+        assert caps[entry.name] == entry.capabilities
     assert not caps['udp'].hardware_lease
 
 
