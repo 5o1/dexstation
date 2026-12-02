@@ -102,12 +102,17 @@ class OperatorStream:
                      if mb_width * mb_height <= fs and
                      mb_width * mb_height * self.fps <= mbps and
                      max(mb_width, mb_height) ** 2 <= 8 * fs and rate <= br * 1000)
+        # Prefix each main packet with its size on the same pipe. Raw Annex-B
+        # alone requires the next frame's AUD to delimit the current frame.
+        output = (['-f','h264','pipe:1'] if self.auxiliary else
+                  ['-map','0:v:0','-f','tee',
+                   '[f=framecrc:flush_packets=1]pipe:1|[f=h264:flush_packets=1]pipe:1'])
         return ['ffmpeg','-hide_banner','-loglevel','warning','-threads','2','-filter_threads','2',
             '-f','rawvideo','-pixel_format','rgb24','-video_size',f'{self.width}x{self.height}',
             '-framerate',str(self.fps),'-i','pipe:0','-an','-c:v','h264_nvenc','-preset','p1',
             '-tune','ull','-profile:v','main','-level:v',level,'-gpu','0','-bf','0','-rc-lookahead','0',
             '-zerolatency','1','-delay','0','-g',str(max(1,self.fps//2)),'-b:v',bitrate,'-maxrate',bitrate,
-            '-bufsize',bufsize,'-aud','1','-vsync','0','-flush_packets','1','-f','h264','pipe:1']
+            '-bufsize',bufsize,'-aud','1','-vsync','0','-flush_packets','1',*output]
 
     async def video(self, request):
         from aiohttp import web, WSMsgType
@@ -209,47 +214,62 @@ class OperatorStream:
                 return None
         return self.frames.read()
 
+    async def encoded_units(self, stdout):
+        if self.auxiliary:
+            from xbox_gamepad_physics.teleop.stream.h264 import AccessUnits
+            parser = AccessUnits()
+            while data := await stdout.read(65536):
+                for unit in parser.feed(data):
+                    yield unit
+            return
+        while line := await stdout.readline():
+            if line.startswith(b'#'):
+                continue  # framecrc stream header
+            fields = line.split(b',', 5)
+            size = int(fields[4]) if len(fields) == 6 else 0
+            if size <= 0:
+                raise RuntimeError('Invalid main encoder packet header')
+            yield await stdout.readexactly(size)
+
     async def encoded_reader(self):
         from xbox_gamepad_physics.teleop.stream.gateway import client_operation
-        from xbox_gamepad_physics.teleop.stream.h264 import AccessUnits, info
+        from xbox_gamepad_physics.teleop.stream.h264 import info
         from xbox_gamepad_physics.teleop.stream.ipc import packet
         encoder = self.encoder
         subscription = self.encoder_subscription
-        parser = AccessUnits()
-        while data := await encoder.stdout.read(65536):
-            for unit in parser.feed(data):
-                metadata = await self.fifo.get()
-                if self.auxiliary and subscription != self.subscription_revision:
+        async for unit in self.encoded_units(encoder.stdout):
+            metadata = await self.fifo.get()
+            if self.auxiliary and subscription != self.subscription_revision:
+                continue
+            key, new_codec = info(unit)
+            self.codec = new_codec or self.codec
+            end = time.monotonic_ns()
+            metadata.update(key=key, codec=self.codec, encoded_ns=end,
+                            encode_ns=end-metadata['encoder_input_ns'])
+            self.recording.write(unit)
+            message = packet(metadata, unit)
+            for ws, peer in list(self.peers.items()):
+                if peer['key'] and not key:
                     continue
-                key, new_codec = info(unit)
-                self.codec = new_codec or self.codec
-                end = time.monotonic_ns()
-                metadata.update(key=key, codec=self.codec, encoded_ns=end,
-                                encode_ns=end-metadata['encoder_input_ns'])
-                self.recording.write(unit)
-                message = packet(metadata, unit)
-                for ws, peer in list(self.peers.items()):
-                    if peer['key'] and not key:
-                        continue
-                    peer['key'] = False
-                    try:
-                        await client_operation(ws.send_bytes(message), .05)
-                    except Exception:
-                        self.peers.pop(ws, None)
-                        if self.demand:
-                            self._update_demand()
-                        if ws._req and ws._req.transport:
-                            ws._req.transport.abort()
-                metadata['sent_ns'] = time.monotonic_ns()
-                metadata['clients'] = len(self.peers)
-                self.timing.json({k:v for k,v in metadata.items() if k not in (
-                    'overlay','signals','gamepad_signal','sim_time_s','arm_clamps','candidate_side')})
-                self.encoded_count += 1
-                self.recent.append((end, (end-metadata['applied_ns'])/1e6))
-                self.frame_encoded(metadata, end)
-                self.latest = metadata
-                if self.encoded_count == 1 and not self.auxiliary:
-                    (self.run/'first_frame').write_text(str(end / 1e9))
+                peer['key'] = False
+                try:
+                    await client_operation(ws.send_bytes(message), .05)
+                except Exception:
+                    self.peers.pop(ws, None)
+                    if self.demand:
+                        self._update_demand()
+                    if ws._req and ws._req.transport:
+                        ws._req.transport.abort()
+            metadata['sent_ns'] = time.monotonic_ns()
+            metadata['clients'] = len(self.peers)
+            self.timing.json({k:v for k,v in metadata.items() if k not in (
+                'overlay','signals','gamepad_signal','sim_time_s','arm_clamps','candidate_side')})
+            self.encoded_count += 1
+            self.recent.append((end, (end-metadata['applied_ns'])/1e6))
+            self.frame_encoded(metadata, end)
+            self.latest = metadata
+            if self.encoded_count == 1 and not self.auxiliary:
+                (self.run/'first_frame').write_text(str(end / 1e9))
         raise RuntimeError(f'{self.name} encoder stopped; see {self.run / ("aux-encoder.log" if self.auxiliary else "encoder.log")}')
 
     def frame_encoded(self, metadata, end):

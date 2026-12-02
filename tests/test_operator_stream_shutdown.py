@@ -25,6 +25,30 @@ def test_frame_poll_copies_only_a_new_completed_generation():
     assert copies == [True]
 
 
+def test_main_packet_is_available_before_the_next_access_unit():
+    async def scenario():
+        stream = OperatorStream.__new__(OperatorStream)
+        stream.auxiliary = False
+        stdout = asyncio.StreamReader()
+        units = stream.encoded_units(stdout)
+        keyframe = b'\x00\x00\x00\x01\x09\x10\x00\x00\x01\x65' + b'x' * 80_000
+        stdout.feed_data(b'#tb 0: 1/60\n#media_type 0: video\n')
+        stdout.feed_data(f'0, 0, 0, 1, {len(keyframe)}, 0x12345678\n'.encode())
+        stdout.feed_data(keyframe[:65_536])
+        first = asyncio.create_task(anext(units))
+        await asyncio.sleep(0)
+        assert not first.done()
+        stdout.feed_data(keyframe[65_536:])
+        assert await asyncio.wait_for(first, 1) == keyframe
+
+        delta = b'\x00\x00\x01\x09\x10\x00\x00\x01\x41\n'
+        stdout.feed_data(f'0, 1, 1, 1, {len(delta)}, 0xabcdef00\n'.encode() + delta)
+        stdout.feed_eof()
+        assert [unit async for unit in units] == [delta]
+
+    asyncio.run(scenario())
+
+
 def test_close_drains_backpressured_encoder_stdout_without_hanging():
     async def scenario():
         encoder=await asyncio.create_subprocess_exec(sys.executable,'-u','-c',
