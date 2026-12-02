@@ -363,6 +363,7 @@ def test_native_freshness_is_rechecked_after_slow_limits(rig,monkeypatch):
     for t in (0.,.51,.52):
         feed(rig,[0.]*7,t=t);rig.gate.filter()
     rig.gate.filter_targets(rig.gate.filter())
+    rig.gate.pending['left'] = [.001] + [0.]*6
     original=rig.gate.limits.check
     calls=[]
     def slow(arms,hands):
@@ -405,6 +406,7 @@ def test_hold_freezes_motion_model_without_resuming_from_hidden_target(rig):
     motion=JointMotion(rig.scene.spec,cache=rig.scene.spec.left_arm.urdf.parent/'native')
     rig.backend.motion=motion
     motion.admission=rig.gate.admit_targets
+    motion.admission_transition=rig.gate.admission_transition
     feed(rig,[.5,0,0,0,0,0,0],t=0.)
     motion.accept(rig.gate.filter())
     motion.advance_to(.05)

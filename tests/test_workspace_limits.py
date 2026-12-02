@@ -1,6 +1,5 @@
 import copy
 from dataclasses import asdict, replace
-from io import StringIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -388,68 +387,73 @@ def test_bimanual_workspace_report_has_no_temporal_history(toy):
     assert warm._temporal_pairs
 
 
-def test_gates_cache_effective_workspace_inputs_and_keep_running(toy, monkeypatch):
-    from dexstation.contracts.takeover import FakeTakeover
+def test_expiry_during_live_admission_can_change_the_other_arms_legality(toy, monkeypatch):
     from dexstation.control.commands import ArmCommand
+    from dexstation.control.joint_motion import JointMotion
     from dexstation.control.takeover import ArmTakeover
-    from dexstation.runtime.controller import ControlGate, LiveControlGate
+    from dexstation.runtime.controller import LiveControlGate
 
     spec = toy.scene.spec
-    spec.right_arm = replace(spec.left_arm, base_pose=(0, -.5, 1, 1, 0, 0, 0))
+    spec.right_arm = replace(spec.left_arm, base_pose=(0, .07, 1, 1, 0, 0, 0))
     spec.right_hand = spec.left_hand
     limits = wl.WorkspaceLimits(PARAMETERS, toy.scene, cache_dir=toy.cache_dir)
-    original = wl.WorkspaceLimits.check
-    calls = []
+    old = {side: [0.]*7 for side in ('left', 'right')}
+    hands = {side: list(getattr(spec, side+'_hand').home_q) for side in old}
+    left = [-.12] + [0.]*6
+    near_right = [-.12] + [0.]*6
+    clear_right = [-.02] + [0.]*6
+    coupled = {'left': left, 'right': near_right}
+    uncoupled = {'left': left, 'right': clear_right}
+    check = limits.check
+    assert check(old, hands).ok
+    paired = check(coupled, hands)
+    assert paired.ok and _report_bytes(paired) == _report_bytes(check(uncoupled, hands))
+    assert not check(dict(old, right=near_right), hands).ok
+    assert check(dict(old, right=clear_right), hands).ok
 
-    def counted(self, arms, hands):
-        calls.append(self)
-        return original(self, arms, hands)
+    def issue(target, expire):
+        now = 1_000_000_000
+        checks = []
 
-    monkeypatch.setattr(wl.WorkspaceLimits, 'check', counted)
-    takeover = FakeTakeover()
-    updates = []
-    update = takeover.update
+        def traced(arms, hands):
+            nonlocal now
+            result = check(arms, hands)
+            checks.append(tuple(float(arms[s][0]) for s in old))
+            if len(checks) == 1 and expire:
+                now += 20_000_000
+            return result
 
-    def record_update(*args):
-        updates.append(args[:2])
-        return update(*args)
+        monkeypatch.setattr(limits, 'check', traced)
+        backend = SimpleNamespace(observe=lambda: SimpleNamespace(sim_time_s=0., arm_q=np.zeros((2, 7))))
+        gate = LiveControlGate(toy.scene, backend, SimpleNamespace(), limits,
+                              ArmTakeover(dict(schema='dexhand-takeover-v3', parts=['left_arm', 'right_arm'])),
+                              clock=lambda: now)
+        commands = [ArmCommand(s, tuple(q), 0., raw_master_deg=(0.,)*7) for s, q in target.items()]
+        gate.pending = copy.deepcopy(target)
+        gate.accepted = dict.fromkeys(old, (0.,)*7)
+        gate.latest = {c.side+'_arm': c for c in commands}
+        gate.received = {'left_arm': now-90_000_000, 'right_arm': now}
+        gate.decisions = {s: dict(state='following', release=True, reason=None) for s in old}
+        motion = JointMotion(spec, cache=toy.cache_dir/'motion')
+        motion.admission = gate.admit_targets
+        motion.admission_transition = gate.admission_transition
+        motion.accept(commands)
+        motion.advance_to(0.)
+        issue_checks = checks.copy()
+        motion.advance_to(.01)
+        assert checks == issue_checks and motion.admission_events == {'command': 1}
+        return gate, checks
 
-    takeover.update = record_update
-    backend = SimpleNamespace(applied_reference={}, _ticks=0, timestep_s=.001,
-                              observe=lambda: SimpleNamespace(sim_time_s=0., arm_q=np.zeros((2, 7))))
-    session = SimpleNamespace(writer=None, control_log=StringIO())
-    gate = ControlGate(toy.scene, backend, session, limits, takeover)
-    gate.filter([])
-    initial = gate.report
-    backend._ticks = 1
-    gate.filter([])
-    assert gate.report is initial and len(calls) == 1
-    assert updates == [(0., 'left'), (0., 'right'), (.001, 'left'), (.001, 'right')]
-
-    signed_zero = ArmCommand('left', (-0.,) + (0.,)*6, 0.)
-    gate.filter([signed_zero])
-    gate.filter([])  # Effective arm goal now comes from self.last.
-    assert len(calls) == 2
-    gate.hands['right'][0] = -0.
-    gate.filter([])
-    assert len(calls) == 3
-
-    for lo, name in ((4, 'fixture'), (5, 'replacement')):
-        limits.obstacles = [wl.Obstacle.box(name, [0, 0, 0, 1, 0, 0, 0], [.01]*3)]
-        gate.filter([])
-        assert len(calls) == lo
-    gate.limits = limits.with_task_keep_out([])
-    gate.filter([])
-    assert len(calls) == 6
-
-    live = LiveControlGate(toy.scene, backend, session, limits,
-                           ArmTakeover(dict(schema='dexhand-takeover-v3', parts=['left_arm', 'right_arm'])))
-    live.filter_targets([])
-    assert len(calls) == 7  # Both release probes use the same evaluated goals.
-    serialized = live.report
-    live.filter_targets([])
-    assert len(calls) == 7 and live.report is serialized
-    assert live.held == {'left_arm', 'right_arm', 'left_hand', 'right_hand'}
+    both_fresh, _ = issue(coupled, expire=False)
+    right_blocked, blocked_checks = issue(coupled, expire=True)
+    right_released, released_checks = issue(uncoupled, expire=True)
+    assert both_fresh.last == coupled
+    assert right_blocked.decisions['left']['state'] == right_released.decisions['left']['state'] == 'waiting'
+    assert right_blocked.decisions['right']['limit_details']['reasons'] == ['dual_limit']
+    assert {s: list(q) for s, q in right_blocked.last.items()} == old
+    assert right_released.decisions['right']['release']
+    assert {s: list(q) for s, q in right_released.last.items()} == dict(old, right=clear_right)
+    assert (0., near_right[0]) in blocked_checks and (0., clear_right[0]) in released_checks
 
 
 def test_mesh_distance_rows_are_batch_invariant():

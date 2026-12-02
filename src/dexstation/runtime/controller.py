@@ -1,9 +1,7 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.session_clock import ClockStats
 from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION
-from collections import OrderedDict
 from dataclasses import dataclass, asdict, field, replace
-from functools import cached_property
 import json
 import copy
 from pathlib import Path
@@ -31,6 +29,8 @@ from dexstation.control.teleop_status import TeleopMonitor
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_availability, backend_names, get_backend
 from dexstation.inputs.registry import get_source, resolve_clock, source_capabilities, source_names, validate_source, validate_source_workbench, SourceContext
+
+_LIVE_INPUT_MAX_DELAY_NS = round(LIVE_INPUT_MAX_DELAY_S*1e9)
 
 
 def preflight_linkerta():
@@ -259,50 +259,6 @@ class TaskRuntime:
         return dict(object_poses=poses)
 
 
-@dataclass
-class _LimitEvaluation:
-    report: LimitReport
-
-    @cached_property
-    def serialized(self):
-        return asdict(self.report)
-
-
-class _LimitMemo:
-    def __init__(self, capacity):
-        self.capacity = capacity
-        self.limits = None
-        self.obstacles = ()
-        self.evaluations = OrderedDict()
-
-    def evaluate(self, limits, arms, hands):
-        # The protocol also accepts injected implementations with their own
-        # state. Only the geometry guard has this report purity guarantee.
-        if type(limits) is not WorkspaceLimits:
-            return _LimitEvaluation(limits.check(arms, hands))
-
-        obstacles = limits.obstacles + limits.keep_out
-        if (limits is not self.limits or len(obstacles) != len(self.obstacles) or
-                any(a is not b for a, b in zip(obstacles, self.obstacles))):
-            self.limits = limits
-            self.obstacles = tuple(obstacles)
-            self.evaluations.clear()
-
-        # These are the effective binary64 vectors consumed by the guard.
-        # Retain shape so malformed inputs still go through its validation.
-        vectors = [np.asarray(goals[side], dtype=float) for side in limits.robots for goals in (arms, hands)]
-        key = tuple((q.shape, q.tobytes()) for q in vectors)
-        evaluation = self.evaluations.get(key)
-        if evaluation is None:
-            evaluation = _LimitEvaluation(limits.check(arms, hands))
-            self.evaluations[key] = evaluation
-            if len(self.evaluations) > self.capacity:
-                self.evaluations.popitem(last=False)
-        else:
-            self.evaluations.move_to_end(key)
-        return evaluation
-
-
 class LiveControlGate:
     """Input intents never reach a backend; only released, checked targets do.
 
@@ -325,13 +281,39 @@ class LiveControlGate:
         self.latest, self.received = {}, {}
         self.decisions, self.previous_events = {}, {}
         self.report = None
-        # At most six geometry evaluations per release pass, with a second
-        # native pass on expiry and a collection-grid pass for new intents.
-        self._limit_memo = _LimitMemo(18)
         self.commands = {}
         self.input_commands = {}
         self.pending_events = []
         self._next_map_s = 0.
+        self._native_conditions = None
+        self._issued_release = None
+
+    def _admission_conditions(self):
+        now = self.clock()
+        source_flags = getattr(self.source, 'arm_input_flags', None)
+        source_arms = source_flags() if source_flags is not None else {}
+        rows = []
+        for side in self.mappers:
+            arm, hand = side+'_arm', side+'_hand'
+            command = self.latest.get(arm)
+            arm_fresh = (command is not None and command.raw_master_deg is not None
+                         and arm in self.received and now-self.received[arm] <= _LIVE_INPUT_MAX_DELAY_NS
+                         and source_arms.get(side, True))
+            hand_fresh = (hand in self.latest and hand in self.received and
+                          now-self.received[hand] <= _LIVE_INPUT_MAX_DELAY_NS)
+            rows.append((arm_fresh, hand_fresh, self.decisions.get(side, {}).get('release', False)))
+        return tuple(rows)
+
+    def admission_transition(self):
+        current = self._admission_conditions()
+        previous = self._native_conditions
+        if previous is None or previous == current:
+            return None
+        if any(old[i] and not new[i] for old, new in zip(previous, current) for i in (0, 1)):
+            return 'expiry'
+        if any(new[i] and not old[i] for old, new in zip(previous, current) for i in (0, 1)):
+            return 'fresh_input'
+        return 'takeover'
 
     def receive(self, events):
         sample_time = getattr(self.source, 'arm_sample_time_ns', None)
@@ -466,19 +448,9 @@ class LiveControlGate:
             result = ReleaseDecision(copy.deepcopy(self.last), copy.deepcopy(self.hands),
                 dict.fromkeys(sides, False), dict.fromkeys(sides, False),
                 {s: ['limits_unavailable'] for s in sides}, LimitReport(False, [], [], {}, {}))
-            self.report = asdict(result.report)
         else:
-            original = None
-
-            def check(arm_q, hand_q):
-                nonlocal original
-                evaluation = self._limit_memo.evaluate(self.limits, arm_q, hand_q)
-                if original is None:
-                    original = evaluation
-                return evaluation.report
-
-            result = decide_release(self.limits, self.last, self.hands, arms, hands, check=check)
-            self.report = original.serialized
+            result = decide_release(self.limits, self.last, self.hands, arms, hands)
+        self.report = asdict(result.report)
         return result
 
     def filter(self, commands=()):
@@ -487,6 +459,7 @@ class LiveControlGate:
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         proposed, arm_commands, hand_commands = {}, {}, {}
         self.pending.clear()
+        self._issued_release = None
         for side, mapper in self.mappers.items():
             command, status = self._input(side)
             reference = self.last[side]
@@ -551,7 +524,9 @@ class LiveControlGate:
                     hand_commands[side] = command
                 else:
                     hand_invalid.add(side)
-        release = self._limits(arms, hands)
+        release = self._limits(arms, hands) if arm_commands or hand_commands or self.limits is None else None
+        if type(self.limits) is WorkspaceLimits and release is not None and release.report.ok:
+            self._issued_release = (self.limits, release)
         output = []
         for side in self.mappers:
             if side in arm_commands:
@@ -619,8 +594,14 @@ class LiveControlGate:
         # Limits can consume the remaining freshness budget.
         # A reverted side changes dual-arm geometry, so check that combination
         # again. Bound retries; if both checks expire new inputs, hold references.
-        for _ in range(2):
-            release = self._limits(arms, hands)
+        issued, self._issued_release = self._issued_release, None
+        for attempt in range(2):
+            if (attempt == 0 and issued is not None and issued[0] is self.limits and
+                all(np.asarray(goals[s], float).tobytes() == np.asarray(approved[s], float).tobytes()
+                    for goals, approved in ((arms, issued[1].arm_q), (hands, issued[1].hand_q)) for s in self.mappers)):
+                release = issued[1]
+            else:
+                release = self._limits(arms, hands)
             arms, hands = release.arm_q, release.hand_q
             for side in self.mappers:
                 if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
@@ -667,6 +648,7 @@ class LiveControlGate:
     def admit_targets(self, commands):
         """Return accepted goals and channels whose submitted state must freeze."""
         output = self.filter_targets(commands)
+        self._native_conditions = self._admission_conditions()
         return output, self.held
 
 
@@ -684,7 +666,6 @@ class ControlGate:
         self.decisions = {}
         self.report = None
         self.previous_events = {}
-        self._limit_memo = _LimitMemo(1)
 
     def filter(self, commands):
         from dexstation.control.commands import ArmCommand, HandCommand
@@ -696,9 +677,8 @@ class ControlGate:
                 arm[c.side] = list(c.positions)
             elif isinstance(c, HandCommand):
                 self.hands[c.side] = [c.joint_positions[n] for n in self.joint_names]
-        evaluation = self._limit_memo.evaluate(self.limits, arm, self.hands) if self.limits is not None else None
-        report = None if evaluation is None else evaluation.report
-        self.report = None if report is None else evaluation.serialized
+        report = self.limits.check(arm, self.hands) if self.limits is not None else None
+        self.report = None if report is None else asdict(report)
         result = {}
         for side in ('left', 'right'):
             violated = report is not None and not report.ok and (
@@ -719,7 +699,7 @@ class ControlGate:
                 self.decisions[side].update(state='hold', reason=decision.reason or 'Workspace limit violation')
             signature = (self.decisions[side]['state'], released, self.decisions[side]['reason'])
             if commands and signature != self.previous_events.get(side):
-                payload = dict(side=side, decision=self.decisions[side], report=self.report)
+                payload = dict(side=side, decision=self.decisions[side], report=None if report is None else asdict(report))
                 self.session.control_log.write(json.dumps(dict(action='control/decision', **_json_value(payload)))+'\n')
                 if self.session.writer:
                     self.session.writer.event('workbench', 'limit' if violated else 'takeover', _json_value(payload))
@@ -964,8 +944,8 @@ class CollectionController:
     def before_live_step(self,sim_time_s):
         self.consume_events(self.source.drain_events(),sim_time_s)
         if self.gate is not None and self.live_pose:
-            # IK runs on the collection grid; native freshness/limits still run
-            # at every physics step, including when no new packet arrives.
+            # IK runs on the collection grid. Native apply also detects input
+            # expiry between issued goals.
             if sim_time_s + 1e-10 >= self.gate._next_map_s:
                 commands = self.gate.filter()
                 self.gate._next_map_s = sim_time_s + 1/self.options.rate_hz
@@ -1243,6 +1223,8 @@ class CollectionController:
                 # Gate goals once, then slew/filter once. Native writers receive
                 # only the generated reference and cannot substitute a goal.
                 motion.admission = self.gate.admit_targets
+                if capabilities.teleop_calibration:
+                    motion.admission_transition = self.gate.admission_transition
             elif capabilities.teleop_calibration:
                 setattr(self.backend, target_method,
                         lambda commands: apply_targets(self.gate.filter_targets(commands)))

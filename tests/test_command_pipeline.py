@@ -144,6 +144,32 @@ def test_one_side_violation_does_not_hold_healthy_side(side, kind):
     assert not gate.decisions[side]['release'] and gate.decisions[healthy]['release']
 
 
+def test_scheduled_admission_checks_once_and_keeps_the_last_accepted_goal(pipeline, monkeypatch):
+    rig = pipeline(False)
+    original = rig.limits.check
+    checked = []
+
+    def trace(arms, hands):
+        checked.append(tuple(arms['left']))
+        return original(arms, hands)
+
+    monkeypatch.setattr(rig.limits, 'check', trace)
+    accepted, rejected = (.1,)+(0.,)*6, (.3,)+(0.,)*6
+    rig.motion.schedule(ArmCommand('left', accepted, 0.), 0.)
+    rig.motion.advance_to(.05)
+    assert checked == [accepted]
+    rig.limits.bad = {'left'}
+    rig.motion.schedule(ArmCommand('left', rejected, .055), .055)
+    rig.motion.advance_to(.06)
+    assert checked == [accepted, rejected]
+    before = rig.motion.filtered['left_arm'].copy()
+    rig.motion.advance_to(.09)
+    assert checked == [accepted, rejected]
+    np.testing.assert_array_equal(rig.motion.filtered['left_arm'], before)
+    np.testing.assert_array_equal(rig.motion.accepted_goal['left_arm'], accepted)
+    assert rig.motion.admission_events == {'command': 2}
+
+
 @pytest.mark.parametrize('live', [False,True], ids=['replay-autopilot','live'])
 @pytest.mark.parametrize('timestep', [.001,.0005], ids=['sapien-rate','mujoco-rate'])
 def test_hold_during_motion_freezes_goal_command_and_filter(pipeline, live, timestep):

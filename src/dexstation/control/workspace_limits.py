@@ -850,14 +850,12 @@ class ReleaseDecision:
     report: LimitReport
 
 
-def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q, *, check=None):
+def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q):
     """Pure whole-side attribution followed by the two single-side experiments.
 
     The caller owns the previous legal state. Return reasons contain only
     serializable strings; report preserves the original candidate violations.
     """
-    if check is None:
-        check = limits.check
     sides = tuple(previous_arm_q)
     arms = {s: _vector(arm_q[s], 7).copy() for s in sides}
     hands = {s: _vector(hand_q[s], 21).copy() for s in sides}
@@ -865,7 +863,8 @@ def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q, *, ch
     old_h = {s: _vector(previous_hand_q[s], 21).copy() for s in sides}
     arm_release, hand_release = dict.fromkeys(sides, True), dict.fromkeys(sides, True)
     reasons = {s: [] for s in sides}
-    original = check(arms, hands)
+    original = limits.check(arms, hands)
+    substituted = False
 
     def cross(v):
         return v.obstacle.startswith(('left:', 'right:'))
@@ -878,12 +877,14 @@ def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q, *, ch
             arm_release[side] = hand_release[side] = False
             arms[side], hands[side] = old_a[side], old_h[side]
             reasons[side].append('arm_limit')
+            substituted = True
             continue
         if any(v.side == side and not cross(v) and v.link in robot.hand_points for v in original.spatial):
             # Distinguish a finger-only obstruction from the hand being carried
             # into a fixture by the new arm target (old fingers still collide).
             probe_h = dict(hands, **{side: old_h[side]})
-            probe = check(arms, probe_h)
+            probe = limits.check(arms, probe_h)
+            substituted = True
             still_bad = any(v.side == side and not cross(v) for v in probe.spatial)
             if still_bad:
                 arm_release[side] = hand_release[side] = False
@@ -893,12 +894,13 @@ def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q, *, ch
                 hand_release[side] = False
                 hands[side] = old_h[side]
                 reasons[side].append('hand_limit')
-    if any(cross(v) for v in check(arms, hands).spatial):
+    combined = limits.check(arms, hands) if substituted else original
+    if any(cross(v) for v in combined.spatial):
         reject = []
         for side in sides:
             probe_a, probe_h = dict(old_a), dict(old_h)
             probe_a[side], probe_h[side] = arms[side], hands[side]
-            if any(cross(v) for v in check(probe_a, probe_h).spatial):
+            if any(cross(v) for v in limits.check(probe_a, probe_h).spatial):
                 reject.append(side)
         for side in (reject or sides):
             arm_release[side] = hand_release[side] = False
