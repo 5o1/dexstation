@@ -129,29 +129,39 @@ def _json_value(value):
 def scene_from_episode(episode):
     """Rebuild from frozen layer metadata, without loading current profiles."""
     from dataclasses import replace
-    from dexstation.contracts.profiles import ChannelSpec
+    from dexstation.contracts.profiles import ChannelSpec, EMPTY_TASK
     from dexstation.profiles.task_objects import render_runtime
     wb = episode.workbench.meta
     task_meta = episode.task.meta if episode.task else {}
     task = task_meta.get('task_profile')
     if task is None:
-        from dexstation.contracts.profiles import EMPTY_TASK
-        task = copy.deepcopy(EMPTY_TASK)
+        task = EMPTY_TASK
+    task = copy.deepcopy(task)
     workbench = json.loads(wb['workbench_profile_text'])
-    cameras = wb['cameras']
+    cameras = [dict(camera) for camera in wb['cameras']]
     if episode.meta['format'] not in VIDEO_EPISODE_FORMATS:
         # Legacy frozen profiles predate the required recording declaration.
         # Preserve their cameras for replay without inferring a video selection.
-        task = copy.deepcopy(task)
         cameras = [dict({'record': False}, **c) for c in cameras]
         for camera in [*task.get('cameras', ()), *task.get('auxiliary_cameras', ())]:
             camera.setdefault('record', False)
-    # A new replay of an old episode keeps its original frozen profile text.
-    # Its camera pairs carry the explicitly migrated recording flags.
-    pair_flags = {camera['name']: camera['record'] for camera in cameras}
+    # Older frozen profiles used the 60 Hz operator stream for every view.
+    # Apply that historical rate only when rebuilding their runtime declarations.
+    task_cameras = [*task.get('cameras', ()), *task.get('auxiliary_cameras', ())]
+    if any('fps' not in camera for camera in [*workbench.get('cameras', ()), *cameras, *task_cameras]):
+        names = {camera.get('name', camera.get('id')) for camera in [*cameras, *task_cameras]}
+        if 'table' not in names:
+            table = dict(EMPTY_TASK['auxiliary_cameras'][0], fps=60)
+            task.setdefault('auxiliary_cameras', []).append(table)
+        elif not task_meta:
+            task['auxiliary_cameras'][0]['fps'] = 60
+        for camera in [*cameras, *task_cameras]:
+            camera.setdefault('fps', 60)
+    pairs = {camera['name']: camera for camera in cameras}
     for camera in workbench.get('cameras', ()):
-        if 'record' not in camera:
-            camera['record'] = pair_flags[camera['name']]
+        for key in ('record', 'fps'):
+            if key not in camera:
+                camera[key] = pairs[camera['name']][key]
     partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
         objects=task_meta.get('runtime_objects', []), cameras=cameras))
     frozen = dict(workbench_text=wb['workbench_profile_text'],

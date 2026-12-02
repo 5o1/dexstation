@@ -45,7 +45,7 @@ def presets(tmp_path, monkeypatch):
 def test_presets_merge_and_resolve_relative_calibration(presets):
     root, declare = presets
     bench = load_workbench(STATION)
-    camera = dict(name='tool_camera', record=False, real=None, sim=deepcopy(bench['cameras'][0]['sim']))
+    camera = dict(name='tool_camera', fps=30, record=False, real=None, sim=deepcopy(bench['cameras'][0]['sim']))
     calibration = root/'alt-calibration.json'
     calibration.write_bytes((DATA/'calibration/teleop.json').read_bytes())
     declare('camera_preset', STATION, dict(cameras=dict(entries=[camera], remove=['cam_2_1']),
@@ -62,7 +62,7 @@ def test_presets_merge_and_resolve_relative_calibration(presets):
     assert task_supports_workbench(load_task('tabletop_cube_grasp'), [entry['id'], *entry['ancestors']])
     scene = compose(wb, load_task('tabletop_cube_grasp'), 'sapien', seed=1)
     assert {camera['name']: camera['owner_id'] for camera in scene.camera_catalog} == {
-        'tool_camera': 'camera_preset', 'camera_3': STATION}
+        'tool_camera': 'camera_preset', 'camera_3': STATION, 'table': 'tabletop_cube_grasp'}
     assert scene.calibration['sha256']['teleop'] == compose(bench, load_task('empty'), 'sapien').calibration['sha256']['teleop']
 
 
@@ -99,9 +99,9 @@ def test_physical_and_virtual_task_camera_frames_go_to_task_layer(tmp_path):
     bench = load_workbench(STATION)
     task = load_task('tabletop_cube_grasp')
     task['cameras'] = [
-        dict(name='task_usb', record=True, real=dict(port_key='camera.usb_ports.task_usb',
+        dict(name='task_usb', fps=30, record=True, real=dict(port_key='camera.usb_ports.task_usb',
                                        model='RGB-D', start_by_default=False), sim=None),
-        dict(name='task_virtual', record=True, real=None, sim=deepcopy(bench['cameras'][0]['sim'])),
+        dict(name='task_virtual', fps=30, record=True, real=None, sim=deepcopy(bench['cameras'][0]['sim'])),
     ]
     scene = compose(bench, task, 'sapien', seed=2)
     declared = {camera['name']: camera for camera in scene.camera_catalog}

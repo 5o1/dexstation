@@ -47,7 +47,8 @@ export function savedViews(value,panes,legacy=false){
 export function paneToggle(definition,selected,onChange,doc=document){
  const button=doc.createElement('button'),title=definition.title+' view';
  button.type='button';button.className='icon-button';button.dataset.pane=definition.id;
- button.setAttribute('aria-label',title);button.dataset.tooltip=definition.owner?`${title} · ${definition.owner}`:title;
+ button.setAttribute('aria-label',title);
+ button.dataset.tooltip=[title,definition.owner,definition.fps&&`${definition.fps} fps`].filter(Boolean).join(' · ');
  button.setAttribute('aria-pressed',String(selected));
  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
@@ -85,13 +86,19 @@ export function auxiliarySubscription(send){
 // Convert YUV to RGB once, then crop every overflow pane from that copy.
 export function atlasDrawer(panes, createCanvas=()=>document.createElement('canvas')){
   const rgb=createCanvas(),ctx=rgb.getContext('2d',{alpha:false});
+  const drawn=new WeakMap();
   return (frame,meta)=>{
     if(rgb.width!==meta.width)rgb.width=meta.width;
     if(rgb.height!==meta.height)rgb.height=meta.height;
     ctx.drawImage(frame,0,0,meta.width,meta.height);
     for(const pane of panes()){
       if(!pane.canvas||pane.element.hidden)continue;
-      const t=meta.tiles[pane.definition.camera];if(!t)continue;
+      const name=pane.definition.camera,t=meta.tiles[name];if(!t)continue;
+      if(meta.view_frames){
+        const capture=meta.view_frames[name];
+        if(capture==null||drawn.get(pane.canvas)===capture)continue;
+        drawn.set(pane.canvas,capture);
+      }
       if(pane.canvas.width!==t.width)pane.canvas.width=t.width;
       if(pane.canvas.height!==t.height)pane.canvas.height=t.height;
       pane.canvas.getContext('2d',{alpha:false}).drawImage(rgb,t.x,t.y,t.width,t.height,0,0,t.width,t.height);
@@ -153,7 +160,12 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
     const names=[];
     for(const pane of panes.values()){
       pane.element.hidden=(pane.toggle?.getAttribute('aria-pressed')==='false')||!paneVisible(pane.definition,state);
-      if(pane.toggle)pane.toggle.hidden=!paneVisible(pane.definition,state);
+      if(pane.toggle){
+        pane.toggle.hidden=!paneVisible(pane.definition,state);
+        const {camera,title,owner,fps}=pane.definition,rate=state.auxiliary_stream?.views?.[camera];
+        const rateLabel=rate?`${rate.fps.toFixed(1)} / ${fps} fps`:fps&&`${fps} fps`;
+        pane.toggle.dataset.tooltip=[title+' view',owner,rateLabel].filter(Boolean).join(' · ');
+      }
       if(!pane.element.hidden&&pane.canvas)names.push(pane.definition.camera);
       if(pane.element.hidden){
         zoom.restore(pane.element);
@@ -175,7 +187,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       element.dataset.paneId=id;
       const pane={definition,element,core};
       if(!core){
-        const heading=document.createElement('span');heading.className='pane-label';heading.textContent=definition.owner?`${title} · ${definition.owner}`:title;element.append(heading);
+        const heading=document.createElement('span');heading.className='pane-label';heading.textContent=[title,definition.owner,definition.fps&&`${definition.fps} fps`].filter(Boolean).join(' · ');element.append(heading);
       }
       if(definition.camera&&!core){
         pane.canvas=document.createElement('canvas');pane.canvas.width=960;pane.canvas.height=540;pane.canvas.setAttribute('aria-label',title+' simulation view');element.append(pane.canvas);

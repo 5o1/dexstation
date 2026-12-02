@@ -348,7 +348,7 @@ if(state.disk){numericText($('disk'),`Disk free: ${(state.disk.free_bytes/2**30)
 showInputLamps(state);
 $('health').replaceChildren();for(const [channel,c] of Object.entries(state.input_health||{})){const el=document.createElement('div');el.className='channel'+(c.warning?' warn':'');el.textContent=`${channel}: ${c.hz.toFixed(1)} Hz`;const line=document.createElement('small');line.textContent=`Age ${c.age_s===null?'Never received':c.age_s.toFixed(3)+' s'} · Total ${c.count} · Decode errors ${c.decode_errors}`;el.append(line);$('health').append(el)}
 const flags=[];for(const [side,masks] of Object.entries(state.arm_clamps||{}))if(masks)for(const [kind,mask] of Object.entries(masks))mask.forEach((hit,i)=>{if(hit)flags.push(`${side} joint_${i+1} ${kind==='startup'?'Startup clamp':'Absolute limit'}`)});$('clamps').textContent=flags.length?`Arm clamps: ${flags.join(', ')}`:Object.values(state.arm_clamps||{}).some(v=>v)?'Clamps clear':'Clamps —';$('clamps').classList.toggle('warn',flags.length>0);
-const stream=state.stream;numericText($('metrics'),stream?`${stream.fps.toFixed(1)} fps · Apply → encode P50 ${stream.apply_to_encode_p50_ms?.toFixed(1)??'—'} ms / P95 ${stream.apply_to_encode_p95_ms?.toFixed(1)??'—'} ms`:'Stream idle');$('metrics').classList.toggle('warn',!!stream?.warning||(active&&!stream));
+const stream=state.stream;numericText($('metrics'),stream?`${stream.fps.toFixed(1)} / ${stream.target_fps} fps · Apply → encode P50 ${stream.apply_to_encode_p50_ms?.toFixed(1)??'—'} ms / P95 ${stream.apply_to_encode_p95_ms?.toFixed(1)??'—'} ms`:'Stream idle');$('metrics').classList.toggle('warn',!!stream?.warning||(active&&!stream));
 
 const simCamera=state.capabilities?.['camera.simulation']!==false;
 realMainCamera.update(state);

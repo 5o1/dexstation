@@ -9,6 +9,7 @@
       "pattern": "^[a-z][a-z0-9_]*$"
     },
     "record": {"type": "boolean"},
+    "fps": {"type": "integer", "minimum": 1, "maximum": 60},
     "real": {
       "type": [
         "object",
@@ -128,6 +129,7 @@
   "required": [
     "name",
     "record",
+    "fps",
     "real",
     "sim"
   ],

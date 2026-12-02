@@ -161,6 +161,20 @@ camera operation, rendering, and physical behavior require station verification.
 
 Auxiliary camera views stay connected for a ten-minute grace period after the page becomes hidden, including when another window fully covers Chrome. Returning within that period keeps the same streams without reconnecting. If the page stays hidden for ten minutes, auxiliary streams stop and reconnect when it becomes visible again. The server also holds each auxiliary view for ten minutes after its last control subscriber disconnects, matching the client hidden-page grace period (`AUX_DISCONNECT_HOLD_S = 600`, `AUX_HIDDEN_GRACE_MS = 600000`). A page that resubscribes during this hold receives the current allocation with the same unchanged stream IDs and encoders. Without a reconnect, the server releases the view when the hold expires. Explicit pane toggles while connected release demand immediately, and stopping the session releases everything, including disconnected holds. Shared subscriptions retain each unchanged channel and its stream ID; only changed view groups or tile sizes require new encoders.
 
+Each workbench and task camera declares its live display `fps` (an integer
+from 1 to 60) and its recording flag. The shipped workbench declares 60 fps
+for `camera_3` and 30 fps for `cam_2_1`. The gamepad task declares 30 fps
+for each of its five auxiliary views. A positioning pane updates only when
+its declared rate and the main view's remaining GPU budget permit another
+exposure. The worker warms each declared auxiliary camera and updates its
+cost estimate as it renders. The pane menu shows the declared rate and
+stream status reports the achieved rate per subscribed camera.
+
+The site setting `operator.aux_min_fps` defaults to `0`. With a positive
+setting, an overdue subscribed auxiliary camera can render after a completed
+main frame and delay the next main frame. The effective minimum is capped by
+each camera's declared rate. Scheduled recording ticks retain priority.
+
 ### Simulation episode video
 
 Use a 60 Hz simulation session with the operator view to capture episode video.

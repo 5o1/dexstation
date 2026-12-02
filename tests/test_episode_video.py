@@ -20,7 +20,7 @@ from dexstation.contracts.profiles import camera_catalog
 from helpers import append, load_schema, observations, validate_instance, writer_for
 
 
-def test_recording_flags_required_in_all_profile_camera_lists():
+def test_record_and_fps_required_in_all_profile_camera_lists():
     workbench = load_workbench('ar5_08_g20_bench_bimanual')
     task = load_task('xbox_gamepad_v3_4')
     task['cameras'] = [dict(workbench['cameras'][0], name='calibrated_task')]
@@ -33,6 +33,14 @@ def test_recording_flags_required_in_all_profile_camera_lists():
         with pytest.raises(ValueError, match='record.*boolean'):
             _schema(profile, kind)
         profile[field][0]['record'] = original
+        fps = profile[field][0].pop('fps')
+        with pytest.raises(ValueError, match='missing.*fps'):
+            _schema(profile, kind)
+        for invalid in (0, 61, 12.5, False):
+            profile[field][0]['fps'] = invalid
+            with pytest.raises(ValueError, match='fps'):
+                _schema(profile, kind)
+        profile[field][0]['fps'] = fps
 
 
 def test_camera_routing_and_native_resolution_follow_declarations():
@@ -64,12 +72,13 @@ def test_legacy_replay_keeps_explicitly_migrated_camera_flags(tmp_path, monkeypa
     workbench = json.loads(source.frozen['workbench_text'])
     for camera in [*payload['cameras'], *workbench['cameras']]:
         del camera['record']
+        del camera['fps']
     workbench_meta = dict(geometry=payload['spec'], cameras=payload['cameras'],
                           workbench_profile_text=json.dumps(workbench), calibration=source.calibration)
     episode = SimpleNamespace(workbench=SimpleNamespace(meta=workbench_meta), task=None,
                               meta=dict(format=PNG_EPISODE_FORMAT, identity=source.identity))
     replay = scene_from_episode(episode)
-    assert all(not camera['record'] for camera in replay.camera_catalog)
+    assert all(not camera['record'] and camera['fps'] == 60 for camera in replay.camera_catalog)
     episode.meta['format'] = EPISODE_FORMAT
     workbench_meta['cameras'] = [asdict(camera) for camera in replay.cameras]
     assert scene_from_episode(episode).camera_catalog == replay.camera_catalog

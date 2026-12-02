@@ -110,6 +110,7 @@
     {
       "id": "face",
       "record": false,
+      "fps": 30,
       "object": "gamepad",
       "position": [
         0.0,
@@ -133,6 +134,7 @@
     {
       "id": "back",
       "record": false,
+      "fps": 30,
       "object": "gamepad",
       "position": [
         0.0,
@@ -156,6 +158,7 @@
     {
       "id": "left",
       "record": false,
+      "fps": 30,
       "object": "gamepad",
       "position": [
         -0.24,
@@ -179,6 +182,7 @@
     {
       "id": "right",
       "record": false,
+      "fps": 30,
       "object": "gamepad",
       "position": [
         0.24,
@@ -202,6 +206,7 @@
     {
       "id": "table",
       "record": false,
+      "fps": 30,
       "object": null,
       "position": [
         0.55,

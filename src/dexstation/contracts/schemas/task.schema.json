@@ -595,6 +595,7 @@
             "pattern": "^[a-z][a-z0-9_]*$"
           },
           "record": {"type": "boolean"},
+          "fps": {"type": "integer", "minimum": 1, "maximum": 60},
           "object": {
             "type": ["string", "null"],
             "minLength": 1
@@ -639,6 +640,7 @@
         "required": [
           "id",
           "record",
+          "fps",
           "object",
           "position",
           "target",

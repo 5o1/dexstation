@@ -99,7 +99,7 @@ def test_randomization_is_seeded_in_frame_and_preserves_source(workbench):
     (lambda t: t['objects'][0].update(name='station_column'), 'Duplicate scene object'),
     (lambda t: t['observations'][0].update(object='missing'), 'Unknown observation object'),
     (lambda t: t['actions']['reset'].update(objects=['missing']), 'unknown object'),
-    (lambda t: t.update(cameras=[dict(name='camera_3', real=None, sim=None, record=False)]), 'Duplicate scene camera'),
+    (lambda t: t.update(cameras=[dict(name='camera_3', real=None, sim=None, fps=60, record=False)]), 'Duplicate scene camera'),
 ])
 def test_non_geometric_conflicts_fail_before_backend(workbench, mutate, message):
     task = load_task('tabletop_cube_grasp')

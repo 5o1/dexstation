@@ -15,6 +15,11 @@ EMPTY_TASK = {
     "objects": [], "fixtures": [], "observations": [], "sources": [],
     "cells": [], "actions": {}, "evaluation": None, "keep_out": [],
     "real_robot": {"twin_objects": "none"},
+    "auxiliary_cameras": [{
+        "id": "table", "record": False, "fps": 30, "object": None,
+        "position": [0.55, 0.6202, 2.6], "target": [0.55, 0.6202, 0.767],
+        "up": [1, 0, 0], "fit_render_meshes": False, "framing_margin": 1.12, "atlas_slot": 4,
+    }],
 }
 
 
@@ -54,6 +59,7 @@ class CameraPair:
     real: dict | None
     sim: dict | None
     record: bool
+    fps: int
 
 
 @dataclass(frozen=True)
@@ -94,7 +100,7 @@ def camera_catalog(workbench, task, owners=None):
           for camera in workbench.get('cameras', ())),
         *(dict(camera, owner='task', owner_id=task['id']) for camera in task.get('cameras', [])),
         *(dict(name=camera['id'], real=None, sim=None, auxiliary=camera,
-               record=camera['record'], owner='task', owner_id=task['id'])
+               record=camera['record'], fps=camera['fps'], owner='task', owner_id=task['id'])
           for camera in sorted(task.get('auxiliary_cameras', []), key=lambda camera: camera['atlas_slot'])),
     )
 

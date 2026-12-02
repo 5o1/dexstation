@@ -7,8 +7,7 @@ import math
 
 
 TILE_WIDTH, TILE_HEIGHT = 960, 540
-AUXILIARY_FPS = 60
-# Only the core camera is fixed here. Task camera IDs/slots come from data.
+# Legacy standalone snapshots can still request the virtual overview.
 AUXILIARY_VIEWS = ('table',)
 ATLAS_WIDTH, ATLAS_HEIGHT = TILE_WIDTH * 2, TILE_HEIGHT * 3
 # Full-atlas capacity; actual frame dimensions follow the subscribed views.
@@ -33,7 +32,8 @@ def available_views(backend=None, cfg=None):
         pairs = (pair.name for pair in getattr(runtime, 'camera_pairs', getattr(runtime, 'cameras', ())) if pair.sim is not None) if runtime is not None else ()
     main = (cfg or {}).get('view', 'camera_3')
     declared = tuple(c['id'] for c in camera_declarations(backend, cfg))
-    return tuple(name for name in dict.fromkeys((*declared, *AUXILIARY_VIEWS, *pairs)) if name != main)
+    standalone = AUXILIARY_VIEWS if payload is None and runtime is None else ()
+    return tuple(name for name in dict.fromkeys((*declared, *standalone, *pairs)) if name != main)
 
 
 def selected_views(values, available=AUXILIARY_VIEWS):
@@ -69,14 +69,14 @@ def camera_vectors(transform, camera):
 
 
 def auxiliary_options(cfg=None):
-    values = dict(width=ATLAS_WIDTH, height=ATLAS_HEIGHT, fps=AUXILIARY_FPS,
+    values = dict(width=ATLAS_WIDTH, height=ATLAS_HEIGHT,
                   framing_margin=1.12, background_color='#3a4048')
     values.update((cfg or {}).get('auxiliary', {}))
-    for key in ('width', 'height', 'fps'):
+    for key in ('width', 'height'):
         if type(values[key]) is not int:
-            raise ValueError('auxiliary dimensions and fps must be integers')
-    if values['width'] < ATLAS_WIDTH or values['height'] < ATLAS_HEIGHT or values['width'] % 64 or values['height'] * 32 != values['width'] * 27 or not 1 <= values['fps'] <= 60:
-        raise ValueError('auxiliary capacity requires an even 32:27 size >=1920x1620, width divisible by 64, and 1..60 fps')
+            raise ValueError('auxiliary dimensions must be integers')
+    if values['width'] < ATLAS_WIDTH or values['height'] < ATLAS_HEIGHT or values['width'] % 64 or values['height'] * 32 != values['width'] * 27:
+        raise ValueError('auxiliary capacity requires an even 32:27 size >=1920x1620, with width divisible by 64')
     margin = values['framing_margin']
     if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not math.isfinite(margin) or margin <= 1:
         raise ValueError('auxiliary framing_margin must be finite and greater than 1')
@@ -349,15 +349,11 @@ class AuxiliaryCameras:
         self.camera_sizes = {}
         self.calibrated = {camera.name: camera for camera in getattr(getattr(backend, 'spec', None), 'cameras', ())}
 
-    def capture(self, names, sizes=None, *, available=None, native=None):
-        import numpy as np
+    def prepare(self, names, sizes=None, *, available=None, native=None):
         from xbox_gamepad_physics.examples.scene import look_at
         available = available_views(self.backend, self.cfg) if available is None else available
         selected = selected_views(names, available)
         tiles = atlas_tiles(self.cfg, self.backend, selected, sizes, available=available, native=native)
-        width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
-        height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
-        atlas = np.zeros((height, width, 3), dtype=np.uint8)
         for name in selected:
             tile = tiles[name]
             size = (tile['width'], tile['height'])
@@ -398,13 +394,22 @@ class AuxiliaryCameras:
         if selected:
             # Publish all camera creations/poses once before taking pictures.
             self.backend.scene.update_render()
-        for name in selected:
+        return tiles
+
+    def capture(self, names, sizes=None, *, available=None, native=None, admit=None):
+        import numpy as np
+        tiles = self.prepare(names, sizes, available=available, native=native)
+        if admit is not None and not admit():
+            return None
+        width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
+        height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
+        atlas = np.zeros((height, width, 3), dtype=np.uint8)
+        for name in tiles:
             # Submit every exposure before the first synchronous readback so
             # the GPU can render the other views while the CPU downloads one.
             self.cameras[name].take_picture()
-        for name in selected:
+        for name, tile in tiles.items():
             camera = self.cameras[name]
-            tile = tiles[name]
             if self.gpu_background:
                 from dexstation.cameras.image import color_to_rgb8
                 rgb = color_to_rgb8(camera.get_picture('Color'))

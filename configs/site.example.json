@@ -23,6 +23,7 @@
     "bind_host": "127.0.0.1",
     "port": 8780,
     "cap_letters": true,
+    "aux_min_fps": 0,
     "main_view_renderer": {
       "renderer": "rt",
       "samples_per_pixel": 1,

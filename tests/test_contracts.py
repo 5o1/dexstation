@@ -265,7 +265,7 @@ def test_http_coverage_and_reviewer_cell_state_ruling():
 @pytest.mark.parametrize('name', ['empty', 'tabletop_cube_grasp'])
 def test_task_camera_declarations_are_validated(name):
     data = load_example(name)
-    data['cameras'] = [dict(name='wrist', record=False, real=dict(port_key='camera.usb_ports.wrist',
+    data['cameras'] = [dict(name='wrist', fps=30, record=False, real=dict(port_key='camera.usb_ports.wrist',
                             model='RGB-D', start_by_default=False), sim=None)]
     validate_instance(data, load_schema('task'))
     data['cameras'][0]['real'].pop('port_key')

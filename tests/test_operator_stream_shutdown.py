@@ -1,9 +1,28 @@
 """Encoder shutdown must drain stdout after the normal stream reader stops."""
 import asyncio
+from struct import pack_into
 import sys
 from types import SimpleNamespace
 
 from dexstation.render.operator_stream import OperatorStream
+
+
+def test_frame_poll_copies_only_a_new_completed_generation():
+    stream = OperatorStream.__new__(OperatorStream)
+    memory = bytearray(16)
+    copies = []
+
+    def read():
+        copies.append(True)
+        return 4, b'pixels'
+
+    stream.frames = SimpleNamespace(memory=memory, read=read)
+    for generation in (2, 3):
+        pack_into('<Q', memory, 0, generation)
+        assert stream.read_frame(2) is None
+    pack_into('<Q', memory, 0, 4)
+    assert stream.read_frame(2) == (4, b'pixels')
+    assert copies == [True]
 
 
 def test_close_drains_backpressured_encoder_stdout_without_hanging():

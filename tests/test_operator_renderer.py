@@ -47,6 +47,22 @@ def test_bad_main_view_setting_names_field(tmp_path, monkeypatch, key, value):
         operator_view.load_config(VIEW_CONFIG)
 
 
+@pytest.mark.parametrize('value', [0, 2, -1, 61, True, 1.5])
+def test_operator_aux_minimum_is_read_from_the_site(tmp_path, monkeypatch, value):
+    path = tmp_path / 'site.json'
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
+    path.write_text('{}')
+    assert operator_view.load_config(VIEW_CONFIG)['aux_min_fps'] == 0
+    path.write_text(json.dumps({'operator': {'aux_min_fps': value}}))
+    from dexstation.config.site import reload_site
+    if value in (0, 2):
+        reload_site()
+        assert operator_view.load_config(VIEW_CONFIG)['aux_min_fps'] == value
+    else:
+        with pytest.raises(ValueError, match=r'operator\.aux_min_fps'):
+            reload_site()
+
+
 @pytest.mark.parametrize('letters', [True, False])
 def test_main_selects_rt_pack_or_stock_and_applies_sampling(monkeypatch, letters):
     from xbox_gamepad_physics import robotwin
