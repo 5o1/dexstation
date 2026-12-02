@@ -17,15 +17,15 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.qte_state import QteReplay
 
 
 def options(**kwargs):
-    return CollectionOptions(**(dict(backend='sapien', source='qte', output=Path('.'),
-        clock='lockstep', workbench='ar5_08_l25_bench_bimanual', task='xbox_gamepad_v3_4') | kwargs))
+    return CollectionOptions(**(dict(backend='sapien', source='qte', output=Path('.'), duration=None,
+        clock='lockstep', workbench='ar5_08_g20_bench_bimanual', task='xbox_gamepad_v3_4') | kwargs))
 
 
 def test_qte_registry_defaults_and_options():
     entry = get_source('qte')
     assert entry.capabilities.task_declared
     assert (entry.capabilities.clock, entry.capabilities.default_clock) == ('simulation', 'lockstep')
-    assert entry.required_workbenches == ['ar5_08_l25_bench_bimanual']
+    assert entry.required_workbenches == ['ar5_08_g20_bench_bimanual']
     plugin = task_plugin('xbox_gamepad_v3_4')
     default = plugin.default_task_set('qte')
     assert Path(default).name == 'qte-v3.json'
@@ -71,7 +71,7 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
         assert dt == .001
         backend._ticks += 1
         backend._requested_time += Fraction(1, 1000)
-        pad.values[CHANNELS.index('a')] = .120 <= backend._ticks / 1000 < .160
+        pad.values[CHANNELS.index('south')] = .120 <= backend._ticks / 1000 < .160
 
     backend.step = native_step
     controller = SimpleNamespace(deliver=lambda cues, origin_s: None, observe=lambda obs: None,

@@ -126,11 +126,11 @@ class QteSource:
         self.episode_count = len(self.episode_starts)
         return transitions
 
-    def emit(self, kind, tick, **payload):
+    def emit(self, event_kind, tick, **payload):
         event = dict(payload, sim_time_s=tick / PHYSICS_HZ)
-        self.state.apply(kind, event)
+        self.state.apply(event_kind, event)
         if self.session.writer is not None:
-            self.session.writer.event('task', kind, event)
+            self.session.writer.event('task', event_kind, event)
 
     def capture(self, tick):
         state = self.backend.gamepad.gamepad_state()

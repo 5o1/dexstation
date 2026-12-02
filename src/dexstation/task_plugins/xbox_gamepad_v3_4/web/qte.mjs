@@ -1,8 +1,8 @@
 // Task pane for the live and recorded QTE event projection.
 const controls = {
  a:'A', b:'B', x:'X', y:'Y', lb:'LB', rb:'RB', lt:'LT', rt:'RT',
- l3:'L3', r3:'R3', ls:'LS', rs:'RS', back:'Back', start:'Start',
- guide:'Guide', dpad_up:'D-pad ↑', dpad_right:'D-pad →',
+ l3:'L3', r3:'R3', ls:'LS', rs:'RS', view:'View', menu:'Menu',
+ guide:'Guide', share:'Share', dpad_up:'D-pad ↑', dpad_right:'D-pad →',
  dpad_down:'D-pad ↓', dpad_left:'D-pad ←',
 };
 const directions = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];
@@ -62,8 +62,11 @@ function settings(api) {
  const row = element('span');
  row.append(profileLabel, seedLabel);
  api.addSessionControl(row, {autopilot_tasks:profile, seed});
- api.sessionOptions(() => api.status().source === 'qte'
-  ? {autopilot_tasks:profile.value || null, seed:seed.value === '' ? null : seed.valueAsNumber} : {});
+ api.sessionOptions(() => {
+  if (api.status().source !== 'qte') return {};
+  if (!seed.validity.valid) throw new Error('Enter a nonnegative whole-number session seed.');
+  return {autopilot_tasks:profile.value || null, seed:seed.value === '' ? null : seed.valueAsNumber};
+ });
 }
 
 export function mount(root, api) {

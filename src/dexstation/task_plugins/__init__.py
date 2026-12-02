@@ -19,5 +19,5 @@ def builtin_tasks():
                 SourceCapabilities(clock='simulation', default_clock='lockstep', motion_profile='station',
                     task_declared=True, task_set_option='autopilot_tasks'),
                 validate=lazy_factory(package + '.qte_source', 'validate_options'), api_order=4,
-                requires={'workbench': ['ar5_08_l25_bench_bimanual']})),
+                requires={'workbench': ['ar5_08_g20_bench_bimanual']})),
         activate=lazy_factory(package + '.gamepad_types', 'register_types')),)
