@@ -9,6 +9,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from dexstation.render.auxiliary_views import TABLE_VIEW
+from dexstation.render.camera_shaders import cap_letters_enabled
 
 LOG = logging.getLogger(__name__)
 
@@ -25,8 +26,9 @@ def still_identities(scene, cfg):
                for row in scene.camera_catalog if row['sim'] or row.get('auxiliary')}
     cameras['table'] = dict(TABLE_VIEW, **{key: value for key, value in cfg.get('overview', {}).items()
                                            if key in TABLE_VIEW})
+    cap_letters = cap_letters_enabled(cfg)
     return {name: dict(workbench=scene.identity['workbench']['name'], task=scene.task['id'],
-                       camera=name, scene_hash=still_identity(scene, name, definition))
+                       camera=name, scene_hash=still_identity(scene, name, definition), cap_letters=cap_letters)
             for name, definition in cameras.items()}
 
 

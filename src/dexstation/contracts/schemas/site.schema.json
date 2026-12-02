@@ -541,6 +541,12 @@
       "type": "object",
       "description": "operator settings.",
       "properties": {
+        "cap_letters": {
+          "type": "boolean",
+          "default": true,
+          "description": "Render the Xbox One S ABXY relief in simulated cameras. Requires the SAPIEN a6 cap-letter pack.",
+          "x-read-by": ["render.camera_shaders"]
+        },
         "bind_host": {
           "type": "string",
           "default": "127.0.0.1",

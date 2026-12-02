@@ -6,6 +6,15 @@ The collection pipeline connects an input source, mapping, a physics backend, an
 
 Copy `configs/site.example.json` to a local file and set `DEXSTATION_SITE_CONFIG` to its path. Set `DEXSTATION_WORKSPACE` to your external resource directory and `DEXSTATION_DATA` to your recording directory. Local configuration is never committed. `simulation.python` and `simulation.resources` select an existing simulation environment and prepared gamepad resources. Only use a rendering GPU you are authorized to use.
 
+Simulated Xbox One S cameras render the ABXY cap relief by default. The site
+setting `operator.cap_letters` controls live, recording, twin, snapshot and
+review cameras. The relief requires SAPIEN a6 and xbox_gamepad_physics v0.6.0.
+With that environment active, prepare the relief in the renderer's resource root
+with `xbox-gamepad-physics build-resources --target robotwin_cap_letters --offline`.
+Set `operator.cap_letters` to `false` for a legacy renderer. Episodes carry
+`session.simulated_camera_render.cap_letters`, and each simulated camera image carries
+its effective `cap_letters` value. Older metadata can lack these fields.
+
 ```bash
 dexstation-server --host 127.0.0.1 --port 8780
 ```

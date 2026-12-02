@@ -108,7 +108,7 @@ def test_live_output_is_close_and_background_changes_without_touching_scene(monk
     backend=NS(scene=NS(add_camera=lambda *args:Camera(*args[:3]),update_render=lambda:None),
         spec=NS(gamepad=NS(root_pose=(0,0,0,1,0,0,0))))
     shape,_=fake_mesh(backend,monkeypatch)
-    cameras=aux.AuxiliaryCameras(backend)
+    cameras=aux.AuxiliaryCameras(backend, {'cap_letters': False})
     atlas=cameras.capture(['face','back'])
     assert np.array_equal(atlas[0,0],[58,64,72])
     assert np.array_equal(atlas[0,1],[255,255,255])
@@ -139,8 +139,8 @@ def test_snapshot_auxiliary_aspect_does_not_change_camera_3_request(monkeypatch)
     backend=NS(scene=NS(add_camera=create),spec=NS(gamepad=NS(root_pose=(0,0,0,1,0,0,0)),
         cameras=[CameraSpec('camera_3','','','world',(0,0,0,1,0,0,0),IntrinsicsSpec(1280,720,800,800,640,360,(),'pinhole'),'','')]))
     fake_mesh(backend,monkeypatch)
-    monkeypatch.setattr(render_review,'create_spec_camera',lambda b,d:create(d.name,d.intrinsics.width,d.intrinsics.height))
-    cameras=snapshot_cameras(backend,1280,1080)
+    monkeypatch.setattr(render_review,'create_spec_camera',lambda b,d,**kw:create(d.name,d.intrinsics.width,d.intrinsics.height))
+    cameras=snapshot_cameras(backend,1280,1080,cfg={'cap_letters': False})
     assert set(cameras)=={'camera_3',*('aux_'+n for n in aux.available_views(backend))}
     assert (cameras['camera_3'].width,cameras['camera_3'].height)==(1280,1080)
     assert all((c.width,c.height)==(1920,1080) for n,c in cameras.items() if n.startswith('aux_'))
@@ -158,7 +158,7 @@ def test_empty_snapshot_never_builds_gamepad_anchored_cameras(monkeypatch):
     backend=NS(spec=NS(gamepad=None,cameras=[CameraSpec('camera_3','','','world',
         (0,0,0,1,0,0,0),IntrinsicsSpec(1280,720,800,800,640,360,(),'pinhole'),'','')]),
         scene=NS(add_camera=create))
-    monkeypatch.setattr(render_review,'create_spec_camera',lambda b,c:create(c.name,1280,720))
+    monkeypatch.setattr(render_review,'create_spec_camera',lambda b,c,**kw:create(c.name,1280,720))
     cameras=snapshot_cameras(backend,1280,720)
     assert set(cameras)=={'camera_3','aux_table'}
     assert made==['snapshot_camera_3','snapshot_aux_table']
