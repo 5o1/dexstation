@@ -569,7 +569,7 @@ class LiveControlGate:
                     output.append(arm_commands[side])
             self.decisions[side]['hand_release'] = side not in hand_invalid and (release is None or release.hand_release[side])
             self.decisions[side]['hand_reasons'] = (['hand_model_limit'] if side in hand_invalid else
-                                                    [] if release is None else release.reasons[side])
+                                                    [] if release is None or release.hand_release[side] else release.reasons[side])
             if side in hand_commands and (release is None or release.hand_release[side]):
                 output.append(hand_commands[side])
             self._log(side)

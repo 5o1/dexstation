@@ -314,7 +314,7 @@ $('clockValidity').hidden=state.platform_validity?.status!=='invalid';const sett
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
-const limitsStatus=$('limitsStatus');limitsStatus.hidden=state.mode==='real_robot'||state.session_state!=='running'||state.limits?.enabled!==false;limitsStatus.title=state.limits?.reason||'';
+const limitsStatus=$('limitsStatus');limitsStatus.hidden=state.mode==='real_robot'||state.session_state!=='running'||state.limits?.enabled!==false;
 const inputWarning=$('recordInputWarning'), startupWarnings=Object.entries(recording.unhealthy_at_start||{});
 inputWarning.hidden=startupWarnings.length===0;
 inputWarning.textContent=startupWarnings.length?'Recording started with stale inputs · '+startupWarnings.map(([channel,age])=>channel+' ('+(age===null?'no input':age.toFixed(3)+' s')+')').join(', '):'';

@@ -999,6 +999,7 @@
         "arm": null,
         "hand": null
       },
+      "max_quaternion_norm_error": null,
       "physics_timestep_s": null,
       "pose_convention": null,
       "receive_end_sequence": null,

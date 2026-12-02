@@ -204,7 +204,7 @@ def test_real_camera_tools_request_mapping_and_content():
 
             assert value(await call('list_cameras')) == platform.cameras
             assert platform.requests[-1] == dict(method='GET', path='/cameras', payload=None,
-                                                 client=None, params={})
+                                                 client='mcp', params={})
             platform.state['mode'] = 'real_robot'
             assert value(await call('list_cameras')) == platform.cameras
             assert value(await call('camera_start', dict(usb_port='2-1')))['state'] == 'starting'
@@ -225,7 +225,7 @@ def test_real_camera_tools_request_mapping_and_content():
                 assert base64.b64decode(image.data) == PNG
                 assert platform.requests[-2:] == [
                     dict(method='POST', path='/camera/snapshot', client='mcp', params=target, payload=label),
-                    dict(method='GET', path='/camera/photos/board photo.png', client=None, params=target, payload=None),
+                    dict(method='GET', path='/camera/photos/board photo.png', client='mcp', params=target, payload=None),
                 ]
 
             problem = dict(error_code='camera_busy', message='Start preview first.')

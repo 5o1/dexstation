@@ -180,7 +180,9 @@ class DiskEpisode(Episode):
     """
     def camera_frames(self, name):
         """Iterate decoded RGB24 frames keyed by workbench row step."""
-        return decode_video(self.path, self.camera_videos[name])
+        _, stream = self.video_streams[name]
+        descriptor = dict(self.camera_videos[name], resolution=[stream['width'], stream['height']])
+        return decode_video(self.path, descriptor)
 
     def _compat(self):
         meta = dict(self.workbench.meta, **self.meta)

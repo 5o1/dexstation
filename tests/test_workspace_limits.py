@@ -103,12 +103,12 @@ def test_legacy_finger_state_changes_collision_but_arm_only_does_not_sample_hand
     assert wl.decide_release(arm_only, arms, old, arms, new).hand_release == {'left': True}
 
 
-def test_arm_limit_holds_both_and_does_not_mutate_inputs(toy):
+def test_arm_limit_only_holds_arm_and_does_not_mutate_inputs(toy):
     arms = {'left': [0.]*7}; hands = {'left': [0.]*21}
     candidate = {'left': np.radians([120, 0, 0, 0, 0, 0, 0]).tolist()}
     saved = copy.deepcopy(candidate)
     result = wl.decide_release(toy, arms, hands, candidate, hands)
-    assert not result.arm_release['left'] and not result.hand_release['left']
+    assert not result.arm_release['left'] and result.hand_release['left']
     assert result.arm_q == arms and candidate == saved
 
 
