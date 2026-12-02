@@ -247,10 +247,10 @@
           0.319622,
           -0.124346,
           1.375984,
-          0.43781188693619805,
-          -0.8939979338697185,
-          0.09483265298618011,
-          -0.00975775699857801
+          0.43781188693619794,
+          -0.8939979338697183,
+          0.0948326529861801,
+          -0.009757756998578008
         ],
         "serial": "cam_2_1",
         "source": "references/calibration/2026-11-29-flat-board/ single flat image, 20 corners, reprojection median 0.12 px, front-edge check 1.4 px median, placement assumed flush and centred.",
