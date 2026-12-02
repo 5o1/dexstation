@@ -48,15 +48,6 @@ def _observe_gamepad(backend, obj, channel, raw):
     if _tick_listeners:
         for listener in tuple(_tick_listeners):
             listener(backend)
-    # Replay owns its source. Advance recorded QTE events without registering
-    # a live listener or changing the recorded gamepad observation.
-    gate = getattr(backend, 'control_gate', None)
-    if gate is not None:
-        source = gate.session.meta['input_source']
-        if source['kind'] == 'replay':
-            from .qte_state import observe_replay
-
-            observe_replay(backend, source['replay'])
     return values
 
 

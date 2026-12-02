@@ -1,5 +1,5 @@
+import ast
 from fractions import Fraction
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,9 +10,10 @@ from dexstation.backends.channel_types import channel_type
 from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND, SDL3_LAYOUT_ID
 from dexstation.inputs.registry import get_source
 from dexstation.profiles.compose import load_task
-from dexstation.runtime.controller import CollectionController, CollectionOptions
+from dexstation.runtime.controller import CollectionController, CollectionOptions, _TaskReplay
 from dexstation.runtime.plugins import task_plugin
-from dexstation.task_plugins.xbox_gamepad_v3_4 import cell_state
+from dexstation.task_plugins import xbox_gamepad_v3_4 as gamepad_task
+from dexstation.task_plugins.xbox_gamepad_v3_4 import cell_state, replay_event, replay_reset
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import QteSchedule
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
@@ -94,7 +95,7 @@ def test_source_listener_lifecycle_on_early_stop_and_error(tmp_path, monkeypatch
         assert not _tick_listeners
 
 
-def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
+def test_native_clock_and_replay_hook_projection(tmp_path, monkeypatch):
     from dexstation.task_plugins.xbox_gamepad_v3_4 import qte_source
     from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import legacy
 
@@ -152,8 +153,9 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     for _ in range(round(source.options.duration * source.options.rate_hz)):
         backend.step(1 / 60)
         signals = backend.observe()
+    task_status = {'channels': {'gamepad': signals}}
     assert source.finished and backend._ticks == 200 and source.count == 185
-    live = cell_state({'channels': {'gamepad': signals}})['qte']
+    live = cell_state(task_status)['qte']
     assert live['complete'] and live['now_s'] == .184 and not live['replay']
     assert polls[:5] == [0, .017, .034, .050, .067]
     assert (np.load(tmp_path / 'physics_clock.npy')[:, :2] == np.arange(185)[:, None]).all()
@@ -163,28 +165,67 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     source.close()
     assert backend.step == native_step
     assert not _tick_listeners
-    episode = tmp_path / 'episode-000000'
-    event_file = episode / 'task' / task['id'] / 'events.jsonl'
-    event_file.parent.mkdir(parents=True)
-    event_file.write_text(''.join(json.dumps(event) + '\n' for event in events))
-    session = SimpleNamespace(meta={'input_source': {'kind': 'replay', 'replay': str(episode)}})
-    replay = Backend(runtime_scene=scene, control_gate=SimpleNamespace(session=session))
+    replay = Backend(_ticks=5000)
+    ctx = SimpleNamespace(backend=replay, replay_event=replay_event, replay_reset=replay_reset)
+    journal = SimpleNamespace(meta={}, events=events)
+    timeline = _TaskReplay(ctx, journal, recording_origin=0.0, replay_origin=5.0, cycle_s=None)
+    assert cell_state(task_status) == {'signals': task_status['channels']}
     for tick in (49, 50, 100, 149, 150, 183, 184):
-        replay._ticks = tick
-        signals = observe_gamepad(replay)
-        actual = cell_state({'channels': {'gamepad': signals}})['qte']
+        replay._ticks = 5000 + tick
+        timeline.advance(replay._ticks / 1000)
+        actual = cell_state(task_status)['qte']
         assert actual['replay']
+        assert actual['now_s'] == pytest.approx(tick / 1000)
         assert actual['window_open'] == (100 <= tick < 150)
         assert bool(actual['reveals']) == (tick >= 50)
         assert bool(actual['verdicts']) == (tick == 184)
+    assert actual == dict(live, replay=True)
     assert actual['verdicts'][0]['status'] == 'satisfied'
     assert actual['levels'] == {'easy': {'passed': 1, 'judged': 1}}
     assert not _tick_listeners
-    replay._ticks = 50
-    observe_gamepad(replay)
-    assert cell_state({})['qte']['verdicts'] == []
-    del replay
-    ordinary = SimpleNamespace(control_gate=SimpleNamespace(
-        session=SimpleNamespace(meta={'input_source': {'kind': 'ik_autopilot'}})))
-    signals = observe_gamepad(ordinary)
-    assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}
+    replay_reset(ctx)
+    assert cell_state(task_status) == {'signals': task_status['channels']}
+
+
+@pytest.mark.parametrize('next_tick', [1000, 1500], ids=['rewind', 'loop'])
+def test_replay_boundaries_clear_projection(next_tick):
+    class Backend(SimpleNamespace):
+        pass
+
+    opening = dict(duration_s=.4, sim_time_s=.1, audio=True)
+    events = [dict(kind='action', payload=dict(sim_time_s=0.)),
+              dict(kind='qte_session', payload=opening),
+              dict(kind='qte_verdict', payload=dict(sim_time_s=.4, trial_id='q',
+                                                   level='easy', status='satisfied')),
+              dict(kind='qte_complete', payload=dict(sim_time_s=.4))]
+    journal = SimpleNamespace(meta={'audio_available': False}, events=events)
+    backend = Backend(_ticks=1400)
+    ctx = SimpleNamespace(backend=backend, replay_event=replay_event, replay_reset=replay_reset)
+    timeline = _TaskReplay(ctx, journal, recording_origin=0., replay_origin=1., cycle_s=.5)
+    timeline.advance(1.4)
+    completed = cell_state({})['qte']
+    assert completed['complete'] and completed['verdicts']
+    assert completed['audio'] is False and opening['audio'] is True
+    backend._ticks = next_tick
+    timeline.advance(next_tick / 1000)
+    assert cell_state({}) == {'signals': {}}
+    backend._ticks += 100
+    timeline.advance(backend._ticks / 1000)
+    restarted = cell_state({})['qte']
+    assert restarted['now_s'] == pytest.approx(.1)
+    assert not restarted['complete'] and not restarted['verdicts']
+    assert not _tick_listeners
+    replay_reset(ctx)
+
+
+def test_task_package_has_no_replay_file_reader_references():
+    root = Path(gamepad_task.__file__).parent
+    for path in root.rglob('*.py'):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        assert not any(
+            (isinstance(node, ast.Name) and node.id == 'observe_replay')
+            or (isinstance(node, ast.Attribute) and node.attr == 'observe_replay')
+            or (isinstance(node, ast.alias) and node.name == 'observe_replay')
+            or (isinstance(node, ast.FunctionDef) and node.name == 'observe_replay')
+            for node in ast.walk(tree)
+        ), path
