@@ -2,24 +2,30 @@
 import fcntl
 import math
 from struct import Struct
+from typing import NamedTuple
 
-MAIN_TIMING = Struct('<QQQ')  # start, end (zero while busy), next due (zero during recording)
+MAIN_TIMING = Struct('<QQQQ')  # start, GPU ready (zero while busy), next due, GPU estimate
 MARGIN_NS = 750_000
-INITIAL_EXPOSURE_NS = 6_000_000
+
+
+class MainSlot(NamedTuple):
+    start: int
+    ready: int
+    due: int
+    busy: int
 
 
 def completed_slot(timing, now):
     if timing is not None:
-        start, end, due = MAIN_TIMING.unpack(timing[1])
-        if due and 0 < end <= now:
-            return start, due
+        start, ready, due, busy = MAIN_TIMING.unpack(timing[1])
+        if due and 0 < ready <= now:
+            return MainSlot(start, ready, due, busy)
     return None
 
 
-def time_left(timing, now):
-    """Only a completed main frame can release the rest of its current slot."""
-    slot = completed_slot(timing, now)
-    return max(0, slot[1] - now) if slot else 0
+def time_left(slot, now, period):
+    """Bound spare GPU time by the live deadline as well as the slot budget."""
+    return max(0, min(period - slot.busy, slot.due - now)) if slot else 0
 
 
 class FrameTurn:
@@ -55,7 +61,12 @@ class AuxiliaryBudget:
         self.cost = {}
 
     def fits(self, key, remaining):
-        return self.cost.get(key, INITIAL_EXPOSURE_NS) + MARGIN_NS <= remaining
+        return key in self.cost and self.cost[key] + MARGIN_NS <= remaining
+
+    def seed(self, key, wait, main_period):
+        # The first device wait can include lazy allocations. Give that sample
+        # at most a quarter slot until a regular exposure can refine it.
+        self.cost[key] = min(wait, main_period // 4)
 
     def due(self, name, now, *, interval=0):
         start = self.last_start.get(name)
@@ -71,7 +82,6 @@ class AuxiliaryBudget:
             deadline = min(start, self.minimum_due.get(name, start)) + period
             self.minimum_due[name] = deadline if deadline > start else start + period
 
-    def observed(self, key, start, end):
+    def observed(self, key, start, sample):
         self.captured(key[0], start)
-        sample = end - start
         self.cost[key] = round(.75 * self.cost.get(key, sample) + .25 * sample)

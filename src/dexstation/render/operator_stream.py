@@ -3,6 +3,7 @@ import asyncio
 from collections import deque
 import json
 import math
+from struct import unpack_from
 import time
 
 from dexstation.config.environment import native_subprocess_environment
@@ -161,7 +162,7 @@ class OperatorStream:
             if self.auxiliary and not any(p['views'] for p in self.peers.values()):
                 await asyncio.sleep(.05)
                 continue
-            data = self.frames.read()
+            data = self.read_frame(generation)
             if data and data[0] != generation:
                 generation = data[0]
                 metadata, rgb = unpack(data[1])
@@ -196,6 +197,17 @@ class OperatorStream:
                 await self.encoder.stdin.drain()
             else:
                 await asyncio.sleep(.001)
+
+    def read_frame(self, previous):
+        # Latest puts its seqlock counter in the first eight bytes. Avoid
+        # copying unchanged pixels while polling. Latest.read validates the
+        # generation again around the full payload copy.
+        memory = getattr(self.frames, 'memory', None)
+        if memory is not None:
+            generation, = unpack_from('<Q', memory)
+            if generation == previous or generation % 2:
+                return None
+        return self.frames.read()
 
     async def encoded_reader(self):
         from xbox_gamepad_physics.teleop.stream.gateway import client_operation
@@ -678,7 +690,7 @@ class AuxiliaryStreams(OperatorStream):
                     if peer['key']:
                         await self._send_allocation(ws)
                         peer['key'] = False
-            data = self.frames.read()
+            data = self.read_frame(generation)
             if not data or data[0] == generation:
                 await asyncio.sleep(.002)
                 continue

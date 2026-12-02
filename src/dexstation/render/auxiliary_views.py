@@ -349,15 +349,11 @@ class AuxiliaryCameras:
         self.camera_sizes = {}
         self.calibrated = {camera.name: camera for camera in getattr(getattr(backend, 'spec', None), 'cameras', ())}
 
-    def capture(self, names, sizes=None, *, available=None, native=None, admit=None):
-        import numpy as np
+    def prepare(self, names, sizes=None, *, available=None, native=None):
         from xbox_gamepad_physics.examples.scene import look_at
         available = available_views(self.backend, self.cfg) if available is None else available
         selected = selected_views(names, available)
         tiles = atlas_tiles(self.cfg, self.backend, selected, sizes, available=available, native=native)
-        width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
-        height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
-        atlas = np.zeros((height, width, 3), dtype=np.uint8)
         for name in selected:
             tile = tiles[name]
             size = (tile['width'], tile['height'])
@@ -398,15 +394,22 @@ class AuxiliaryCameras:
         if selected:
             # Publish all camera creations/poses once before taking pictures.
             self.backend.scene.update_render()
+        return tiles
+
+    def capture(self, names, sizes=None, *, available=None, native=None, admit=None):
+        import numpy as np
+        tiles = self.prepare(names, sizes, available=available, native=native)
         if admit is not None and not admit():
             return None
-        for name in selected:
+        width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
+        height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
+        atlas = np.zeros((height, width, 3), dtype=np.uint8)
+        for name in tiles:
             # Submit every exposure before the first synchronous readback so
             # the GPU can render the other views while the CPU downloads one.
             self.cameras[name].take_picture()
-        for name in selected:
+        for name, tile in tiles.items():
             camera = self.cameras[name]
-            tile = tiles[name]
             if self.gpu_background:
                 from dexstation.cameras.image import color_to_rgb8
                 rgb = color_to_rgb8(camera.get_picture('Color'))

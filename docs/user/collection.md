@@ -165,9 +165,10 @@ Each workbench and task camera declares its live display `fps` (an integer
 from 1 to 60) and its recording flag. The shipped workbench declares 60 fps
 for `camera_3` and 30 fps for `cam_2_1`. The gamepad task declares 30 fps
 for each of its five auxiliary views. A positioning pane updates only when
-its declared rate and the main view's remaining frame time permit another
-exposure. The pane menu shows the declared rate and stream status reports
-the achieved rate per subscribed camera.
+its declared rate and the main view's remaining GPU budget permit another
+exposure. The worker warms each declared auxiliary camera and updates its
+cost estimate as it renders. The pane menu shows the declared rate and
+stream status reports the achieved rate per subscribed camera.
 
 The site setting `operator.aux_min_fps` defaults to `0`. With a positive
 setting, an overdue subscribed auxiliary camera can render after a completed

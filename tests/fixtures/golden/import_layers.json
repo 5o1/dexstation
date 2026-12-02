@@ -105,6 +105,7 @@
     "dexstation.render.auxiliary_views": "render",
     "dexstation.render.camera_shaders": "render",
     "dexstation.render.episode_video": "render",
+    "dexstation.render.exposure": "render",
     "dexstation.render.frame_budget": "render",
     "dexstation.render.operator_stream": "render",
     "dexstation.render.operator_view": "render",
