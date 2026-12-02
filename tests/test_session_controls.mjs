@@ -20,3 +20,21 @@ test('external starts and already-running pages display accepted settings withou
  }
  assert.notEqual(sessionControlState({session_state:'idle'},choices).values,choices);
 });
+
+test('clock choices follow the declarations and allow overrides per source',()=>{
+ const catalog={
+  mode:'simulation',
+  sources:['pilot','remote'],
+  sources_by_mode:{simulation:['pilot','remote'],real_robot:['remote']},
+  session_option_declarations:{clock:{modes:['simulation'],values:['lockstep','realtime']}},
+  source_defaults:{pilot:{clock:'lockstep'},remote:{clock:'realtime'}},
+ };
+ const choices={source:'remote',clockBySource:{pilot:'realtime'}};
+ const stopped=sessionControlState({session_state:'stopped'},choices,catalog);
+ assert.deepEqual(stopped.clockChoices,['lockstep','realtime']);
+ assert.equal(stopped.values.clock,'realtime');
+ assert.equal(sessionControlState({}, {source:'pilot'},catalog).values.clock,'lockstep');
+ assert.equal(sessionControlState({}, {...choices,source:'pilot'},catalog).values.clock,'realtime');
+ assert.equal(sessionControlState({session_state:'running',session_options:{source:'pilot',clock:'lockstep'}},choices,catalog).values.clock,'lockstep');
+ assert.equal(sessionControlState({mode:'real_robot'},choices,catalog).clockChoices,undefined);
+});

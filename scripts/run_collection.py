@@ -7,7 +7,7 @@ import sys
 import threading
 from pathlib import Path
 
-from dexstation.config.defaults import DEFAULT_TASK, DEFAULT_WORKBENCH
+from dexstation.config.defaults import CLOCK_OPTION, DEFAULT_TASK, DEFAULT_WORKBENCH
 from dexstation.inputs.registry import source_names, source_capabilities, validate_source
 from dexstation.backends.registry import backend_names, get_backend
 from dexstation.config.site import site_value, data_root
@@ -32,7 +32,8 @@ def main():
     p.add_argument("--resource-root", type=Path)
     p.add_argument("--duration", type=float, required=True)
     p.add_argument("--rate-hz", type=int, default=30)
-    p.add_argument("--realtime", action="store_true")
+    p.add_argument("--clock", choices=CLOCK_OPTION['values'])
+    p.add_argument("--realtime", action="store_true", default=None, help=argparse.SUPPRESS)
     p.add_argument("--record", action="store_true", help="start recording immediately; otherwise keyboard/browser start")
     p.add_argument("--note", default="")
     p.add_argument("--diagnostics", action="store_true", help="bounded diagnostic capture for this session only")
@@ -72,7 +73,10 @@ def main():
                 controls.put({"action": text if text in {"start", "stop"} else "note", "text": text})
         threading.Thread(target=keyboard, daemon=True).start()
     try:
-        result = CollectionController(CollectionOptions(**vars(a)), controls=controls).run()
+        controller = CollectionController(CollectionOptions(**vars(a)), controls=controls)
+        if controller.options.clock_deprecation:
+            print(controller.options.clock_deprecation, file=sys.stderr)
+        result = controller.run()
         print(json.dumps(result))
     except (RuntimeError, ValueError) as exc:
         p.exit(2, str(exc) + "\n")

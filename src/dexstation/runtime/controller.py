@@ -1,6 +1,7 @@
 """Single simulation/recording path used by CLI and local web sessions."""
+from dexstation.contracts.session_clock import ClockStats
 from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION
-from dataclasses import dataclass, asdict, replace
+from dataclasses import dataclass, asdict, field, replace
 import json
 import copy
 from pathlib import Path
@@ -23,11 +24,11 @@ from dexstation.contracts.takeover import FakeTakeover
 from dexstation.runtime.health import HardwareLease
 from dexstation.config.service_defaults import configured_services
 from dexstation.runtime.health import require_loopback
-from dexstation.runtime.loop import LatestInput, RealtimeFactor, LIVE_INPUT_MAX_DELAY_S
+from dexstation.runtime.loop import LatestInput, RealtimeFactor, RealtimeSchedule, RealtimeSource, LIVE_INPUT_MAX_DELAY_S
 from dexstation.control.teleop_status import TeleopMonitor
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_availability, backend_names, get_backend
-from dexstation.inputs.registry import get_source, source_capabilities, source_names, validate_source, validate_source_workbench, SourceContext
+from dexstation.inputs.registry import get_source, resolve_clock, source_capabilities, source_names, validate_source, validate_source_workbench, SourceContext
 
 
 def preflight_linkerta():
@@ -688,7 +689,7 @@ class CollectionOptions:
     loop_replay: bool = False
     resource_root: Path | None = None
     rate_hz: int = 30
-    realtime: bool = False
+    realtime: bool | None = None  # Compatibility for one release.
     record: bool = False
     note: str = ''
     view: bool = False
@@ -701,6 +702,8 @@ class CollectionOptions:
     motion_profile: str | dict = 'auto'
     retarget: str | None = None
     autopilot_tasks: Path | None = None
+    clock: str | None = None
+    clock_deprecation: str | None = field(init=False, default=None)
 
     def validate(self, services=None):
         services = services or configured_services()
@@ -716,7 +719,9 @@ class CollectionOptions:
             raise ValueError('duration and rate must be positive (null duration means unlimited)')
         if self.mujoco_workers < 1 or (not get_backend(self.backend).supports_workers and self.mujoco_workers != 1):
             raise ValueError('--mujoco-workers must be positive and applies only to MuJoCo')
-        validate_source(self)
+        source = validate_source(self)
+        self.clock, self.clock_deprecation = resolve_clock(source.capabilities,
+            get_backend(self.backend).modes[0], self.clock, self.realtime)
         if self.record and self.scene_variant == 'free-space':
             raise ValueError('free-space cannot be recorded')
         if self.seed is not None and (type(self.seed) is not int or self.seed < 0):
@@ -753,6 +758,9 @@ class CollectionController:
         self.live_input = None
         self.live_pose = False
         self.rtf = None
+        self.clock_stats = self.realtime_schedule = None
+        self.clock_receipts = {}
+        self.realtime_source = None
         self.live_sequences = {}
         self.live_commands = {}
         self.pending_input_journal = []
@@ -786,6 +794,7 @@ class CollectionController:
         motion=getattr(self.backend,'motion',None)
         result = dict(self.last_row, session_state=self.state, error=self.error,
                     backend=self.options.backend, scene_variant=self.options.scene_variant, source=self.options.source, retarget=self.options.retarget,
+                    clock=self.options.clock,
                     motion_profile_resolved=None if self.backend is None else ('station' if motion is not None else 'legacy'),
                     motion_profile_name=getattr(motion,'profile',{}).get('name'),
                     control_result=self.control_result,
@@ -796,11 +805,15 @@ class CollectionController:
                     real_robot=self.source.real_status() if hasattr(self.source, 'real_status') else {},
                     autopilot=None,
                     output=str(self.options.output))
-        if hasattr(self.source, 'status_fields'):
+        if self.realtime_source is not None:
+            result.update(self.realtime_source.status)
+        elif hasattr(self.source, 'status_fields'):
             result.update(self.source.status_fields())
         if hasattr(self.backend, 'status_fields'):
             result.update(self.backend.status_fields())
         result['realtime_metrics'] = self.realtime_metrics()
+        if self.clock_stats is not None:
+            result['platform_validity'] = self.clock_stats.validity()
         result.update(task=self.task_runtime.status() if self.task_runtime else dict(id=self.options.task, channels={}, actions={}, cell_state={}, plugin_error=None),
             workbench=None if self.scene is None else self.scene.identity['workbench'],
             takeover={} if self.gate is None else self.gate.decisions, limits=dict(self.limits_status,report=None if self.gate is None else self.gate.report), scene_check=self.scene_check,
@@ -860,9 +873,19 @@ class CollectionController:
             # boundary. The next step samples fresh targets after a slow flush.
             self.pending_input_journal.extend(journal)
             return
+        if self.clock_stats is not None:
+            for event in events:
+                if event.get('converted_command') is not None and not event.get('error') and not event.get('realtime_discarded'):
+                    channel, sequence = event['channel'], event['sequence']
+                    self.clock_receipts.setdefault(channel, {})[sequence] = event['received_monotonic_ns']
+                    if motion is None:
+                        self.live_sequences[channel] = sequence
         if motion is not None and self.input_clock_origin_ns is not None:
             motion.schedule_events(events,self.input_clock_origin_ns)
-        self.session.record_inputs(events)
+        if self.realtime_source is not None:
+            self.pending_input_journal.extend(events)
+        else:
+            self.session.record_inputs(events)
 
     def replay_actions(self, sim_time_s):
         while self.replay_task_index < len(self.replay_task_events):
@@ -984,6 +1007,8 @@ class CollectionController:
                 return
             event = dict(event, health_snapshot=health)
         if action == 'start' and self.session.writer is None:
+            if self.realtime_source is not None:
+                self.realtime_source.wait()
             self.receiver_start = self.boundary()
             self.session.record_runtime_metrics(self.realtime_metrics())
             self.session.control(event)
@@ -994,6 +1019,8 @@ class CollectionController:
                 self.session.control(dict(action='note', text=self.source.episode_note()))
         elif action == 'stop' and self.session.writer:
             if hasattr(self.source, 'summary_note'):
+                if self.realtime_source is not None:
+                    self.realtime_source.wait()
                 self.session.control(dict(action='note', text=self.source.summary_note()))
             count = self.boundary()
             self.session.record_runtime_metrics(self.realtime_metrics())
@@ -1021,9 +1048,11 @@ class CollectionController:
             raise
         finally:
             self._finalize_run(success)
-        result = dict(ticks=progress.ticks, sim_time_s=self.last_row.get('sim_time_s', 0),
+        result = dict(clock=a.clock, ticks=progress.ticks, sim_time_s=self.last_row.get('sim_time_s', 0),
                       wall_elapsed_s=time.monotonic()-progress.begin, decode_errors=self.source.decode_errors,
                       source_cycles=getattr(self.source, 'cycles', 0))
+        if self.clock_stats is not None:
+            result.update(platform_validity=self.clock_stats.validity(), clock_metrics=self.clock_stats.summary())
         (a.output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
         return result
 
@@ -1164,6 +1193,7 @@ class CollectionController:
             self.session.meta['input_sequence_semantics']='last event delivered to the controller, not latest received'
             if initial:self.session.commands=copy.deepcopy(initial['commands'])
         self.session.meta['retarget'] = a.retarget
+        self.session.meta.setdefault('session', {})['clock'] = a.clock
         self.session.on_status = lambda: self.emit(True)
         if a.note:
             self.control(dict(action='note', text=a.note))
@@ -1189,21 +1219,33 @@ class CollectionController:
                 stale='discard new stale targets; hold previous target; report stale_channels')
         if self.replay_task_events:self.backend.before_step=self.replay_actions
         if a.record:self.control(dict(action='start'))
+        if a.clock == 'realtime':
+            self.realtime_schedule = RealtimeSchedule(time.monotonic_ns(), physics_start, a.rate_hz)
+            if 'simulation' in get_backend(a.backend).modes:
+                self.clock_stats = ClockStats(a.output.name)
+                if capabilities.async_realtime:
+                    self.realtime_source = RealtimeSource(self.source)
+                    self.backend.before_step = self.before_realtime_source_step
         n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
         return motion, hand_bounds, physics_start, n
 
     def _run_steps(self, capabilities, progress, motion, hand_bounds, physics_start, n):
         """Advance collection while retaining partial progress if a step is interrupted."""
         a = self.options
+        schedule = self.realtime_schedule
         while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
-            if a.realtime:
-                delay = max(0., progress.begin+(progress.ticks+(1 if motion is not None else 0))/a.rate_hz-time.monotonic())
+            tick = progress.ticks + 1
+            if schedule is not None:
+                delay = max(0., float(schedule.deadline(tick) - time.monotonic_ns())/1e9)
                 if self.stop:
                     if self.stop.wait(delay):
                         break
                 else:
                     time.sleep(delay)
-            if motion is None and self.live_input is None:self.consume_events(self.source.drain_events())
+                started_ns = time.monotonic_ns()
+                previous_sim_s = self.last_row.get('sim_time_s', physics_start)
+            if motion is None and self.live_input is None and self.clock_stats is None:
+                self.consume_events(self.source.drain_events())
             while True:
                 try:
                     self.control(self.controls.get_nowait())
@@ -1217,30 +1259,40 @@ class CollectionController:
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
                 'wall': time.monotonic,
             }[capabilities.clock]()
-            commands = self.source.poll(now)
+            commands = self.source.poll(now) if self.realtime_source is None else []
             if self.live_input is not None and capabilities.teleop_calibration and motion is None:
                 self.before_live_step(self.observation_time())
-            if self.live_input is None:
-                if motion is not None:self.consume_events(self.source.drain_events())
-                else:self.backend.apply(commands)
+            if self.realtime_source is not None:
+                self.realtime_source.check()
+                if motion is None:self.before_realtime_source_step(self.observation_time())
+            elif self.live_input is None:
+                if motion is not None or self.clock_stats is not None:
+                    self.consume_events(self.source.drain_events())
+                if motion is None:
+                    self.backend.apply(commands)
             if self.replay_task_events:self.replay_actions(self.observation_time())
             applied_ns = time.monotonic_ns()
-            self.backend.step(1/a.rate_hz)
+            self.backend.step(schedule.period if self.clock_stats is not None else 1/a.rate_hz)
             self.flush_input_journal()
             motion_state = None if motion is None else motion.status()
             if capabilities.teleop_calibration:commands=list(self.gate.input_commands.values())
             elif motion is not None:commands=list(motion.input_commands.values())
-            elif self.live_input is not None:commands=list(self.live_commands.values())
+            elif self.live_input is not None or self.realtime_source is not None:
+                commands = list(self.live_commands.values())
             observation=self.backend.observe()
-            if hasattr(self.source,'sense_contacts') and hasattr(self.backend,'contact_force'):
-                contact=self.backend.contact_force
-                if hasattr(self.source, 'contact_reader'):
-                    contact=self.source.contact_reader(self.backend)
-                self.source.sense_contacts(contact)
-            if hasattr(self.source,'observe'):
-                if isinstance(observation,StepObservation) and capabilities.flattened_observation:
-                    self.source.observe(flatten_observation(observation))
-                else:self.source.observe(observation)
+            if self.realtime_source is None or (tick != n and self.realtime_source.ready()):
+                if hasattr(self.source, 'sense_contacts') and hasattr(self.backend, 'contact_force'):
+                    contact = self.backend.contact_force
+                    if hasattr(self.source, 'contact_reader'):
+                        contact = self.source.contact_reader(self.backend)
+                    self.source.sense_contacts(contact)
+                source_observation = (flatten_observation(observation) if capabilities.flattened_observation and
+                                      isinstance(observation, StepObservation) else observation)
+                if self.realtime_source is not None:
+                    sim_time_s = observation.robot.sim_time_s if isinstance(observation, StepObservation) else observation.sim_time_s
+                    self.realtime_source.submit(source_observation, sim_time_s)
+                elif hasattr(self.source, 'observe'):
+                    self.source.observe(source_observation)
             writer = self.session.writer
             if self.task_runtime and isinstance(observation, StepObservation):
                 self.task_runtime.observe(observation, writer.path.name if writer else None)
@@ -1248,9 +1300,11 @@ class CollectionController:
             self.session.record_runtime_metrics(self.realtime_metrics())
             camera_reader = getattr(self.view, 'recording_camera_frames', None) if writer else None
             camera_frames = dict(camera_frames=camera_reader(writer.path.name)) if camera_reader else {}
+            sequences = (self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
+                         self.live_sequences if self.live_input is not None or self.clock_stats is not None else
+                         getattr(self.source, 'polled_sequences', None))
             self.last_row = self.session.record(observation, commands, **camera_frames,
-                applied_monotonic_ns=applied_ns, input_sequences=self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
-                    self.live_sequences if self.live_input is not None else getattr(self.source, 'polled_sequences', None),
+                applied_monotonic_ns=applied_ns, input_sequences=sequences,
                 motion_reference=None if motion_state is None else
                     dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference),
                          **{key:motion_state[key] for key in ('accepted_goal','submitted_command','filtered_drive_reference')
@@ -1266,16 +1320,53 @@ class CollectionController:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1
             self.emit()
+            if self.clock_stats is not None:
+                finished_ns = time.monotonic_ns()
+                ages = self.command_ages(sequences, finished_ns)
+                sample = schedule.sample(tick, started_ns, finished_ns, previous_sim_s,
+                                         self.last_row['sim_time_s'], ages)
+                self.clock_stats.add(sample)
+                self.session.record_clock_tick(sample)
         writer = getattr(self.session, 'writer', None)
         if n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
             # The session length, not a person or the session stop, ended this recording.
             writer.meta['stopped_by'] = 'duration_limit'
+
+    def before_realtime_source_step(self, sim_time_s):
+        events = [dict(event, scheduled_sim_time_s=sim_time_s) if event.get('converted_command') is not None
+                  else event for event in self.source.drain_events()]
+        if not events:
+            return
+        self.consume_events(events)
+        if getattr(self.backend, 'motion', None) is None:
+            from dexstation.control.commands import command_from_event
+            for event in events:
+                command = command_from_event(event)
+                if command is not None:
+                    self.live_commands[event['channel']] = command
+                    self.live_sequences[event['channel']] = event['sequence']
+            self.backend.apply(list(self.live_commands.values()))
+
+    def command_ages(self, sequences, now_ns):
+        if self.live_input is not None:
+            return self.live_input.status(now_ns)['input_age_s']
+        ages = {}
+        for channel, sequence in (sequences or {}).items():
+            received = self.clock_receipts.get(channel, {})
+            if sequence in received:
+                ages[channel] = max(0., (now_ns-received[sequence])/1e9)
+            for older in tuple(received):
+                if older < sequence:
+                    del received[older]
+        return ages
 
     def _finalize_run(self, success):
         """Close owned resources with the same nested cleanup guarantees."""
         try:
             if success and hasattr(self.backend, 'end_session'):
                 self.backend.end_session()
+            if self.realtime_source is not None:
+                self.realtime_source.close()
             if self.source:
                 self.source.close()
             if self.session:

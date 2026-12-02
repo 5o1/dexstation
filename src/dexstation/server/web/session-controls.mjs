@@ -40,6 +40,12 @@ export function sessionControlState(status, choices = {}, catalog) {
    result.sources.includes(choices.source)?choices.source:
    mode==='real_robot'?result.sources[0]:
    result.sources.includes(catalog.defaults?.source)?catalog.defaults.source:result.sources[0];
+  const clock = catalog.session_option_declarations?.clock;
+  if(clock?.modes.includes(mode)){
+   result.clockChoices=clock.values;
+   const selected=active ? result.values.clock : choices.clockBySource?.[result.values.source];
+   result.values.clock=clock.values.includes(selected) ? selected : catalog.source_defaults?.[result.values.source]?.clock;
+  }
  }
  return result;
 }

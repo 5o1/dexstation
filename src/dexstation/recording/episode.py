@@ -274,6 +274,8 @@ class EpisodeWriter:
                    "wall_time_ns": "workbench layer only"}, identity=self.meta.get("identity", {}),
             session=session, operator_notes=self.meta["operator_notes"],
             realtime_metrics=self.meta.get("realtime_metrics", {}))
+        if "platform_validity" in self.meta:
+            manifest["platform_validity"] = self.meta["platform_validity"]
         # Keep legacy controller metadata in the workbench journal, not in the
         # index. WP8a will supply full RuntimeScene provenance at construction.
         excluded = set(manifest) | {"session", "motion_initial_state", "gamepad_solver"}

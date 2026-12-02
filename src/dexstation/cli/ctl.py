@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-from dexstation.config.defaults import DEFAULT_TASK, DEFAULT_WORKBENCH
+from dexstation.config.defaults import CLOCK_OPTION, DEFAULT_TASK, DEFAULT_WORKBENCH
 
 
 def request(base,path,data=None):
@@ -56,6 +56,7 @@ def parser():
             s.add_argument('--backend',required=True)
             s.add_argument('--scene-variant',choices=['full','free-space'],default='full')
             s.add_argument('--source',required=True)
+            s.add_argument('--clock',choices=CLOCK_OPTION['values'])
             s.add_argument('--task',default=DEFAULT_TASK)
             s.add_argument('--workbench',default=DEFAULT_WORKBENCH)
             s.add_argument('--seed',type=int)
@@ -83,6 +84,7 @@ def main(argv=None):
     if a.command=='session-start':
         path='session/start';data=dict(task=a.task,workbench=a.workbench,seed=a.seed,backend=a.backend,scene_variant=a.scene_variant,source=a.source,
                                       replay=a.replay,duration_s=a.duration_s,diagnostics=a.diagnostics,
+                                      **({'clock':a.clock} if a.clock else {}),
                                       **({'autopilot_tasks':a.autopilot_tasks} if a.autopilot_tasks else {}))
     elif a.command=='session-stop':path='session/stop';data={}
     elif a.command=='record-start':path='recording/start';data=dict(note=a.note,force=a.force)

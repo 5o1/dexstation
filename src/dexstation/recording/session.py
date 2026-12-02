@@ -13,6 +13,7 @@ import time
 
 import numpy as np
 
+from dexstation.contracts.session_clock import ClockStats
 from dexstation.recording.integrity import check_and_store, pending_integrity, read_integrity, store_integrity, episode_id
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.recording.episode import EpisodeWriter, SIDES, fingertip_offsets, _json
@@ -121,7 +122,7 @@ class Session:
         descriptor=os.open(self.output/'events.jsonl',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_APPEND,0o666)
         self.control_log = os.fdopen(descriptor,"w",buffering=1)
         self.initial_state_provider = backend.snapshot_motion_state if self.runtime_scene else None
-        self.runtime_metrics = None
+        self.runtime_metrics = self.clock_stats = None
         self.latest_runtime_metrics = {}
         self.runtime_dropped_start = 0
 
@@ -141,7 +142,7 @@ class Session:
                                         workbench_meta=getattr(self, 'workbench_meta', None),
                                         task_meta=getattr(self, 'task_meta', None))
             self.episode_index += 1
-            self.runtime_metrics = None
+            self.runtime_metrics = self.clock_stats = None
             self.runtime_dropped_start = getattr(self,'latest_runtime_metrics',{}).get('dropped_inputs',0)
             self.recording_state = "recording"
             self.current_integrity = pending_integrity(self.writer.path,"recording")
@@ -162,6 +163,14 @@ class Session:
     def record_inputs(self, events):
         if self.writer:
             self.writer.append_inputs(events)
+
+    def record_clock_tick(self, sample):
+        self.control_log.write(json.dumps(dict(action='clock/tick', **sample))+'\n')
+        if self.writer:
+            if self.clock_stats is None:
+                self.clock_stats = ClockStats(episode_id(self.writer.path))
+            self.clock_stats.add(sample)
+            self.writer.event('workbench', 'clock_tick', sample)
 
     def record_runtime_metrics(self, metrics):
         """Optional episode metadata; original observation/action schema is unchanged."""
@@ -225,6 +234,9 @@ class Session:
         if writer.meta.get('stopped_by') is None:
             writer.meta['stopped_by'] = 'session_end'
         writer.meta['recording_end_sim_time_s'] = self.last_sim_time_s
+        if getattr(self, 'clock_stats', None) is not None:
+            writer.meta['platform_validity'] = self.clock_stats.validity()
+            writer.meta.setdefault('realtime_metrics', {})['control_ticks'] = self.clock_stats.summary()
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, episode_id=episode_id(writer.path), rows=writer.meta['rows'], notes=writer.meta.get('operator_notes',[]),
                                duration_s=self.last_sim_time_s-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)

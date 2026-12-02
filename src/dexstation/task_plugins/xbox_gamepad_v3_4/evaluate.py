@@ -57,7 +57,8 @@ def evaluate_episode(path, tasks_path=None):
         task.update(steps=len(task_results), success=sum(result['success'] for result in task_results),
                     false_triggers=sum((event['task'], event['cycle']) == (task['task'], task['cycle'])
                                        for event in false_events))
-    summary.update(tasks_detail=scored, realtime=meta.get('realtime_metrics'), notes=notes)
+    summary.update(tasks_detail=scored, realtime=meta.get('realtime_metrics'), notes=notes,
+                   clock=meta.get('session', {}).get('clock'), platform_validity=meta.get('platform_validity'))
     declaration = episode.task.meta.get('gamepad_signals', {}).get('gamepad', {})
     if 'layout_id' in declaration:
         summary['layout_id'] = declaration['layout_id']

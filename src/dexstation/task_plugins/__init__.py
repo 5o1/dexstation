@@ -10,7 +10,7 @@ def builtin_tasks():
         Path(__file__).parent / 'xbox_gamepad_v3_4/data',
         Path(__file__).parent / 'xbox_gamepad_v3_4/web',
         sources=(SourceEntry('ik_autopilot', lazy_factory(package + '.autopilot', 'make_source'),
-            SourceCapabilities(clock='simulation', motion_profile='station', task_declared=True,
+            SourceCapabilities(clock='simulation', default_clock='lockstep', motion_profile='station', async_realtime=True, task_declared=True,
                 flattened_observation=True, task_set_option='autopilot_tasks'),
             validate=lazy_factory(package + '.autopilot', 'validate_options'), api_order=3,
             # The play poses and pads are solved for this station workbench.

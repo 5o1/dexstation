@@ -28,7 +28,7 @@ from dexstation.config.service_defaults import configured_services
 from dexstation.inputs.glove_recording import WebGloveRecording, GloveRecordingConflict, PROTOCOL
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_entries
-from dexstation.inputs.registry import source_names, source_capabilities, validate_source_mode, validate_source_workbench
+from dexstation.inputs.registry import resolve_clock, source_names, source_capabilities, validate_source_mode, validate_source_workbench
 from dexstation.runtime.plugins import plugin_status, task_plugin, task_plugins
 from dexstation.contracts.versions import API_PREFIX
 
@@ -48,14 +48,17 @@ def defaults():
 SESSION_OPTION_KEYS = (
     'backend', 'source', 'task', 'workbench', 'scene_variant', 'seed', 'rate_hz',
     'replay', 'loop_replay', 'autopilot_tasks', 'motion_profile', 'retarget',
-    'duration', 'arm_startup', 'ros_topic_prefix', 'diagnostics',
+    'duration', 'arm_startup', 'ros_topic_prefix', 'diagnostics', 'clock',
 )
 
 
 def describe_session_options(options, *, episode=None):
     """JSON-safe accepted start settings, independent of worker status packets."""
-    return dict({key: str(value) if isinstance(value, Path) else deepcopy(value)
-                 for key in SESSION_OPTION_KEYS for value in (getattr(options, key),)}, episode=episode)
+    result = dict({key: str(value) if isinstance(value, Path) else deepcopy(value)
+                   for key in SESSION_OPTION_KEYS for value in (getattr(options, key),)}, episode=episode)
+    if options.clock_deprecation:
+        result['clock_deprecation'] = options.clock_deprecation
+    return result
 
 
 def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0, mode=None):
@@ -106,6 +109,7 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
             tasks = entry.default_task_set(source.name) or next(iter(files), None)
         if tasks is not None and str(tasks) not in files:
             raise ValueError('unknown task set; choose one listed by the station configuration')
+    clock, clock_deprecation = resolve_clock(source.capabilities, mode, v.get('clock'), values.get('realtime'))
     options = CollectionOptions(backend=v['backend'], source=v['source'], output=output,
         duration=None if v['duration'] is None else float(v['duration']),
         rate_hz=int(v['rate_hz']), scene_variant=v['scene_variant'],
@@ -117,9 +121,10 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
         retarget=v.get('retarget','manus_anatomical'),
         autopilot_tasks=Path(tasks) if tasks else None,
         resource_root=Path(site_value('collection.resource_root')) if site_value('collection.resource_root') else None,
-        view=True, realtime=True, host='127.0.0.1', port=port,
+        view=True, clock=clock, realtime=values.get('realtime'), host='127.0.0.1', port=port,
         diagnostics=values.get('diagnostics', False),
         udp_host=site_value('udp.bind_host','127.0.0.1'), udp_port=site_value('udp.port',50200))
+    options.clock_deprecation = clock_deprecation
     return options
 
 
@@ -400,7 +405,7 @@ class SessionManager:
             self.input_chain = chain
             self.input_state = dict(state='starting' if chain else 'stopped', components={})
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
-                                       motion_profile=options.motion_profile, retarget=options.retarget)
+                                       motion_profile=options.motion_profile, retarget=options.retarget, clock=options.clock)
             self.pending_start = False
             args = (options, self.controls, self.stop_event, self.statuses, self.services)
             self.worker = self.ctx.Process(target=run_managed, args=args)

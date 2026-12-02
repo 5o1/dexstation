@@ -244,6 +244,9 @@
         },
         "forced": {
           "type": "boolean"
+        },
+        "clock": {
+          "enum": ["lockstep", "realtime"]
         }
       },
       "required": [
@@ -262,6 +265,9 @@
       "items": {
         "type": "object"
       }
+    },
+    "platform_validity": {
+      "type": "object"
     },
     "realtime_metrics": {
       "type": "object"

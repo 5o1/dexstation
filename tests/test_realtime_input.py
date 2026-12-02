@@ -39,7 +39,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
     monkeypatch.setattr(module.time,'sleep',sleep)
     origin=now();origin_ns=ns()
     m=JointMotion(spec(),cache=tmp_path/'native')
-    journal=[];measurements=[];published=[]
+    journal=[];measurements=[];published=[];clock_samples=[]
     def target(index):return .3 if index%2 else .7
     class Source:
         health=InputHealth(now);decode_errors=0
@@ -90,6 +90,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
             if source_kind=='udp' and len(journal)>2000 and not self.blocked:
                 self.blocked=True;sleep(.25)  # recording I/O stalls, receiver keeps running
         def record_runtime_metrics(self,*a):pass
+        def record_clock_tick(self,sample):clock_samples.append(sample)
         def record(self,obs,commands,**kw):return obs.to_dict()
         def status(self):return dict(state='idle')
         def close(self,*a):pass
@@ -101,6 +102,13 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
     monkeypatch.setattr(__import__('dexstation.inputs.factories', fromlist=['_']), 'CollectionUdpSource',lambda *a,**kw:source)
     controller=CollectionController(CollectionOptions('sapien',source_kind,tmp_path/'out',48.,rate_hz=30),publish=published.append)
     result=controller.run()
+    assert result['clock'] == 'realtime'
+    assert backend._ticks == 48_000
+    assert len(clock_samples) == result['ticks'] == 1440
+    assert result['platform_validity']['status'] == 'invalid'
+    assert result['platform_validity']['deadline_misses'] > 0
+    assert clock_samples[-1]['lag_s'] > 11.
+    assert clock_samples[-1]['command_age_s']['left_arm'] < .100
     assert now()-origin >= 60.-1e-6
     assert measurements and max(x[0] for x in measurements) <= .100
     assert all(seq == newest and requested == pytest.approx(target(seq)) for _,seq,newest,requested in measurements)

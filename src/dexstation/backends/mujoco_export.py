@@ -362,14 +362,18 @@ class CollectionMujocoBackend:
             self.applied_reference[command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')]=applied
 
     def step(self, dt):
-        dt = float(dt)
-        if not np.isfinite(dt) or dt <= 0:
+        from fractions import Fraction
+        if not np.isfinite(float(dt)) or dt <= 0:
             raise ValueError('control interval must be finite and positive')
         # Accumulate the requested clock, rather than rounding each 30 Hz frame
         # independently. Actual state remains on the native 0.5 ms grid.
-        self._requested_time += dt
-        target_ticks = round(self._requested_time / self.model.opt.timestep)
-        count = target_ticks - self._physics_ticks
+        if isinstance(dt, Fraction):
+            from dexstation.backends.clock import exact_time
+            self._requested_time = exact_time(self._requested_time) + dt
+            target_ticks = self._requested_time // exact_time(self.model.opt.timestep)
+        else:
+            self._requested_time = float(self._requested_time) + float(dt)
+            target_ticks = round(self._requested_time / self.model.opt.timestep)
         self._robot_contact = False
         for tick in range(self._physics_ticks, target_ticks):
             before_step = getattr(self, 'before_step', None)
@@ -424,7 +428,7 @@ class CollectionMujocoBackend:
         data=np.empty(self.mj.mj_stateSize(self.model,kind))
         self.mj.mj_getState(self.model,self.data,data,kind)
         return dict(version=MUJOCO_SNAPSHOT_VERSION,backend=self.name,state_type=int(kind),integration=data.tolist(),
-                    ticks=self._physics_ticks,requested_time=self._requested_time,
+                    ticks=self._physics_ticks,requested_time=float(self._requested_time),
                     motion=self.motion.snapshot(),applied_reference=copy.deepcopy(self.applied_reference))
 
     def restore_motion_state(self,state):

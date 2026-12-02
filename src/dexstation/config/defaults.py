@@ -2,6 +2,11 @@
 
 DEFAULT_WORKBENCH = 'ar5_08_g20_bench_bimanual'
 DEFAULT_TASK = 'empty'
+CLOCK_OPTION = dict(modes=('simulation',), values=('lockstep', 'realtime'))
+LEGACY_CLOCK_NOTE = 'realtime is deprecated; use clock="lockstep" for the legacy behavior.'
+
+
+
 def __getattr__(name):
     # Resolve after discovery so long-lived clients see external registrations.
     if name in ('COLLECTION_SOURCES', 'API_COLLECTION_SOURCES'):

@@ -1,6 +1,8 @@
 """Deterministic fixed-rate workstation collection loop."""
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 
 
 LIVE_INPUT_MAX_DELAY_S = .100
@@ -71,3 +73,60 @@ class RealtimeFactor:
         wall0, sim0 = self.samples[0]
         self.value = (sim_s-sim0)/(wall_s-wall0) if wall_s > wall0 else None
         return self.value
+
+
+class RealtimeSchedule:
+    """Monotonic control grid with exact increments and no discarded debt."""
+
+    def __init__(self, origin_ns, sim_origin_s, rate_hz):
+        self.origin_ns = origin_ns
+        self.sim_origin_s = sim_origin_s
+        self.period = 1 / Fraction(rate_hz).limit_denominator(10**9)
+        self.period_ns = self.period * 10**9
+
+    def deadline(self, tick):
+        return self.origin_ns + tick * self.period_ns
+
+    def sample(self, tick, started_ns, finished_ns, previous_sim_s, sim_s, command_age_s):
+        return dict(tick=tick, start_sim_time_s=previous_sim_s, end_sim_time_s=sim_s,
+            deadline_wall_elapsed_s=float(tick * self.period),
+            finished_wall_elapsed_s=(finished_ns - self.origin_ns)/1e9, command_age_s=command_age_s,
+            tick_compute_s=(finished_ns - started_ns)/1e9,
+            lag_s=(finished_ns - self.origin_ns)/1e9 - (sim_s - self.sim_origin_s),
+            deadline_missed=finished_ns > self.deadline(tick + 1))
+
+
+class RealtimeSource:
+    """Own a computed source on one worker and allow one observation in flight."""
+
+    def __init__(self, source):
+        self.source = source
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='realtime-input')
+        self.future = None
+        self.status = {}
+
+    def _compute(self, observation, sim_time_s):
+        if hasattr(self.source, 'observe'):
+            self.source.observe(observation)
+        self.source.poll(sim_time_s)
+        if hasattr(self.source, 'status_fields'):
+            self.status = self.source.status_fields()
+
+    def ready(self):
+        return self.future is None or self.future.done()
+
+    def check(self):
+        if self.future is not None and self.future.done():
+            self.wait()
+
+    def wait(self):
+        if self.future is not None:
+            self.future.result()
+            self.future = None
+
+    def submit(self, observation, sim_time_s):
+        self.check()
+        self.future = self.executor.submit(self._compute, observation, sim_time_s)
+
+    def close(self):
+        self.executor.shutdown(wait=True)

@@ -11,6 +11,7 @@
 <label>Workbench<select id="workbench"></select></label>
 <label>Task<select id="task"><option value="empty">Empty table</option></select></label>
 <label>Input<select id="source"></select></label>
+<label id="clockLabel" hidden>Clock<select id="clock"></select></label>
 <label id="replayLabel" hidden>Replay file<select id="replay"></select></label>
 <label>Retarget<select id="retarget" aria-label="Retarget"></select></label>
 <label>Motion<select id="motionProfile"></select></label>
@@ -22,6 +23,7 @@
 <button class="icon-button" id="sound" type="button" aria-label="Sound" data-tooltip="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="sound-off" d="m16 9 6 6m0-6-6 6"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
+<small id="clockValidity" role="status" class="warn" hidden>Realtime deadline missed</small>
 </div>
 
 <div class="control-row tools-row" aria-label="Recording and tools">
@@ -103,7 +105,7 @@ const realMainCamera=realCamera($('video'),{grid:auxiliary,action:async(name,par
  return reply;
 }});
 const cameraManager=cameraBindings($('cameraPanel'),$('cameraBindings'),$('cameraDevices'),$('cameraBindingError'),$('cameraPanelBody'),api);
-async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,workbench:$('workbench').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
+async function selectedSessionOptions(){return {...await cells.sessionOptions(),task:$('task').value,workbench:$('workbench').value,backend:$('backend').value,scene_variant:'full',source:$('source').value,...($('clock')?.value?{clock:$('clock').value}:{}),motion_profile:$('motionProfile').value,retarget:$('retarget').value,replay:$('replay').value};}
 async function api(path,value){if(path==='/api/v1/action'&&['part.set','twin.set'].includes(value?.action)&&value.params?.on===true&&!['starting','running'].includes(lastState.session_state)){const started=await api('/api/v1/session/start',await selectedSessionOptions());show(started.state);}const r=await fetch(path,value===undefined?{headers:{[CLIENT_HEADER]:'web'}}:{method:'POST',headers:{'Content-Type':'application/json',[CLIENT_HEADER]:'web'},body:JSON.stringify(value)});const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||body.message||r.statusText),{body});return body}
 function message(e){$('message').textContent=String(e)}
 async function action(fn){try{$('message').textContent='';await fn()}catch(e){message(e)}}
@@ -207,7 +209,7 @@ $('motionProfile').onchange=()=>showMotion(lastState);
 sessionFields={task:$('task'),workbench:$('workbench'),source:$('source'),replay:$('replay'),motion_profile:$('motionProfile'),backend:$('backend'),retarget:$('retarget')};
 const choicesKey='dexstation.session.options';
 const knownSources=config.source_requirements?Object.values(config.sources_by_mode).flat():config.sources;
-try{const saved=JSON.parse(localStorage.getItem(choicesKey));for(const key of Object.keys(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||knownSources.includes(saved[key])))operatorChoices[key]=saved[key];}catch{}
+try{const saved=JSON.parse(localStorage.getItem(choicesKey));operatorChoices.clockBySource=saved?.clockBySource;for(const key of Object.keys(sessionFields))if(saved&&Object.hasOwn(saved,key)&&(key!=='source'||knownSources.includes(saved[key])))operatorChoices[key]=saved[key];}catch{}
 for(const [key,control] of Object.entries(sessionFields)){
  if(key==='workbench'||key==='backend')continue;
  if(key==='source'&&config.source_requirements){
@@ -220,6 +222,7 @@ for(const [key,control] of Object.entries(sessionFields)){
 showSessionSettings(config);
 sessionRow.addEventListener('change',event=>{
  if(settingsBound)return;
+ if(event.target===$('clock'))(operatorChoices.clockBySource??={})[$('source').value]=$('clock').value;
  for(const [key,control] of Object.entries(sessionFields))if(control===event.target)operatorChoices[key]=control.value;
  localStorage.setItem(choicesKey,JSON.stringify(operatorChoices));
  if(event.target===$('workbench')||event.target===$('task'))show(lastState);
@@ -279,6 +282,13 @@ function showSessionSettings(state){
      (key!=='task'||!config.tasks)&&(key!=='source'||!config.source_requirements))operatorChoices[key]=control.value;
  }
  const binding=sessionControlState(state,operatorChoices,config);
+ const clock=$('clock'),clockChoices=binding.clockChoices||[];
+ $('clockLabel').hidden=!clockChoices.length;
+ if([...clock.options].map(option=>option.value).join()!==clockChoices.join()){
+  clock.replaceChildren();options('clock',clockChoices,binding.values.clock);
+ }
+ writeSessionControl(clock,clockChoices.length?binding.values.clock:undefined);
+ clock.disabled=binding.disabled||!clockChoices.length;
  if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){
   $('source').replaceChildren();options('source',binding.sources,binding.values.source);
  }
@@ -297,7 +307,8 @@ function showSessionSettings(state){
  $('replayLabel').hidden=binding.values.source!=='replay';settingsBound=binding.active;
  return binding;
 }
-function show(state){lastState=state;const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+function show(state){lastState=state;
+$('clockValidity').hidden=state.platform_validity?.status!=='invalid';const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
