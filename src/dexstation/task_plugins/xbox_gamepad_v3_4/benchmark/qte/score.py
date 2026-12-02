@@ -6,15 +6,19 @@ import math
 
 import numpy as np
 
-from dexstation.contracts.versions import QTE_SCORE_VERSION
+from dexstation.contracts.versions import QTE_SCORE_VERSION, SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID
 
-from .decode import binary_states, declared_controls, stick_neutral_thresholds
+from ..inventory import CHANNELS
+from .decode import (
+    align_native_rows, binary_states, declared_controls, decode_values, serialized_grid_time,
+    signal_defects, stick_neutral_thresholds,
+)
 from .trials import BUTTONS, PHYSICS_HZ, STICKS, seconds, validate_timeline
 
 
-def _edges(state):
-    return (np.flatnonzero(~state[:-1] & state[1:]) + 1,
-            np.flatnonzero(state[:-1] & ~state[1:]) + 1)
+def _edges(state, valid_pairs=True):
+    return (np.flatnonzero(valid_pairs & ~state[:-1] & state[1:]) + 1,
+            np.flatnonzero(valid_pairs & state[:-1] & ~state[1:]) + 1)
 
 
 def _in_window(edges, start, stop):
@@ -98,7 +102,10 @@ def _condition_counts(outcomes):
     for outcome in outcomes:
         condition = {key: value for key, value in outcome["condition"].items()
                      if key not in ("id", "t_c")}
-        key = tuple(condition.values())
+        if condition["control"] in STICKS:
+            for field in ("session", "episode", "episode_start_s"):
+                condition.pop(field, None)
+        key = tuple(condition.items())
         counts = grouped.setdefault(key, {
             "condition": condition,
             "scheduled": 0,
@@ -114,13 +121,15 @@ def _condition_counts(outcomes):
 
 
 def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platform, delivery,
-                   misoperation_exclusions):
+                   misoperation_exclusions, valid_pairs=True, next_defect=None):
     start = math.ceil(seconds(trial.t_c) * PHYSICS_HZ)
     stop = math.floor(trial.close_time_exact * PHYSICS_HZ)
     control = trial.control
     if control in STICKS:
         band, angular, radial = _stick_band(trial, xy[control], radii[control], neutral[control])
-        entries, exits = _edges(band)
+        entries, exits = _edges(band, valid_pairs)
+        if next_defect is not None:
+            exits = exits[:exits.searchsorted(next_defect)]
         onsets = _in_window(entries, start, stop)
         flags, diagnostics = _hold(trial, onsets, exits)
         if len(onsets):
@@ -131,6 +140,8 @@ def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platf
                                max_radial_error=float(radial[hold_samples].max()))
     else:
         rising, falling = button_edges[control]
+        if next_defect is not None:
+            falling = falling[:falling.searchsorted(next_defect)]
         onsets = _in_window(rising, start, stop)
         state = button_states[control]
         if trial.kind == "press_n":
@@ -176,7 +187,10 @@ def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platf
         )
 
     condition = asdict(trial)
-    condition["T_s"] = float(trial.T_s)
+    if control in STICKS:
+        condition.update(T_s=None, read_period_applicable=False)
+    else:
+        condition["T_s"] = float(trial.T_s)
     return {
         "condition": condition,
         "decision_point_s": trial.decision_point,
@@ -188,33 +202,127 @@ def _trial_outcome(trial, button_states, button_edges, xy, radii, neutral, platf
     }
 
 
+def _trial_interval(trial):
+    """Inclusive decision support, including the latest possible pulse or hold."""
+    start = math.ceil(seconds(trial.t_c) * PHYSICS_HZ)
+    close = math.floor(trial.close_time_exact * PHYSICS_HZ)
+    before = 1 if trial.control in STICKS else trial.game_read_samples
+    after = (trial.game_read_samples if trial.kind == "press_n"
+             else math.ceil(seconds(trial.t) * PHYSICS_HZ))
+    return max(0, start - before), close + after - 1
+
+
+def _recorded_states(times, signals, contract_id, inventory, last_tick, *,
+                     native_clock, physics_dt, tick_ids, execution_error):
+    values = np.asarray(signals)
+    if values.ndim != 2 or values.shape[1] != len(CHANNELS):
+        raise ValueError("invalid_signal_shape")
+    rows, ticks, defects, unplaced = align_native_rows(
+        times, values, native_clock, physics_dt, tick_ids, last_tick,
+    )
+    signal_errors, filler = signal_defects(values, contract_id, inventory)
+    for reason, bad_rows in signal_errors.items():
+        bad_ticks = np.zeros(last_tick + 1, dtype=bool)
+        bad_ticks[ticks[bad_rows[rows]]] = True
+        defects[reason] = bad_ticks
+    failed_tick = None if execution_error is None else execution_error.get("sample_tick")
+    if isinstance(failed_tick, int) and 0 <= failed_tick <= last_tick:
+        failed_capture = np.zeros(last_tick + 1, dtype=bool)
+        failed_capture[failed_tick] = True
+        defects["failed_physics_sample"] = failed_capture
+    valid = ~np.logical_or.reduce(list(defects.values()))
+    # Unobserved ticks have no decoded state. Mask them out of every edge and
+    # exclude any trial that could use them before evaluating its predicate.
+    if valid.all() and len(values) == len(valid):
+        aligned = values
+    else:
+        aligned = np.zeros((last_tick + 1, len(CHANNELS)))
+        good = valid[ticks]
+        if good.any():
+            aligned[ticks[good]] = values[rows[good]]
+    return (*decode_values(aligned, contract_id), defects, valid, filler, unplaced)
+
+
+def _cue_deliveries(deliveries):
+    records, invalid = {}, set()
+    for delivery in deliveries:
+        if not isinstance(delivery, dict) or not isinstance(delivery.get("id"), str):
+            continue
+        trial_id = delivery["id"]
+        try:
+            when = seconds(delivery.get("delivered_s"))
+        except ValueError:
+            invalid.add(trial_id)
+            continue
+        if when < 0 or trial_id in records:
+            invalid.add(trial_id)
+        records[trial_id] = delivery
+    return records, invalid
+
+
 def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
                  inventory=None, recording_end=None, run_id=None,
-                 platform_declaration=None, deliveries=(), evidence_reasons=(),
-                 misoperation_exclusions=()):
-    """Score a complete raw trace, optionally with its evaluator evidence metadata.
+                 platform_declaration=None, deliveries=None, evidence_reasons=(),
+                 misoperation_exclusions=(), native_clock=None, physics_dt=None,
+                 tick_ids=None, execution_error=None):
+    """Score QTE trials from a raw trace or a proven native recording.
 
     Inventory is the asset's channel declaration. When capability is unknown,
-    the trace still has the contract's named columns and physical values, but
-    no availability claim is made. The recording endpoint defaults to the last
-    required decision point when the caller has no separate endpoint declaration.
-    In-window non-target rises on misoperation exclusions are diagnostic only.
+    only the historical timestamp-only interface is available. Provide a
+    native clock ledger and physics_dt for scoped scoring. Supply tick_ids
+    for integer-encoded input, and pass times=None to omit redundant seconds.
+    Deliveries, when supplied for a native recording, must cover scored cues.
     """
+    if contract_id not in (SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID):
+        return {"void": True, "void_reasons": ["unknown_contract_id"]}
+    if trials is None:
+        return {"void": True, "void_reasons": ["missing_schedule"]}
+    recorded = native_clock is not None or physics_dt is not None or tick_ids is not None
+    if recorded and inventory is None:
+        return {"void": True, "void_reasons": ["missing_asset_inventory"]}
     inventory = None if inventory is None else tuple(inventory)
-    b, xy, decode_reasons = binary_states(times, signals, contract_id, inventory)
-    reasons = [*evidence_reasons, *decode_reasons]
-    if reasons:
-        return {"void": True, "void_reasons": reasons}
+    if inventory is not None and not set(inventory) <= set(CHANNELS):
+        return {"void": True, "void_reasons": ["invalid_asset_inventory"]}
 
     trials = tuple(trials)
+    if recorded and not trials:
+        return {"void": True, "void_reasons": ["missing_schedule"]}
     validate_timeline(trials)
     last_decision = max((trial.decision_time_exact for trial in trials), default=0)
-    required_end = last_decision if recording_end is None else max(last_decision, seconds(recording_end))
-    if len(b) - 1 < math.ceil(required_end * PHYSICS_HZ):
-        return {"void": True, "void_reasons": ["recording_ends_before_required_tick"]}
+    required_end = last_decision
+    if recording_end is not None:
+        end = seconds(recording_end)
+        tick = round(end * PHYSICS_HZ)
+        if recorded and serialized_grid_time(recording_end, tick / PHYSICS_HZ):
+            end = seconds(tick / PHYSICS_HZ)
+        required_end = max(last_decision, end)
+    last_tick = math.ceil(required_end * PHYSICS_HZ)
+    defects, filler, unplaced = {}, {}, False
+    valid_pairs = True
+    invalid_ticks = np.empty(0, dtype=int)
+    if recorded:
+        try:
+            b, xy, defects, valid, filler, unplaced = _recorded_states(
+                times, signals, contract_id, inventory, max(last_tick, len(signals) - 1),
+                native_clock=native_clock, physics_dt=physics_dt, tick_ids=tick_ids,
+                execution_error=execution_error,
+            )
+        except ValueError as error:
+            return {"void": True, "void_reasons": [*evidence_reasons, str(error)]}
+        invalid_ticks = np.flatnonzero(~valid)
+        valid_pairs = valid[:-1] & valid[1:]
+    else:
+        b, xy, decode_reasons = binary_states(times, signals, contract_id, inventory)
+        reasons = [*evidence_reasons, *decode_reasons]
+        if reasons:
+            return {"void": True, "void_reasons": reasons}
+        if len(b) - 1 < last_tick:
+            return {"void": True, "void_reasons": ["recording_ends_before_required_tick"]}
+        if inventory is not None:
+            _, filler = signal_defects(np.asarray(signals), contract_id, inventory)
 
     controls = None if inventory is None else declared_controls(inventory)
-    if controls is not None and any(trial.control not in controls for trial in trials):
+    if not recorded and controls is not None and any(trial.control not in controls for trial in trials):
         return {"void": True, "void_reasons": ["scheduled_control_not_declared_available"]}
 
     platform = "unavailable"
@@ -223,23 +331,44 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
     neutral = stick_neutral_thresholds(neutral_threshold)
     button_states = {name: b[:, i] for i, name in enumerate(BUTTONS)
                      if controls is None or name in controls}
-    button_edges = {name: _edges(state) for name, state in button_states.items()}
+    button_edges = {name: _edges(state, valid_pairs) for name, state in button_states.items()}
     radii = {name: np.hypot(values[:, 0], values[:, 1]) for name, values in xy.items()
              if controls is None or name in controls}
-    delivery_by_id = {delivery["id"]: delivery for delivery in deliveries}
+    if recorded:
+        delivery_by_id, invalid_delivery_ids = _cue_deliveries(deliveries or ())
+    else:
+        delivery_by_id = {delivery["id"]: delivery for delivery in deliveries or ()}
     misoperation_exclusions = frozenset(misoperation_exclusions)
-    results = [_trial_outcome(trial, button_states, button_edges, xy, radii, neutral,
-                              platform, delivery_by_id.get(trial.id), misoperation_exclusions)
-               for trial in trials]
+    results, void_trials = [], []
     open_window = np.zeros(len(b), dtype=bool)
     for trial in trials:
         start = math.ceil(seconds(trial.t_c) * PHYSICS_HZ)
         stop = math.floor(trial.close_time_exact * PHYSICS_HZ)
         open_window[start:stop + 1] = True
+        delivery = delivery_by_id.get(trial.id)
+        next_defect = None
+        if recorded:
+            first, last = _trial_interval(trial)
+            affected = [reason for reason, mask in defects.items() if mask[first:last + 1].any()]
+            if trial.control not in controls:
+                affected.append("scheduled_control_not_declared_available")
+            if trial.id in invalid_delivery_ids:
+                affected.append("invalid_cue_delivery")
+            elif deliveries is not None and delivery is None:
+                affected.append("missing_cue_delivery")
+            if affected:
+                void_trials.append({"id": trial.id, "reasons": affected})
+                continue
+            next_index = invalid_ticks.searchsorted(last, side="right")
+            if next_index < len(invalid_ticks):
+                next_defect = invalid_ticks[next_index]
+        results.append(_trial_outcome(trial, button_states, button_edges, xy, radii, neutral,
+                                      platform, delivery, misoperation_exclusions,
+                                      valid_pairs, next_defect))
     outside = _edge_records({
         name: rises[~open_window[rises]] for name, (rises, _) in button_edges.items()
     })
-    return {
+    report = {
         "version": QTE_SCORE_VERSION,
         "void": False,
         "run_id": run_id,
@@ -247,10 +376,24 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
         "declared_available_controls": controls,
         "neutral_threshold": neutral,
         "platform_validity": platform,
-        "recorded_samples": len(b),
+        "recorded_samples": len(signals),
         "recording_end_s": _time(len(b) - 1),
         "last_decision_point_s": float(last_decision),
         "trials": results,
         "condition_counts": _condition_counts(results),
         "outside_window_button_edges": outside,
     }
+    if recorded and (len(invalid_ticks) or unplaced or void_trials or execution_error or evidence_reasons):
+        report.update(void_trials=void_trials, scored_trials=len(results))
+        counts = {reason: int(mask.sum()) for reason, mask in defects.items() if mask.any()}
+        if counts:
+            report["evidence_defects"] = counts
+        if execution_error:
+            report["execution_error"] = execution_error
+        if unplaced:
+            report["unplaced_physics_rows"] = True
+        if evidence_reasons:
+            report["evidence_reasons"] = list(evidence_reasons)
+    if filler:
+        report["nonzero_unavailable_channels"] = filler
+    return report

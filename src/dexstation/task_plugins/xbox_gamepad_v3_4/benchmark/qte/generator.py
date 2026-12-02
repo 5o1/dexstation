@@ -13,7 +13,8 @@ from dexstation.contracts.versions import (
     QTE_REQUIREMENT_END_SPACING,
 )
 
-from .decode import PRESS_POINT, declared_controls
+from . import known_revision, require_known_identity
+from .decode import PRESS_POINT, declared_controls, serialized_grid_time
 from .trials import (
     PHYSICS_DT, PHYSICS_HZ, QteSessionTrial, QteTrial, STICKS, first_tick_after, seconds,
     validate_timeline,
@@ -62,13 +63,17 @@ class QteSchedule:
 
     def __post_init__(self):
         validate_timeline(self.trials)
-        if self.physics_dt != PHYSICS_DT or not 0 < self.control_hz <= PHYSICS_HZ:
+        if not serialized_grid_time(self.physics_dt, PHYSICS_DT) or not 0 < self.control_hz <= PHYSICS_HZ:
             raise ValueError("QTE runner requires a 1 ms physics clock and a valid poll rate")
         end = seconds(self.end_s)
-        if end < 0 or (end * PHYSICS_HZ).denominator != 1:
+        tick = round(end * PHYSICS_HZ)
+        exact_end = Fraction(tick, PHYSICS_HZ)
+        if end < 0 or not serialized_grid_time(self.end_s, float(exact_end)):
             raise ValueError("recording end must be a nonnegative physics tick")
-        if self.trials and end < self.trials[-1].decision_time_exact:
+        if self.trials and exact_end < self.trials[-1].decision_time_exact:
             raise ValueError("recording must cover the final decision point")
+        object.__setattr__(self, "end_s", float(exact_end))
+        object.__setattr__(self, "physics_dt", PHYSICS_DT)
 
     def to_record(self):
         record = asdict(self)
@@ -227,12 +232,16 @@ def _session_trials(seed, rng, settings, cells, controls):
     return trials
 
 
-def generate(seed, profile, split):
+def generate(seed, profile, split, *, provenance=None):
     """Sample profile cells with PCG64 and keep the entire evaluator schedule."""
     if split not in ("development", "held_out"):
         raise ValueError("split must be development or held_out")
-    if split == "held_out" and not profile.frozen_controller_revision:
-        raise ValueError("held-out seeds must be recorded with a frozen controller revision")
+    if split == "held_out":
+        if not known_revision(profile.frozen_controller_revision):
+            raise ValueError("held-out seeds must be recorded with a frozen controller revision")
+        require_known_identity(provenance)
+        if provenance["controller_revision"] != profile.frozen_controller_revision:
+            raise ValueError("held-out controller revision must match the frozen controller revision")
     record = profile.record
     controls = declared_controls(profile.available_channels)
     if "qte_controls" in record:

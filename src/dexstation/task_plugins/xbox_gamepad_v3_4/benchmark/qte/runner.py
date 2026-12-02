@@ -41,13 +41,17 @@ def run_qte_session(schedule, plant, controller, evidence):
     started = time.perf_counter()
     native_clock = hasattr(plant, "_ticks")
     evidence.begin(schedule, final + 1)
+    sample_tick = 0
+    phase = "capture"
     try:
         evidence.capture(0, 0.0)
         for tick in range(final + 1):
+            phase = "native_clock"
             if native_clock and plant._ticks != tick:
                 clock_anomalies.append({"expected_tick": tick, "executed_tick": plant._ticks})
                 raise ValueError("native physics clock disagrees with the evaluator clock")
             now = Fraction(tick, PHYSICS_HZ)
+            phase = "callback"
             if tick >= math.ceil(poll * PHYSICS_HZ / cadence):
                 seen = len(deliveries)
                 fresh = reveal.visible(now)[seen:]
@@ -74,16 +78,20 @@ def run_qte_session(schedule, plant, controller, evidence):
                 poll += 1
             if tick == final:
                 break
+            sample_tick = tick + 1
+            phase = "step"
             try:
                 plant.step(schedule.physics_dt)
             except Exception:
                 # Preserve the failed-step observation, when the writer can.
-                evidence.capture(tick + 1, (tick + 1) * schedule.physics_dt)
-                tick += 1
+                evidence.capture(sample_tick, sample_tick * schedule.physics_dt)
                 raise
-            evidence.capture(tick + 1, (tick + 1) * schedule.physics_dt)
+            phase = "capture"
+            evidence.capture(sample_tick, sample_tick * schedule.physics_dt)
     except Exception as error:
-        failure = {"type": type(error).__name__, "message": str(error), "tick": tick}
+        failure = {"type": type(error).__name__, "message": str(error), "tick": tick, "phase": phase}
+        if phase in ("step", "capture"):
+            failure["sample_tick"] = sample_tick
 
     wall = time.perf_counter() - started
     result = {
@@ -119,22 +127,26 @@ def add_session_summary(report, schedule):
     if report["void"] or schedule.positioning_s is None:
         return
     episodes = {}
-    for outcome in report["trials"]:
-        condition = outcome["condition"]
-        episode = episodes.setdefault(condition["episode"], {
-            "episode": condition["episode"],
-            "episode_start_s": condition["episode_start_s"],
-            "lead_in_s": condition["lead_in_s"],
+    outcomes = {outcome["condition"]["id"]: outcome for outcome in report["trials"]}
+    for trial in schedule.trials:
+        episode = episodes.setdefault(trial.episode, {
+            "episode": trial.episode,
+            "episode_start_s": trial.episode_start_s,
+            "lead_in_s": trial.lead_in_s,
             "trial_ids": [],
             "scheduled": 0,
             "satisfied": 0,
             "failed": 0,
             "flags": Counter(),
         })
-        episode["trial_ids"].append(condition["id"])
+        episode["trial_ids"].append(trial.id)
         episode["scheduled"] += 1
-        episode[outcome["status"]] += 1
-        episode["flags"].update(outcome["flags"])
+        outcome = outcomes.get(trial.id)
+        if outcome is None:
+            episode.setdefault("void_trial_ids", []).append(trial.id)
+        else:
+            episode[outcome["status"]] += 1
+            episode["flags"].update(outcome["flags"])
     report["session"] = {
         "session": schedule.seed,
         "positioning_s": schedule.positioning_s,

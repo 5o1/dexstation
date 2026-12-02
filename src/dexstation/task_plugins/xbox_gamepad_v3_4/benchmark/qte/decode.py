@@ -1,5 +1,6 @@
 """Validate and decode versioned device samples, without repairing a trace."""
 
+import math
 from numbers import Real
 
 import numpy as np
@@ -11,6 +12,15 @@ from .trials import BUTTONS, PHYSICS_DT, PHYSICS_HZ, STICKS
 
 
 PRESS_POINT = 0.5
+_SERIALIZATION_RTOL = 4 * np.finfo(float).eps
+
+
+def serialized_grid_time(value, expected):
+    """Allow floating-point serialization error on a declared clock value."""
+    return (
+        isinstance(value, Real) and not isinstance(value, bool)
+        and math.isclose(value, expected, rel_tol=_SERIALIZATION_RTOL)
+    )
 
 
 def declared_controls(available_channels):
@@ -51,33 +61,107 @@ def binary_states(times, signals, contract_id, inventory):
 
     if values.shape != (timestamps.size, len(CHANNELS)):
         reasons.append("invalid_signal_shape")
-    elif values.dtype.kind not in "bifu" or not np.isfinite(values).all():
-        reasons.append("nonfinite_or_nonnumeric_signals")
     else:
-        lower = np.r_[np.full(4, -1), np.zeros(len(CHANNELS) - 4)]
-        if np.any((values < lower) | (values > 1)):
-            reasons.append("signal_outside_contract")
-        if contract_id == SDL3_LAYOUT_V2_ID:
-            digital = values[:, 6:]
-            if np.any((digital != 0) & (digital != 1)):
-                reasons.append("nonbinary_v2_digital_signal")
-        if inventory is not None:
-            available = set(inventory)
-            if not available <= set(CHANNELS):
-                reasons.append("invalid_asset_inventory")
-            else:
-                absent = [i for i, channel in enumerate(CHANNELS) if channel not in available]
-                if np.any(values[:, absent] != 0):
-                    reasons.append("nonzero_unavailable_channel")
+        if inventory is not None and not set(inventory) <= set(CHANNELS):
+            reasons.append("invalid_asset_inventory")
+        else:
+            defects, _ = signal_defects(values, contract_id, inventory)
+            reasons.extend(reason for reason, rows in defects.items() if rows.any())
 
     if reasons:
         return None, None, reasons
+    return (*decode_values(values, contract_id), [])
+
+
+def signal_defects(values, contract_id, inventory):
+    """Return per-row signal defects and finite filler by unavailable channel."""
+    if values.dtype.kind not in "bifu":
+        return {"nonfinite_or_nonnumeric_signals": np.ones(len(values), dtype=bool)}, {}
+    absent = [] if inventory is None else [
+        i for i, channel in enumerate(CHANNELS) if channel not in inventory
+    ]
+    active = np.ones(len(CHANNELS), dtype=bool)
+    active[absent] = False
+    finite = np.isfinite(values).all(axis=1)
+    lower = np.r_[np.full(4, -1), np.zeros(len(CHANNELS) - 4)]
+    outside = np.any(((values < lower) | (values > 1)) & active, axis=1)
+    defects = {
+        "nonfinite_or_nonnumeric_signals": ~finite,
+        "signal_outside_contract": finite & outside,
+    }
+    if contract_id == SDL3_LAYOUT_V2_ID:
+        digital = values[:, 6:]
+        defects["nonbinary_v2_digital_signal"] = finite & np.any(
+            (digital != 0) & (digital != 1) & active[6:], axis=1
+        )
+    filler = {}
+    for index in absent:
+        column = values[:, index]
+        count = int(np.count_nonzero(np.isfinite(column) & (column != 0)))
+        if count:
+            filler[CHANNELS[index]] = count
+    return defects, filler
+
+
+def decode_values(values, contract_id):
     button_columns = [INDICES[control][0] for control in BUTTONS]
     b = values[:, button_columns] >= PRESS_POINT
     if contract_id == SDL3_LAYOUT_V2_ID:
         b[:, 2:] = values[:, button_columns[2:]] == 1
     stick_xy = {stick: values[:, INDICES[stick]] * np.array([1, -1]) for stick in STICKS}
-    return b, stick_xy, []
+    return b, stick_xy
+
+
+def align_native_rows(times, signals, native_clock, physics_dt, tick_ids, last_tick):
+    """Place proven rows on the absolute tick grid and mark defective positions.
+
+    The clock ledger stores evaluator tick, executed tick and requested seconds.
+    A row must agree with all three. A duplicate or reversed row makes both
+    involved ticks unusable. Missing rows retain their absolute position.
+    """
+    clock = np.asarray(native_clock)
+    if not serialized_grid_time(physics_dt, PHYSICS_DT):
+        raise ValueError("invalid_physics_cadence")
+    if clock.shape != (len(signals), 3) or clock.dtype.kind not in "fiu":
+        raise ValueError("invalid_native_step_proof")
+    ids = clock[:, 0] if tick_ids is None else np.asarray(tick_ids)
+    if ids.shape != (len(signals),) or (
+        tick_ids is not None and ids.size and ids.dtype.kind not in "iu"
+    ):
+        raise ValueError("invalid_tick_ids")
+    in_grid = np.isfinite(ids) & (ids >= 0) & (ids <= last_tick) & (ids == np.floor(ids))
+    row_numbers = np.flatnonzero(in_grid)
+    ticks = ids[in_grid].astype(np.int64)
+    expected_time = ticks / PHYSICS_HZ
+    proof = clock[in_grid]
+    matches = (proof[:, 0] == ticks) & (proof[:, 1] == ticks)
+    timer = np.isclose(proof[:, 2], expected_time, rtol=_SERIALIZATION_RTOL, atol=0)
+    ordered = np.ones(len(ticks), dtype=bool)
+    reversed_or_repeated = np.diff(ticks) <= 0
+    ordered[:-1] &= ~reversed_or_repeated
+    ordered[1:] &= ~reversed_or_repeated
+
+    seconds_match = np.ones(len(ticks), dtype=bool)
+    if times is not None:
+        timestamps = np.asarray(times)
+        if timestamps.shape != (len(signals),) or timestamps.dtype.kind not in "fiu":
+            raise ValueError("invalid_physics_timestamps")
+        timestamps = timestamps[in_grid]
+        with np.errstate(over="ignore", invalid="ignore"):
+            seconds_match = (timestamps >= 0) & (np.rint(timestamps * PHYSICS_HZ) == ticks)
+
+    present = np.zeros(last_tick + 1, dtype=bool)
+    present[ticks] = True
+    defects = {"missing_physics_samples": ~present}
+    for reason, accepted in (
+        ("nonunit_physics_clock", matches & ordered),
+        ("native_timer_mismatch", timer),
+        ("physics_timestamp_mismatch", seconds_match),
+    ):
+        mask = np.zeros_like(present)
+        mask[ticks[~accepted]] = True
+        defects[reason] = mask
+    return row_numbers, ticks, defects, bool((~in_grid).any())
 
 
 def stick_neutral_thresholds(value):

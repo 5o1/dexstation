@@ -15,6 +15,9 @@ import numpy as np
 from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.contracts.versions import QTE_DEFAULT_PROFILE
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import (
+    QTE_SPEC_VERSION, identity_label, known_revision,
+)
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import (
     NullController, add_session_summary, run_qte_session,
@@ -39,6 +42,32 @@ def make_controller(selector):
     return getattr(importlib.import_module(module), name)()
 
 
+def run_identity(args):
+    supplied = {} if args.provenance_file is None else json.loads(args.provenance_file.read_text())
+    if not isinstance(supplied, dict):
+        raise ValueError("provenance file must contain a revision record")
+    if supplied.get("controller", args.controller) != args.controller:
+        raise ValueError("provenance file names a different controller")
+    revision = args.build_revision if args.build_revision is not None else supplied.get("revision")
+    if revision is None:
+        try:
+            git = subprocess.run(["git", "rev-parse", "--show-prefix", "HEAD"], cwd=ROOT,
+                                 capture_output=True, text=True, check=True)
+            prefix, head = git.stdout.splitlines()
+            revision = head if prefix == "" else None
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    controller_revision = (args.controller_revision if args.controller_revision is not None
+                           else supplied.get("controller_revision"))
+    if controller_revision is None and args.controller in ("null", "legacy"):
+        controller_revision = revision
+    identity = {
+        "revision": revision.strip() if known_revision(revision) else None,
+        "controller_revision": controller_revision.strip() if known_revision(controller_revision) else None,
+    }
+    return {**identity, "identity": identity_label(identity)}
+
+
 def run(args):
     from dexstation.backends.sapien_physics import CollectionSapienBackend
     from dexstation.contracts.takeover import FakeTakeover
@@ -49,7 +78,7 @@ def run(args):
 
     legacy = args.controller == "legacy"
     controller = None if legacy else make_controller(args.controller)
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    identity = run_identity(args)
     declaration = None if args.platform_declaration is None else json.loads(args.platform_declaration.read_text())
     args.output.mkdir(parents=True, exist_ok=False)
     scene = compose(load_workbench(args.workbench), load_task(PLUGIN / "data/task.json"), "sapien", seed=0)
@@ -73,17 +102,19 @@ def run(args):
                                                 flatten=flatten_observation)
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
-        evidence = PhysicalEvidence(backend, args.output)
+        evidence = PhysicalEvidence(backend, args.output, qte=True)
+        if not np.array_equal(evidence.available, [name in channels for name in signal["channels"]]):
+            raise ValueError("physical signal availability changed")
         save(args.output / "profile.json", profile.record)
         save(args.output / "schedule.json", schedule.to_record())
         save(args.output / "provenance.json", {
             "run_id": run_id,
-            "revision": revision,
+            **identity,
             "specification": "docs/benchmark/qte-benchmark.md",
+            "specification_version": QTE_SPEC_VERSION,
             "scorer": "benchmark/qte/score.py",
             "generator": schedule.version,
             "controller": args.controller,
-            "controller_revision": revision if args.controller in ("null", "legacy") else args.controller_revision,
             "observation_type": type(backend.observe()).__name__,
             "gamepad_package_version": importlib.metadata.version("xbox-gamepad-physics"),
             "platform_package_version": importlib.metadata.version("sapien"),
@@ -105,29 +136,40 @@ def run(args):
             backend.motion.admission = gate.admit_targets
             execution = run_qte_session(schedule, backend, controller, evidence)
         if legacy:
-            save(args.output / "legacy-actuation.json", controller.actuation_record())
+            evidence.diagnostic(("legacy_actuation",), "write",
+                                lambda: save(args.output / "legacy-actuation.json",
+                                             controller.actuation_record()))
 
         raw = np.load(args.output / "signals.npy", mmap_mode="r")[:evidence.count]
-        evidence_reasons = [] if execution["evidence_complete"] else ["incomplete_execution_evidence"]
+        clock = np.load(args.output / "physics_clock.npy", mmap_mode="r")[:evidence.count]
         report = score_trials(
             raw[:, 0], raw[:, 1:], contract, schedule.trials, neutral,
             inventory=channels, recording_end=schedule.end_s, run_id=run_id,
             platform_declaration=declaration, deliveries=execution["deliveries"],
-            evidence_reasons=evidence_reasons,
             misoperation_exclusions=profile.misoperation_exclusions,
+            native_clock=clock, physics_dt=schedule.physics_dt, execution_error=execution["error"],
         )
+        report.update(identity)
+        report["specification_version"] = QTE_SPEC_VERSION
+        if evidence.diagnostics_coverage["missing"]:
+            report["diagnostics_coverage"] = evidence.diagnostics_coverage
         if not report["void"]:
             report["split"] = schedule.split
             report["profile_id"] = schedule.profile_id
             for outcome in report["trials"] + report["condition_counts"]:
                 outcome["condition"]["start_pose"] = schedule.start_pose
         add_session_summary(report, schedule)
+        execution["void_trials"] = report.get("void_trials", [])
+        execution["scored_trials"] = len(report.get("trials", []))
+        save(args.output / "execution.json", execution)
         save(args.output / "score.json", report)
         print(json.dumps({
             "run_id": run_id,
             "output": str(args.output.resolve()),
             "void": report["void"],
             "recorded_samples": evidence.count,
+            "scored_trials": execution["scored_trials"],
+            "void_trials": execution["void_trials"],
             "trial_statuses": [outcome["flags"] for outcome in report.get("trials", [])],
             "wrong_control_edges": sum(len(outcome["diagnostics"]["wrong_control_edges"])
                                        for outcome in report.get("trials", [])),
@@ -135,7 +177,7 @@ def run(args):
             "last_decision_point_s": report.get("last_decision_point_s"),
             "void_reasons": report.get("void_reasons", []),
         }, allow_nan=False), flush=True)
-        return int(report["void"])
+        return int(report["void"] or bool(schedule.trials and not execution["scored_trials"]))
     finally:
         backend.close()
 
@@ -150,12 +192,13 @@ def main():
     parser.add_argument("--profile", type=Path,
                         help=f"Profile JSON path (default is {QTE_DEFAULT_PROFILE})")
     parser.add_argument("--controller", default="null", help="null, legacy, or module:factory")
-    parser.add_argument("--controller-revision", help="Required for an external controller")
+    parser.add_argument("--build-revision", help="Build revision for a source archive")
+    parser.add_argument("--controller-revision", help="Revision of the selected controller")
+    parser.add_argument("--provenance-file", type=Path,
+                        help="JSON revision record containing revision and controller_revision")
     parser.add_argument("--run-id")
     parser.add_argument("--platform-declaration", type=Path)
     args = parser.parse_args()
-    if args.controller not in ("null", "legacy") and not args.controller_revision:
-        parser.error("--controller-revision is required for an external controller")
     return run(args)
 
 
