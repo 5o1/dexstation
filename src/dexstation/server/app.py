@@ -282,7 +282,15 @@ class SessionManager:
                 except queue.Empty:
                     break
         if self.worker and not self.worker.is_alive() and self.latest.get('session_state') not in ('stopped','failed'):
-            self.latest = dict(self.latest, session_state='failed', error=f'session worker exited: {self.worker.exitcode}')
+            error = f'session worker exited: {self.worker.exitcode}'
+            self.latest = dict(self.latest, session_state='failed', error=error)
+            if validity := self.latest.get('platform_validity'):
+                tick = validity['ticks'] + 1
+                sim_time_s = self.latest.get('sim_time_s', 0.)
+                cutoff = dict(reason='session_failure', first_tick=tick, last_tick=tick, count=1,
+                              start_sim_time_s=sim_time_s, end_sim_time_s=sim_time_s, detail=error)
+                self.latest['platform_validity'] = dict(validity, status='invalid',
+                    invalid_intervals=[*validity['invalid_intervals'], cutoff])
         if self.latest.get('recording_status',{}).get('state') == 'recording':
             self.pending_start = False
         self.flush_timings()

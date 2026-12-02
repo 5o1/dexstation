@@ -19,8 +19,9 @@ from helpers import observation
 from helpers import spec
 
 
-@pytest.mark.parametrize('source_kind', ['ros2', 'udp'])
-def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, tmp_path, source_kind, permissive_workspace_limits):
+@pytest.mark.parametrize(('source_kind', 'gap'), [('ros2', False), ('udp', False), ('udp', True)])
+def test_slow_physics_tracks_latest_input_through_recording_stall(
+        monkeypatch, tmp_path, source_kind, gap, permissive_workspace_limits):
     import dexstation.runtime.controller as module
     import dexstation.config.site as site
     import io
@@ -28,7 +29,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
     # Isolate the existing latest-input scheduler from master mapping. The live
     # master controller is covered with real FK in test_live_pose_control.py.
     entry=module.get_source(source_kind)
-    monkeypatch.setattr(module,'get_source',lambda name:replace(entry,capabilities=replace(entry.capabilities,teleop_calibration=False)))
+    monkeypatch.setattr(module,'get_source',lambda name:replace(entry,capabilities=replace(entry.capabilities,teleop_calibration=False,health_gate=False)))
     monkeypatch.setattr(site,'hardware_lock_path',lambda:tmp_path/'station-hardware.lock')
     clock=[10.]
     now = lambda:clock[0]
@@ -44,16 +45,19 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
     class Source:
         health=InputHealth(now);decode_errors=0
         received_packets=0
+        published_until=-1
         def drain_events(self):
             events=[]
             due=math.floor((now()-origin)*100+1e-6)
-            while self.received_packets <= due:
-                i=self.received_packets
+            for i in range(self.published_until + 1, due + 1):
+                if gap and 200 <= i < 240:
+                    continue
                 command=ArmCommand('left',(target(i),0,0,0,0,0,0),i/100)
                 events.append(dict(sequence=i,channel='left_arm',converted_command=asdict(command),
                     received_monotonic_ns=origin_ns+i*10_000_000,received_wall_time_ns=i*10_000_000,
                     raw={},header={},error=None))
-                self.received_packets+=1
+                self.received_packets=i+1
+            self.published_until=due
             return events
         def boundary(self):return self.drain_events(),self.received_packets
         def poll(self,now):return []
@@ -88,7 +92,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
             self.meta={};self.commands={};self.control_log=io.StringIO();Path(a[0]).mkdir()
         def record_inputs(self,events):
             journal.extend(events)
-            if source_kind=='udp' and len(journal)>2000 and not self.blocked:
+            if source_kind=='udp' and len(journal)>400 and not self.blocked:
                 self.blocked=True;sleep(.25)  # recording I/O stalls, receiver keeps running
         def record_runtime_metrics(self,*a):pass
         def record_clock_tick(self,sample):clock_samples.append(sample)
@@ -101,22 +105,32 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
     monkeypatch.setattr(module,'Session',Recorder)
     monkeypatch.setattr(__import__('dexstation.inputs.factories', fromlist=['_']), 'Ros2Source',lambda *a,**kw:source)
     monkeypatch.setattr(__import__('dexstation.inputs.factories', fromlist=['_']), 'CollectionUdpSource',lambda *a,**kw:source)
-    controller=CollectionController(CollectionOptions('sapien',source_kind,tmp_path/'out',48.,rate_hz=30),publish=published.append)
+    duration = 6.
+    controller=CollectionController(CollectionOptions('sapien',source_kind,tmp_path/'out',duration,rate_hz=30),publish=published.append)
     result=controller.run()
     assert result['clock'] == 'realtime'
-    assert backend._ticks == 48_000
-    assert len(clock_samples) == result['ticks'] == 1440
-    assert result['platform_validity']['status'] == 'invalid'
-    assert result['platform_validity']['deadline_misses'] > 0
-    assert clock_samples[-1]['lag_s'] > 11.
+    assert backend._ticks == 6000
+    assert len(clock_samples) == result['ticks'] == 180
+    breaks = result['platform_validity']['invalid_intervals']
+    if gap:
+        assert result['platform_validity']['status'] == 'invalid'
+        interval, = breaks
+        assert (interval['reason'], interval['channel']) == ('live_input_stale', 'left_arm')
+        assert 1.5 < interval['start_sim_time_s'] < interval['end_sim_time_s'] < 2.
+        assert max(x[0] for x in measurements) > .3
+    else:
+        assert result['platform_validity']['status'] == 'valid'
+        assert not breaks
+        assert max(x[0] for x in measurements) <= .100
     assert clock_samples[-1]['command_age_s']['left_arm'] < .100
-    assert now()-origin >= 60.-1e-6
-    assert measurements and max(x[0] for x in measurements) <= .100
+    assert now()-origin >= duration/.8-1e-6
+    assert result['time_scale']['mean'] == pytest.approx(duration/(now()-origin), abs=.006)
     assert all(seq == newest and requested == pytest.approx(target(seq)) for _,seq,newest,requested in measurements)
     assert len(m.pending)<=1  # final close boundary may snapshot one unstepped target
     metrics=published[-1]['realtime_metrics']
     assert metrics['rtf']==pytest.approx(.8,abs=.03)
     assert metrics['max_applied_input_delay_s'] <= .100
+    assert metrics['stale_input_drops'] == 0
     if source_kind == 'udp':assert controller.session.blocked
 
 

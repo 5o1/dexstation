@@ -3,6 +3,7 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
+from math import ceil
 
 
 LIVE_INPUT_MAX_DELAY_S = .100
@@ -15,15 +16,20 @@ class LatestInput:
     discard fields let replay reproduce the decisions on the simulation clock.
     Silence holds the last target; it does not manufacture a fresh input.
     """
-    def __init__(self, max_delay_s=LIVE_INPUT_MAX_DELAY_S):
+    def __init__(self, max_delay_s=LIVE_INPUT_MAX_DELAY_S, *, required_channels=()):
         self.max_delay_s = max_delay_s
         self.dropped = 0
+        self.stale_drops = 0
+        self.required_channels = set(required_channels)
+        self.receipt_ns = {}
+        self.invalid_channels = set()
+        self.tick_breaks = set()
         self.applied_received_ns = {}
         self.selected = {}
         self.applied_sequences = {}
         self.max_applied_delay_s = 0.
 
-    def select(self, events, now_ns, sim_time_s):
+    def select(self, events, now_ns, sim_time_s, *, measure=False):
         latest = {}
         for event in events:
             if event.get('converted_command') is not None and not event.get('error'):
@@ -34,14 +40,30 @@ class LatestInput:
             event = dict(original, scheduled_sim_time_s=sim_time_s)
             if original.get('converted_command') is not None and not original.get('error'):
                 age = max(0., (now_ns-original['received_monotonic_ns'])/1e9)
-                discard = latest[original['channel']] is not original or age > self.max_delay_s
+                superseded = latest[original['channel']] is not original
+                stale = age > self.max_delay_s
+                discard = superseded or stale
                 event['realtime_discarded'] = discard
+                if not superseded:
+                    self.receipt_ns[event['channel']] = original['received_monotonic_ns']
+                    self.invalid_channels.discard(event['channel'])
+                    if stale and measure:
+                        self.stale_drops += 1
                 if discard:
                     self.dropped += 1
                 else:
                     selected.append(event)
                     self.selected[event['channel']] = (event['sequence'],original['received_monotonic_ns'])
+            elif event['channel'] in self.required_channels or event['channel'] in self.receipt_ns:
+                self.invalid_channels.add(event['channel'])
             journal.append(event)
+        if measure:
+            for channel in self.required_channels | self.receipt_ns.keys():
+                receipt_ns = self.receipt_ns.get(channel)
+                if channel in self.invalid_channels or receipt_ns is None:
+                    self.tick_breaks.add(('live_input_missing', channel))
+                elif (now_ns - receipt_ns) / 1e9 > self.max_delay_s:
+                    self.tick_breaks.add(('live_input_stale', channel))
         return selected, journal
 
     def mark_applied(self, sequences, now_ns):
@@ -56,7 +78,8 @@ class LatestInput:
         fresh = [age for age in ages.values() if age <= self.max_delay_s]
         return dict(input_delay_s=max(fresh) if fresh else None, input_age_s=ages,
                     stale_channels=[k for k,v in ages.items() if v > self.max_delay_s],
-                    dropped_inputs=self.dropped, input_delay_limit_s=self.max_delay_s,
+                    dropped_inputs=self.dropped, stale_input_drops=self.stale_drops,
+                    input_delay_limit_s=self.max_delay_s,
                     max_applied_input_delay_s=self.max_applied_delay_s)
 
 
@@ -76,24 +99,21 @@ class RealtimeFactor:
 
 
 class RealtimeSchedule:
-    """Monotonic control grid with exact increments and no discarded debt."""
+    """One control period per wall-time slot, with no debt after an overrun."""
 
     def __init__(self, origin_ns, sim_origin_s, rate_hz):
         self.origin_ns = origin_ns
         self.sim_origin_s = sim_origin_s
         self.period = 1 / Fraction(rate_hz).limit_denominator(10**9)
-        self.period_ns = self.period * 10**9
+        self.period_ns = ceil(self.period * 10**9)
 
-    def deadline(self, tick):
-        return self.origin_ns + tick * self.period_ns
+    def deadline(self, anchor_ns):
+        return anchor_ns + self.period_ns
 
-    def sample(self, tick, started_ns, finished_ns, previous_sim_s, sim_s, command_age_s):
+    def sample(self, tick, started_ns, finished_ns, paced_ns, previous_sim_s, sim_s, command_age_s):
         return dict(tick=tick, start_sim_time_s=previous_sim_s, end_sim_time_s=sim_s,
-            deadline_wall_elapsed_s=float(tick * self.period),
-            finished_wall_elapsed_s=(finished_ns - self.origin_ns)/1e9, command_age_s=command_age_s,
-            tick_compute_s=(finished_ns - started_ns)/1e9,
-            lag_s=(finished_ns - self.origin_ns)/1e9 - (sim_s - self.sim_origin_s),
-            deadline_missed=finished_ns > self.deadline(tick + 1))
+            wall_duration_s=(paced_ns - started_ns)/1e9, sim_duration_s=sim_s - previous_sim_s,
+            command_age_s=command_age_s, tick_compute_s=(finished_ns - started_ns)/1e9)
 
 
 class RealtimeSource:
@@ -121,8 +141,8 @@ class RealtimeSource:
 
     def wait(self):
         if self.future is not None:
-            self.future.result()
-            self.future = None
+            future, self.future = self.future, None
+            future.result()
 
     def submit(self, observation, sim_time_s):
         self.check()
@@ -130,3 +150,4 @@ class RealtimeSource:
 
     def close(self):
         self.executor.shutdown(wait=True)
+        self.wait()

@@ -174,7 +174,7 @@ class OperatorView:
             time.sleep(.05)
         return True
 
-    def warm_recording_view(self):
+    def warm_recording_view(self, *, native=False, inputs=None):
         """Publish the initial live preview before arming the episode clock."""
         if not (self.run/'first_frame').exists():
             if self.step_id == 0:
@@ -186,6 +186,10 @@ class OperatorView:
                 if time.monotonic() >= deadline:
                     raise RuntimeError('Timed out warming the episode camera preview')
                 time.sleep(.005)
+        if native:
+            state = json.loads(self.snapshot.read()[1])
+            state.pop('episode_step', None)
+            return self.episode_ticks.warm(state | (inputs or {}))
 
     def publish(self, row, *, recording_tick=None):
         if error := self.worker_error():
@@ -501,7 +505,7 @@ def render_auxiliary(run):
             meta = dict(frame_id=frame_id, width=rgb.shape[1], height=rgb.shape[0], fps=options['fps'],
                         views=names, tiles=tiles, capture_ns=end, render_ns=end-start,
                         applied_ns=state['applied_ns'], step=state.get('step'), stream='auxiliary')
-            if tick:
+            if tick and tick['kind'] == 'frame':
                 meta['episode_step'] = tick['step']
             output.write(packet(meta, rgb.tobytes()))
             frame_id += 1
@@ -660,6 +664,8 @@ def render(run):
                             color_convert_ns=main_ns-downloaded_ns)
                 # Only the live stream needs overlay data; never journal simulation state.
                 meta.update({k:state[k] for k in ('step','episode_step','applied_ns','command_id','command_applied_ns') if k in state})
+                if tick and tick['kind'] == 'warm':
+                    meta['warmup'] = True
                 live = dict(meta, **{k:state[k] for k in ('overlay','signals','gamepad_signal','sim_time_s','arm_clamps','candidate_side') if k in state})
                 live['main_view_renderer'] = cfg['main_view_renderer']
                 if cfg.get('twin_still_identities') and selected not in cfg['twin_aux_frames']:

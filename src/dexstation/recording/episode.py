@@ -20,7 +20,8 @@ from dexstation.contracts.backend import RobotObservation, StepObservation
 from dexstation.recording.camera_frames import check_images
 from dexstation.recording.video import FPS, decode_video, read_video
 from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FILES, WORKBENCH_ROW_KEYS, Episode, EpisodeLayer
-from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT, PNG_EPISODE_FORMAT
+from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT, PNG_EPISODE_FORMAT, VIDEO_EPISODE_FORMATS
+from dexstation.contracts.session_clock import normalize_legacy_validity
 from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, LEGACY_SAPIEN_HAND_MIMIC
 from dexstation.examples.ar5_g20.fixture import GAMEPAD_FIXTURE_TASK, LEGACY_FIXTURE_VERSION
@@ -277,8 +278,9 @@ class EpisodeWriter:
             session=session, operator_notes=self.meta["operator_notes"],
             realtime_metrics=self.meta.get("realtime_metrics", {}),
             camera_videos=self.meta.get("camera_videos", []))
-        if "platform_validity" in self.meta:
-            manifest["platform_validity"] = self.meta["platform_validity"]
+        for key in ("platform_validity", "time_scale"):
+            if key in self.meta:
+                manifest[key] = self.meta[key]
         # Keep legacy controller metadata in the workbench journal, not in the
         # index. WP8a will supply full RuntimeScene provenance at construction.
         excluded = set(manifest) | {"session", "motion_initial_state", "gamepad_solver"}
@@ -395,6 +397,8 @@ def read_episode_manifest(path):
         identity.setdefault("workbench", {}).setdefault("mimic", LEGACY_SAPIEN_HAND_MIMIC)
     if task.get("id") == GAMEPAD_FIXTURE_TASK:
         task.setdefault("fixture_version", LEGACY_FIXTURE_VERSION)
+    if manifest.get("format") != EPISODE_FORMAT:
+        normalize_legacy_validity(manifest)
     return manifest
 
 
@@ -403,7 +407,7 @@ def _read_layers(path, *, prefix=False):
         raise ValueError("expected layered episode.json; old formats are archived")
     manifest = read_episode_manifest(path)
     format = manifest.get("format")
-    if format not in (LEGACY_EPISODE_FORMAT, PNG_EPISODE_FORMAT, EPISODE_FORMAT):
+    if format not in (LEGACY_EPISODE_FORMAT, PNG_EPISODE_FORMAT, *VIDEO_EPISODE_FORMATS):
         raise ValueError(f"Unsupported episode format: {format}")
     if format != LEGACY_EPISODE_FORMAT and manifest.get("hand_motor_convention") != PHYSICAL:
         raise ValueError(f"{format} requires hand_motor_convention={PHYSICAL!r}")
@@ -461,7 +465,7 @@ def read_episode(path):
     if manifest["status"] == "recording" or manifest["rows"] != len(layers[0].rows):
         raise ValueError("episode length/status indicates an interrupted recording")
     videos = {}
-    if manifest['format'] == EPISODE_FORMAT:
+    if manifest['format'] in VIDEO_EPISODE_FORMATS:
         for camera in manifest['camera_videos']:
             name = camera['name']
             if name in videos or manifest['fps'] != FPS:

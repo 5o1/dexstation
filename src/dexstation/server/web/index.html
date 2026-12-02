@@ -23,7 +23,7 @@
 <button class="icon-button" id="sound" type="button" aria-label="Sound" data-tooltip="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="sound-off" d="m16 9 6 6m0-6-6 6"/></svg></button>
 <strong id="sessionStatus" role="status" data-state="idle">Loading…</strong></div>
 <label>Signal<select id="signalSource" aria-label="Signal"></select></label><small id="motionStatus" role="status">Motion: —</small><small>RTF <span id="rtf" class="number" role="status" aria-label="Real time factor">—</span></small>
-<small id="clockValidity" role="status" class="warn" hidden>Realtime deadline missed</small>
+<small id="clockValidity" role="status" class="warn" hidden>Realtime session interrupted</small>
 </div>
 
 <div class="control-row tools-row" aria-label="Recording and tools">
@@ -308,7 +308,13 @@ function showSessionSettings(state){
  return binding;
 }
 function show(state){lastState=state;
-$('clockValidity').hidden=state.platform_validity?.status!=='invalid';const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
+const validity=$('clockValidity');validity.hidden=state.platform_validity?.status!=='invalid';
+if(!validity.hidden){
+ const labels={live_input_stale:'Stale live input',live_input_missing:'Missing live input',recording_frame_lost:'Recording frame lost',session_failure:'Session failure'};
+ validity.textContent=[...new Set(state.platform_validity.invalid_intervals.map(({reason,channel})=>
+  [labels[reason]??reason,channel?.replaceAll('_',' ')].filter(Boolean).join(' — ')))].join(', ');
+}
+const settings=showSessionSettings(state);tabs.update(state);announceArmInput(state);showTeleop(state);showGloveRecording(state);showMotion(state);showRTF(state);concept.update(state);cells.update({...state,selected_workbench:settings.values.workbench,source:settings.values.source??state.source,task:{...state.task,id:settings.values.task??state.task?.id}}).catch(message);const recording=state.recording_status||{};const safety=state.safety;
 selectTitles(sessionRow);
 $('safety').hidden=!safety||safety.safe;$('safety').textContent=safety&&!safety.safe?`Warning: ${safety.matches.map(p=>`PID ${p.pid} ${(p.identity||p.command).split('/').slice(-2).join('/')}`).join('; ')||safety.errors.join('; ')}`:'';
 showRecording($('recordingGroup'),$('recording'),$('recordDetails'),recording,labels);$('videoWorkspace').classList.toggle('recording',recording.state==='recording');
