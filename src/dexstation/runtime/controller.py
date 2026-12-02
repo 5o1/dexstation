@@ -1400,6 +1400,7 @@ class CollectionController:
         """Advance collection while retaining partial progress if a step is interrupted."""
         a = self.options
         schedule = self.realtime_schedule
+        simulated = 'simulation' in get_backend(a.backend).modes
         while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
             tick = progress.ticks + 1
             if schedule is not None:
@@ -1466,14 +1467,15 @@ class CollectionController:
             elif self.live_input is not None or self.realtime_source is not None:
                 commands = list(self.live_commands.values())
             observation=self.backend.observe()
-            robot = observation.robot if isinstance(observation, StepObservation) else observation
-            for name in ('sim_time_s', 'arm_q', 'hand_q', 'palm_pose_world', 'fingertip_pose_world'):
-                if not np.isfinite(getattr(robot, name)).all():
-                    raise FloatingPointError(f'Non-finite physics observation: {name}')
-            if isinstance(observation, StepObservation):
-                for name, pose in observation.object_poses.items():
-                    if not np.isfinite(pose).all():
-                        raise FloatingPointError(f'Non-finite physics observation: {name} pose')
+            if simulated:
+                robot = observation.robot if isinstance(observation, StepObservation) else observation
+                for name in ('sim_time_s', 'arm_q', 'hand_q', 'palm_pose_world', 'fingertip_pose_world'):
+                    if not np.isfinite(getattr(robot, name)).all():
+                        raise FloatingPointError(f'Non-finite physics observation: {name}')
+                if isinstance(observation, StepObservation):
+                    for name, pose in observation.object_poses.items():
+                        if not np.isfinite(pose).all():
+                            raise FloatingPointError(f'Non-finite physics observation: {name} pose')
             if self.realtime_source is None or (tick != n and self.realtime_source.ready()):
                 if hasattr(self.source, 'sense_contacts') and hasattr(self.backend, 'contact_force'):
                     contact = self.backend.contact_force
