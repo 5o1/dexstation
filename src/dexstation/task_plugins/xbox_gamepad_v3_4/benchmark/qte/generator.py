@@ -13,8 +13,8 @@ from dexstation.contracts.versions import (
     QTE_REQUIREMENT_END_SPACING,
 )
 
+from . import known_revision, require_known_identity
 from .decode import PRESS_POINT, declared_controls, serialized_grid_time
-from .provenance import known_revision, require_known_identity
 from .trials import (
     PHYSICS_DT, PHYSICS_HZ, QteSessionTrial, QteTrial, STICKS, first_tick_after, seconds,
     validate_timeline,

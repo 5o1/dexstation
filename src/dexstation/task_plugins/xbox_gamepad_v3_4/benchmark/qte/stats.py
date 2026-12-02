@@ -4,7 +4,7 @@ import numpy as np
 
 from dexstation.contracts.versions import QTE_STATS_VERSION
 
-from .provenance import require_known_identity
+from . import require_known_identity
 
 
 RESAMPLES = 10_000

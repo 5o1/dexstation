@@ -185,7 +185,7 @@ class Plant:
         self.objects = {}
         self._fixed_actors = []
         self.body = SimpleNamespace(
-            name="pad", get_collision_shapes=lambda: [],
+            name="pad", entity=object(), get_collision_shapes=lambda: [],
             get_pose=lambda: SimpleNamespace(p=np.zeros(3), q=np.array([1, 0, 0, 0])),
         )
         self.joint = SimpleNamespace(name="x", get_max_velocity=lambda: 100., get_drive_target=lambda: 0.)

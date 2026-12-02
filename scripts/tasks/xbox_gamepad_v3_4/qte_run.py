@@ -15,10 +15,10 @@ import numpy as np
 from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.contracts.versions import QTE_DEFAULT_PROFILE
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.physical.evidence import PhysicalEvidence
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.provenance import (
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import (
     QTE_SPEC_VERSION, identity_label, known_revision,
 )
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import generate, load_profile
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import (
     NullController, add_session_summary, run_qte_session,
 )
