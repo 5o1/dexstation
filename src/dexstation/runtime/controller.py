@@ -812,6 +812,10 @@ class CollectionController:
             result.update(self.source.status_fields())
         if hasattr(self.backend, 'status_fields'):
             result.update(self.backend.status_fields())
+        if self.session is not None:
+            main_view = self.session.meta.get('session', {}).get('main_view_renderer')
+            if main_view is not None:
+                result['main_view_renderer'] = main_view
         result['realtime_metrics'] = self.realtime_metrics()
         if self.clock_stats is not None:
             result['platform_validity'] = self.clock_stats.validity()
@@ -1206,6 +1210,8 @@ class CollectionController:
             self.view = getattr(self.backend, 'view_factory', OperatorView)(self.backend, view_config,
                 a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
                 geometry_provider=self.services.geometry_provider, retarget=a.retarget)
+            if main_view := getattr(self.view, 'main_view_renderer', None):
+                self.session.meta['session']['main_view_renderer'] = main_view
             self.emit(True)
             self.view.wait_ready(self.stop)
         self.state = 'running'

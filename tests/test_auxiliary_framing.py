@@ -101,15 +101,21 @@ def test_live_output_is_close_and_background_changes_without_touching_scene(monk
             self.entity=NS(set_pose=lambda vectors:setattr(self,'vectors',vectors))
             created.append(self)
         def take_picture(self):pass
+        def set_perspective_parameters(self, *args):pass
         def get_picture(self,kind):
             if kind=='Color':return np.full((self.h,self.w,4),255,np.uint8)
             seg=np.ones((self.h,self.w,4),np.uint32);seg[:,0,1]=0
             return seg
-    backend=NS(scene=NS(add_camera=lambda *args:Camera(*args[:3]),update_render=lambda:None),
+    backend=NS(scene=NS(add_camera=lambda *args:Camera(*args[:3]),update_render=lambda:None,
+        remove_camera=lambda camera:None),
         spec=NS(gamepad=NS(root_pose=(0,0,0,1,0,0,0))))
     shape,_=fake_mesh(backend,monkeypatch)
-    cameras=aux.AuxiliaryCameras(backend, {'cap_letters': False})
+    cfg = {'cap_letters': False, 'main_view_renderer': {'renderer': 'rt'}}
+    cameras=aux.AuxiliaryCameras(backend, cfg)
     atlas=cameras.capture(['face','back'])
+    assert cameras.renderer.kind == 'default'
+    cameras.capture(['face'], {'face': [480, 270]}, available=['face'])
+    assert [camera.name for camera in created] == ['aux_face', 'aux_back', 'aux_face']
     assert np.array_equal(atlas[0,0],[58,64,72])
     assert np.array_equal(atlas[0,1],[255,255,255])
     p,t,up=created[0].vectors
@@ -139,8 +145,11 @@ def test_snapshot_auxiliary_aspect_does_not_change_camera_3_request(monkeypatch)
     backend=NS(scene=NS(add_camera=create),spec=NS(gamepad=NS(root_pose=(0,0,0,1,0,0,0)),
         cameras=[CameraSpec('camera_3','','','world',(0,0,0,1,0,0,0),IntrinsicsSpec(1280,720,800,800,640,360,(),'pinhole'),'','')]))
     fake_mesh(backend,monkeypatch)
-    monkeypatch.setattr(render_review,'create_spec_camera',lambda b,d,**kw:create(d.name,d.intrinsics.width,d.intrinsics.height))
-    cameras=snapshot_cameras(backend,1280,1080,cfg={'cap_letters': False})
+    def calibrated(backend, definition, *, renderer):
+        assert renderer.kind == 'default'
+        return create(definition.name, definition.intrinsics.width, definition.intrinsics.height)
+    monkeypatch.setattr(render_review, 'create_spec_camera', calibrated)
+    cameras=snapshot_cameras(backend,1280,1080,cfg={'cap_letters': False, 'main_view_renderer': {'renderer': 'rt'}})
     assert set(cameras)=={'camera_3',*('aux_'+n for n in aux.available_views(backend))}
     assert (cameras['camera_3'].width,cameras['camera_3'].height)==(1280,1080)
     assert all((c.width,c.height)==(1920,1080) for n,c in cameras.items() if n.startswith('aux_'))

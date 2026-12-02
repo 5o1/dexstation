@@ -13,7 +13,8 @@ def scope(camera='camera_3', scene_hash='current'):
     return dict(workbench='bench', task='grasp', camera=camera, scene_hash=scene_hash)
 
 
-def test_save_final_main_and_auxiliary_frames(tmp_path):
+@pytest.mark.parametrize('rt_main', [False, True])
+def test_save_final_main_and_auxiliary_frames(tmp_path, rt_main):
     from PIL import Image
     from dexstation.render.auxiliary_views import frame_capacity
     from xbox_gamepad_physics.teleop.stream.ipc import Latest, packet
@@ -24,10 +25,15 @@ def test_save_final_main_and_auxiliary_frames(tmp_path):
     names = ('camera_3', 'left', 'right')
     cfg = dict(view='camera_3', width=2, height=2, twin_aux_frames=['left', 'right'],
                twin_still_identities={name: scope(name) for name in names})
+    if rt_main:
+        cfg['twin_aux_frames'].append('camera_3')
     (run/'config.json').write_text(json.dumps(cfg))
     frames = open_aux_frames(run, cfg, create=True)
     main = Latest(run/'frame.mmap', frame_capacity(2, 2), True)
-    for latest, color in ((main, 178), (frames['left'], 232)):
+    samples = [(main, 99 if rt_main else 178), (frames['left'], 232)]
+    if rt_main:
+        samples.append((frames['camera_3'], 178))
+    for latest, color in samples:
         for value, wall in ((25, 100), (color, 200)):
             latest.write(packet(dict(width=2, height=2, capture_wall_ns=wall), bytes([value])*12))
     for latest in (main, *frames.values()):

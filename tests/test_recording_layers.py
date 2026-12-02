@@ -240,6 +240,9 @@ def test_manifest_matches_episode_schema(tmp_path):
         validate_instance(manifest, schema)
         manifest['session'].update(clock='realtime', simulated_camera_render={'cap_letters': True})
         validate_instance(manifest, schema)
+        manifest['session']['main_view_renderer'] = dict(
+            renderer='rt', samples_per_pixel=1, denoiser='oidn', path_depth=8)
+        validate_instance(manifest, schema)
 
 
 def test_receive_sequence_gap_roundtrips(tmp_path):
