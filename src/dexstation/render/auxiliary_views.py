@@ -197,6 +197,23 @@ def auxiliary_rgb(camera, cfg=None, background_ids=(), *, background=None):
     return rgb
 
 
+def _copy_writable(source, destination):
+    """Copy a shader tree into the run's work directory as owner-writable files.
+
+    Shader packs may come from a read-only resource root; copytree would carry
+    the read-only modes over and the compositor patch below could not be written.
+    """
+    import os
+    import shutil
+    import stat
+    shutil.copytree(source, destination, dirs_exist_ok=True, copy_function=shutil.copyfile)
+    for root, dirs, files in os.walk(destination):
+        for name in (*dirs, *files):
+            path = os.path.join(root, name)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR | stat.S_IRUSR)
+    os.chmod(destination, os.stat(destination).st_mode | stat.S_IWUSR | stat.S_IRUSR)
+
+
 def auxiliary_shader(directory, background_ids, color, *, source=None):
     """Apply the same entity mask in the raster compositor before RGB8 output.
 
@@ -208,9 +225,9 @@ def auxiliary_shader(directory, background_ids, color, *, source=None):
     if source is None:
         import sapien
         source = Path(sapien.__file__).resolve().parent/'vulkan_shader'/'default'
-    shutil.copytree(source, directory/'default', dirs_exist_ok=True)
+    _copy_writable(source, directory/'default')
     # Default shader includes refer to ../common as well as local files.
-    shutil.copytree(source.parent/'common', directory/'common', dirs_exist_ok=True)
+    _copy_writable(source.parent/'common', directory/'common')
     shader = directory/'default'/'composite0.frag'
     text = shader.read_text()
     condition = ' || '.join(f'seg.y == {int(value)}u' for value in (0, *background_ids))
