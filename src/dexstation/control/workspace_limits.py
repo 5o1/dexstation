@@ -848,11 +848,15 @@ class WorkspaceLimits:
         return self._check(arm_q, hand_q, profile=True, temporal=temporal)
 
 
-def load_limits(path, scene, *, cache_dir=None):
+def read_limits(path):
     from dexstation.profiles.compose import _schema
     parameters = json.loads(Path(path).read_text())
     _schema(parameters, 'limits')
-    return WorkspaceLimits(parameters, scene, cache_dir=cache_dir)
+    return parameters
+
+
+def load_limits(path, scene, *, cache_dir=None):
+    return WorkspaceLimits(read_limits(path), scene, cache_dir=cache_dir)
 
 
 @dataclass
@@ -1187,3 +1191,43 @@ def validate_initial_state(scene):
     except (ValueError, KeyError, OSError, ImportError) as error:
         violations.append(dict(reason='geometry_validation_failed', detail=str(error)))
     return dict(checked=True, ok=not violations, violations=violations)
+
+
+def main(argv=None):
+    import argparse
+    import sys
+
+    from dexstation.profiles.compose import _reference, compose, load_task, load_workbench
+    from dexstation.profiles.workbenches import workbench_catalog
+
+    parser = argparse.ArgumentParser(description='Prepare workbench workspace-limit caches.')
+    commands = parser.add_subparsers(dest='command', required=True)
+    prebuild = commands.add_parser('prebuild', help='Build distance-field caches using the active site configuration')
+    prebuild.add_argument('--workbench', action='append', metavar='ID', help='Workbench ID (repeatable; default: all)')
+    args = parser.parse_args(argv)
+
+    workbenches = args.workbench or [entry['id'] for entry in workbench_catalog()]
+    task = load_task('empty')
+    failed = False
+    for identifier in dict.fromkeys(workbenches):
+        try:
+            workbench = load_workbench(identifier)
+            path = _reference(workbench['limits'], workbench.path.parent)
+            if not path.exists() and not path.is_symlink():
+                print(f'{identifier}: no configured workspace limits at {path}')
+                continue
+            parameters = read_limits(path)
+            if not parameters['spatial']['enabled']:
+                print(f'{identifier}: spatial limits disabled')
+                continue
+            limits = WorkspaceLimits(parameters, compose(workbench, task, 'sapien'))
+            cache = limits.field.path
+            print(f'{identifier}: {cache} (digest {cache.stem})')
+        except (OSError, ValueError, ImportError) as exc:
+            print(f'{identifier}: {exc}', file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

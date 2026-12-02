@@ -12,7 +12,7 @@ import time
 from dexstation.config.site import configure_runtime, repository_root, site_value
 from dexstation.inputs.arm_mapping import ArmMapper, MasterIntentMapper
 from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS, MasterPoseMapper, pose_gaps
-from dexstation.control.workspace_limits import WorkspaceLimits, decide_release, ReleaseDecision
+from dexstation.control.workspace_limits import WorkspaceLimits, decide_release, read_limits, ReleaseDecision
 from dexstation.contracts.limits import LimitReport
 from dexstation.contracts.takeover import ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
@@ -92,11 +92,9 @@ def control_limits_status(scene):
     """Validate the declaration before enabling or disabling workspace limits."""
     if not declares_limits(scene):
         return dict(enabled=False, reason='workbench declares no workspace limits')
-    from dexstation.profiles.compose import _schema
     path = Path(scene.limits_path)
     try:
-        config = json.loads(path.read_text())
-        _schema(config, 'limits')
+        config = read_limits(path)
     except (OSError, ValueError) as exc:
         raise ValueError(f'Cannot load workspace limits from {path}: {exc}') from exc
     if not any(config[k]['enabled'] for k in ('spatial', 'angular')):

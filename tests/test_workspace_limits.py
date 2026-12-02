@@ -55,6 +55,39 @@ def toy(tmp_path, monkeypatch):
     return wl.WorkspaceLimits(PARAMETERS, scene, cache_dir=tmp_path/'field-cache')
 
 
+def test_prebuild_creates_the_session_cache_and_reuses_it(toy, tmp_path, monkeypatch, capsys):
+    from dexstation.profiles import compose, workbenches
+
+    site_cache = tmp_path/'site-cache'
+    monkeypatch.setenv('XDG_CACHE_HOME', str(site_cache))
+    (tmp_path/'limits.json').write_text(json.dumps(ARM_ONLY))
+    profiles = {
+        name: compose._Profile({'limits': config}, tmp_path/'workbench.json')
+        for name, config in [('toy', 'limits.json'), ('unconfigured', 'missing.json')]
+    }
+    monkeypatch.setattr(workbenches, 'workbench_catalog', lambda: [{'id': name} for name in profiles])
+    monkeypatch.setattr(compose, 'load_workbench', profiles.__getitem__)
+    monkeypatch.setattr(compose, 'compose', lambda workbench, task, backend: toy.scene)
+    obstacle = wl.Obstacle.box('toy', [0, 0, 1, 1, 0, 0, 0], [.02, .02, .02])
+    monkeypatch.setattr(wl, '_fixtures', lambda spec: [obstacle])
+
+    assert wl.main(['prebuild']) == 0
+    cache, = (site_cache/'dexstation/workspace_limits').glob('*.npy')
+    output = capsys.readouterr().out
+    assert f'toy: {cache} (digest {cache.stem})' in output
+    assert 'unconfigured: no configured workspace limits' in output
+    before = cache.stat()
+
+    def unexpected_build(points):
+        pytest.fail('warm cache was rebuilt')
+
+    monkeypatch.setattr(obstacle, 'signed_distances', unexpected_build)
+    assert wl.main(['prebuild', '--workbench', 'toy']) == 0
+    assert capsys.readouterr().out.splitlines() == [f'toy: {cache} (digest {cache.stem})']
+    assert wl.load_limits(tmp_path/'limits.json', toy.scene).field.path == cache
+    assert (cache.stat().st_ino, cache.stat().st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+
+
 def test_guard_reads_declared_convex_pieces(toy):
     urdf = Path(toy.robots['left'].hand.urdf)
     root = urdf.parent
