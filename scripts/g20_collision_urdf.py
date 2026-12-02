@@ -1,4 +1,4 @@
-"""Assemble workbench-compatible candidate URDFs and their declarations."""
+"""Assemble workbench URDFs and their collision declarations."""
 
 import os
 import sys
@@ -35,23 +35,9 @@ def assemble_candidates(output, source, c2):
                     collision = ET.SubElement(link, 'collision', name=f'{name}_{piece["piece"]:03d}')
                     geometry = ET.SubElement(collision, 'geometry')
                     shape = {**piece, 'contact_offset': CONTACT_OFFSET, 'rest_offset': 0.0}
-                    if piece['type'] == 'convex':
-                        mesh_scale = " ".join([str(piece["mesh_scale"])] * 3)
-                        ET.SubElement(geometry, "mesh", filename=piece["file"], scale=mesh_scale)
-                        shape['geometry_sha256'] = c2['files'][piece['file'].removeprefix('c2/')]
-                    elif piece['type'] == 'sphere':
-                        centre = ' '.join(format(x, '.17g') for x in piece['center_m'])
-                        collision.insert(0, ET.Element('origin', xyz=centre))
-                        ET.SubElement(geometry, 'sphere', radius=format(piece['radius_m'], '.17g'))
-                        shape['geometry_sha256'] = collision_sha256({
-                            'center_m': piece['center_m'], 'radius_m': piece['radius_m']})
-                    else:
-                        centre = " ".join(format(x, ".17g") for x in piece["center_m"])
-                        collision.insert(0, ET.Element("origin", xyz=centre))
-                        ET.SubElement(geometry, "capsule", radius=format(piece["radius_m"], ".17g"),
-                                      length=format(piece["length_m"], ".17g"))
-                        shape["geometry_sha256"] = collision_sha256({
-                            key: piece[key] for key in ("center_m", "radius_m", "length_m", "axis")})
+                    mesh_scale = " ".join([str(piece["mesh_scale"])] * 3)
+                    ET.SubElement(geometry, "mesh", filename=piece["file"], scale=mesh_scale)
+                    shape['geometry_sha256'] = c2['files'][piece['file'].removeprefix('c2/')]
                     shape['sha256'] = collision_sha256({k: v for k, v in shape.items()
                                                        if k not in ('error', 'structure')})
                     shapes.append(shape)

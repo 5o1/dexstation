@@ -1,7 +1,4 @@
-"""C1 pad surface measurements and the unsigned CAD provenance audit."""
-
-import csv
-from pathlib import Path
+"""Inherited C1 contact patches and cooked-piece surface residuals."""
 
 import manifold3d as mf
 import numpy as np
@@ -9,10 +6,9 @@ from scipy.spatial import cKDTree
 import trimesh
 
 from g20_collision_budget import GEOMETRY_SAMPLES
-from g20_collision_geometry import PAD_BACK_DEPTH, PAD_RADIUS, sample, source_links, source_mesh
-from g20_collision_meshbase import meshbase, native, triangles
-from g20_collision_metrics import batches, clean_cad, residual
-from g20_collision_stages import BUDGET_MM, SIDES, read_json, upstream, write_json
+from g20_collision_geometry import PAD_BACK_DEPTH, PAD_RADIUS, sample
+from g20_collision_meshbase import native, triangles
+from g20_collision_metrics import batches, residual
 
 SURFACE_TOLERANCE_M = 2e-6
 QUERY_UNITS_PER_METRE = 1_000_000
@@ -106,10 +102,6 @@ def real_patch_distances(c1, cap, inherited, points):
     return eligible[keep], distance[keep]
 
 
-def on_real_patch(c1, cap, inherited, points):
-    return real_patch_distances(c1, cap, inherited, points)[0]
-
-
 def signed_c1_distance(c1, points, magnitudes, *, solid=None):
     """Use the volume's ray parity for sign and the nearest surface for magnitude."""
     solid = native(c1.vertices, c1.faces) if solid is None else solid
@@ -168,75 +160,3 @@ def pad_residual(meshes, cad, c1, cap, inherited, budget_m, *,
             'c1_real_patch_faces': int(inherited.sum()),
             'window_cut_faces': int((~inherited).sum()),
             'c1_parity_disagreements': disagreements}
-
-
-def audit_c1(store, output, *, contact_regions=False):
-    """Reproduce P1 C1 exactly and exclude the surviving occupied-opening faces."""
-    task = read_json(store / 'task/pads.json')['pads']
-    rows, openings, region_rows = [], [], []
-    if contact_regions:
-        from g20_collision_p1b import pad_records
-        plan = read_json(store / 'task/p1b-plan.json')
-    for side in SIDES:
-        urdf, root = source_links(store, side)
-        for link in root.findall('link'):
-            name = link.get('name')
-            cad = source_mesh(urdf, link)
-            budget_class = 'pad' if task[side].get(name) else ('palm' if name == 'hand_base_link' else 'finger')
-            solid, notes = meshbase(cad, BUDGET_MM[budget_class] / 1000)
-            regenerated = triangles(solid)
-            original = trimesh.load_mesh(store / f'c1/{side}/{name}.ply', process=False)
-            if not (np.array_equal(original.vertices, regenerated.vertices) and
-                    np.array_equal(original.faces, regenerated.faces)):
-                raise ValueError(f'{side} {name}: C1 reproduction differs')
-            face_ids = np.asarray(solid.to_mesh().face_id)
-            keep = np.ones(len(original.faces), dtype=bool)
-            for repair in notes['repairs']:
-                if repair['type'] == 'occupied_cap':
-                    first, last = repair['source_face_range']
-                    inherited = (face_ids >= first) & (face_ids < last)
-                    keep &= ~inherited
-                    openings.append(dict(hand=side, link=name, **repair,
-                                         surviving_c1_faces=int(inherited.sum())))
-            authored = original.submesh([np.flatnonzero(keep)], append=True)
-            points = sample(authored, GEOMETRY_SAMPLES)
-            cad_query = query_mesh(clean_cad(cad))
-            data = distance_summary(nearest(cad_query, points)[1])
-            rows.append(dict(hand=side, link=name, excluded_c1_faces=int((~keep).sum()), **data))
-            if contact_regions:
-                regions = task[side].get(name, [])
-                palm = plan['palm_contact_bounds_m'] if (side, name) == ('right', 'hand_base_link') else None
-                if regions or palm is not None:
-                    patches, _ = pad_records(original, regions, palm)
-                    c1_query = query_mesh(original)
-                    for region, (_, closed_patch, real, _) in patches.items():
-                        patch = closed_patch.submesh([np.flatnonzero(real)], append=True)
-                        draws = sample(patch, GEOMETRY_SAMPLES)
-                        _, _, faces = nearest(c1_query, draws)
-                        eligible = draws[keep[faces]]
-                        data = distance_summary(nearest(cad_query, eligible)[1])
-                        region_rows.append(dict(hand=side, link=name, region=region,
-                                                excluded_samples=int((~keep[faces]).sum()), **data))
-            print(side, name, flush=True)
-    output.mkdir(parents=True, exist_ok=False)
-    with (output / 'c1_vs_cad.csv').open('w') as file:
-        writer = csv.DictWriter(file, fieldnames=list(rows[0]), lineterminator='\n')
-        writer.writeheader()
-        writer.writerows(rows)
-    write_json(output / 'openings.json', {'upstream': upstream(store, 'c1'), 'openings': openings})
-    if region_rows:
-        with (output / 'contact_c1_vs_cad.csv').open('w') as file:
-            writer = csv.DictWriter(file, fieldnames=list(region_rows[0]), lineterminator='\n')
-            writer.writeheader()
-            writer.writerows(region_rows)
-
-
-if __name__ == '__main__':
-    import argparse
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('store', type=Path)
-    parser.add_argument('output', type=Path)
-    parser.add_argument('--contact-regions', action='store_true')
-    args = parser.parse_args()
-    audit_c1(args.store, args.output, contact_regions=args.contact_regions)

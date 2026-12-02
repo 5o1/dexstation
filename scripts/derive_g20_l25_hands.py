@@ -7,8 +7,9 @@ r"""Derive station G20 hands from pinned PBR geometry and L25 component joints.
       --collision-output VERSIONED_STORE --collision-sapien-python SAPIEN_PYTHON
       [--collision-stage source|collision|assemble]
 
-The optional P1 stages consume the existing pinned station hand derivation.
-The collision stage reads only S0 and task inputs and uses the tooling lock.
+The optional v1c collision stages consume the existing pinned station hand
+derivation. The collision stage reads S0 and task inputs with the frozen recipe.
+The tooling lock is constraints/robot-coll-tools.txt.
 
 Extract g20_pbr_description v0.1.1 under its ledger destination first. --fetch
 downloads the two pinned vendor component URDFs. --sync-retarget updates the
@@ -116,19 +117,18 @@ def main():
     parser.add_argument('--manifest', type=Path, default=ROOT / 'references/external_resources.json')
     parser.add_argument('--fetch', action='store_true')
     parser.add_argument('--sync-retarget', action='store_true')
-    parser.add_argument('--collision-output', type=Path, help='opt-in versioned P1 asset store')
+    parser.add_argument('--collision-output', type=Path, help='versioned v1c collision asset store')
     parser.add_argument('--collision-stage', choices=('all', 'source', 'collision', 'assemble'))
     parser.add_argument('--collision-sapien-python', type=Path, help='read-only interpreter with the project-pinned physics wheel')
-    parser.add_argument('--collision-p1b-plan', type=Path, help='frozen P1b budget and contact-region plan')
     args = parser.parse_args()
-    if (args.collision_stage or args.collision_sapien_python or args.collision_p1b_plan) and args.collision_output is None:
+    if (args.collision_stage or args.collision_sapien_python) and args.collision_output is None:
         parser.error('Collision options require --collision-output')
     if args.collision_output is not None:
         if args.fetch or args.sync_retarget:
             parser.error('The collision derivation consumes the pinned station asset without modifying it')
         from g20_collision_stages import run
         run(args.workspace, args.manifest, args.collision_output,
-            args.collision_stage or 'all', args.collision_sapien_python, args.collision_p1b_plan)
+            args.collision_stage or 'all', args.collision_sapien_python)
         return
     resources = {entry['id']: entry for entry in json.loads(args.manifest.read_text())['resources']}
     entry = resources[RESOURCE_ID]
