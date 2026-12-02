@@ -9,21 +9,23 @@ async def recording_start(request):
         if app_state.modes.status()['capabilities'].get('recording') is False:
             raise server.ApiError(409, 'capability_unavailable', 'Recording unavailable')
         s=app_state.running()
-        if app_state.manager.pending_start or s.get('recording_status',{}).get('state') in ('recording','saving','checking'):
-            raise server.ApiError(409,'recording_active','Recording or saving already in progress. Check status first.')
+        if app_state.manager.pending_start or s.get('recording_status',{}).get('state') == 'recording':
+            raise server.ApiError(409,'recording_active','Recording already in progress.')
         if app_state.manager.input_state.get('components',{}).get('retarget',{}).get('state') == 'starting':
             raise server.ApiError(409,'retarget_switching','Wait for retarget data before recording.')
         v=request['values']
         if type(v.get('force',False)) is not bool:
             raise server.ApiError(400,'invalid_request','force must be a boolean.')
         await app_state.modes.active.prepare_recording()
-        result=await app_state.manager.command(dict(action='start',client=request['client'],force=v.get('force',False)))
+        result=await app_state.manager.command(dict(action='start',client=request['client'],force=v.get('force',False), is_web=request['is_web']))
         if not result['accepted']:
             code=result['error_code']
             if code in ('debug_variant', 'recording_rate'):
                 raise server.ApiError(409,code,result['error'])
             if code=='real_robot_source':
                 raise server.ApiError(409,code,'Recording is off while the signal source is Real robot. Switch to Teleop first.')
+            if code=='recording_active':
+                raise server.ApiError(409,code,'Recording already in progress.')
             raise server.ApiError(409,code,'Unhealthy inputs: '+', '.join(result.get('unhealthy',[]))+'; restore inputs before retrying, or explicitly use force if authorized.')
         if v.get('note'):
             await app_state.manager.command(dict(action='note',client=request['client'],text=str(v['note'])))

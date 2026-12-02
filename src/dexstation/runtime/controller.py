@@ -87,23 +87,38 @@ def declares_limits(scene):
             and Path(path) != Path('.') and not Path(path).is_dir())
 
 
-def load_control_limits(scene):
-    """Load declared safety, or visibly disable it for an undeclared workbench."""
+def control_limits_status(scene):
+    """Validate the declaration before enabling or disabling workspace limits."""
     if not declares_limits(scene):
-        return None, dict(enabled=False, reason='workbench declares no workspace limits')
+        return dict(enabled=False, reason='workbench declares no workspace limits')
     from dexstation.profiles.compose import _schema
-    from dexstation.control.workspace_limits import load_limits
     path = Path(scene.limits_path)
     try:
         config = json.loads(path.read_text())
-        # Validate before honoring explicit disable flags. Documented nulls such as
-        # joint.ik_branch mean no constraint, not a missing enable parameter.
         _schema(config, 'limits')
-        if not any(config[k]['enabled'] for k in ('spatial', 'angular')):
-            return None, dict(enabled=False, reason='spatial and angular limits are both disabled in the configuration')
-        return load_limits(path, scene).with_task_keep_out(scene.task['keep_out']), dict(enabled=True, reason=None)
     except (OSError, ValueError) as exc:
         raise ValueError(f'Cannot load workspace limits from {path}: {exc}') from exc
+    if not any(config[k]['enabled'] for k in ('spatial', 'angular')):
+        return dict(enabled=False, reason='spatial and angular limits are both disabled in the configuration')
+    return dict(enabled=True, reason=None)
+
+
+def load_control_limits(scene):
+    """Load declared safety, or visibly disable it for an undeclared workbench."""
+    status = control_limits_status(scene)
+    if not status['enabled']:
+        return None, status
+    from dexstation.control.workspace_limits import load_limits
+    path = Path(scene.limits_path)
+    try:
+        return load_limits(path, scene).with_task_keep_out(scene.task['keep_out']), status
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'Cannot load workspace limits from {path}: {exc}') from exc
+
+
+def require_control_limits(status):
+    if not status['enabled']:
+        raise ValueError(f"Real robot mode requires configured workspace limits: {status['reason']}")
 
 
 def _json_value(value):
@@ -456,8 +471,7 @@ class LiveControlGate:
         return bool(np.isfinite(q).all() and np.all(q >= lower) and np.all(q <= upper))
 
     def _limits(self, arms, hands):
-        if self.limits is None or any(np.shape(q) != (7,) or not np.isfinite(q).all()
-                                      for q in arms.values()):
+        if any(np.shape(q) != (7,) or not np.isfinite(q).all() for q in arms.values()):
             sides = tuple(self.mappers)
             result = ReleaseDecision(copy.deepcopy(self.last), copy.deepcopy(self.hands),
                 dict.fromkeys(sides, False), dict.fromkeys(sides, False),
@@ -538,7 +552,7 @@ class LiveControlGate:
                     hand_commands[side] = command
                 else:
                     hand_invalid.add(side)
-        release = self._limits(arms, hands) if arm_commands or hand_commands or self.limits is None else None
+        release = self._limits(arms, hands) if self.limits is not None and (arm_commands or hand_commands) else None
         if type(self.limits) is WorkspaceLimits and release is not None and release.report.ok:
             self._issued_release = (self.limits, release)
         output = []
@@ -610,7 +624,7 @@ class LiveControlGate:
         # again. Bound retries; if both checks expire new inputs, hold references.
         issued, self._issued_release = self._issued_release, None
         release = None
-        if check_workspace:
+        if check_workspace and self.limits is not None:
             coupled = getattr(self.limits, 'coupled_goals', True)
             for attempt in range(2):
                 release = None
@@ -1079,9 +1093,10 @@ class CollectionController:
                 return
             health = self.source.health.snapshot()
             unhealthy = [k for k,c in health.items() if c['warning']]
-            error = ('recording_active' if self.session.writer or self.session.recording_state in ('saving','checking') else
+            error = ('recording_active' if self.session.writer else
                      'real_robot_source' if getattr(self.source, 'mode', 'teleop') == 'real_robot' else
-                     'input_unhealthy' if source_capabilities(self.options.source).health_gate and unhealthy and not event.get('force') else None)
+                     'input_unhealthy' if source_capabilities(self.options.source).health_gate and unhealthy and
+                     not (event.get('force') or event.get('is_web')) else None)
             if error:
                 self.control_result = dict(request_id=request_id, accepted=False, error_code=error, unhealthy=unhealthy)
                 self.emit(True)
@@ -1201,6 +1216,8 @@ class CollectionController:
                 self.limits=self.limits.with_task_keep_out(self.scene.task['keep_out'])
                 self.limits_status=dict(enabled=True,reason=None)
             spec=self.scene.spec
+        if 'real_robot' in get_backend(a.backend).modes:
+            require_control_limits(self.limits_status)
         from dexstation.model.station_math import StationMath
         from dexstation.model.mechanics import mechanical_parameters
         if capabilities.teleop_calibration:
@@ -1404,6 +1421,8 @@ class CollectionController:
             sequences = (self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                          self.live_sequences if self.live_input is not None or self.clock_stats is not None else
                          getattr(self.source, 'polled_sequences', None))
+            if writer is not None and self.session.unhealthy_at_start:
+                self.session.record_input_recoveries(self.source.health.snapshot())
             self.last_row = self.session.record(observation, commands,
                 applied_monotonic_ns=applied_ns, input_sequences=sequences,
                 motion_reference=None if motion_state is None else

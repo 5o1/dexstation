@@ -17,6 +17,8 @@ def check_integrity(path):
         episode = read_episode(path)
         meta = dict(episode.workbench.meta, **episode.meta)
         rows, events = episode.workbench.rows, episode.inputs
+        if episode.warnings:
+            result['warnings'] = episode.warnings
         result['checks']['strict_readback'] = True
         result['checks']['layer_alignment'] = True
         if episode.camera_videos:

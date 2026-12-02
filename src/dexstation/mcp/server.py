@@ -99,9 +99,9 @@ class Adapter:
 
     async def request(self, method, path, *, payload=None, params=None):
         # No retry or redirect can repeat a write. HTTP identity is only the
-        # existing platform client header, and only on writes.
+        # existing platform client header.
         response = await self.http.request(method, self.base + path, params=params, follow_redirects=False,
-            **(dict(json=payload, headers={'X-Dexstation-Client': 'mcp'}) if method == 'POST' else {}))
+            headers={'X-Dexstation-Client': 'mcp'}, **(dict(json=payload) if method == 'POST' else {}))
         if not response.is_success:
             try:
                 payload = response.json()

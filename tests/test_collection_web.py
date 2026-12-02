@@ -240,20 +240,31 @@ def test_two_recordings_never_reuse_previous_integrity(tmp_path):
         def submit(self,function,path):self.future=Future();self.path=path;return self.future
         def shutdown(self,**kwargs):pass
     pool=Pool();s.save_pool=pool
-    for index in (0,1):
+
+    def record_and_stop():
         s.control(dict(action='start'))
-        current=s.status()['integrity'];assert current['state']=='pending' and current['episode_id'].endswith(f'{index:06d}')
-        for _ in range(2):s.record(observation(s.last_sim_time_s+.02),[])
-        s.writer.meta.update(received_input_messages=0,receive_start_sequence=0,receive_end_sequence=0)
+        current = s.status()['integrity']
+        for _ in range(2):
+            s.record(observation(s.last_sim_time_s+.02), [])
+        s.writer.meta.update(received_input_messages=0, receive_start_sequence=0, receive_end_sequence=0)
         s.control(dict(action='stop'))
-        store_integrity(pool.path,dict(current,state='running'));s.last_integrity_poll=0
-        status=s.status()
-        assert status['state']=='checking' and status['integrity']['state']=='running'
-        assert status['integrity']['episode_id']==current['episode_id'] and status['integrity']['passed'] is None
-        if index==1:
-            assert status['last_saved']['episode_id']==current['episode_id']
-        pool.future.set_result(check_and_store(pool.path));s.update_save()
-        assert s.status()['integrity']['state']=='passed'
+        return current, pool.path, pool.future
+
+    first, first_path, first_future = record_and_stop()
+    store_integrity(first_path, dict(first, state='running'))
+    assert s.status()['state'] == 'checking'
+
+    second, second_path, second_future = record_and_stop()
+    assert not first_future.done()
+    assert second['episode_id'] != first['episode_id']
+    first_future.set_result(check_and_store(first_path))
+    s.update_save()
+    assert check_integrity(first_path)['passed']
+    assert s.status()['last_saved']['episode_id'] == second['episode_id']
+    assert s.status()['integrity']['state'] == 'pending'
+    second_future.set_result(check_and_store(second_path))
+    s.wait_saved()
+    assert s.status()['integrity']['state'] == 'passed'
     s.close()
 
 

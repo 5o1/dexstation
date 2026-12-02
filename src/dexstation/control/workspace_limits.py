@@ -889,12 +889,14 @@ def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q):
         arm_bad = any(v.side == side for v in original.angular) or not all(original.joint.get(side, [True]*7))
         arm_bad |= any(v.side == side and not cross(v) and v.link in robot.arm_points for v in original.spatial)
         if arm_bad:
-            arm_release[side] = hand_release[side] = False
-            arms[side], hands[side] = old_a[side], old_h[side]
+            arm_release[side] = False
+            arms[side] = old_a[side]
             reasons[side].append('arm_limit')
             substituted = True
-            continue
-        if any(v.side == side and not cross(v) and v.link in robot.hand_points for v in original.spatial):
+        # When a legacy profile checks hands, attribute the hand against the
+        # arm pose that will actually be applied.
+        hand_report = limits.check(arms, hands) if arm_bad and len(robot.hand_points) else original
+        if any(v.side == side and not cross(v) and v.link in robot.hand_points for v in hand_report.spatial):
             # Distinguish a finger-only obstruction from the hand being carried
             # into a fixture by the new arm target (old fingers still collide).
             probe_h = dict(hands, **{side: old_h[side]})

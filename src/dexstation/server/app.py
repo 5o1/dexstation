@@ -171,7 +171,7 @@ def task_catalog(*, include_task_sets=True):
 
 
 class IdleSession:
-    """Only browser connections/activity and accepted writes keep a session alive."""
+    """Track operator and API activity for open-ended sessions."""
     def __init__(self, timeout_s=7200, clock=time.monotonic):
         if not math.isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError('idle timeout must be finite and positive')
@@ -183,7 +183,10 @@ class IdleSession:
         self.last_activity = self.clock()
 
     def expired(self, state, pending=False):
-        if self.connections or pending or state.get('session_state') not in ('starting','running') or state.get('recording_status', {}).get('state') in ('recording','saving','checking'):
+        duration = (state.get('session_options') or {}).get('duration')
+        if (self.connections or pending or duration is not None or
+                state.get('session_state') not in ('starting', 'running') or
+                state.get('recording_status', {}).get('state') in ('recording', 'saving', 'checking')):
             self.touch()
             return False
         return self.clock() - self.last_activity >= self.timeout_s
@@ -359,7 +362,10 @@ class SessionManager:
             else:
                 self.scene=compose_options(options)
             TaskRuntime(self.scene)  # Resolve plugin actions before any input or physics start.
-            from dexstation.runtime.controller import validate_initial_state
+            from dexstation.backends.registry import get_backend
+            from dexstation.runtime.controller import validate_initial_state, control_limits_status, require_control_limits
+            if 'real_robot' in get_backend(options.backend).modes:
+                require_control_limits(control_limits_status(self.scene))
             check=validate_initial_state(self.scene)
             if check.get('checked') and check.get('ok') is False:
                 raise ValueError('Initial-state geometry check failed: '+check.get('reason','invalid scene'))

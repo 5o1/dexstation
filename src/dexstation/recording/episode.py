@@ -27,6 +27,16 @@ from dexstation.examples.ar5_g20.fixture import GAMEPAD_FIXTURE_TASK, LEGACY_FIX
 
 from dexstation.model.constants import SIDES
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
+WORLD_POSES = ("palm_pose_world", "fingertip_pose_world")
+MAX_QUATERNION_NORM_ERROR = 1e-3
+
+
+def _pose_norm(poses):
+    norms = np.linalg.norm(np.asarray(poses, dtype=np.float64)[..., 3:], axis=-1, keepdims=True)
+    error = float(np.max(np.abs(norms - 1)))
+    if error > MAX_QUATERNION_NORM_ERROR:
+        raise ValueError("world pose quaternion must have unit norm within 1e-3")
+    return norms, error
 
 
 @dataclass
@@ -50,9 +60,8 @@ class Observation:
             a = np.asarray(getattr(self, name))
             if a.shape != shape or (name != "gamepad_mask" and not np.isfinite(a).all()):
                 raise ValueError(f"invalid {name}: expected finite {shape}")
-        for a in (self.palm_pose_world, self.fingertip_pose_world):
-            if not np.allclose(np.linalg.norm(np.asarray(a)[..., 3:], axis=-1), 1, atol=1e-5):
-                raise ValueError("world pose quaternion must have unit norm")
+        for name in WORLD_POSES:
+            _pose_norm(getattr(self, name))
         if not np.isfinite(self.sim_time_s) or self.sim_time_s < 0 or self.wall_time_ns <= 0:
             raise ValueError("invalid observation clock")
         if not all(np.isfinite(v) for v in self.control_joint_positions.values()):
@@ -134,15 +143,20 @@ def as_step_observation(observation, *, include_task=True):
     return StepObservation(robot, task, {})
 
 
-def _validate_robot(row):
+def _validate_robot(row, *, normalize=False):
     for name, shape in (("hand_q", (2, 21)), ("arm_q", (2, 7)),
                         ("palm_pose_world", (2, 7)), ("fingertip_pose_world", (2, 5, 7))):
         value = np.asarray(row[name])
         if value.shape != shape or not np.isfinite(value).all():
             raise ValueError(f"invalid {name}: expected finite {shape}")
-    for name in ("palm_pose_world", "fingertip_pose_world"):
-        if not np.allclose(np.linalg.norm(np.asarray(row[name])[..., 3:], axis=-1), 1, atol=1e-5):
-            raise ValueError("world pose quaternion must have unit norm")
+    max_error = 0.
+    for name in WORLD_POSES:
+        norms, error = _pose_norm(row[name])
+        if normalize:
+            poses = np.array(row[name], dtype=np.float64, copy=True)
+            poses[..., 3:] /= norms
+            row[name] = poses
+        max_error = max(max_error, error)
     if not math.isfinite(row["sim_time_s"]) or row["sim_time_s"] < 0 or row["wall_time_ns"] < 0:
         raise ValueError("invalid observation clock")
     flags = row["arm_clamps"]
@@ -154,6 +168,7 @@ def _validate_robot(row):
                 mask = flags[side][kind]
                 if len(mask) != 7 or any(type(v) is not bool for v in mask):
                     raise ValueError("invalid arm clamp flags")
+    return max_error
 
 
 class DiskEpisode(Episode):
@@ -229,7 +244,7 @@ class EpisodeWriter:
             variant = variant["name"]
         if variant != "full":
             raise ValueError("only the full scene variant may be recorded")
-        self.meta.update(status="recording", rows=0, input_messages=0)
+        self.meta.update(status="recording", rows=0, input_messages=0, max_quaternion_norm_error=0.)
         self.meta.setdefault("fps", 30)
         if not math.isfinite(self.meta["fps"]) or self.meta["fps"] <= 0:
             raise ValueError("fps must be positive")
@@ -316,7 +331,7 @@ class EpisodeWriter:
             applied_monotonic_ns=applied_monotonic_ns, input_sequences=dict(input_sequences or {}),
             arm_clamps=arm_clamps if arm_clamps is not None else dict.fromkeys(SIDES),
             motion_reference=motion_reference)
-        _validate_robot(row)
+        norm_error = _validate_robot(row, normalize=True)
         if obs.robot.sim_time_s <= self.last_sim_time:
             raise ValueError("simulation timestamps must increase")
         # Encode all layers before writing any bytes: invalid task values must
@@ -329,6 +344,7 @@ class EpisodeWriter:
             self.streams[layer].write(text + "\n")
         self.last_sim_time = obs.robot.sim_time_s
         self.meta["rows"] += 1
+        self.meta["max_quaternion_norm_error"] = max(self.meta["max_quaternion_norm_error"], norm_error)
 
     def append_inputs(self, events):
         if self.closed:
@@ -477,7 +493,8 @@ def read_episode(path):
                           [note["text"] for note in manifest["operator_notes"]])
     episode.path = path
     episode.camera_videos = {name: value[0] for name, value in videos.items()}
-    episode.video_streams = {name: value[1:] for name, value in videos.items()}
+    episode.video_streams = {name: value[1:3] for name, value in videos.items()}
+    episode.warnings = {name: value[3] for name, value in videos.items() if value[3]}
     return episode
 
 

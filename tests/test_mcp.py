@@ -156,7 +156,7 @@ def test_each_tool_mapping_and_headers_over_stdio():
                 ('/session/start', start), ('/session/start', dict(source='autopilot')),
                 ('/session/stop', {}), ('/snapshot', dict(delay_s=0))]
             assert all(item['client'] == 'mcp' for item in writes)
-            assert all(item['client'] is None for item in platform.requests if item['method'] == 'GET')
+            assert all(item['client'] == 'mcp' for item in platform.requests if item['method'] == 'GET')
             photos = [item for item in platform.requests if item['path'] == '/camera/photos/first photo.png']
             assert photos[0]['params'] == dict(camera_name='camera_3')
             assert photos[1]['params'] == {}

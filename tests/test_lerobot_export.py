@@ -37,3 +37,34 @@ def test_lerobot_uses_workbench_actions_and_task_namespaces(tmp_path,task):
         assert collection['gamepad_signals']['gamepad']['layout_id']=='sdl3-gamepad-core-v1'
     expected='Empty table' if task=='empty' else 'Xbox gamepad on fixture v3.4'
     assert pq.read_table(tmp_path/'dataset/meta/tasks.parquet')['__index_level_0__'].to_pylist()==[expected]
+
+
+@pytest.mark.parametrize('bilateral', [False, True])
+def test_export_trims_until_all_commands_are_known_and_carries_forward(tmp_path, bilateral):
+    pq = pytest.importorskip('pyarrow.parquet')
+    writer = writer_for(tmp_path/'source', 'xbox_gamepad_v3_4')
+    writer.meta['fps'] = 30
+    arm = {side: asdict(ArmCommand(side, (.2 if side == 'left' else .4,)*7, 0.))
+           for side in ('left', 'right')}
+    hand = {side: asdict(HandCommand(side, dict.fromkeys(G20_JOINT_NAMES, .1), 0., (127.,)*20))
+            for side in ('left', 'right')}
+    partial = dict(left_arm=arm['left'], left_hand=hand['left'], right_arm=None, right_hand=None)
+    other = dict(right_arm=arm['right'], right_hand=hand['right']) if bilateral else {}
+    for index, commands in enumerate(({}, partial, other, dict(left_arm=arm['left']))):
+        obs = next(observations('xbox_gamepad_v3_4'))
+        obs.robot.sim_time_s = (index + 1)/30
+        append(writer, obs, commands=commands)
+    writer.close()
+    destination = tmp_path/'dataset'
+    result = export_episode(writer.path, destination)
+    collection = json.loads((destination/'meta/collection.json').read_text())
+    assert collection['leading_rows_trimmed'] == (2 if bilateral else 4)
+    assert collection['carried_forward_rows'] == (dict(left_arm=1, left_hand=2, right_arm=1, right_hand=1)
+                                                   if bilateral else dict.fromkeys(partial, 0))
+    table = pq.read_table(destination/'data/chunk-000/file-000.parquet')
+    assert result['rows'] == table.num_rows == (2 if bilateral else 0)
+    assert table['action'].to_pylist() == (np.asarray([[.2]*7 + [.4]*7 + [127.]*40]*2, np.float32).tolist()
+                                          if bilateral else [])
+    if bilateral:
+        assert table['observation.sim_time_s'].to_pylist() == pytest.approx([.1, 4/30])
+        assert table['timestamp'].to_pylist() == pytest.approx([0., 1/30])

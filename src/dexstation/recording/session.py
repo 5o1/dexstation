@@ -116,7 +116,9 @@ class Session:
         self.recording_state = "idle"
         self.last_saved = None
         self.on_status = lambda: None
-        self.save_pool = self.save_future = None
+        self.save_pool = None
+        self.save_futures = {}
+        self.unhealthy_at_start = {}
         # Session alone creates the journal. Both it and the manager append:
         # a startup timing may be written before our first control event.
         descriptor=os.open(self.output/'events.jsonl',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_APPEND,0o666)
@@ -130,14 +132,17 @@ class Session:
     def control(self, event):
         action = event["action"]
         self.control_log.write(json.dumps(dict(event, wall_time_ns=time.time_ns()), ensure_ascii=False) + "\n")
-        if action == "start" and self.writer is None and self.recording_state not in {"saving","checking"}:
+        if action == "start" and self.writer is None:
+            health = event.get('health_snapshot', {})
+            self.unhealthy_at_start = {channel: values['age_s'] for channel, values in health.items()
+                                       if values['warning']}
             initial = self.initial_state_provider() if getattr(self,'initial_state_provider',None) else None
             self.writer = EpisodeWriter(self.output / f"episode-{self.episode_index:06d}",
                                         dict(self.meta, recording_start_sim_time_s=self.last_sim_time_s,
                                              motion_initial_state=initial,
                                              started_by=event.get('client','cli'), stopped_by=None,
                                              forced=bool(event.get('force',False)),
-                                             recording_start_health=event.get('health_snapshot',{})),
+                                             recording_start_health=health),
                                         scene=getattr(self, 'runtime_scene', None),
                                         task_format=getattr(self, 'task_format', None),
                                         workbench_meta=getattr(self, 'workbench_meta', None),
@@ -160,6 +165,14 @@ class Session:
                 self.pending_notes.append(event.get("text", ""))
         elif action not in {"start", "stop", "note"}:
             raise ValueError("unknown recording event")
+
+    def record_input_recoveries(self, health):
+        for channel, start_age in list(self.unhealthy_at_start.items()):
+            if channel in health and not health[channel]['warning']:
+                self.writer.event('workbench', 'recording_input_recovered', dict(
+                    channel=channel, start_age_s=start_age, age_s=health[channel]['age_s'],
+                    wall_time_ns=time.time_ns()))
+                del self.unhealthy_at_start[channel]
 
     def record_inputs(self, events):
         if self.writer:
@@ -230,6 +243,7 @@ class Session:
                     rows=writer.meta['rows'] if writer else (self.last_saved or {}).get('rows', 0),
                     notes=writer.meta.get('operator_notes',[]) if writer else (self.last_saved or {}).get('notes',[]),
                     cameras=getattr(self, 'recording_cameras', []),
+                    unhealthy_at_start=dict(self.unhealthy_at_start) if writer else {},
                     duration_s=max(0., self.last_sim_time_s-writer.meta['recording_start_sim_time_s']) if writer else
                                (self.last_saved or {}).get('duration_s', 0.), last_saved=self.last_saved)
 
@@ -262,43 +276,45 @@ class Session:
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, episode_id=episode_id(writer.path), rows=writer.meta['rows'], notes=writer.meta.get('operator_notes',[]),
                                duration_s=self.last_sim_time_s-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)
-        self.integrity_path=writer.path
         store_integrity(writer.path,self.current_integrity)
         self.writer = None
         if getattr(self,'save_pool',None) is None:
             self.save_pool = ProcessPoolExecutor(max_workers=1,mp_context=mp.get_context('spawn'))
-        self.save_future = self.save_pool.submit(check_and_store,writer.path)
+        self.save_futures[writer.path] = self.save_pool.submit(check_and_store, writer.path)
         self.on_status()
         if video_error is not None:
             raise RuntimeError('Could not finalize episode video') from video_error
 
     def update_save(self):
-        future=getattr(self,'save_future',None)
-        if future is None:return
-        if future.done():
-            try:result=future.result()
-            except Exception as exc:result=dict(self.current_integrity,state='failed',passed=False,errors=[str(exc)])
-            if result.get('episode_id') != self.current_integrity['episode_id']:
-                result=dict(self.current_integrity,state='failed',passed=False,errors=['integrity episode mismatch'])
-            self.save_future=None
-            self.current_integrity=result
-            self.last_saved=dict(self.last_saved,integrity=result)
-            self.recording_state='saved' if result['state']=='passed' else 'failed'
-        elif time.monotonic()-getattr(self,'last_integrity_poll',0)>=.05:
-            self.last_integrity_poll=time.monotonic()
-            self.current_integrity=read_integrity(self.integrity_path)
-            self.last_saved=dict(self.last_saved,integrity=self.current_integrity)
-            if self.current_integrity['state']=='running':self.recording_state='checking'
+        for path, future in list(self.save_futures.items()):
+            latest = self.last_saved['episode_id'] == episode_id(path)
+            if future.done():
+                try:
+                    result = future.result()
+                    if result.get('episode_id') != episode_id(path):
+                        raise ValueError('integrity episode mismatch')
+                except Exception as exc:
+                    result = dict(pending_integrity(path), state='failed', passed=False, errors=[str(exc)])
+                    store_integrity(path, result)
+                del self.save_futures[path]
+            elif latest and time.monotonic() - getattr(self, 'last_integrity_poll', 0) >= .05:
+                self.last_integrity_poll = time.monotonic()
+                result = read_integrity(path)
+            else:
+                continue
+            if latest:
+                self.last_saved = dict(self.last_saved, integrity=result)
+                if self.writer is None:
+                    self.current_integrity = result
+                    state = result['state']
+                    self.recording_state = {'pending': 'saving', 'running': 'checking',
+                                            'passed': 'saved', 'failed': 'failed'}[state]
 
     def wait_saved(self):
-        future=getattr(self,'save_future',None)
-        if future is not None:
-            try:future.result()
-            except Exception:pass
-            self.update_save()
-        if getattr(self,'save_pool',None) is not None:
+        if self.save_pool is not None:
             self.save_pool.shutdown(wait=True)
-            self.save_pool=None
+            self.save_pool = None
+        self.update_save()
         self.on_status()
 
     def close(self, status="complete"):

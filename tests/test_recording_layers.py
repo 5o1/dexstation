@@ -344,3 +344,33 @@ def test_recover_cli_keeps_the_original_and_refuses_a_second_backup(tmp_path):
     assert before=={str(p.relative_to(backup)):p.read_bytes() for p in backup.rglob('*') if p.is_file()}
     assert read_episode(path).meta['status']=='interrupted'
     with pytest.raises(SystemExit):main([str(path)])
+
+
+def test_write_renormalizes_valid_quaternions_and_tracks_max_error(tmp_path):
+    writer = writer_for(tmp_path/'episode')
+    obs = next(observations())
+    obs.robot.palm_pose_world = obs.robot.palm_pose_world.astype(np.float32)
+    obs.robot.palm_pose_world[0, 3:] = np.array([.6, .8, 0, 0]) * 1.0004
+    original = obs.robot.palm_pose_world.copy()
+    norm = np.linalg.norm(original[0, 3:].astype(np.float64))
+    append(writer, obs)
+    np.testing.assert_array_equal(obs.robot.palm_pose_world, original)
+
+    corrupt = next(observations())
+    corrupt.robot.sim_time_s = 2 * obs.robot.sim_time_s
+    corrupt.robot.fingertip_pose_world[0, 0, 3:] *= 1.0011
+    with pytest.raises(ValueError, match='unit norm'):
+        append(writer, corrupt)
+    for bad in (float('nan'), float('inf')):
+        corrupt.robot.fingertip_pose_world[0, 0, 3] = bad
+        with pytest.raises(ValueError, match='finite'):
+            append(writer, corrupt)
+    with pytest.raises(ValueError, match='timestamps must increase'):
+        append(writer, obs)
+
+    writer.close()
+    episode = read_episode(writer.path)
+    assert len(episode.workbench.rows) == 1
+    row = episode.workbench.rows[0]
+    np.testing.assert_allclose(np.asarray(row['palm_pose_world'])[0, 3:], original[0, 3:] / norm, atol=1e-14)
+    assert episode.workbench.meta['max_quaternion_norm_error'] == pytest.approx(abs(norm - 1))
