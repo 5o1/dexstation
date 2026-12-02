@@ -1076,6 +1076,8 @@ class CollectionController:
                       source_cycles=getattr(self.source, 'cycles', 0))
         if self.clock_stats is not None:
             result.update(platform_validity=self.clock_stats.validity(), clock_metrics=self.clock_stats.summary())
+            if pipeline := self.clock_stats.recording_pipeline():
+                result['recording_pipeline'] = pipeline
         (a.output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
         return result
 
@@ -1287,7 +1289,7 @@ class CollectionController:
                 for event in self.view.events():
                     self.control(event)
             video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
-            saturated = video.before_tick() if video else False
+            occupancy = video.await_slot() if video and schedule is None else None
             now = {
                 'simulation': lambda: ((progress.ticks+(1 if motion is not None else 0))/a.rate_hz
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
@@ -1350,10 +1352,9 @@ class CollectionController:
                 getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
             if video:
                 self.view.publish(self.status(include_inputs=True), recording_tick=dict(
-                    step=writer.meta['rows']-1, tick=tick, saturated=saturated,
-                    start_sim_time_s=previous_sim_s if schedule else None,
-                    end_sim_time_s=self.last_row['sim_time_s'],
-                    deadline_ns=schedule.deadline(tick+1) if schedule else None))
+                    step=writer.meta['rows']-1, tick=tick, realtime=schedule is not None,
+                    queue_occupancy=occupancy, start_sim_time_s=previous_sim_s if schedule else None,
+                    end_sim_time_s=self.last_row['sim_time_s']))
             elif self.view:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1

@@ -68,14 +68,14 @@ class FakeTransport:
     def replies(self, sequence):
         return self.ack.get(sequence)
 
-    def complete(self, sequence, clock, saturated=False):
-        self.ack[sequence] = [dict(step=self.requests[sequence-1]['step'], ready_ns=clock,
-                                   timing_ns={'render_enqueue_ns': 1}, saturated=saturated)]
+    def complete(self, sequence, ready_ns, enqueued_ns=None):
+        self.ack[sequence] = [dict(step=self.requests[sequence-1]['step'], ready_ns=ready_ns,
+                                   enqueued_ns=enqueued_ns or ready_ns, timing_ns={'render_enqueue_ns': 1})]
 
 
-def sample(step, *, deadline=None, saturated=False):
+def sample(step, *, realtime=False, occupancy=0):
     return dict(step=step, tick=step+1, start_sim_time_s=step/60, end_sim_time_s=(step+1)/60,
-                deadline_ns=deadline, saturated=saturated)
+                realtime=realtime, queue_occupancy=occupancy)
 
 
 def test_tick_slots_block_physics_and_flush_the_last_render():
@@ -89,39 +89,67 @@ def test_tick_slots_block_physics_and_flush_the_last_render():
     video = episode_video.EpisodeTicks(ring, lambda: None, clock=lambda: 100, sleep=sleep)
     video.on_receipt = receipts.append
     for step in range(2):
-        assert video.before_tick() is False
-        video.submit({'pose': step}, sample(step))
+        occupancy = video.await_slot()
+        assert occupancy == step
+        video.submit(dict(pose=step, applied_ns=90), sample(step, occupancy=occupancy))
     assert waits == []
-    assert video.before_tick() is True
-    video.submit({'pose': 2}, sample(2))
+    occupancy = video.await_slot()
+    assert occupancy == 2
+    video.submit(dict(pose=2, applied_ns=90), sample(2, occupancy=occupancy))
     video.finish()
     assert len(waits) == 3
     assert [r['step'] for r in receipts] == [0, 1, 2]
-    assert not any(r['missed'] for r in receipts)
+    assert [r['queue_occupancy'] for r in receipts] == [0, 1, 2]
     assert [r['kind'] for r in ring.requests] == ['frame', 'frame', 'frame', 'finish']
 
 
-def test_realtime_late_frames_and_full_queues_coalesce_in_validity():
-    now = [100]
+def test_realtime_queue_pressure_controls_validity_and_latency_is_measured_separately():
+    now = [12_000_000]
     ring = FakeTransport()
-    video = episode_video.EpisodeTicks(ring, lambda: None, clock=lambda: now[0])
+    waits = []
+
+    def sleep(_):
+        sequence = 2 + len(waits)
+        now[0] += 2_000_000
+        ring.complete(sequence, now[0] - 1_000_000, now[0])
+        waits.append(sequence)
+
+    video = episode_video.EpisodeTicks(ring, lambda: None, clock=lambda: now[0], sleep=sleep)
     stats = ClockStats('episode')
     video.on_receipt = stats.add_recording
-    for step, (ready, full) in enumerate([(110, False), (120, True), (131, False), (130, False)]):
-        video.submit({'pose': step}, sample(step, deadline=130))
-        ring.complete(step+1, ready, saturated=full)
-        video.before_tick()
+
+    def tick(step, applied_ms):
+        video.submit(dict(pose=step, applied_ns=applied_ms*1_000_000), sample(step, realtime=True))
         stats.add(dict(sample(step), tick_compute_s=0, lag_s=0, command_age_s={},
-                       deadline_missed=(step == 1)))
-        now[0] += 1
+                       deadline_missed=(step == 3)))
+
+    tick(0, 0)
+    # This frame takes 29 ms but releases its slot before the next submission.
+    ring.complete(1, 28_000_000, 29_000_000)
+    now[0] = 31_000_000
+    tick(1, 16)
+    now[0] = 47_000_000
+    tick(2, 33)
+    now[0] = 63_000_000
+    tick(3, 50)
+    now[0] = 79_000_000
+    tick(4, 66)
+    ring.complete(4, 95_000_000, 96_000_000)
+    ring.complete(5, 99_000_000, 100_000_000)
     video.finish()
+
+    assert waits == [2, 3]
     state = stats.validity()
     assert state['deadline_misses'] == 1
     assert state['recording_frame_misses'] == 2
     intervals = {item['reason']: item for item in state['invalid_intervals']}
     assert intervals['recording_frame_miss'] == dict(reason='recording_frame_miss',
-        first_tick=2, last_tick=3, count=2, start_sim_time_s=1/60, end_sim_time_s=3/60)
-    assert [r['step'] for r in ring.requests if r['kind'] == 'frame'] == list(range(4))
+        first_tick=4, last_tick=5, count=2, start_sim_time_s=3/60, end_sim_time_s=5/60)
+    pipeline = stats.recording_pipeline()
+    assert pipeline['queue_occupancy_counts'] == {'0': 2, '1': 1, '2': 2}
+    assert pipeline['apply_to_frame_ready_s'] == pytest.approx(dict(p50=.045, p95=.0478, max=.048))
+    assert pipeline['apply_to_encode_queue_s'] == pytest.approx(dict(p50=.046, p95=.0488, max=.049))
+    assert [r['step'] for r in ring.requests if r['kind'] == 'frame'] == list(range(5))
 
 
 def test_republished_final_state_does_not_submit_a_recorded_tick():

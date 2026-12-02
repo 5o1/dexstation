@@ -69,7 +69,7 @@ class TickRing:
 
 
 class EpisodeTicks:
-    """Control-side backpressure and deadline accounting for completed rows."""
+    """Control-side backpressure and pipeline measurements for completed rows."""
 
     def __init__(self, ring, worker_error, *, clock=time.monotonic_ns, sleep=time.sleep):
         self.ring = ring
@@ -100,28 +100,31 @@ class EpisodeTicks:
         for reply in replies:
             if reply['step'] != sample['step']:
                 raise RuntimeError('Episode render returned an unexpected control row')
-        deadline = sample['deadline_ns']
         timings = {name.removesuffix('_ns') + '_s': duration / 1e9
                    for reply in replies for name, duration in reply['timing_ns'].items()}
-        timings['recording_ready_s'] = (max(reply['ready_ns'] for reply in replies) - sample['published_ns']) / 1e9
-        missed = deadline is not None and (
-            sample['saturated'] or any(r['saturated'] or r['ready_ns'] > deadline for r in replies))
         if self.on_receipt is not None:
-            self.on_receipt(dict(sample, missed=missed, timings=timings))
+            applied_ns = sample['applied_ns']
+            self.on_receipt(dict(sample, timings=timings,
+                apply_to_frame_ready_s=(max(r['ready_ns'] for r in replies) - applied_ns) / 1e9,
+                apply_to_encode_queue_s=(max(r['enqueued_ns'] for r in replies) - applied_ns) / 1e9))
         return True
 
-    def before_tick(self):
+    def await_slot(self):
         while self.pending and self._reap(wait=False):
             pass
-        saturated = len(self.pending) == TICK_SLOTS
-        if saturated:
+        occupancy = len(self.pending)
+        if occupancy == TICK_SLOTS:
             self._reap(wait=True)
-        return saturated
+        return occupancy
 
     def submit(self, state, sample):
+        if sample['realtime']:
+            # A mature frame can release its slot while physics computes this
+            # state. Sample occupancy at submission, when a wait actually matters.
+            sample = dict(sample, queue_occupancy=self.await_slot())
         if len(self.pending) >= TICK_SLOTS:
             raise RuntimeError('Episode tick transport is full')
-        sample = dict(sample, published_ns=self.clock())
+        sample = dict(sample, applied_ns=state['applied_ns'], queue_capacity=TICK_SLOTS)
         self.pending.append((self.ring.send(dict(kind='frame', state=state, step=sample['step'])), sample))
 
     def start(self, episode, on_receipt):
@@ -167,21 +170,19 @@ class VideoEncoder:
                 self.pipe.wait()
 
     def _put(self, frame):
-        saturated = self.frames.full()
         while self.error is None:
             try:
                 self.frames.put(frame, timeout=.1)
-                return saturated
+                return
             except queue.Full:
-                saturated = True
+                pass
         raise RuntimeError(f'Episode video failed: {self.path}') from self.error
 
     def append(self, step, pixels):
         if step != self.count:
             raise RuntimeError(f'Unexpected step {step} for {self.path}, expected {self.count}')
-        saturated = self._put(pixels)
+        self._put(pixels)
         self.count += 1
-        return saturated
 
     def finish(self):
         self._put(None)
@@ -241,14 +242,13 @@ class RenderRecording:
             return request
 
     def captured(self, request, frames, timing_ns):
-        begin = time.monotonic_ns()
-        saturated = False
-        for name, encoder in self.encoders.items():
-            saturated |= encoder.append(request['step'], frames[name])
         ready = time.monotonic_ns()
-        self.ring.reply(self.role, dict(step=request['step'], ready_ns=ready, saturated=saturated,
+        for name, encoder in self.encoders.items():
+            encoder.append(request['step'], frames[name])
+        enqueued = time.monotonic_ns()
+        self.ring.reply(self.role, dict(step=request['step'], ready_ns=ready, enqueued_ns=enqueued,
             timing_ns={f'{self.role}_{name}': duration for name, duration in
-                       dict(timing_ns, enqueue_ns=ready-begin).items()}))
+                       dict(timing_ns, enqueue_ns=enqueued-ready).items()}))
 
     def close(self):
         for encoder in self.encoders.values():

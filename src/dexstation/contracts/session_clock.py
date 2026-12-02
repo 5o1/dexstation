@@ -1,6 +1,11 @@
 """Platform clock validity and per-tick summary for sessions and episodes."""
 
 
+from array import array
+from collections import Counter
+from statistics import quantiles
+
+
 class ClockStats:
     """Summarize control ticks and coalesce consecutive misses per reason."""
 
@@ -12,6 +17,10 @@ class ClockStats:
         self.recording_misses = 0
         self.intervals = {}
         self.stats = {}
+        self.queue_capacity = None
+        self.queue_occupancy = Counter()
+        self.recording_latencies = {key: array('d') for key in
+                                    ('apply_to_frame_ready_s', 'apply_to_encode_queue_s')}
 
     def _measure(self, key, value):
         if value is None:
@@ -42,11 +51,27 @@ class ClockStats:
     def add_recording(self, sample):
         for key, value in sample['timings'].items():
             self._measure(key, value)
-        if sample['deadline_ns'] is not None:
-            self.recording_ticks += 1
-            if sample['missed']:
-                self.recording_misses += 1
-                self._miss('recording_frame_miss', sample)
+        if not sample['realtime']:
+            return
+        self.recording_ticks += 1
+        self.queue_capacity = sample['queue_capacity']
+        occupancy = sample['queue_occupancy']
+        self.queue_occupancy[occupancy] += 1
+        for key, values in self.recording_latencies.items():
+            values.append(sample[key])
+        if occupancy == self.queue_capacity:
+            self.recording_misses += 1
+            self._miss('recording_frame_miss', sample)
+
+    def recording_pipeline(self):
+        if not self.recording_ticks:
+            return None
+        result = dict(queue_capacity=self.queue_capacity, queue_occupancy_counts={
+            str(i): self.queue_occupancy[i] for i in range(self.queue_capacity + 1)})
+        for key, values in self.recording_latencies.items():
+            cuts = quantiles(values, n=20, method='inclusive') if len(values) > 1 else [values[0]] * 19
+            result[key] = dict(p50=cuts[9], p95=cuts[18], max=max(values))
+        return result
 
     def summary(self):
         return {key: dict(count=s['count'], min=s['min'], max=s['max'],

@@ -255,7 +255,10 @@ class Session:
         if getattr(self, 'clock_stats', None) is not None:
             if self.clock_stats.ticks:
                 writer.meta['platform_validity'] = self.clock_stats.validity()
-            writer.meta.setdefault('realtime_metrics', {})['control_ticks'] = self.clock_stats.summary()
+            metrics = writer.meta.setdefault('realtime_metrics', {})
+            metrics['control_ticks'] = self.clock_stats.summary()
+            if pipeline := self.clock_stats.recording_pipeline():
+                metrics['recording_pipeline'] = pipeline
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, episode_id=episode_id(writer.path), rows=writer.meta['rows'], notes=writer.meta.get('operator_notes',[]),
                                duration_s=self.last_sim_time_s-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)

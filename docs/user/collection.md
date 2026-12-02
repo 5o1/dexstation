@@ -172,5 +172,8 @@ NVENC RGB 4:4:4 support. The Python 3.12 station prefix provides the tested
 FFmpeg 8.1.1 build.
 
 Saved camera MP4s are available from the episode list and are included in
-LeRobot export. In realtime mode, missed recording deadlines are reported as
-`recording_frame_miss`. The late frames remain in the MP4 in control-row order.
+LeRobot export. In realtime mode, submitting a new tick while both recording
+slots are occupied marks the tick with `recording_frame_miss`. The controller
+waits for capacity and keeps every frame in control-row order. Episode metrics
+include the queue occupancy distribution and the p50, p95 and maximum times
+from control apply to frame ready and to encoder enqueue.
