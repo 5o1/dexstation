@@ -1153,7 +1153,7 @@ class CollectionController:
             try:
                 self._finalize_run(success)
             except Exception as exc:
-                if self.error is None:
+                if self.clock_stats is not None and self.error is None:
                     self.mark_failure(exc)
                     self.state = 'failed'
                     self.emit(True)
@@ -1530,39 +1530,44 @@ class CollectionController:
                     self.session.record_clock_break('session_failure', tick, sim_time_s, detail=self.error)
 
     def _finalize_run(self, success):
-        """Close owned resources with the same nested cleanup guarantees."""
+        """Close owned resources and preserve interrupted realtime recording metadata."""
+        close_session = True
         try:
-            try:
-                if success and hasattr(self.backend, 'end_session'):
-                    self.backend.end_session()
-            finally:
+            if success and hasattr(self.backend, 'end_session'):
+                self.backend.end_session()
+            if self.realtime_source is not None:
                 try:
-                    if self.realtime_source is not None:
-                        self.realtime_source.close()
+                    self.realtime_source.close()
                 finally:
                     if self.source:
                         self.source.close()
+            elif self.source:
+                self.source.close()
         except Exception as exc:
-            self.mark_failure(exc)
-            success = False
+            if self.clock_stats is None:
+                close_session = False
+            else:
+                self.mark_failure(exc)
+                success = False
             raise
         finally:
-            self._close_recording_and_view(success)
+            self._close_recording_and_view(success, close_session=close_session)
 
-    def _close_recording_and_view(self, success):
+    def _close_recording_and_view(self, success, *, close_session):
         try:
-            if self.session:
+            if self.session and close_session:
                 try:
                     count = self.boundary()
                     if self.session.writer:
                         self.session.record_runtime_metrics(self.realtime_metrics())
                         self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
                 except Exception as exc:
-                    self.mark_failure(exc)
-                    success = False
+                    if self.clock_stats is not None:
+                        self.mark_failure(exc)
+                        success = False
+                        self.session.close('interrupted')
                     raise
-                finally:
-                    self.session.close('complete' if success else 'interrupted')
+                self.session.close('complete' if success else 'interrupted')
         finally:
             try:
                 if self.view:
@@ -1590,9 +1595,11 @@ def run_managed(options, controls, stop, statuses, services=None):
                 statuses.put_nowait(state)
             except (queue.Empty, queue.Full):
                 pass
+    controller = None
     try:
         controller = CollectionController(options, controls=controls, stop=stop, publish=publish, services=services)
+        controller.run()
     except Exception as exc:
-        publish(dict(session_state='failed', error=str(exc), recording_status=dict(state='failed')))
+        if controller is None or controller.clock_stats is None:
+            publish(dict(session_state='failed', error=str(exc), recording_status=dict(state='failed')))
         raise
-    controller.run()
