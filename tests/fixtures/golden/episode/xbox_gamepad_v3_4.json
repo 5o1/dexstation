@@ -383,6 +383,7 @@
           {
             "atlas_slot": null,
             "fit_render_meshes": null,
+            "fps": null,
             "framing_margin": null,
             "id": null,
             "object": null,
@@ -635,6 +636,7 @@
       },
       "cameras": [
         {
+          "fps": null,
           "name": null,
           "real": {
             "model": null,

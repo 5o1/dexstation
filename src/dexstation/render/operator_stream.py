@@ -18,7 +18,7 @@ class OperatorStream:
         self.name = 'aux' if auxiliary else 'main'
         self.width = options['width'] if auxiliary else cfg['width']
         self.height = options['height'] if auxiliary else cfg['height']
-        self.fps = options['fps'] if auxiliary else cfg['fps']
+        self.fps = max(cfg['camera_fps'].values(), default=cfg['fps']) if auxiliary else cfg['fps']
         capacity = auxiliary_frame_capacity(cfg) if auxiliary else frame_capacity(self.width, self.height)
         self.frames = Latest(run/('aux-frame.mmap' if auxiliary else 'frame.mmap'), capacity)
         self.demand = Latest(run/'aux-demand.mmap', 4096) if auxiliary else None
@@ -233,10 +233,14 @@ class OperatorStream:
                     'overlay','signals','gamepad_signal','sim_time_s','arm_clamps','candidate_side')})
                 self.encoded_count += 1
                 self.recent.append((end, (end-metadata['applied_ns'])/1e6))
+                self.frame_encoded(metadata, end)
                 self.latest = metadata
                 if self.encoded_count == 1 and not self.auxiliary:
                     (self.run/'first_frame').write_text(str(end / 1e9))
         raise RuntimeError(f'{self.name} encoder stopped; see {self.run / ("aux-encoder.log" if self.auxiliary else "encoder.log")}')
+
+    def frame_encoded(self, metadata, end):
+        pass
 
     async def _stop_encoder(self):
         if self.reader:
@@ -264,9 +268,9 @@ class OperatorStream:
         samples = [v for v in self.recent if now-v[0] <= 10e9]
         fps = (len(samples)-1)/((now-samples[0][0])/1e9) if len(samples)>1 else 0.
         p50,p95 = map(float,np.percentile([v[1] for v in samples],[50,95])) if samples else (None,None)
-        return dict(self.latest, stream=dict(frames=self.encoded_count, fps=fps,
+        return dict(self.latest, stream=dict(frames=self.encoded_count, fps=fps, target_fps=self.fps,
             apply_to_encode_p50_ms=p50, apply_to_encode_p95_ms=p95,
-            warning=fps < (15 if self.auxiliary else 55) or p95 is None or p95>50))
+            warning=fps < .9 * self.fps or p95 is None or p95>50))
 
     def start(self):
         self.tasks = [asyncio.create_task(self.raw_writer())]
@@ -437,7 +441,8 @@ class AuxiliaryChannel(OperatorStream):
     def __init__(self, owner, names, atlas, identifier):
         self.__dict__.update(run=owner.run, cfg=owner.cfg, auxiliary=True,
             name=identifier, names=list(names), atlas=atlas, peers={}, closing=False,
-            fps=owner.fps, encoder=None, reader=None, codec=None, tasks=[],
+            fps=max(owner.cfg['camera_fps'][name] for name in names),
+            encoder=None, reader=None, codec=None, tasks=[],
             demand=None, encoder_subscription=0, subscription_revision=0,
             fifo=asyncio.Queue(maxsize=3), encoded_count=0, recent=deque(maxlen=600), latest={})
         self.encoder_log = CappedProcessLog(self.run / f'{identifier}-encoder.log')
@@ -446,6 +451,20 @@ class AuxiliaryChannel(OperatorStream):
         self.stderr = ''
         self.stderr_task = None
         self.close_task = None
+        self.last_capture = {}
+        self.view_samples = {name: deque(maxlen=600) for name in names}
+
+    def frame_encoded(self, metadata, end):
+        for name, capture in metadata.get('view_frames', {}).items():
+            if self.last_capture.get(name) != capture:
+                self.view_samples[name].append(end)
+                self.last_capture[name] = capture
+
+    def view_fps(self, now):
+        for name, window in self.view_samples.items():
+            samples = [value for value in window if now - value <= 10_000_000_000]
+            fps = (len(samples)-1) * 1e9 / (now-samples[0]) if len(samples) > 1 else 0.
+            yield name, fps
 
     async def open(self, meta, rgb):
         import os
@@ -594,7 +613,11 @@ class AuxiliaryStreams(OperatorStream):
             old = meta['tiles'][name]
             output[tile['y']:tile['y']+tile['height'], tile['x']:tile['x']+tile['width']] = source[
                 old['y']:old['y']+old['height'], old['x']:old['x']+old['width']]
-        return dict(meta, width=width, height=height, views=names, tiles=tiles), output.tobytes()
+        frame = dict(meta, width=width, height=height, views=names, tiles=tiles)
+        if 'view_frames' in meta:
+            frame['view_frames'] = {name: meta['view_frames'][name] for name in names
+                                    if name in meta['view_frames']}
+        return frame, output.tobytes()
 
     async def _open_channel(self, names, atlas):
         self.sequence += 1
@@ -633,6 +656,7 @@ class AuxiliaryStreams(OperatorStream):
         from xbox_gamepad_physics.teleop.stream.ipc import unpack
         from dexstation.render.auxiliary_views import atlas_tiles
         generation = 0
+        published = {}
         while True:
             if any(deadline <= getattr(self, 'disconnect_clock', time.monotonic)()
                    for deadline, _ in getattr(self, 'disconnect_holds', {}).values()):
@@ -682,18 +706,28 @@ class AuxiliaryStreams(OperatorStream):
                 if peer['key']:
                     await self._send_allocation(ws)
                     peer['key'] = False
+            captures = meta.get('view_frames')
             for channel in self.allocation.channels:
-                await channel.feed(*self._frame(channel.names))
+                if captures is None or any(captures.get(name) != published.get(name) for name in channel.names):
+                    await channel.feed(*self._frame(channel.names))
+            if captures is not None:
+                published = captures
             self.encoded_count = sum(c.encoded_count for c in self.allocation.channels)
             self.latest = dict(meta)
 
     def state(self):
         result = super().state()
         channels = [c.state()['stream'] for c in self.allocation.channels]
-        result['stream']['fps'] = min((s['fps'] for s in channels), default=0.)
+        now = time.monotonic_ns()
+        rates = {name: fps for channel in self.allocation.channels for name, fps in channel.view_fps(now)}
+        views = {name: dict(target_fps=self.cfg['camera_fps'][name], fps=rates.get(name, 0.))
+                 for name in self.requested_views}
+        result['stream']['views'] = views
+        result['stream']['fps'] = min((view['fps'] for view in views.values()), default=0.)
         for field in ('apply_to_encode_p50_ms', 'apply_to_encode_p95_ms'):
             result['stream'][field] = max((s[field] for s in channels if s[field] is not None), default=None)
-        result['stream']['warning'] = not channels or any(s['warning'] for s in channels)
+        result['stream']['warning'] = not views or any(
+            view['fps'] < .9 * view['target_fps'] for view in views.values())
         result['stream']['allocation'] = self.announcement['streams']
         return result
 

@@ -17,6 +17,7 @@ import time
 from dexstation.config.site import site_value
 from dexstation.render.camera_shaders import CameraRenderer, cap_letters_enabled
 from dexstation.render.episode_video import EpisodeTicks, POLL_S, RenderRecording, TickRing
+from dexstation.render.frame_budget import MAIN_TIMING, AuxiliaryBudget, time_left
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 
 
@@ -107,9 +108,13 @@ class OperatorView:
             if runtime is not None:
                 from dexstation.render.auxiliary_views import available_views
                 cfg['auxiliary_views'] = list(available_views(cfg=cfg))
+                cfg['camera_fps'] = {camera['name']: int(camera['fps']) for camera in runtime.camera_catalog}
+                cfg['fps'] = cfg['camera_fps'][self.primary_camera]
                 if not real_twin:
                     cfg['episode_cameras'] = episode_camera_settings(runtime.camera_catalog,
                         dict(cfg, cap_letters=cfg['cap_letters'] and definition.gamepad is not None))
+            else:
+                cfg.update(auxiliary_views=[], camera_fps={})
             if real_twin and runtime is not None:
                 from dexstation.render.twin_stills import still_identities
                 cfg['twin_still_identities'] = still_identities(runtime, cfg)
@@ -131,7 +136,8 @@ class OperatorView:
         self.recording_cameras = [camera['name'] for cameras in video_roles.values() for camera in cameras]
         self.episode_ticks = EpisodeTicks(TickRing(self.run, video_roles), self.worker_error) if video_roles else None
         if collection:
-            for name, capacity in (('aux-frame', auxiliary_frame_capacity(cfg)), ('aux-demand', 4096)):
+            for name, capacity in (('aux-frame', auxiliary_frame_capacity(cfg)), ('aux-demand', 4096),
+                                   ('main-timing', MAIN_TIMING.size)):
                 mmap = Latest(self.run/(name+'.mmap'), capacity, True)
                 mmap.close()
         self.children = []
@@ -369,38 +375,37 @@ def configure_operator_rendering(cfg, *, auxiliary=False):
 
 
 def render_auxiliary(run):
-    """Same operator scene and mmap pipeline, isolated from the 60 Hz main view."""
-    import sapien
+    """Render native episode ticks and use spare live slots for positioning panes."""
+    import cv2
+    import numpy as np
     from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY, packet
-    from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_options, auxiliary_frame_capacity, atlas_tiles
+    from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_frame_capacity, atlas_tiles, tile_size
     from dexstation.backends.sapien_render import SapienBackend
-    from dexstation.model.spec import load_spec
+    from dexstation.cameras.image import color_to_rgb8
+    from dexstation.inputs.glove_overlay import update_live_overlay
     from dexstation.render.scene_snapshot import render_pending_snapshot
+    from dexstation.render.twin_stills import open_aux_frames
+
     cfg = json.loads((run/'config.json').read_text())
     source = Latest(run/'snapshot.mmap', SNAPSHOT_CAPACITY)
     demand = Latest(run/'aux-demand.mmap', 4096)
-    options = auxiliary_options(cfg)
+    main_timing = Latest(run/'main-timing.mmap', MAIN_TIMING.size)
     output = Latest(run/'aux-frame.mmap', auxiliary_frame_capacity(cfg))
     recording = RenderRecording(run, cfg, 'auxiliary')
     native = {camera['name']: tuple(camera['resolution']) for camera in recording.cameras}
-    from dexstation.render.twin_stills import open_aux_frames
     twin_frames = open_aux_frames(run, cfg, create=True)
-    next_still = 0.
     primary = cfg['view'] if cfg.get('twin_still_identities') else None
-    primary_still = None
-
-    def remember(rgb, tiles):
-        wall = time.time_ns()
-        for name in (tiles.keys() & twin_frames.keys()) - {primary}:
-            tile = tiles[name]
-            x, y, w, h = (tile[key] for key in ('x', 'y', 'width', 'height'))
-            twin_frames[name].write(packet(dict(width=w, height=h, capture_wall_ns=wall),
-                                          rgb[y:y+h, x:x+w].tobytes()))
-
-    backend = cameras = None
+    available = cfg['auxiliary_views']
+    rates = cfg['camera_fps']
+    budget = AuxiliaryBudget(rates)
+    timing = diagnostic_file(run, 'aux_render_timing.jsonl', cfg)
+    previews = {}
+    warmed = set()
+    names, sizes, tiles = [], None, {}
+    demand_version = None
+    backend = cameras = primary_still = None
     last_job = None
     frame_id = 0
-    deadline = time.monotonic()
     job_path = run/'scene-snapshot-request.json'
 
     def prepare():
@@ -412,6 +417,23 @@ def render_auxiliary(run):
             spec = load_render_scene(run, cfg)
             backend = SapienBackend(spec, render=True, work_dir=run/'aux-render-work')
             cameras = AuxiliaryCameras(backend, cfg)
+
+    def publish(state, name, rgb, capture_ns):
+        nonlocal frame_id
+        previews[name] = capture_ns, rgb
+        width = max(tile['x'] + tile['width'] for tile in tiles.values())
+        height = max(tile['y'] + tile['height'] for tile in tiles.values())
+        atlas = np.zeros((height, width, 3), dtype=np.uint8)
+        view_frames = {}
+        for view, (captured, image) in previews.items():
+            x, y, w, h = (tiles[view][key] for key in ('x', 'y', 'width', 'height'))
+            atlas[y:y+h, x:x+w] = image
+            view_frames[view] = captured
+        metadata = dict(frame_id=frame_id, width=width, height=height, views=names, tiles=tiles,
+                        view_frames=view_frames, capture_ns=capture_ns,
+                        applied_ns=state['applied_ns'], step=state.get('step'), stream='auxiliary')
+        output.write(packet(metadata, atlas.tobytes()))
+        frame_id += 1
 
     try:
         while not (run/'stop').exists():
@@ -426,92 +448,121 @@ def render_auxiliary(run):
             if recording.active and tick is None:
                 time.sleep(POLL_S)
                 continue
+
             wanted = demand.read()
-            requested = json.loads(wanted[1]) if wanted else []
-            names = requested['views'] if isinstance(requested, dict) else requested
-            data = source.read()
-            capture_still = twin_frames and time.monotonic() >= next_still
-            if tick is None and not names and not capture_still:
+            if wanted and wanted[0] != demand_version:
+                demand_version = wanted[0]
+                requested = json.loads(wanted[1])
+                names = requested['views'] if isinstance(requested, dict) else requested
+                names = [name for name in names if name in available]
+                sizes = requested.get('sizes') if isinstance(requested, dict) else None
+                tiles = atlas_tiles(cfg, names=names, sizes=sizes)
+                previews = {name: (captured, image) for name, (captured, image) in previews.items()
+                            if name in tiles and image.shape[:2] ==
+                            (tiles[name]['height'], tiles[name]['width'])}
+
+            if tick:
+                # Every recorded camera retains its native exposure for every ordered tick.
+                start = time.monotonic_ns()
+                prepare()
+                state = tick['state']
+                apply_render_state(backend, state, update_render=False)
+                update_live_overlay(backend, state)
+                captured_tiles = atlas_tiles(cfg, backend, list(native), native=native)
+                atlas = cameras.capture(list(native), native=native)
+                end = time.monotonic_ns()
+                images = {}
+                for name, tile in captured_tiles.items():
+                    x, y, w, h = (tile[key] for key in ('x', 'y', 'width', 'height'))
+                    images[name] = atlas[y:y+h, x:x+w]
+                recording.captured(tick, {name: image.tobytes() for name, image in images.items()},
+                                   dict(render_ns=end-start))
+                for name in images.keys() & tiles.keys():
+                    if not budget.due(name, start):
+                        continue
+                    budget.last_start[name] = start
+                    width, height = (tiles[name][key] for key in ('width', 'height'))
+                    image = images[name]
+                    if image.shape[:2] != (height, width):
+                        image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+                    publish(state, name, image, end)
+                continue
+
+            if not names and not twin_frames:
                 time.sleep(.002 if recording.cameras else .05)
                 continue
-            prepare()
-            if tick is None:
-                if not data:
-                    time.sleep(.005)
-                    continue
-                time.sleep(max(0, deadline-time.monotonic()))
-            start = time.monotonic_ns()
-            deadline = start/1e9 if tick else max(deadline+1/options['fps'], start/1e9)
-            # Re-read both state and demand after sleeping; a closed pane gets no picture.
-            wanted = demand.read()
-            requested = json.loads(wanted[1]) if wanted else []
-            names = requested['views'] if isinstance(requested, dict) else requested
-            sizes = requested.get('sizes') if isinstance(requested, dict) else None
-            state = tick['state'] if tick else json.loads((source.read() or data)[1])
-            # capture() publishes state, overlay and camera poses together.
-            apply_render_state(backend, state, update_render=False)
-            from dexstation.inputs.glove_overlay import update_live_overlay
-            update_live_overlay(backend, state)
-            from dexstation.render.auxiliary_views import available_views
-            names = [name for name in names if name in available_views(backend, cfg)]
-            if capture_still:
-                if primary in twin_frames:
-                    from dexstation.cameras.image import color_to_rgb8
-                    if primary_still is None:
-                        primary_still = create_collection_camera(backend, cfg, cameras.renderer)
-                    backend.scene.update_render()
-                    primary_still.take_picture()
-                    image = color_to_rgb8(primary_still.get_picture('Color'))
-                    twin_frames[primary].write(packet(dict(width=cfg['width'], height=cfg['height'],
-                        capture_wall_ns=time.time_ns()), image.tobytes()))
-                missing = [name for name in twin_frames if name != primary and name not in names]
-                if missing:
-                    preview_sizes = dict.fromkeys(missing, [480, 270])
-                    preview = cameras.capture(missing, preview_sizes)
-                    remember(preview, atlas_tiles(cfg, backend, missing, preview_sizes))
-                next_still = time.monotonic() + .1
-            if tick:
-                import cv2
-                import numpy as np
-
-                captured_names = list(dict.fromkeys([*names, *native]))
-                captured_tiles = atlas_tiles(cfg, backend, captured_names, sizes, native=native)
-                atlas = cameras.capture(captured_names, sizes, native=native)
-                rendered = time.monotonic_ns()
-                def pixels(tile):
-                    x, y, w, h = (tile[key] for key in ('x', 'y', 'width', 'height'))
-                    return atlas[y:y+h, x:x+w]
-                recording.captured(tick, {name: pixels(captured_tiles[name]).tobytes()
-                                          for name in native}, dict(render_ns=rendered-start))
-                if not names:
-                    continue
-                tiles = atlas_tiles(cfg, backend, names, sizes)
-                width = max(t['x']+t['width'] for t in tiles.values())
-                height = max(t['y']+t['height'] for t in tiles.values())
-                rgb = np.zeros((height, width, 3), dtype=np.uint8)
-                for name, tile in tiles.items():
-                    x, y, w, h = (tile[k] for k in ('x', 'y', 'width', 'height'))
-                    image = pixels(captured_tiles[name])
-                    rgb[y:y+h, x:x+w] = (image if image.shape[:2] == (h, w)
-                                          else cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA))
-            elif names:
-                rgb = cameras.capture(names, sizes)
-                tiles = atlas_tiles(cfg, backend, names, sizes)
-            else:
+            now = time.monotonic_ns()
+            remaining = time_left(main_timing.read(), now)
+            if not remaining:
+                time.sleep(.001)
                 continue
+            candidates = {name: (tile['width'], tile['height']) for name, tile in tiles.items()}
+            for name in twin_frames.keys() - candidates.keys():
+                candidates[name] = (cfg['width'], cfg['height']) if name == primary else tile_size(cfg, [480, 270])
+            eligible = [name for name, size in candidates.items()
+                        if budget.fits((name, size), remaining) and
+                        budget.due(name, now, interval=0 if name in tiles else 100_000_000)]
+            if not eligible:
+                time.sleep(.001)
+                continue
+            name = min(eligible, key=lambda candidate: budget.last_start.get(candidate, 0))
+            data = source.read()
+            if not data:
+                time.sleep(.002)
+                continue
+            prepare()
+            key = name, candidates[name]
+            state = json.loads(data[1])
+            apply_render_state(backend, state, update_render=False)
+            update_live_overlay(backend, state)
+            start = None
+
+            def admit():
+                nonlocal start
+                timestamp = time.monotonic_ns()
+                if budget.fits(key, time_left(main_timing.read(), timestamp)):
+                    start = timestamp
+                    return True
+                return False
+
+            if name in cameras.camera_sizes and cameras.camera_sizes[name] != key[1]:
+                warmed.discard((name, cameras.camera_sizes[name]))
+            cold = key not in warmed
+            if name == primary:
+                cold = primary_still is None
+                if cold:
+                    primary_still = create_collection_camera(backend, cfg, cameras.renderer)
+                backend.scene.update_render()
+                if not admit():
+                    continue
+                primary_still.take_picture()
+                rgb = color_to_rgb8(primary_still.get_picture('Color'))
+            else:
+                render_sizes = sizes if name in tiles else {name: [480, 270]}
+                rgb = cameras.capture([name], render_sizes, admit=admit)
+                if rgb is None:
+                    continue
             end = time.monotonic_ns()
-            if twin_frames:
-                remember(rgb, tiles)
-            meta = dict(frame_id=frame_id, width=rgb.shape[1], height=rgb.shape[0], fps=options['fps'],
-                        views=names, tiles=tiles, capture_ns=end, render_ns=end-start,
-                        applied_ns=state['applied_ns'], step=state.get('step'), stream='auxiliary')
-            if tick and tick['kind'] == 'frame':
-                meta['episode_step'] = tick['step']
-            output.write(packet(meta, rgb.tobytes()))
-            frame_id += 1
+            if cold:
+                warmed.add(key)
+                # Initial pipeline compilation differs from recurring exposure cost.
+                budget.last_start[name] = start
+            else:
+                budget.observed(key, start, end)
+            timing.json(dict(view=name, size=key[1], start_ns=start, capture_ns=end, cold=cold))
+            if name in twin_frames:
+                width, height = key[1]
+                twin_frames[name].write(packet(dict(width=width, height=height,
+                    capture_wall_ns=time.time_ns()), rgb.tobytes()))
+            if name in tiles:
+                publish(state, name, rgb, end)
     finally:
-        source.close(); demand.close(); output.close()
+        source.close()
+        demand.close()
+        main_timing.close()
+        output.close()
         recording.close()
+        timing.close()
         for frame in twin_frames.values():
             frame.close()
         if backend is not None:
@@ -546,6 +597,7 @@ def render(run):
     source = Latest(run/'snapshot.mmap', SNAPSHOT_CAPACITY)
     from dexstation.render.auxiliary_views import frame_capacity
     output = Latest(run/'frame.mmap', frame_capacity(cfg['width'],cfg['height']))
+    main_timing = Latest(run/'main-timing.mmap', MAIN_TIMING.size) if cfg.get('collection') else None
     # SAPIEN's render configuration is process-global. Set it before scene creation.
     kind = configure_operator_rendering(cfg)
     if cfg.get('resources'):
@@ -597,6 +649,8 @@ def render(run):
             while not (run/'stop').exists():
                 tick = recording.request()
                 if recording.active and tick is None:
+                    if main_timing:
+                        main_timing.write(MAIN_TIMING.pack(0, 0, 0))
                     time.sleep(POLL_S)
                     continue
                 if tick:
@@ -615,6 +669,9 @@ def render(run):
                     data = source.read() or data
                     state = json.loads(data[1])
                 deadline = start/1e9 if tick else max(deadline+1/cfg['fps'], start/1e9)
+                next_due = 0 if tick or recording.active else round(deadline * 1e9)
+                if main_timing:
+                    main_timing.write(MAIN_TIMING.pack(start, 0, next_due))
                 apply_render_state(backend, state, collection=cfg.get('collection'), update_render=False)
                 from dexstation.inputs.glove_overlay import update_live_overlay
                 if cfg.get('collection'):
@@ -657,6 +714,8 @@ def render(run):
                     rgb[8:8+height,8:8+width] = cv2.resize(small,(width,height))
                     cv2.putText(rgb,'overview',(16,28),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),1)
                 end = time.monotonic_ns()
+                if main_timing:
+                    main_timing.write(MAIN_TIMING.pack(start, end, next_due))
                 meta = dict(view=selected, frame_id=frame_id,width=cfg['width'],height=cfg['height'],capture_ns=end,
                             render_ns=end-start,update_ns=updated_ns-start,
                             main_camera_ns=main_ns-updated_ns,pip_ns=end-main_ns,
@@ -682,6 +741,8 @@ def render(run):
         recording.close()
         source.close()
         output.close()
+        if main_timing:
+            main_timing.close()
         backend.close()
 
 

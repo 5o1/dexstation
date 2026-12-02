@@ -170,6 +170,7 @@
       },
       "cameras": [
         {
+          "fps": null,
           "name": null,
           "real": {
             "model": null,

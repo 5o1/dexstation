@@ -153,5 +153,31 @@
   },
   "recording": {
     "format": "tabletop-cube-grasp-rec-v1"
-  }
+  },
+  "auxiliary_cameras": [
+    {
+      "id": "table",
+      "record": false,
+      "fps": 30,
+      "object": null,
+      "position": [
+        0.55,
+        0.6202,
+        2.6
+      ],
+      "target": [
+        0.55,
+        0.6202,
+        0.767
+      ],
+      "up": [
+        1,
+        0,
+        0
+      ],
+      "fit_render_meshes": false,
+      "framing_margin": 1.12,
+      "atlas_slot": 4
+    }
+  ]
 }

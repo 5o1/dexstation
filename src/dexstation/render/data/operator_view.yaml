@@ -9,7 +9,6 @@ collection_main:
 auxiliary:
   width: 1920
   height: 1620
-  fps: 60
   framing_margin: 1.12
   background_color: '#3a4048'
   # Full-atlas mmap capacity; subscribed views pack into 960x540 (16:9) tiles.

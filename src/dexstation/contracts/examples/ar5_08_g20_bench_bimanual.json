@@ -163,6 +163,7 @@
     {
       "name": "camera_3",
       "record": true,
+      "fps": 60,
       "real": {
         "port_key": "camera.usb_ports.camera_3",
         "model": "RealSense D435",
@@ -173,6 +174,7 @@
     {
       "name": "camera_1",
       "record": false,
+      "fps": 30,
       "real": {
         "port_key": "camera.usb_ports.camera_1",
         "model": "example uncalibrated camera",

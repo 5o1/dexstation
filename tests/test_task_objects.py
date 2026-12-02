@@ -29,7 +29,7 @@ def runtime(task='empty'):
             initial_pose_world=pad.root_pose)
     cameras = tuple(CameraPair(c.name, dict(model=c.model), dict(parent=c.parent,
         pose_optical=c.pose_optical, intrinsics={k:getattr(c.intrinsics,k) for k in c.intrinsics.__dataclass_fields__},
-        source=c.source,status=c.status), False) for c in spec.cameras)
+        source=c.source,status=c.status), False, 60) for c in spec.cameras)
     return RuntimeScene(spec, {}, dict(EMPTY_TASK, id=task), () if task == 'empty' else (obj,),
         (), cameras, (), {}, Path('.'), Path('.'), {}, {}, {})
 
@@ -47,7 +47,7 @@ def test_render_payload_roundtrip_keeps_task_objects_and_camera_pairs(task):
 
 def test_uncalibrated_pair_does_not_create_a_sim_camera():
     scene = runtime()
-    scene = replace(scene, cameras=(*scene.cameras, CameraPair('uncalibrated', {}, None, False)))
+    scene = replace(scene, cameras=(*scene.cameras, CameraPair('uncalibrated', {}, None, False, 30)))
     assert 'uncalibrated' not in [c.name for c in render_spec(scene).cameras]
 
 

@@ -7,20 +7,21 @@ from dexstation.runtime.plugins import ordered_panes, task_panes
 
 
 def camera_panes(task, cameras, weights):
-    panes = task_panes(task)
-    represented = {pane.get('camera') for pane in panes}
     by_name = {camera['name']: camera for camera in cameras}
+    panes = [pane for pane in task_panes(task)
+             if not pane.get('camera') or pane['camera'] in by_name]
+    represented = {pane.get('camera') for pane in panes}
     for pane in panes:
         camera = by_name.get(pane.get('camera'))
         if camera:
-            pane.update(owner=camera['owner'], owner_id=camera['owner_id'], record=camera['record'])
+            pane.update(owner=camera['owner'], owner_id=camera['owner_id'], record=camera['record'], fps=camera['fps'])
     primary = primary_camera_name(camera['name'] for camera in cameras if camera['sim'])
     for name, camera in by_name.items():
         if name == primary or name in represented or not (camera['sim'] or camera.get('auxiliary')):
             continue
         title = camera.get('auxiliary', {}).get('title', name)
         panes.append(dict(id=name, title=title, camera=name, modes=['simulation'],
-                          owner=camera['owner'], owner_id=camera['owner_id'], record=camera['record']))
+                          owner=camera['owner'], owner_id=camera['owner_id'], record=camera['record'], fps=camera['fps']))
     return ordered_panes(panes, weights)
 
 

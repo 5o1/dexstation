@@ -73,6 +73,8 @@ class AppState:
         current.setdefault('scene_check',dict(checked=False,reason='initial-state geometry check pending WP5'))
         if self.frame_provider:
             current.update(self.frame_provider())
+        if self.stream and 'auxiliary_stream' in self.frame_row:
+            current['auxiliary_stream'] = self.frame_row['auxiliary_stream']
         if self.frame_row and self.modes.active.id == 'simulation':
             for key in ('overlay','gamepad_signal','gamepad_mask','sim_time_s','arm_clamps','view'):
                 if key in self.frame_row:current[key]=self.frame_row[key]
