@@ -5,6 +5,9 @@
     "python": "",
     "resources": ""
   },
+  "physics": {
+    "cpu_workers": 2
+  },
   "compute": {
     "ssh_profile": "",
     "remote_code": "",

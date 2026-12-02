@@ -30,7 +30,7 @@ from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, configure_category_shapes, sapien_shapes
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
-from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
+from dexstation.profiles.sapien_scene import create_sapien_cpu_scene, validate_gamepad_scene
 from dexstation.model.physics import validate_fixed_interfaces
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import RobotObservation, StepObservation
@@ -246,8 +246,7 @@ class CollectionSapienBackend:
         self.work_dir = Path(work_dir or tempfile.mkdtemp(prefix="collection_sapien_"))
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.render_enabled = bool(render)
-        with sapien_scene_config(sapien, getattr(spec, 'sapien_scene', None)):
-            self.scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
+        self.scene, self.native_cpu_workers = create_sapien_cpu_scene(sapien, getattr(spec, 'sapien_scene', None))
         self.scene.set_timestep(PHYSICS_DT)
         self.tip_offsets = fingertip_offsets(spec)
         self._observation_tip_offsets = np.asarray(

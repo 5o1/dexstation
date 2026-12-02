@@ -941,7 +941,7 @@ def load_sapien_scene(root, *, work_dir):
     from dexstation.backends.sapien_physics import (
         _load_robot_urdf, _physics_urdf, _PhysicsScene, CollectionSapienBackend, ARM_GAINS, HAND_GAINS,
     )
-    from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
+    from dexstation.profiles.sapien_scene import create_sapien_cpu_scene, validate_gamepad_scene
     from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, sapien_shapes
     from dexstation.contracts.profiles import ObjectSpec
     from dexstation.model.spec import FixtureSpec
@@ -949,8 +949,7 @@ def load_sapien_scene(root, *, work_dir):
     work_dir.mkdir(parents=True, exist_ok=True)
     desc = json.loads((root / 'scene.json').read_text())
     physics = desc['physics']['sapien']
-    with sapien_scene_config(sapien, physics.get('scene')):
-        scene = sapien.Scene([sapien.physx.PhysxCpuSystem()])
+    scene, _ = create_sapien_cpu_scene(sapien, physics.get('scene'))
     scene.set_timestep(physics['timestep_s'])
     robots, objects, actors = {}, {}, {}
     table = scene.create_actor_builder()

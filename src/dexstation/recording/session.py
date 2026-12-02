@@ -100,6 +100,8 @@ class Session:
                          units={"hand_q": "rad", "arm_q": "rad", "hand_motor": "motor_0_255",
                                 "raw_master": "deg", "slave_target": "rad", "pose_position": "m",
                                 "control_joints": "hinge:rad;slide:m", "wall_time_ns": "Unix epoch ns"})
+        if (workers := getattr(backend, 'native_cpu_workers', None)) is not None:
+            self.meta['native_cpu_workers'] = workers
         module = sys.modules[type(backend).__module__]
         self.meta["controller_placeholders"] = {kind: dict(getattr(module, kind, {})) for kind in ("HAND_GAINS", "ARM_GAINS")}
         self.meta["physics_timestep_s"] = (float(backend.timestep_s) if self.runtime_scene else

@@ -43,6 +43,22 @@
       },
       "additionalProperties": true
     },
+    "physics": {
+      "type": "object",
+      "description": "Native collection physics settings.",
+      "properties": {
+        "cpu_workers": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "PhysX CPU dispatcher workers. Zero runs physics tasks on the calling thread.",
+          "x-read-by": [
+            "profiles.sapien_scene.create_sapien_cpu_scene"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
     "compute": {
       "type": "object",
       "description": "compute settings.",

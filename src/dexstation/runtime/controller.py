@@ -1447,7 +1447,8 @@ class CollectionController:
                         lambda commands: apply_targets(self.gate.filter_targets(commands)))
             else:
                 setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
-        self.session.meta['native_cpu_workers'] = a.mujoco_workers
+        if get_backend(a.backend).supports_workers:
+            self.session.meta['mujoco_workers'] = a.mujoco_workers
         motion = getattr(self.backend, 'motion', None)
         self.session.meta['motion_model'] = (dict(motion.metadata(), drives=self.backend.motion_drives)
                                               if motion is not None else None)

@@ -1,4 +1,4 @@
-from helpers import bench_data
+from helpers import bench_data, load_schema
 import json
 import os
 from pathlib import Path
@@ -122,6 +122,8 @@ def test_default_hardware_lock_path_follows_home_without_environment_overrides(t
 
 @pytest.mark.parametrize(('override', 'key'), [
     ({'workspace': 4}, 'workspace'),
+    *[({'physics': {'cpu_workers': value}}, r'physics\.cpu_workers')
+      for value in (-1, True, 2.0, '2', None)],
     ({'camera': {'width': True}}, 'camera.width'),
     ({'collection': {'duration': 'forever'}}, 'collection.duration'),
     ({'collection': {'idle_timeout_s': 'later'}}, 'collection.idle_timeout_s'),
@@ -137,6 +139,16 @@ def test_site_validation_names_wrong_type_key(tmp_path, monkeypatch, override, k
     monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
     with pytest.raises(ValueError, match=key):
         site.reload_site()
+
+
+def test_physx_cpu_workers_is_declared_in_site_default_schema_and_example(tmp_path, monkeypatch):
+    path = tmp_path / 'site.json'
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
+    setting = load_schema('site')['properties']['physics']['properties']['cpu_workers']
+    example = json.loads((ROOT / 'configs/site.example.json').read_text())
+    path.write_text('{}')
+    assert site.site_value('physics.cpu_workers') == setting['default'] == example['physics']['cpu_workers'] == 2
+    assert (setting['type'], setting['minimum']) == ('integer', 0)
 
 
 def test_site_unknown_keys_warn_once_and_cache_requires_explicit_reload(tmp_path, monkeypatch, caplog):

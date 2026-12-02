@@ -1,5 +1,6 @@
 """Type extensions and non-gamepad scenes require no gamepad asset package."""
 import builtins
+import json
 from types import SimpleNamespace as NS
 import sys
 
@@ -47,14 +48,20 @@ def block_gamepad_import(monkeypatch):
     monkeypatch.setattr(builtins, '__import__', guarded)
 
 
-@pytest.mark.parametrize('task_id', ['empty', 'tabletop_cube_grasp'])
-def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, tmp_path, task_id):
+@pytest.mark.parametrize(('task_id', 'site_override', 'workers'), [
+    ('empty', {}, 2),
+    ('tabletop_cube_grasp', {'physics': {'cpu_workers': 0}}, 0),
+])
+def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, tmp_path, task_id, site_override, workers):
     """Run the real adapter constructor/step against CPU native API doubles.
 
     This specifically exercises the former unconditional import in __init__;
     it does not claim native dynamics validation without SAPIEN installed.
     """
     block_gamepad_import(monkeypatch)
+    config_path = tmp_path / 'site.json'
+    config_path.write_text(json.dumps(site_override))
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(config_path))
     runtime = compose(load_workbench(bench_directory()), load_task(task_id), 'sapien', seed=7)
     from dataclasses import replace
     from mechanics_helpers import physical_spec
@@ -93,13 +100,18 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
         get_contacts=lambda: [], step=lambda: ticks.append(1))
     for robot in robots:
         robot.set_root_pose = lambda pose: None
-    defaults = NS(enable_tgs=False, enable_external_forces_every_iteration=False)
+    defaults = NS(gravity=(0, 0, -10), bounce_threshold=1.25, enable_pcm=False,
+                  enable_tgs=False, enable_ccd=True, enable_enhanced_determinism=True,
+                  enable_friction_every_iteration=False, enable_external_forces_every_iteration=False)
     configurations = []
+    def set_scene_config(config=None, **fields):
+        configurations.append(config if config is not None else NS(**fields))
+
     def create_system():
-        assert configurations[-1].enable_tgs is True
-        assert configurations[-1].enable_external_forces_every_iteration is True
+        assert vars(configurations[-1]) == dict(vars(defaults), enable_tgs=True,
+            enable_external_forces_every_iteration=True, cpu_workers=workers)
     sapien = NS(Pose=Pose, Scene=lambda systems: scene, physx=NS(
-        get_scene_config=lambda: defaults, set_scene_config=configurations.append,
+        get_scene_config=lambda: defaults, set_scene_config=set_scene_config,
         PhysxCpuSystem=create_system, PhysxMaterial=lambda *args: None,
         PhysxRigidDynamicComponent=Actor, PhysxRigidStaticComponent=Actor))
     monkeypatch.setitem(sys.modules, 'sapien', sapien)
@@ -111,6 +123,7 @@ def test_empty_and_cube_compose_construct_and_step_without_gamepad(monkeypatch, 
     monkeypatch.setattr(native, 'configure_category_shapes', lambda *args, **kwargs: None)
     backend = native.CollectionSapienBackend(runtime, work_dir=tmp_path,motion_profile='station')
     try:
+        assert backend.native_cpu_workers == workers
         assert vars(configurations[-1]) == vars(defaults)
         backend.step(.002)
         assert backend._ticks == 2 and len(ticks) == 2
