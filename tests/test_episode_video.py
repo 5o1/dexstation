@@ -16,6 +16,7 @@ from dexstation.recording.lerobot_export import export_episode
 from dexstation.recording.video import CODEC
 from dexstation.render import episode_video
 from dexstation.render.operator_view import OperatorView, episode_camera_settings
+from dexstation.render.snapshot_ipc import pack_snapshot, unpack_snapshot
 from dexstation.contracts.profiles import camera_catalog
 from helpers import append, load_schema, observations, validate_instance, writer_for
 
@@ -96,6 +97,9 @@ class FakeTransport:
             self.ack[sequence] = [dict(cameras=[])]
         return sequence
 
+    def send_frame(self, state, step):
+        return self.send(dict(kind='frame', step=step, state=state))
+
     def replies(self, sequence):
         return self.ack.get(sequence)
 
@@ -124,11 +128,11 @@ def test_tick_slots_block_physics_and_flush_the_last_render():
     for step in range(2):
         occupancy, wait_s = video.await_slot()
         assert occupancy == step and wait_s == 0.
-        video.submit(dict(pose=step, applied_ns=90), sample(step, occupancy=occupancy))
+        video.submit(b'state', sample(step, occupancy=occupancy), applied_ns=90)
     assert waits == []
     occupancy, wait_s = video.await_slot()
     assert occupancy == 2 and wait_s == 10 / 1e9
-    video.submit(dict(pose=2, applied_ns=90), sample(2, occupancy=occupancy, wait_s=wait_s))
+    video.submit(b'state', sample(2, occupancy=occupancy, wait_s=wait_s), applied_ns=90)
     video.finish()
     assert len(waits) == 3
     assert [r['step'] for r in receipts] == [0, 1, 2]
@@ -153,8 +157,8 @@ def test_realtime_backpressure_wait_is_measured_without_invalidating_frames():
 
     def tick(step, applied_ms):
         occupancy, wait_s = video.await_slot()
-        video.submit(dict(pose=step, applied_ns=applied_ms*1_000_000),
-                     sample(step, realtime=True, occupancy=occupancy, wait_s=wait_s))
+        video.submit(b'state', sample(step, realtime=True, occupancy=occupancy, wait_s=wait_s),
+                     applied_ns=applied_ms*1_000_000)
         stats.add(dict(sample(step), tick_compute_s=0, command_age_s={},
                        wall_duration_s=1/60 + wait_s, sim_duration_s=1/60))
 
@@ -189,13 +193,14 @@ def test_republished_final_state_does_not_submit_a_recorded_tick():
     view.step_id = 0
     view.worker_error = lambda: None
     live, captured = [], []
-    view.snapshot = SimpleNamespace(write=lambda payload: live.append(json.loads(payload)))
-    view.episode_ticks = SimpleNamespace(submit=lambda state, tick: captured.append((state, tick)))
+    view.snapshot = SimpleNamespace(write=live.append)
+    view.episode_ticks = SimpleNamespace(submit=lambda state, tick, applied_ns: captured.append((state, tick, applied_ns)))
     state = dict(applied_monotonic_ns=1, sim_time_s=1/60)
     view.publish(state, recording_tick=sample(0))
     view.publish(state)
     assert len(live) == 2 and len(captured) == 1
-    assert captured[0][0]['episode_step'] == captured[0][1]['step'] == 0
+    assert captured[0][0] is live[0]
+    assert captured[0][1]['step'] == 0 and captured[0][2] == unpack_snapshot(live[0])['applied_ns']
 
 
 def test_render_target_rgb8_matches_existing_quantization():
@@ -309,13 +314,13 @@ def test_recorder_transport_faults_are_typed(fault, reason):
     video = episode_video.EpisodeTicks(ring, worker, clock=lambda: now[0],
         sleep=lambda _: now.__setitem__(0, episode_video.WORKER_TIMEOUT_S*10**9))
     for step in range(2):
-        video.submit(dict(applied_ns=1), sample(step))
+        video.submit(b'state', sample(step), applied_ns=1)
     if fault == 'row':
         ring.complete(1, 2)
         ring.ack[1][0]['step'] = 4
     with pytest.raises(episode_video.EpisodeVideoError, match=reason):
         if fault == 'full':
-            video.submit(dict(applied_ns=1), sample(2))
+            video.submit(b'state', sample(2), applied_ns=1)
         else:
             video.await_slot()
 
@@ -396,3 +401,28 @@ def test_operator_worker_exit_fails_finalize_even_with_all_video_receipts():
     with pytest.raises(episode_video.EpisodeVideoError, match='gateway worker failed'):
         video.finish()
     assert video.needs_restart
+
+
+def test_binary_tick_ring_reads_ordered_frames_and_json_control_packets():
+    class Slot:
+        def write(self, payload):
+            self.latest = (1, payload)
+
+        def read(self):
+            return getattr(self, 'latest', None)
+
+    writer = episode_video.TickRing.__new__(episode_video.TickRing)
+    reader = episode_video.TickRing.__new__(episode_video.TickRing)
+    writer.requests = reader.requests = [Slot() for _ in range(episode_video.TICK_SLOTS)]
+    writer.sequence = reader.sequence = 0
+    writer.send(dict(kind='start', episode='clip'))
+    assert reader.receive() == dict(kind='start', sequence=1, episode='clip')
+    state = dict(applied_ns=1, arm_q=[[0.] * 7] * 2, step=101)
+    writer.send_frame(pack_snapshot(state), 0)
+    assert reader.receive() == dict(kind='frame', sequence=2, step=0,
+                                    state=dict(state, episode_step=0))
+    assert reader.receive() is None
+    writer.send_frame(pack_snapshot(state), 1)
+    writer.send(dict(kind='finish'))
+    assert reader.receive()['state']['episode_step'] == 1
+    assert reader.receive() == dict(kind='finish', sequence=4)

@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 import pytest
 from dexstation.render.operator_view import OperatorView
+from dexstation.render.snapshot_ipc import pack_snapshot, unpack_snapshot
 
 
 def test_collection_view_publishes_completed_bilateral_state_and_view_control(tmp_path):
@@ -15,12 +16,12 @@ def test_collection_view_publishes_completed_bilateral_state_and_view_control(tm
              control_joint_positions={'button_a_joint':.003},applied_monotonic_ns=123,
              overlay={'values':[.9]+[0]*31})
     view.publish(row)
-    result=json.loads(published[0]);assert result['hand_q']==row['hand_q'] and result['arm_q']==row['arm_q']
+    result=unpack_snapshot(published[0]);assert result['hand_q']==row['hand_q'] and result['arm_q']==row['arm_q']
     assert result['signals']==row['gamepad_signal'] and result['applied_ns']==123
     empty=dict(hand_q=[[0]*21]*2,arm_q=[[0]*7]*2,applied_monotonic_ns=124,
                task={},object_poses={'cube':[1,2,3,1,0,0,0]})
     view.publish(empty)
-    state=json.loads(published[-1])
+    state=unpack_snapshot(published[-1])
     assert state['object_poses']==empty['object_poses'] and state['signals']==[]
     view.set_view('operator');assert json.loads((tmp_path/'view.json').read_text())=={'view':'operator'}
     with pytest.raises(ValueError):view.set_view('other')
@@ -69,7 +70,7 @@ def test_fake_backend_observation_publishes_numpy_robot_arrays():
     view.backend=backend;view.children=[];view.step_id=0;view.applied_ns=42
     view.snapshot=SimpleNamespace(write=frames.append)
     observation=view.observe()
-    state=json.loads(frames[-1])
+    state=unpack_snapshot(frames[-1])
     assert state['arm_q']==observation.robot.arm_q.tolist()
     assert state['object_poses']==observation.object_poses
 
@@ -111,3 +112,35 @@ def test_auxiliary_websocket_filters_views_with_optional_config(cfg, expected):
                 assert message.type in (WSMsgType.CLOSE,WSMsgType.CLOSED)
 
     asyncio.run(scenario())
+
+
+def test_snapshot_preserves_float_bits_and_json_metadata():
+    import math
+    import numpy as np
+
+    arm_q = [[-0.0, 0.1, float(np.nextafter(1.0, 2.0)), 0., 0., 0., 0.]] * 2
+    state = dict(arm_q=arm_q, robot=dict(arm_q=arm_q), right_q=None,
+                 applied_ns=1_828_073_001_812_724_439, task=dict(example=(1, '手')))
+    fallback = json.dumps(state).encode()
+    for payload in (pack_snapshot(state), fallback):
+        actual = unpack_snapshot(payload)
+        assert actual == json.loads(fallback)
+        assert math.copysign(1., actual['robot']['arm_q'][0][0]) == -1
+        assert np.asarray(actual['arm_q']).tobytes() == np.asarray(arm_q).tobytes()
+
+
+def test_batched_fingertip_translation_matches_scalar_bits():
+    import numpy as np
+    from dexstation.backends.sapien_physics import _fingertip_poses, _world_pose
+    from dexstation.recording.episode import tip_pose
+
+    rng = np.random.default_rng(0)
+    offsets = rng.standard_normal((10, 3))
+    offsets[:5, :2] = 0.
+    for _ in range(20):
+        native = rng.standard_normal((10, 7)).astype(np.float32)
+        distal = np.array([_world_pose(SimpleNamespace(
+            get_entity_pose=lambda: SimpleNamespace(p=pose[:3], q=pose[3:]),
+        )) for pose in native])
+        reference = np.array([tip_pose(pose, offset) for pose, offset in zip(distal, offsets)])
+        assert _fingertip_poses(distal.copy(), offsets).tobytes() == reference.tobytes()

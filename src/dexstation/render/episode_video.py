@@ -3,16 +3,20 @@
 from collections import deque
 import json
 import queue
+from struct import Struct
 import subprocess
 import threading
 import time
 
 from dexstation.recording.video import CODEC, encode_command, video_path
+from dexstation.render.snapshot_ipc import unpack_snapshot
 
 # Two outstanding ticks let one render while physics computes the next.
 TICK_SLOTS = 2
 ENCODER_QUEUE = 2
 RECEIPT_BYTES = 65536
+_FRAME_MAGIC = b'DXF\x01'
+_FRAME_HEADER = Struct('<4sQQ')
 POLL_S = .0005
 WORKER_TIMEOUT_S = 60
 
@@ -44,9 +48,15 @@ class TickRing:
         self.requests[self.sequence % TICK_SLOTS].write(_json(dict(request, sequence=self.sequence)))
         return self.sequence
 
+    def send_frame(self, state, step):
+        self.sequence += 1
+        payload = _FRAME_HEADER.pack(_FRAME_MAGIC, self.sequence, step) + state
+        self.requests[self.sequence % TICK_SLOTS].write(payload)
+        return self.sequence
+
     def receive(self):
         expected = self.sequence + 1
-        result = self._read(self.requests, expected)
+        result = self._read(self.requests, expected, self._read_request)
         if result is not None:
             self.sequence = expected
         return result
@@ -56,15 +66,30 @@ class TickRing:
             _json(dict(response, sequence=self.sequence)))
 
     @staticmethod
-    def _read(slots, sequence):
+    def _read_request(payload, expected):
+        if payload.startswith(_FRAME_MAGIC):
+            _, sequence, step = _FRAME_HEADER.unpack_from(payload)
+            if sequence == expected:
+                state = unpack_snapshot(payload[_FRAME_HEADER.size:])
+                state['episode_step'] = step
+                return dict(kind='frame', sequence=sequence, step=step, state=state)
+        else:
+            return TickRing._read_json(payload, expected)
+
+    @staticmethod
+    def _read_json(payload, expected):
+        value = json.loads(payload)
+        if value['sequence'] == expected:
+            return value
+
+    @staticmethod
+    def _read(slots, sequence, decode):
         data = slots[sequence % TICK_SLOTS].read()
         if data:
-            value = json.loads(data[1])
-            if value['sequence'] == sequence:
-                return value
+            return decode(data[1], sequence)
 
     def replies(self, sequence):
-        replies = [self._read(slots, sequence) for slots in self.responses.values()]
+        replies = [self._read(slots, sequence, self._read_json) for slots in self.responses.values()]
         return replies if all(reply is not None for reply in replies) else None
 
     def close(self):
@@ -125,11 +150,11 @@ class EpisodeTicks:
             wait_s = (self.clock() - started_ns) / 1e9
         return occupancy, wait_s
 
-    def submit(self, state, sample):
+    def submit(self, state, sample, *, applied_ns):
         if len(self.pending) >= TICK_SLOTS:
             raise EpisodeVideoError('Episode tick transport is full')
-        sample = dict(sample, applied_ns=state['applied_ns'], queue_capacity=TICK_SLOTS)
-        self.pending.append((self.ring.send(dict(kind='frame', state=state, step=sample['step'])), sample))
+        sample = dict(sample, applied_ns=applied_ns, queue_capacity=TICK_SLOTS)
+        self.pending.append((self.ring.send_frame(state, sample['step']), sample))
 
     def warm(self, state):
         reply = self._ready(self.ring.send(dict(kind='warm', state=state)), wait=True)

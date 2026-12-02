@@ -8,6 +8,8 @@ import shutil
 import time
 from uuid import uuid4
 
+from dexstation.render.snapshot_ipc import unpack_snapshot
+
 
 class SnapshotConflict(Exception):
     pass
@@ -68,7 +70,7 @@ class SceneSnapshots:
             data = mmap.read()
             if data is None:
                 raise RuntimeError('No completed simulation state is available.')
-            return json.loads(data[1])
+            return unpack_snapshot(data[1])
         finally:
             mmap.close()
 

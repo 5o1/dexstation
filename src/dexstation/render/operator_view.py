@@ -18,6 +18,7 @@ from dexstation.config.site import site_value
 from dexstation.render.camera_shaders import CameraRenderer, cap_letters_enabled
 from dexstation.render.episode_video import EpisodeVideoError, EpisodeTicks, POLL_S, RenderRecording, TickRing
 from dexstation.render.frame_budget import MAIN_TIMING, MARGIN_NS, AuxiliaryBudget, FrameTurn, completed_slot, time_left
+from dexstation.render.snapshot_ipc import pack_snapshot, unpack_snapshot
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 
 
@@ -198,7 +199,7 @@ class OperatorView:
                     raise EpisodeVideoError('Timed out warming the episode camera preview')
                 time.sleep(.005)
         if native:
-            state = json.loads(self.snapshot.read()[1])
+            state = unpack_snapshot(self.snapshot.read()[1])
             state.pop('episode_step', None)
             return self.episode_ticks.warm(state | (inputs or {}))
 
@@ -210,9 +211,10 @@ class OperatorView:
         state.setdefault('object_poses', {})
         if self.__dict__.get('backend') is not None and getattr(self.backend, 'runtime_scene', None) is not None:
             state['object_q'] = {name: obj.body.get_qpos().tolist() for name, obj in self.backend.objects.items() if obj.articulation is not None}
+        payload = pack_snapshot(state)
         if recording_tick is not None:
-            self.episode_ticks.submit(dict(state, episode_step=recording_tick['step']), recording_tick)
-        self.snapshot.write(json.dumps(state,separators=(',', ':')).encode())
+            self.episode_ticks.submit(payload, recording_tick, applied_ns=state['applied_ns'])
+        self.snapshot.write(payload)
         self.step_id += 1
 
     def events(self):
@@ -266,7 +268,7 @@ class OperatorView:
             right_q=None if b.right_robot is None else b.right_robot.get_qpos().tolist(),
             gamepad_q=None if b.gamepad is None else b.gamepad.articulation.get_qpos().tolist(),
             signals=observation.gamepad_signal.tolist())
-        self.snapshot.write(json.dumps(snapshot, separators=(',', ':')).encode())
+        self.snapshot.write(pack_snapshot(snapshot))
         end = time.monotonic_ns()
         self.timing.json({'kind':'tick','step':self.step_id,'applied_ns':self.applied_ns,
             'published_ns':end,'publish_ns':end-start,
@@ -586,7 +588,7 @@ def render_auxiliary(run):
                 continue
             prepare()
             key = name, size
-            state = json.loads(data[1])
+            state = unpack_snapshot(data[1])
             apply_render_state(backend, state, update_render=False)
             update_live_overlay(backend, state)
             camera = prepare_camera(name, size)
@@ -753,7 +755,7 @@ def render(run):
                     start = time.monotonic_ns()
                     # Read again after sleeping: render the newest completed state.
                     data = source.read() or data
-                    state = json.loads(data[1])
+                    state = unpack_snapshot(data[1])
                 if shared_turn:
                     turn.acquire()
                     start = time.monotonic_ns()
@@ -903,7 +905,7 @@ async def gateway(run, port):
                 self.scene=None
             def refresh(self):
                 data=physical.read()
-                self.latest=dict(json.loads(data[1]) if data else {},session_state='running')
+                self.latest=dict(unpack_snapshot(data[1]) if data else {},session_state='running')
                 self.latest.pop('snapshot_inputs',None)  # Snapshot worker reads the mmap directly.
                 return self.latest
             async def start(self,values):
