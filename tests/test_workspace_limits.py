@@ -1,5 +1,6 @@
 import copy
 from dataclasses import asdict, replace
+from io import StringIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -385,6 +386,70 @@ def test_bimanual_workspace_report_has_no_temporal_history(toy):
         fresh.obstacles = [obstacle]
         assert _report_bytes(actual) == _report_bytes(warm.check_uncached(*target)) == _report_bytes(fresh.check(*target))
     assert warm._temporal_pairs
+
+
+def test_gates_cache_effective_workspace_inputs_and_keep_running(toy, monkeypatch):
+    from dexstation.contracts.takeover import FakeTakeover
+    from dexstation.control.commands import ArmCommand
+    from dexstation.control.takeover import ArmTakeover
+    from dexstation.runtime.controller import ControlGate, LiveControlGate
+
+    spec = toy.scene.spec
+    spec.right_arm = replace(spec.left_arm, base_pose=(0, -.5, 1, 1, 0, 0, 0))
+    spec.right_hand = spec.left_hand
+    limits = wl.WorkspaceLimits(PARAMETERS, toy.scene, cache_dir=toy.cache_dir)
+    original = wl.WorkspaceLimits.check
+    calls = []
+
+    def counted(self, arms, hands):
+        calls.append(self)
+        return original(self, arms, hands)
+
+    monkeypatch.setattr(wl.WorkspaceLimits, 'check', counted)
+    takeover = FakeTakeover()
+    updates = []
+    update = takeover.update
+
+    def record_update(*args):
+        updates.append(args[:2])
+        return update(*args)
+
+    takeover.update = record_update
+    backend = SimpleNamespace(applied_reference={}, _ticks=0, timestep_s=.001,
+                              observe=lambda: SimpleNamespace(sim_time_s=0., arm_q=np.zeros((2, 7))))
+    session = SimpleNamespace(writer=None, control_log=StringIO())
+    gate = ControlGate(toy.scene, backend, session, limits, takeover)
+    gate.filter([])
+    initial = gate.report
+    backend._ticks = 1
+    gate.filter([])
+    assert gate.report is initial and len(calls) == 1
+    assert updates == [(0., 'left'), (0., 'right'), (.001, 'left'), (.001, 'right')]
+
+    signed_zero = ArmCommand('left', (-0.,) + (0.,)*6, 0.)
+    gate.filter([signed_zero])
+    gate.filter([])  # Effective arm goal now comes from self.last.
+    assert len(calls) == 2
+    gate.hands['right'][0] = -0.
+    gate.filter([])
+    assert len(calls) == 3
+
+    for lo, name in ((4, 'fixture'), (5, 'replacement')):
+        limits.obstacles = [wl.Obstacle.box(name, [0, 0, 0, 1, 0, 0, 0], [.01]*3)]
+        gate.filter([])
+        assert len(calls) == lo
+    gate.limits = limits.with_task_keep_out([])
+    gate.filter([])
+    assert len(calls) == 6
+
+    live = LiveControlGate(toy.scene, backend, session, limits,
+                           ArmTakeover(dict(schema='dexhand-takeover-v3', parts=['left_arm', 'right_arm'])))
+    live.filter_targets([])
+    assert len(calls) == 7  # Both release probes use the same evaluated goals.
+    serialized = live.report
+    live.filter_targets([])
+    assert len(calls) == 7 and live.report is serialized
+    assert live.held == {'left_arm', 'right_arm', 'left_hand', 'right_hand'}
 
 
 def test_mesh_distance_rows_are_batch_invariant():

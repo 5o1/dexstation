@@ -1,7 +1,9 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.session_clock import ClockStats
 from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION
+from collections import OrderedDict
 from dataclasses import dataclass, asdict, field, replace
+from functools import cached_property
 import json
 import copy
 from pathlib import Path
@@ -11,7 +13,7 @@ import time
 from dexstation.config.site import configure_runtime, repository_root, site_value
 from dexstation.inputs.arm_mapping import ArmMapper, MasterIntentMapper
 from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS, MasterPoseMapper, pose_gaps
-from dexstation.control.workspace_limits import decide_release, ReleaseDecision
+from dexstation.control.workspace_limits import WorkspaceLimits, decide_release, ReleaseDecision
 from dexstation.contracts.limits import LimitReport
 from dexstation.contracts.takeover import ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
@@ -257,6 +259,50 @@ class TaskRuntime:
         return dict(object_poses=poses)
 
 
+@dataclass
+class _LimitEvaluation:
+    report: LimitReport
+
+    @cached_property
+    def serialized(self):
+        return asdict(self.report)
+
+
+class _LimitMemo:
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.limits = None
+        self.obstacles = ()
+        self.evaluations = OrderedDict()
+
+    def evaluate(self, limits, arms, hands):
+        # The protocol also accepts injected implementations with their own
+        # state. Only the geometry guard has this report purity guarantee.
+        if type(limits) is not WorkspaceLimits:
+            return _LimitEvaluation(limits.check(arms, hands))
+
+        obstacles = limits.obstacles + limits.keep_out
+        if (limits is not self.limits or len(obstacles) != len(self.obstacles) or
+                any(a is not b for a, b in zip(obstacles, self.obstacles))):
+            self.limits = limits
+            self.obstacles = tuple(obstacles)
+            self.evaluations.clear()
+
+        # These are the effective binary64 vectors consumed by the guard.
+        # Retain shape so malformed inputs still go through its validation.
+        vectors = [np.asarray(goals[side], dtype=float) for side in limits.robots for goals in (arms, hands)]
+        key = tuple((q.shape, q.tobytes()) for q in vectors)
+        evaluation = self.evaluations.get(key)
+        if evaluation is None:
+            evaluation = _LimitEvaluation(limits.check(arms, hands))
+            self.evaluations[key] = evaluation
+            if len(self.evaluations) > self.capacity:
+                self.evaluations.popitem(last=False)
+        else:
+            self.evaluations.move_to_end(key)
+        return evaluation
+
+
 class LiveControlGate:
     """Input intents never reach a backend; only released, checked targets do.
 
@@ -279,6 +325,9 @@ class LiveControlGate:
         self.latest, self.received = {}, {}
         self.decisions, self.previous_events = {}, {}
         self.report = None
+        # At most six geometry evaluations per release pass, with a second
+        # native pass on expiry and a collection-grid pass for new intents.
+        self._limit_memo = _LimitMemo(18)
         self.commands = {}
         self.input_commands = {}
         self.pending_events = []
@@ -417,9 +466,19 @@ class LiveControlGate:
             result = ReleaseDecision(copy.deepcopy(self.last), copy.deepcopy(self.hands),
                 dict.fromkeys(sides, False), dict.fromkeys(sides, False),
                 {s: ['limits_unavailable'] for s in sides}, LimitReport(False, [], [], {}, {}))
+            self.report = asdict(result.report)
         else:
-            result = decide_release(self.limits, self.last, self.hands, arms, hands)
-        self.report = asdict(result.report)
+            original = None
+
+            def check(arm_q, hand_q):
+                nonlocal original
+                evaluation = self._limit_memo.evaluate(self.limits, arm_q, hand_q)
+                if original is None:
+                    original = evaluation
+                return evaluation.report
+
+            result = decide_release(self.limits, self.last, self.hands, arms, hands, check=check)
+            self.report = original.serialized
         return result
 
     def filter(self, commands=()):
@@ -625,6 +684,7 @@ class ControlGate:
         self.decisions = {}
         self.report = None
         self.previous_events = {}
+        self._limit_memo = _LimitMemo(1)
 
     def filter(self, commands):
         from dexstation.control.commands import ArmCommand, HandCommand
@@ -636,8 +696,9 @@ class ControlGate:
                 arm[c.side] = list(c.positions)
             elif isinstance(c, HandCommand):
                 self.hands[c.side] = [c.joint_positions[n] for n in self.joint_names]
-        report = self.limits.check(arm, self.hands) if self.limits is not None else None
-        self.report = None if report is None else asdict(report)
+        evaluation = self._limit_memo.evaluate(self.limits, arm, self.hands) if self.limits is not None else None
+        report = None if evaluation is None else evaluation.report
+        self.report = None if report is None else evaluation.serialized
         result = {}
         for side in ('left', 'right'):
             violated = report is not None and not report.ok and (
@@ -658,7 +719,7 @@ class ControlGate:
                 self.decisions[side].update(state='hold', reason=decision.reason or 'Workspace limit violation')
             signature = (self.decisions[side]['state'], released, self.decisions[side]['reason'])
             if commands and signature != self.previous_events.get(side):
-                payload = dict(side=side, decision=self.decisions[side], report=None if report is None else asdict(report))
+                payload = dict(side=side, decision=self.decisions[side], report=self.report)
                 self.session.control_log.write(json.dumps(dict(action='control/decision', **_json_value(payload)))+'\n')
                 if self.session.writer:
                     self.session.writer.event('workbench', 'limit' if violated else 'takeover', _json_value(payload))
