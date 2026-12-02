@@ -146,7 +146,8 @@ def test_realtime_backpressure_wait_is_measured_without_invalidating_frames():
         occupancy, wait_s = video.await_slot()
         video.submit(dict(pose=step, applied_ns=applied_ms*1_000_000),
                      sample(step, realtime=True, occupancy=occupancy, wait_s=wait_s))
-        stats.add(dict(sample(step), tick_compute_s=0, lag_s=0, command_age_s={}, deadline_missed=False))
+        stats.add(dict(sample(step), tick_compute_s=0, command_age_s={},
+                       wall_duration_s=1/60 + wait_s, sim_duration_s=1/60))
 
     tick(0, 0)
     # This frame takes 29 ms but releases its slot before the next submission.
@@ -164,11 +165,8 @@ def test_realtime_backpressure_wait_is_measured_without_invalidating_frames():
     video.finish()
 
     assert waits == [2, 3]
-    assert stats.validity() == dict(run_id='episode', status='valid', ticks=5,
-                                    deadline_misses=0, invalid_intervals=[])
-    stats.add(dict(sample(5), tick_compute_s=.020, lag_s=.020, command_age_s={}, deadline_missed=True))
-    assert stats.validity()['invalid_intervals'] == [dict(reason='realtime_deadline_miss',
-        first_tick=6, last_tick=6, count=1, start_sim_time_s=5/60, end_sim_time_s=6/60)]
+    assert stats.validity() == dict(run_id='episode', status='valid', ticks=5, invalid_intervals=[])
+    assert stats.time_scale()['mean'] == pytest.approx((5/60) / (5/60 + .004))
     pipeline = stats.recording_pipeline()
     assert pipeline['queue_occupancy_counts'] == {'0': 2, '1': 1, '2': 2}
     assert pipeline['queue_wait_s'] == pytest.approx(dict(p50=0., p95=.002, max=.002))

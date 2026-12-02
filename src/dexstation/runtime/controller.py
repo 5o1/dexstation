@@ -1,6 +1,6 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.session_clock import ClockStats
-from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, EPISODE_FORMAT
+from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, VIDEO_EPISODE_FORMATS
 from dataclasses import dataclass, asdict, field, replace
 import json
 import copy
@@ -17,7 +17,7 @@ from dexstation.contracts.takeover import ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 import numpy as np
-from dexstation.recording.session import Session, create_backend as _legacy_create_backend
+from dexstation.recording.session import Session, VideoFrameMismatch, create_backend as _legacy_create_backend
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import StepObservation
 from dexstation.contracts.takeover import FakeTakeover
@@ -124,7 +124,7 @@ def scene_from_episode(episode):
         task = copy.deepcopy(EMPTY_TASK)
     workbench = json.loads(wb['workbench_profile_text'])
     cameras = wb['cameras']
-    if episode.meta['format'] != EPISODE_FORMAT:
+    if episode.meta['format'] not in VIDEO_EPISODE_FORMATS:
         # Legacy frozen profiles predate the required recording declaration.
         # Preserve their cameras for replay without inferring a video selection.
         task = copy.deepcopy(task)
@@ -860,8 +860,10 @@ class CollectionController:
         return observation.robot.sim_time_s if isinstance(observation, StepObservation) else observation.sim_time_s
 
     def realtime_metrics(self):
-        return dict(rtf=None if self.rtf is None else self.rtf.value,
-            **(self.live_input.status(time.monotonic_ns()) if self.live_input else {}))
+        metrics = self.live_input.status(time.monotonic_ns()) if self.live_input else {}
+        if self.clock_stats is None:
+            metrics.pop('stale_input_drops', None)
+        return dict(rtf=None if self.rtf is None else self.rtf.value, **metrics)
 
     def status(self, *, include_inputs=False):
         motion=getattr(self.backend,'motion',None)
@@ -891,6 +893,7 @@ class CollectionController:
         result['realtime_metrics'] = self.realtime_metrics()
         if self.clock_stats is not None:
             result['platform_validity'] = self.clock_stats.validity()
+            result['time_scale'] = self.clock_stats.time_scale_status()
         result.update(task=self.task_runtime.status() if self.task_runtime else dict(id=self.options.task, channels={}, actions={}, cell_state={}, plugin_error=None),
             workbench=None if self.scene is None else self.scene.identity['workbench'],
             takeover={} if self.gate is None else self.gate.decisions, limits=dict(self.limits_status,report=None if self.gate is None else self.gate.report), scene_check=self.scene_check,
@@ -928,12 +931,12 @@ class CollectionController:
             self.session.record_inputs(self.pending_input_journal)
             self.pending_input_journal.clear()
 
-    def consume_events(self,events,sim_time_s=None):
+    def consume_events(self,events,sim_time_s=None, *, measure_input=False):
         motion=getattr(self.backend,'motion',None)
         if self.live_input is not None:
             if sim_time_s is None:
                 sim_time_s=motion.ticks*.001 if motion is not None else self.observation_time()
-            selected,journal=self.live_input.select(events,time.monotonic_ns(),sim_time_s)
+            selected,journal=self.live_input.select(events,time.monotonic_ns(),sim_time_s, measure=measure_input)
             if self.gate is not None and self.live_pose:
                 self.gate.receive([e for e in journal if not e.get('realtime_discarded', False)])
                 self.live_sequences.update({e['channel']:e['sequence'] for e in selected})
@@ -971,7 +974,7 @@ class CollectionController:
                 self.control(dict(action='task-action',name=payload['name'],params=payload['params'],client='replay'))
 
     def before_live_step(self,sim_time_s):
-        self.consume_events(self.source.drain_events(),sim_time_s)
+        self.consume_events(self.source.drain_events(),sim_time_s, measure_input=self.clock_stats is not None)
         if self.gate is not None and self.live_pose:
             # IK runs on the collection grid. Native apply also detects input
             # expiry between issued goals.
@@ -997,6 +1000,15 @@ class CollectionController:
             return dict(workbench=value, task=dict(physical=physical.get('task', {}),
                 rng=copy.deepcopy(self.task_runtime.generator.bit_generator.state)))
         return value
+
+    def warm_realtime_view(self):
+        if not getattr(self.view, 'episode_ticks', None):
+            return
+        if hasattr(self.source, 'freeze_gloves'):
+            self.source.freeze_gloves()
+        self.view.warm_recording_view(native=True, inputs=dict(
+            glove_overlay=getattr(self.source, 'glove_samples', {}),
+            glove_layers=getattr(self, 'glove_layers', None)))
 
     def control(self, event):
         action = event.get('action')
@@ -1090,13 +1102,16 @@ class CollectionController:
         if action == 'start' and self.session.writer is None:
             if self.realtime_source is not None:
                 self.realtime_source.wait()
+            if self.options.clock == 'realtime':
+                self.warm_realtime_view()
             self.receiver_start = self.boundary()
             self.session.record_runtime_metrics(self.realtime_metrics())
             self.session.control(event)
             self.session.writer.meta.update(receive_start_sequence=self.receiver_start,
                                              receive_end_sequence=self.receiver_start, received_input_messages=0)
             if video := getattr(self.view, 'episode_ticks', None):
-                self.view.warm_recording_view()
+                if self.options.clock == 'lockstep':
+                    self.view.warm_recording_view()
                 self.session.writer.meta['recording_cameras'] = self.view.recording_cameras
                 self.session.finish_video = video.finish
                 video.start(self.session.writer.path.name, self.recording_receipt)
@@ -1123,6 +1138,8 @@ class CollectionController:
         self.live_pose = capabilities.teleop_calibration
         success = False
         progress = _RunProgress(begin=time.monotonic())
+        if a.clock == 'realtime' and 'simulation' in get_backend(a.backend).modes:
+            self.clock_stats = ClockStats(a.output.name, a.rate_hz)
         try:
             loop_inputs = self._setup_run(entry, capabilities, progress)
             self._run_steps(capabilities, progress, *loop_inputs)
@@ -1130,15 +1147,23 @@ class CollectionController:
         except KeyboardInterrupt:
             success = False  # CLI retains interrupted status on Ctrl+C
         except Exception as exc:
-            self.error = str(exc)
+            self.mark_failure(exc)
             raise
         finally:
-            self._finalize_run(success)
+            try:
+                self._finalize_run(success)
+            except Exception as exc:
+                if self.clock_stats is not None and self.error is None:
+                    self.mark_failure(exc)
+                    self.state = 'failed'
+                    self.emit(True)
+                raise
         result = dict(clock=a.clock, ticks=progress.ticks, sim_time_s=self.last_row.get('sim_time_s', 0),
                       wall_elapsed_s=time.monotonic()-progress.begin, decode_errors=self.source.decode_errors,
                       source_cycles=getattr(self.source, 'cycles', 0))
         if self.clock_stats is not None:
-            result.update(platform_validity=self.clock_stats.validity(), clock_metrics=self.clock_stats.summary())
+            result.update(platform_validity=self.clock_stats.validity(), clock_metrics=self.clock_stats.summary(),
+                          time_scale=self.clock_stats.time_scale())
             if pipeline := self.clock_stats.recording_pipeline():
                 result['recording_pipeline'] = pipeline
         (a.output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
@@ -1308,7 +1333,8 @@ class CollectionController:
         self.session.meta['input_clock_origin_ns']=self.input_clock_origin_ns
         self.rtf=RealtimeFactor(progress.begin,physics_start)
         if capabilities.latest_input:
-            self.live_input=LatestInput()
+            from dexstation.runtime.health import CHANNELS
+            self.live_input=LatestInput(required_channels=CHANNELS if capabilities.health_gate else ())
             self.backend.before_step=self.before_live_step
             self.backend.after_input=self.after_live_input
             self.session.meta['realtime_input_policy']=dict(mode='latest_per_native_step',
@@ -1320,12 +1346,12 @@ class CollectionController:
             if self.control_result.get('error_code') == 'recording_rate':
                 raise ValueError(self.control_result['error'])
         if a.clock == 'realtime':
+            if not self.session.writer and not (self.stop and self.stop.is_set()):
+                self.warm_realtime_view()
             self.realtime_schedule = RealtimeSchedule(time.monotonic_ns(), physics_start, a.rate_hz)
-            if 'simulation' in get_backend(a.backend).modes:
-                self.clock_stats = ClockStats(a.output.name)
-                if capabilities.async_realtime:
-                    self.realtime_source = RealtimeSource(self.source)
-                    self.backend.before_step = self.before_realtime_source_step
+            if self.clock_stats is not None and capabilities.async_realtime:
+                self.realtime_source = RealtimeSource(self.source)
+                self.backend.before_step = self.before_realtime_source_step
         n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
         return motion, hand_bounds, physics_start, n
 
@@ -1333,17 +1359,12 @@ class CollectionController:
         """Advance collection while retaining partial progress if a step is interrupted."""
         a = self.options
         schedule = self.realtime_schedule
+        last_boundary_ns = last_writer = None
+        if schedule is not None:
+            # A full period is due before the first native advance.
+            self.pace_until(schedule.deadline(schedule.origin_ns), cancellable=True)
         while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
             tick = progress.ticks + 1
-            if schedule is not None:
-                delay = max(0., float(schedule.deadline(tick) - time.monotonic_ns())/1e9)
-                if self.stop:
-                    if self.stop.wait(delay):
-                        break
-                else:
-                    time.sleep(delay)
-                started_ns = time.monotonic_ns()
-                previous_sim_s = self.last_row.get('sim_time_s', physics_start)
             if motion is None and self.live_input is None and self.clock_stats is None:
                 self.consume_events(self.source.drain_events())
             while True:
@@ -1354,6 +1375,11 @@ class CollectionController:
             if self.view:
                 for event in self.view.events():
                     self.control(event)
+            if schedule is not None:
+                started_ns = time.monotonic_ns()
+                previous_sim_s = self.last_row.get('sim_time_s', schedule.sim_origin_s)
+            if self.live_input is not None:
+                self.live_input.tick_breaks.clear()
             video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
             if video:
                 occupancy, queue_wait_s = video.await_slot()
@@ -1425,19 +1451,36 @@ class CollectionController:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1
             self.emit()
-            if self.clock_stats is not None:
+            if schedule is not None:
                 finished_ns = time.monotonic_ns()
-                ages = self.command_ages(sequences, finished_ns)
-                sample = schedule.sample(tick, started_ns, finished_ns, previous_sim_s,
-                                         self.last_row['sim_time_s'], ages)
-                if video:
-                    sample['recording_queue_wait_s'] = queue_wait_s
-                self.clock_stats.add(sample)
-                self.session.record_clock_tick(sample)
+                self.pace_until(schedule.deadline(started_ns))
+                paced_ns = time.monotonic_ns()
+                if self.clock_stats is not None:
+                    ages = self.command_ages(sequences, finished_ns)
+                    # Include inter-tick journal work, and start a new wall interval
+                    # when a recording boundary blocks to arm or save an episode.
+                    wall_start_ns = started_ns if writer is not last_writer else last_boundary_ns
+                    sample = schedule.sample(tick, started_ns, finished_ns, paced_ns, previous_sim_s,
+                                             self.last_row['sim_time_s'], ages, wall_start_ns=wall_start_ns)
+                    last_boundary_ns, last_writer = paced_ns, writer
+                    if self.live_input is not None:
+                        sample['input_breaks'] = sorted(self.live_input.tick_breaks)
+                    if video:
+                        sample['recording_queue_wait_s'] = queue_wait_s
+                    self.clock_stats.add(sample)
+                    self.session.record_clock_tick(sample)
         writer = getattr(self.session, 'writer', None)
         if n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
             # The session length, not a person or the session stop, ended this recording.
             writer.meta['stopped_by'] = 'duration_limit'
+
+    def pace_until(self, deadline_ns, *, cancellable=False):
+        while (remaining_ns := deadline_ns - time.monotonic_ns()) > 0:
+            if cancellable and self.stop:
+                if self.stop.wait(remaining_ns / 1e9):
+                    break
+            else:
+                time.sleep(remaining_ns / 1e9)
 
     def recording_receipt(self, receipt):
         self.session.record_video_receipt(receipt)
@@ -1472,20 +1515,58 @@ class CollectionController:
                     del received[older]
         return ages
 
+    def mark_failure(self, exc):
+        self.error = str(exc)
+        if self.clock_stats is not None:
+            if isinstance(exc, VideoFrameMismatch) and exc.interval is not None:
+                first, start, end, last = exc.interval
+                self.clock_stats.add_break('recording_frame_lost', first, start, end,
+                                           detail=self.error, last_tick=last)
+            else:
+                sim_time_s = self.last_row.get('sim_time_s', getattr(self.session, 'last_sim_time_s', 0.))
+                tick = self.clock_stats.ticks + 1
+                self.clock_stats.add_break('session_failure', tick, sim_time_s, sim_time_s, detail=self.error)
+                if self.session and self.session.writer:
+                    self.session.record_clock_break('session_failure', tick, sim_time_s, detail=self.error)
+
     def _finalize_run(self, success):
-        """Close owned resources with the same nested cleanup guarantees."""
+        """Close owned resources and preserve interrupted realtime recording metadata."""
+        close_session = True
         try:
             if success and hasattr(self.backend, 'end_session'):
                 self.backend.end_session()
             if self.realtime_source is not None:
-                self.realtime_source.close()
-            if self.source:
+                try:
+                    self.realtime_source.close()
+                finally:
+                    if self.source:
+                        self.source.close()
+            elif self.source:
                 self.source.close()
-            if self.session:
-                count = self.boundary()
-                if self.session.writer:
-                    self.session.record_runtime_metrics(self.realtime_metrics())
-                    self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
+        except Exception as exc:
+            if self.clock_stats is None:
+                close_session = False
+            else:
+                self.mark_failure(exc)
+                success = False
+            raise
+        finally:
+            self._close_recording_and_view(success, close_session=close_session)
+
+    def _close_recording_and_view(self, success, *, close_session):
+        try:
+            if self.session and close_session:
+                try:
+                    count = self.boundary()
+                    if self.session.writer:
+                        self.session.record_runtime_metrics(self.realtime_metrics())
+                        self.session.writer.meta.update(receive_end_sequence=count, received_input_messages=count-self.receiver_start)
+                except Exception as exc:
+                    if self.clock_stats is not None:
+                        self.mark_failure(exc)
+                        success = False
+                        self.session.close('interrupted')
+                    raise
                 self.session.close('complete' if success else 'interrupted')
         finally:
             try:
@@ -1514,9 +1595,11 @@ def run_managed(options, controls, stop, statuses, services=None):
                 statuses.put_nowait(state)
             except (queue.Empty, queue.Full):
                 pass
+    controller = None
     try:
         controller = CollectionController(options, controls=controls, stop=stop, publish=publish, services=services)
         controller.run()
     except Exception as exc:
-        publish(dict(session_state='failed', error=str(exc), recording_status=dict(state='failed')))
+        if controller is None or controller.clock_stats is None:
+            publish(dict(session_state='failed', error=str(exc), recording_status=dict(state='failed')))
         raise

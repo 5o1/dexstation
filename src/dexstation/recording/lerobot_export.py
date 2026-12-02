@@ -1,6 +1,6 @@
 """Write LeRobot v3.0 data and episode videos with PyArrow; no lerobot or simulator dependency."""
 from dexstation.config.environment import native_subprocess_environment
-from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT, LEROBOT_CODEBASE_VERSION, SDL3_LAYOUT_ID
+from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT, LEROBOT_CODEBASE_VERSION, SDL3_LAYOUT_ID, VIDEO_EPISODE_FORMATS
 import json
 from pathlib import Path
 import shutil
@@ -51,8 +51,7 @@ def export_episode(source, destination, *, video=None):
     if episode.task:
         gamepad_signals = episode.task.meta.get('gamepad_signals', {})
         metadata = {'step', 'sim_time_s'}
-        from dexstation.contracts.versions import EPISODE_FORMAT
-        if meta['format'] != EPISODE_FORMAT:
+        if meta['format'] not in VIDEO_EPISODE_FORMATS:
             metadata.add('cameras')
         channels = set(episode.task.rows[0]) - metadata
         if any(set(row) - metadata != channels for row in episode.task.rows):

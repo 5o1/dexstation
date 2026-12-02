@@ -146,7 +146,7 @@ def test_old_and_new_journals_replay_to_same_physical_commands(tmp_path, transpo
             manifest.pop('hand_model')
             manifest_path.write_text(json.dumps(manifest))
         else:
-            assert manifest['format'] == 'dexhand-episode-v3'
+            assert manifest['format'] == 'dexhand-episode-v4'
             assert manifest['hand_motor_convention'] == 'physical'
         replay = CollectionReplay(path, stateful=True)
         command, = replay.poll(0.)

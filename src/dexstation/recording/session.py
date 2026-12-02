@@ -4,6 +4,7 @@ from concurrent.futures import ProcessPoolExecutor
 import multiprocessing as mp
 from dataclasses import asdict
 import importlib.metadata
+from itertools import islice
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
 import json
 import os
@@ -16,7 +17,7 @@ import numpy as np
 from dexstation.contracts.session_clock import ClockStats
 from dexstation.recording.integrity import check_and_store, pending_integrity, read_integrity, store_integrity, episode_id
 from dexstation.control.commands import ArmCommand, HandCommand
-from dexstation.recording.episode import EpisodeWriter, SIDES, fingertip_offsets, _json
+from dexstation.recording.episode import EpisodeWriter, FILES, SIDES, fingertip_offsets, _json
 from dexstation.contracts.backend import StepObservation
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.inputs.arm_mapping import VERSION as ARM_MAPPING_VERSION
@@ -50,6 +51,15 @@ def overlay_state(obs, gamepad_signals=None):
                 values=np.asarray(signal).tolist(),
                 available_mask=np.asarray(mask, bool).tolist(),
                 task_mask=[False] * len(signal), source="post_physics_contact", sim_time_s=sim_time)
+
+
+class VideoFrameMismatch(AssertionError):
+    """A completed camera stream did not contain one frame per recorded row."""
+
+    def __init__(self, detail, first_missing_row):
+        super().__init__(detail)
+        self.first_missing_row = first_missing_row
+        self.interval = None
 
 
 class Session:
@@ -126,6 +136,7 @@ class Session:
         self.finish_video = None
         self.latest_runtime_metrics = {}
         self.runtime_dropped_start = 0
+        self.runtime_stale_start = 0
 
     def control(self, event):
         action = event["action"]
@@ -144,7 +155,9 @@ class Session:
                                         task_meta=getattr(self, 'task_meta', None))
             self.episode_index += 1
             self.runtime_metrics = self.clock_stats = None
-            self.runtime_dropped_start = getattr(self,'latest_runtime_metrics',{}).get('dropped_inputs',0)
+            previous_metrics = getattr(self, 'latest_runtime_metrics', {})
+            self.runtime_dropped_start = previous_metrics.get('dropped_inputs', 0)
+            self.runtime_stale_start = previous_metrics.get('stale_input_drops', 0)
             self.recording_state = "recording"
             self.current_integrity = pending_integrity(self.writer.path,"recording")
             for note in self.pending_notes:
@@ -165,18 +178,22 @@ class Session:
         if self.writer:
             self.writer.append_inputs(events)
 
+    def episode_clock_stats(self):
+        if self.clock_stats is None:
+            self.clock_stats = ClockStats(episode_id(self.writer.path), self.writer.meta['fps'])
+        return self.clock_stats
+
+    def record_clock_break(self, reason, tick, sim_time_s, *, detail):
+        self.episode_clock_stats().add_break(reason, tick, sim_time_s, sim_time_s, detail=detail)
+
     def record_clock_tick(self, sample):
         self.control_log.write(json.dumps(dict(action='clock/tick', **sample))+'\n')
         if self.writer:
-            if self.clock_stats is None:
-                self.clock_stats = ClockStats(episode_id(self.writer.path))
-            self.clock_stats.add(sample)
+            self.episode_clock_stats().add(sample)
             self.writer.event('workbench', 'clock_tick', sample)
 
     def record_video_receipt(self, receipt):
-        if self.clock_stats is None:
-            self.clock_stats = ClockStats(episode_id(self.writer.path))
-        self.clock_stats.add_recording(receipt)
+        self.episode_clock_stats().add_recording(receipt)
 
     def record_runtime_metrics(self, metrics):
         """Optional episode metadata; original observation/action schema is unchanged."""
@@ -196,6 +213,8 @@ class Session:
             s['mean']=s['sum']/s['count']
         stats['dropped_inputs']=metrics.get('dropped_inputs',0)-stats['dropped_start']
         stats['input_delay_limit_s']=metrics.get('input_delay_limit_s')
+        if 'stale_input_drops' in metrics:
+            stats['stale_input_drops'] = metrics['stale_input_drops'] - self.runtime_stale_start
         self.writer.meta['realtime_metrics']=dict(stats, sampling='post-frame and recording boundaries; RTF trailing 1 s wall window')
 
     def record(self, observation, commands, *, applied_monotonic_ns=None, input_sequences=None,
@@ -233,6 +252,22 @@ class Session:
                     duration_s=max(0., self.last_sim_time_s-writer.meta['recording_start_sim_time_s']) if writer else
                                (self.last_saved or {}).get('duration_s', 0.), last_saved=self.last_saved)
 
+    def record_frame_mismatch(self, writer, error):
+        stats = self.episode_clock_stats()
+        first_row = error.first_missing_row
+        rows = writer.meta['rows']
+        if first_row < rows:
+            first_tick = stats.first_tick or min((i['first_tick'] for i in stats.intervals), default=1)
+            start_sim_time_s = writer.meta['recording_start_sim_time_s']
+            if first_row:
+                with (writer.path/'workbench'/FILES['steps']).open() as stream:
+                    start_sim_time_s = json.loads(next(islice(stream, first_row-1, first_row)))['sim_time_s']
+            error.interval = (first_tick+first_row, start_sim_time_s, self.last_sim_time_s, first_tick+rows-1)
+        else:
+            error.interval = (stats.last_tick+1, self.last_sim_time_s, self.last_sim_time_s, stats.last_tick+1)
+        first, start, end, last = error.interval
+        stats.add_break('recording_frame_lost', first, start, end, detail=str(error), last_tick=last)
+
     def finish(self, status='complete'):
         writer = self.writer
         self.recording_state = 'saving'
@@ -246,15 +281,28 @@ class Session:
             self.finish_video = None
             try:
                 writer.meta['camera_videos'] = finish_video()
-                if any(camera['frame_count'] != writer.meta['rows'] for camera in writer.meta['camera_videos']):
-                    raise ValueError('Episode video frame count differs from control rows')
+                rows = writer.meta['rows']
+                counts = {camera['name']: camera['frame_count'] for camera in writer.meta['camera_videos']}
+                expected = writer.meta.get('recording_cameras', counts)
+                if (rows and set(counts) != set(expected)) or any(count != rows for count in counts.values()):
+                    first_missing_row = min([rows, *(counts.get(camera, 0) for camera in expected)])
+                    raise VideoFrameMismatch(f'Episode video frame counts {counts} differ from {rows} control rows'
+                                             f' for cameras {list(expected)}', first_missing_row)
             except Exception as exc:
                 video_error = exc
                 status = 'interrupted'
                 writer.meta['recording_error'] = str(exc)
-        if getattr(self, 'clock_stats', None) is not None:
-            if self.clock_stats.ticks:
+                if writer.meta.get('session', {}).get('clock') == 'realtime':
+                    if isinstance(exc, VideoFrameMismatch):
+                        self.record_frame_mismatch(writer, exc)
+                    else:
+                        self.record_clock_break('session_failure', self.episode_clock_stats().last_tick + 1,
+                                                self.last_sim_time_s, detail=str(exc))
+        if self.clock_stats is not None:
+            if self.clock_stats.ticks or self.clock_stats.intervals:
                 writer.meta['platform_validity'] = self.clock_stats.validity()
+            if time_scale := self.clock_stats.time_scale():
+                writer.meta['time_scale'] = time_scale
             metrics = writer.meta.setdefault('realtime_metrics', {})
             metrics['control_ticks'] = self.clock_stats.summary()
             if pipeline := self.clock_stats.recording_pipeline():
@@ -270,6 +318,8 @@ class Session:
         self.save_future = self.save_pool.submit(check_and_store,writer.path)
         self.on_status()
         if video_error is not None:
+            if isinstance(video_error, VideoFrameMismatch):
+                raise video_error
             raise RuntimeError('Could not finalize episode video') from video_error
 
     def update_save(self):
@@ -302,7 +352,11 @@ class Session:
         self.on_status()
 
     def close(self, status="complete"):
-        if self.writer:
-            self.finish(status)
-        self.wait_saved()
-        self.control_log.close()
+        try:
+            if self.writer:
+                self.finish(status)
+        finally:
+            try:
+                self.wait_saved()
+            finally:
+                self.control_log.close()

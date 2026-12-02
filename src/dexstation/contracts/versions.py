@@ -6,7 +6,9 @@ new compatibility policy or change the versions serialized by any producer.
 
 LEGACY_EPISODE_FORMAT = "dexhand-episode-v1"
 PNG_EPISODE_FORMAT = "dexhand-episode-v2"
-EPISODE_FORMAT = "dexhand-episode-v3"
+FIRST_VIDEO_EPISODE_FORMAT = "dexhand-episode-v3"
+EPISODE_FORMAT = "dexhand-episode-v4"
+VIDEO_EPISODE_FORMATS = (FIRST_VIDEO_EPISODE_FORMAT, EPISODE_FORMAT)
 WORKBENCH_FORMAT = "dexhand-workbench-rec-v1"
 LEGACY_REAL_RECORDING_FORMAT = "dexstation-real-v1"
 REAL_RECORDING_FORMAT = "dexstation-real-v2"
@@ -129,6 +131,7 @@ VERSIONS = {
     "qte_runner": QTE_RUNNER_VERSION,
     "qte_stats": QTE_STATS_VERSION,
     "episode": EPISODE_FORMAT,
+    "video_episode_v3": FIRST_VIDEO_EPISODE_FORMAT,
     "png_episode": PNG_EPISODE_FORMAT,
     "legacy_episode": LEGACY_EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,

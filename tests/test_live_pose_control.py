@@ -223,8 +223,13 @@ def test_controller_run_with_scripted_master_and_native_motion(scene,tmp_path,mo
         tip_link='l7',base_link='l0',home_q=(0.,)*7,joint_names=tuple(f'j{i}' for i in range(7))) for s in ('left','right')}
     composed=replace(base,spec=replace(base.spec,**arms),calibration=scene.calibration)
     clock=[0.]
+
+    def sleep(delay):
+        clock[0] += delay
+
     monkeypatch.setattr(module.time,'monotonic',lambda:clock[0])
     monkeypatch.setattr(module.time,'monotonic_ns',lambda:round(clock[0]*1e9))
+    monkeypatch.setattr(module.time,'sleep',sleep)
     monkeypatch.setattr(module,'configure_runtime',lambda:None)
     monkeypatch.setattr(recording,'fingertip_offsets',lambda spec:{})
     limits=Limits();limits.with_task_keep_out=lambda keep_out:limits

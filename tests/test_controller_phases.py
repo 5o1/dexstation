@@ -95,8 +95,9 @@ def test_setup_failure_still_finalizes_owned_resources(tmp_path):
     assert not (tmp_path / 'result.json').exists()
 
 
-@pytest.mark.parametrize('failure', [KeyboardInterrupt, RuntimeError, asyncio.CancelledError])
-def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monkeypatch, failure):
+@pytest.mark.parametrize(('clock', 'failure'), [('lockstep', KeyboardInterrupt), ('lockstep', RuntimeError),
+                                                  ('lockstep', asyncio.CancelledError), ('realtime', RuntimeError)])
+def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monkeypatch, clock, failure):
     import json
     from dexstation.runtime import controller as module
     from test_session_compose import SceneBackend, replay_npz
@@ -114,7 +115,7 @@ def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monke
     output = tmp_path / 'collection'
     controller = CollectionController(CollectionOptions(
         'sapien', 'replay', output, .06, replay=replay_npz(tmp_path / 'replay.npz'),
-        motion_profile='legacy', record=True, rate_hz=50))
+        motion_profile='legacy', record=True, rate_hz=50, clock=clock))
     if failure is KeyboardInterrupt:
         assert controller.run()['ticks'] == 1
     else:
@@ -129,6 +130,14 @@ def test_actual_step_loop_failure_finalizes_recording(simulated, tmp_path, monke
     episode = json.loads((output / 'episode-000000/episode.json').read_text())
     assert episode['status'] == 'interrupted'
     assert episode['rows'] == 1
+    if clock == 'realtime':
+        validity = episode['platform_validity']
+        assert validity['status'] == 'invalid'
+        assert validity['ticks'] == 1
+        interval, = validity['invalid_intervals']
+        assert interval['reason'] == 'session_failure'
+        assert interval['first_tick'] == interval['last_tick'] == 2
+        assert interval['detail'] == 'second step'
 
 
 @pytest.mark.parametrize('stop_recording_first', [False, True])

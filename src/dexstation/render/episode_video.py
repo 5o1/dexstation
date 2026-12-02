@@ -126,6 +126,10 @@ class EpisodeTicks:
         sample = dict(sample, applied_ns=state['applied_ns'], queue_capacity=TICK_SLOTS)
         self.pending.append((self.ring.send(dict(kind='frame', state=state, step=sample['step'])), sample))
 
+    def warm(self, state):
+        reply = self._ready(self.ring.send(dict(kind='warm', state=state)), wait=True)
+        return {key: value / 1e9 for response in reply for key, value in response['timing_ns'].items()}
+
     def start(self, episode, on_receipt):
         self.on_receipt = on_receipt
         self._ready(self.ring.send(dict(kind='start', episode=episode)), wait=True)
@@ -241,6 +245,10 @@ class RenderRecording:
             return request
 
     def captured(self, request, frames, timing_ns):
+        if request['kind'] == 'warm':
+            self.ring.reply(self.role, dict(timing_ns={
+                f'{self.role}_{key}': duration for key, duration in timing_ns.items()}))
+            return
         ready = time.monotonic_ns()
         for name, encoder in self.encoders.items():
             encoder.append(request['step'], frames[name])

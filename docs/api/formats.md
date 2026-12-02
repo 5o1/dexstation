@@ -14,7 +14,8 @@ means the identifier exists in code/assets but has no separate schema file in
 
 | Constant | Current value | Schema / current use |
 | --- | --- | --- |
-| `EPISODE_FORMAT` | `dexhand-episode-v3` | Episode index, hand motor convention and aligned camera MP4s. [Episode schema](../../src/dexstation/contracts/schemas/episode.schema.json) |
+| `EPISODE_FORMAT` | `dexhand-episode-v4` | Episode index, aligned camera MP4s and realtime [time-scale metadata](../design/realtime-mode.md). [Episode schema](../../src/dexstation/contracts/schemas/episode.schema.json) |
+| `FIRST_VIDEO_EPISODE_FORMAT` | `dexhand-episode-v3` | Historical episode index with aligned camera MP4s and legacy deadline accounting. |
 | `PNG_EPISODE_FORMAT` | `dexhand-episode-v2` | Historical simulation episodes with optional PNG camera journals. |
 | `LEGACY_EPISODE_FORMAT` | `dexhand-episode-v1` | Readable episode index from before the hand motor convention was required. |
 | `REAL_RECORDING_FORMAT` | `dexstation-real-v2` | Real measurements, commands, errors, and camera PNGs; see RW-R below. |
