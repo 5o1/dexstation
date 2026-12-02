@@ -623,10 +623,10 @@ def render(run):
                 active_camera = native_camera if tick else ego if (selected != 'operator' or camera is None) else camera
                 active_camera.take_picture()
                 taken_ns = time.monotonic_ns()
-                from dexstation.cameras.image import color_to_rgb8
+                from dexstation.cameras.image import color_to_rgb8, render_target_rgb8
                 color = active_camera.get_picture('Color')
                 downloaded_ns = time.monotonic_ns()
-                rgb = color_to_rgb8(color)
+                rgb = render_target_rgb8(color) if tick else color_to_rgb8(color)
                 main_ns = time.monotonic_ns()
                 pixels = None
                 if tick:

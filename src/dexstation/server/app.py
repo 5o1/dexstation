@@ -137,7 +137,7 @@ def task_set_files(task_id=None, source=None):
 def episode_metadata(path):
     manifest=read_episode_manifest(path)
     workbench=json.loads((path/'workbench/meta.json').read_text())
-    return dict(workbench, **manifest, **manifest.get('session', {}))
+    return workbench | manifest | manifest.get('session', {})
 
 
 def task_web_directory(task_id):

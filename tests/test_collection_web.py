@@ -208,7 +208,8 @@ def test_episode_list_uses_actual_active_measurements(tmp_path):
     m=SessionManager(tmp_path)
     m.output=tmp_path/'session-live'
     path=m.output/'episode-000000'
-    writer=EpisodeWriter(path,dict(scene_spec_text='{}',recording_start_sim_time_s=10.,fps=50))
+    writer=EpisodeWriter(path,dict(scene_spec_text='{}',recording_start_sim_time_s=10.,fps=50,
+                                   session=dict(clock='lockstep')))
     m.latest=dict(recording_status=dict(episode='episode-000000',rows=100,duration_s=2.,notes=[]))
     row=m.episodes()[0]
     assert row['rows']==100 and row['duration_s']==2.

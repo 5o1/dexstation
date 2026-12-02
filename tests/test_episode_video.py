@@ -166,6 +166,16 @@ def test_republished_final_state_does_not_submit_a_recorded_tick():
     assert captured[0][0]['episode_step'] == captured[0][1]['step'] == 0
 
 
+def test_render_target_rgb8_matches_existing_quantization():
+    import numpy as np
+    from dexstation.cameras.image import color_to_rgb8, render_target_rgb8
+
+    halves = (np.arange(255, dtype=np.float32) + .5) / 255
+    pixels = np.resize(np.r_[np.nextafter(halves, 0), halves,
+                             np.nextafter(halves, 1), [-1, 0, 1, 1000]], (32, 32, 4)).astype(np.float32)
+    assert np.array_equal(render_target_rgb8(pixels), color_to_rgb8(pixels))
+
+
 def test_episode_video_reader_integrity_and_lerobot_round_trip(tmp_path, monkeypatch):
     pytest.importorskip('pyarrow')
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
