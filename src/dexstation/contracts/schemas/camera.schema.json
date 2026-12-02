@@ -8,6 +8,7 @@
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_]*$"
     },
+    "record": {"type": "boolean"},
     "real": {
       "type": [
         "object",
@@ -126,6 +127,7 @@
   },
   "required": [
     "name",
+    "record",
     "real",
     "sim"
   ],

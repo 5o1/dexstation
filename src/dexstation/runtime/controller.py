@@ -1,6 +1,6 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.session_clock import ClockStats
-from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION
+from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, EPISODE_FORMAT
 from dataclasses import dataclass, asdict, field, replace
 import json
 import copy
@@ -120,9 +120,18 @@ def scene_from_episode(episode):
     if task is None:
         from dexstation.contracts.profiles import EMPTY_TASK
         task = copy.deepcopy(EMPTY_TASK)
-    partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
-        objects=task_meta.get('runtime_objects', []), cameras=wb['cameras']))
     workbench = json.loads(wb['workbench_profile_text'])
+    cameras = wb['cameras']
+    if episode.meta['format'] != EPISODE_FORMAT:
+        # Legacy frozen profiles predate the required recording declaration.
+        # Preserve their cameras for replay without inferring a video selection.
+        task = copy.deepcopy(task)
+        cameras = [dict({'record': False}, **c) for c in cameras]
+        for camera in [*workbench.get('cameras', ()), *task.get('cameras', ()),
+                       *task.get('auxiliary_cameras', ())]:
+            camera.setdefault('record', False)
+    partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
+        objects=task_meta.get('runtime_objects', []), cameras=cameras))
     frozen = dict(workbench_text=wb['workbench_profile_text'],
         task_text=task_meta.get('task_profile_text', json.dumps(task)), seed=task_meta.get('seed'))
     if 'inherited_camera_owners' in wb:
@@ -827,8 +836,6 @@ class CollectionController:
             result['teleop'] = self.teleop_monitor.latest
         if include_inputs:
             from dexstation.inputs.replay import snapshot_input_events, ros_command_topics
-            writer = self.session.writer if self.session is not None else None
-            result['recording_camera_epoch'] = writer.path.name if writer else None
             result['input_topics'] = ros_command_topics(self.options.ros_topic_prefix) if source_capabilities(self.options.source).ros_topics else {}
             result['glove_overlay'] = getattr(self.source, 'glove_samples', {})
             result['glove_overlay_error'] = getattr(self.source, 'glove_error', None)
@@ -1001,6 +1008,12 @@ class CollectionController:
                 self.control_result.update(accepted=False,error_code='debug_variant',error='free-space cannot be recorded')
                 self.emit(True)
                 return
+            from dexstation.recording.video import FPS
+            if getattr(self.view, 'episode_ticks', None) is not None and self.options.rate_hz != FPS:
+                self.control_result.update(accepted=False, error_code='recording_rate',
+                    error=f'Episode video requires a {FPS} Hz control rate.')
+                self.emit(True)
+                return
             health = self.source.health.snapshot()
             unhealthy = [k for k,c in health.items() if c['warning']]
             error = ('recording_active' if self.session.writer or self.session.recording_state in ('saving','checking') else
@@ -1019,6 +1032,11 @@ class CollectionController:
             self.session.control(event)
             self.session.writer.meta.update(receive_start_sequence=self.receiver_start,
                                              receive_end_sequence=self.receiver_start, received_input_messages=0)
+            if video := getattr(self.view, 'episode_ticks', None):
+                self.view.warm_recording_view()
+                self.session.writer.meta['recording_cameras'] = self.view.recording_cameras
+                self.session.finish_video = video.finish
+                video.start(self.session.writer.path.name, self.recording_receipt)
             if hasattr(self.source, 'recording_started'):
                 self.source.recording_started()
                 self.session.control(dict(action='note', text=self.source.episode_note()))
@@ -1210,6 +1228,7 @@ class CollectionController:
             self.view = getattr(self.backend, 'view_factory', OperatorView)(self.backend, view_config,
                 a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
                 geometry_provider=self.services.geometry_provider, retarget=a.retarget)
+            self.session.recording_cameras = getattr(self.view, 'recording_cameras', [])
             if main_view := getattr(self.view, 'main_view_renderer', None):
                 self.session.meta['session']['main_view_renderer'] = main_view
             self.emit(True)
@@ -1228,7 +1247,10 @@ class CollectionController:
                 max_delay_s=self.live_input.max_delay_s,
                 stale='discard new stale targets; hold previous target; report stale_channels')
         if self.replay_task_events:self.backend.before_step=self.replay_actions
-        if a.record:self.control(dict(action='start'))
+        if a.record:
+            self.control(dict(action='start'))
+            if self.control_result.get('error_code') == 'recording_rate':
+                raise ValueError(self.control_result['error'])
         if a.clock == 'realtime':
             self.realtime_schedule = RealtimeSchedule(time.monotonic_ns(), physics_start, a.rate_hz)
             if 'simulation' in get_backend(a.backend).modes:
@@ -1264,6 +1286,8 @@ class CollectionController:
             if self.view:
                 for event in self.view.events():
                     self.control(event)
+            video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
+            saturated = video.before_tick() if video else False
             now = {
                 'simulation': lambda: ((progress.ticks+(1 if motion is not None else 0))/a.rate_hz
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
@@ -1308,12 +1332,10 @@ class CollectionController:
                 self.task_runtime.observe(observation, writer.path.name if writer else None)
             self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
             self.session.record_runtime_metrics(self.realtime_metrics())
-            camera_reader = getattr(self.view, 'recording_camera_frames', None) if writer else None
-            camera_frames = dict(camera_frames=camera_reader(writer.path.name)) if camera_reader else {}
             sequences = (self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                          self.live_sequences if self.live_input is not None or self.clock_stats is not None else
                          getattr(self.source, 'polled_sequences', None))
-            self.last_row = self.session.record(observation, commands, **camera_frames,
+            self.last_row = self.session.record(observation, commands,
                 applied_monotonic_ns=applied_ns, input_sequences=sequences,
                 motion_reference=None if motion_state is None else
                     dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference),
@@ -1326,7 +1348,13 @@ class CollectionController:
                 self.last_row['motion_state'] = motion_state
             self.teleop_monitor.update(observation.robot if isinstance(observation,StepObservation) else observation, self.last_row.get('commands', {}),
                 getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
-            if self.view:
+            if video:
+                self.view.publish(self.status(include_inputs=True), recording_tick=dict(
+                    step=writer.meta['rows']-1, tick=tick, saturated=saturated,
+                    start_sim_time_s=previous_sim_s if schedule else None,
+                    end_sim_time_s=self.last_row['sim_time_s'],
+                    deadline_ns=schedule.deadline(tick+1) if schedule else None))
+            elif self.view:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1
             self.emit()
@@ -1341,6 +1369,11 @@ class CollectionController:
         if n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
             # The session length, not a person or the session stop, ended this recording.
             writer.meta['stopped_by'] = 'duration_limit'
+
+    def recording_receipt(self, receipt):
+        self.session.record_video_receipt(receipt)
+        if self.clock_stats is not None:
+            self.clock_stats.add_recording(receipt)
 
     def before_realtime_source_step(self, sim_time_s):
         events = [dict(event, scheduled_sim_time_s=sim_time_s) if event.get('converted_command') is not None

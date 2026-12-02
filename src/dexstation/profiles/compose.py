@@ -121,11 +121,14 @@ def _schema(data, name):
         cameras = data.get('auxiliary_cameras', [])
         ids = [c['id'] for c in cameras]
         slots = [c['atlas_slot'] for c in cameras]
-        if len(set(ids)) != len(ids) or 'table' in ids or len(set(slots)) != len(slots):
+        if len(set(ids)) != len(ids) or len(set(slots)) != len(slots):
             raise ValueError('Duplicate auxiliary camera id or atlas slot')
         objects = {o['name'] for o in data['objects']}
         for camera in cameras:
-            if camera['object'] not in objects:
+            if camera['object'] is None:
+                if camera['fit_render_meshes']:
+                    raise ValueError(f"World-fixed camera {camera['id']} cannot fit an object")
+            elif camera['object'] not in objects:
                 raise ValueError(f"Unknown auxiliary camera object: {camera['object']}")
         panes = data.get('panes', [])
         pane_ids = [p['id'] for p in [*CORE_PANES, *panes]]
@@ -384,9 +387,9 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         if side in initial_hands:
             data[f'{side}_hand']['home_q'] = list(initial_hands[side])
     camera_names = [camera['name'] for camera in camera_catalog(workbench, task)]
-    if len(set(camera_names)) != len(camera_names) or 'table' in camera_names:
+    if len(set(camera_names)) != len(camera_names):
         raise ValueError('Duplicate scene camera name')
-    cameras = tuple(CameraPair(c['name'], deepcopy(c['real']), deepcopy(c['sim'])) for c in workbench['cameras'])
+    cameras = tuple(CameraPair(**deepcopy(c)) for c in workbench['cameras'])
     for camera in camera_catalog(workbench, task):
         if not any(camera.get(kind) for kind in ('sim', 'real', 'auxiliary')):
             raise ValueError(f"Camera {camera['name']} has no physical or virtual declaration")

@@ -162,6 +162,7 @@
   "cameras": [
     {
       "name": "camera_3",
+      "record": true,
       "real": {
         "port_key": "camera.usb_ports.camera_3",
         "model": "RealSense D435",

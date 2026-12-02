@@ -53,6 +53,7 @@ class CameraPair:
     name: str
     real: dict | None
     sim: dict | None
+    record: bool
 
 
 @dataclass(frozen=True)
@@ -93,7 +94,7 @@ def camera_catalog(workbench, task, owners=None):
           for camera in workbench.get('cameras', ())),
         *(dict(camera, owner='task', owner_id=task['id']) for camera in task.get('cameras', [])),
         *(dict(name=camera['id'], real=None, sim=None, auxiliary=camera,
-               owner='task', owner_id=task['id'])
+               record=camera['record'], owner='task', owner_id=task['id'])
           for camera in sorted(task.get('auxiliary_cameras', []), key=lambda camera: camera['atlas_slot'])),
     )
 
@@ -103,3 +104,9 @@ def primary_camera_name(names):
     """Prefer the standard main camera, then a declared calibrated view."""
     names = tuple(names)
     return 'camera_3' if 'camera_3' in names else next(iter(names), 'table')
+
+
+def recorded_cameras(catalog):
+    """Simulated episode views selected by workbench and task declarations."""
+    return tuple(camera for camera in catalog
+                 if camera['record'] and (camera['sim'] or camera.get('auxiliary')))

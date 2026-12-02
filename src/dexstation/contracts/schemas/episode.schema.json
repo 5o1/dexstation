@@ -4,7 +4,7 @@
   "type": "object",
   "properties": {
     "format": {
-      "enum": ["dexhand-episode-v1", "dexhand-episode-v2"]
+      "enum": ["dexhand-episode-v1", "dexhand-episode-v2", "dexhand-episode-v3"]
     },
     "hand_model": {
       "type": "string",
@@ -287,6 +287,62 @@
         "type": "object"
       }
     },
+    "camera_videos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "owner": {"enum": ["workbench", "task"]},
+          "file": {"type": "string", "pattern": "^videos/[a-z][a-z0-9_]*[.]mp4$"},
+          "codec": {
+            "type": "object",
+            "properties": {
+              "encoder": {"type": "string"},
+              "preset": {"type": "string"},
+              "rate_control": {"type": "string"},
+              "qp": {"type": "integer"},
+              "b_frames": {"type": "integer"},
+              "gop": {"type": "integer"},
+              "pixel_format": {"type": "string"},
+              "color_space": {"type": "string"},
+              "color_range": {"type": "string"},
+              "color_primaries": {"type": "string"},
+              "color_transfer": {"type": "string"},
+              "profile": {"type": "string"},
+              "fps": {"const": 60},
+              "timescale": {"const": 60000}
+            },
+            "required": ["encoder", "preset", "rate_control", "qp", "b_frames", "gop", "pixel_format",
+                         "color_space", "color_range", "color_primaries", "color_transfer", "profile",
+                         "fps", "timescale"],
+            "additionalProperties": false
+          },
+          "resolution": {
+            "type": "array", "items": {"type": "integer", "minimum": 1},
+            "minItems": 2, "maxItems": 2
+          },
+          "renderer": {
+            "type": "object",
+            "properties": {
+              "renderer": {"enum": ["rt", "raster"]},
+              "samples_per_pixel": {"type": "integer", "minimum": 1},
+              "denoiser": {"enum": ["none", "oidn"]},
+              "path_depth": {"type": ["integer", "null"], "minimum": 1},
+              "cap_letters": {"type": "boolean"}
+            },
+            "required": ["renderer", "samples_per_pixel", "denoiser", "path_depth", "cap_letters"],
+            "additionalProperties": false
+          },
+          "frame_count": {"type": "integer", "minimum": 1},
+          "mapping": {
+            "const": {"first_frame": 0, "first_step": 0, "step_stride": 1}
+          }
+        },
+        "required": ["name", "owner", "file", "codec", "resolution", "renderer", "frame_count", "mapping"],
+        "additionalProperties": false
+      }
+    },
     "platform_validity": {
       "type": "object"
     },
@@ -315,6 +371,13 @@
         "hand_motor_convention": {"const": "physical"}
       },
       "required": ["hand_motor_convention"]
+    },
+    {
+      "properties": {
+        "format": {"const": "dexhand-episode-v3"},
+        "hand_motor_convention": {"const": "physical"}
+      },
+      "required": ["hand_motor_convention", "camera_videos"]
     }
   ],
   "additionalProperties": false,

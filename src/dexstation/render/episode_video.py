@@ -1,0 +1,257 @@
+"""Ordered tick transport and bounded NVENC writers for the operator workers."""
+
+from collections import deque
+import json
+import queue
+import subprocess
+import threading
+import time
+
+from dexstation.recording.video import CODEC, encode_command, video_path
+
+# Two outstanding ticks let one render while physics computes the next.
+TICK_SLOTS = 2
+ENCODER_QUEUE = 2
+RECEIPT_BYTES = 65536
+POLL_S = .0005
+WORKER_TIMEOUT_S = 60
+
+
+def _json(value):
+    return json.dumps(value, separators=(',', ':')).encode()
+
+
+class TickRing:
+    """One producer, ordered broadcast to the workers that own recorded cameras."""
+
+    def __init__(self, run, roles, *, reading=None):
+        from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY
+        self.requests = [Latest(run / f'episode-tick-{slot}.mmap', SNAPSHOT_CAPACITY, reading is None)
+                         for slot in range(TICK_SLOTS)]
+        self.responses = {
+            role: [Latest(run / f'episode-{role}-{slot}.mmap', RECEIPT_BYTES, reading is None)
+                   for slot in range(TICK_SLOTS)]
+            for role in roles if reading is None or role == reading
+        }
+        self.sequence = 0
+
+    def send(self, request):
+        self.sequence += 1
+        self.requests[self.sequence % TICK_SLOTS].write(_json(dict(request, sequence=self.sequence)))
+        return self.sequence
+
+    def receive(self):
+        expected = self.sequence + 1
+        result = self._read(self.requests, expected)
+        if result is not None:
+            self.sequence = expected
+        return result
+
+    def reply(self, role, response):
+        self.responses[role][self.sequence % TICK_SLOTS].write(
+            _json(dict(response, sequence=self.sequence)))
+
+    @staticmethod
+    def _read(slots, sequence):
+        data = slots[sequence % TICK_SLOTS].read()
+        if data:
+            value = json.loads(data[1])
+            if value['sequence'] == sequence:
+                return value
+
+    def replies(self, sequence):
+        replies = [self._read(slots, sequence) for slots in self.responses.values()]
+        return replies if all(reply is not None for reply in replies) else None
+
+    def close(self):
+        for slot in [*self.requests, *(slot for slots in self.responses.values() for slot in slots)]:
+            slot.close()
+
+
+class EpisodeTicks:
+    """Control-side backpressure and deadline accounting for completed rows."""
+
+    def __init__(self, ring, worker_error, *, clock=time.monotonic_ns, sleep=time.sleep):
+        self.ring = ring
+        self.worker_error = worker_error
+        self.clock = clock
+        self.sleep = sleep
+        self.pending = deque()
+        self.on_receipt = None
+
+    def _ready(self, sequence, *, wait):
+        expires = self.clock() + WORKER_TIMEOUT_S * 10**9
+        while (replies := self.ring.replies(sequence)) is None:
+            if not wait:
+                return
+            if error := self.worker_error():
+                raise RuntimeError(error)
+            if self.clock() >= expires:
+                raise RuntimeError('Timed out waiting for episode video worker')
+            self.sleep(POLL_S)
+        return replies
+
+    def _reap(self, *, wait):
+        sequence, sample = self.pending[0]
+        replies = self._ready(sequence, wait=wait)
+        if replies is None:
+            return False
+        self.pending.popleft()
+        for reply in replies:
+            if reply['step'] != sample['step']:
+                raise RuntimeError('Episode render returned an unexpected control row')
+        deadline = sample['deadline_ns']
+        timings = {name.removesuffix('_ns') + '_s': duration / 1e9
+                   for reply in replies for name, duration in reply['timing_ns'].items()}
+        timings['recording_ready_s'] = (max(reply['ready_ns'] for reply in replies) - sample['published_ns']) / 1e9
+        missed = deadline is not None and (
+            sample['saturated'] or any(r['saturated'] or r['ready_ns'] > deadline for r in replies))
+        if self.on_receipt is not None:
+            self.on_receipt(dict(sample, missed=missed, timings=timings))
+        return True
+
+    def before_tick(self):
+        while self.pending and self._reap(wait=False):
+            pass
+        saturated = len(self.pending) == TICK_SLOTS
+        if saturated:
+            self._reap(wait=True)
+        return saturated
+
+    def submit(self, state, sample):
+        if len(self.pending) >= TICK_SLOTS:
+            raise RuntimeError('Episode tick transport is full')
+        sample = dict(sample, published_ns=self.clock())
+        self.pending.append((self.ring.send(dict(kind='frame', state=state, step=sample['step'])), sample))
+
+    def start(self, episode, on_receipt):
+        self.on_receipt = on_receipt
+        self._ready(self.ring.send(dict(kind='start', episode=episode)), wait=True)
+
+    def finish(self):
+        while self.pending:
+            self._reap(wait=True)
+        replies = self._ready(self.ring.send(dict(kind='finish')), wait=True)
+        self.on_receipt = None
+        return [camera for reply in replies for camera in reply['cameras']]
+
+
+class VideoEncoder:
+    """FFmpeg raw RGB pipe owned by a background thread."""
+
+    def __init__(self, episode, camera):
+        self.camera = camera
+        self.path = video_path(episode, camera)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.frames = queue.Queue(maxsize=ENCODER_QUEUE)
+        self.error = None
+        self.count = 0
+        self.pipe = subprocess.Popen(encode_command(self.path, *camera['resolution']), stdin=subprocess.PIPE,
+                                     bufsize=0)
+        self.thread = threading.Thread(target=self._write, name=f'nvenc-{camera["name"]}', daemon=True)
+        self.thread.start()
+
+    def _write(self):
+        try:
+            with self.pipe.stdin as stream:
+                while (frame := self.frames.get()) is not None:
+                    remaining = memoryview(frame)
+                    while remaining:
+                        remaining = remaining[stream.write(remaining):]
+            if self.pipe.wait(timeout=WORKER_TIMEOUT_S):
+                raise RuntimeError(f'FFmpeg NVENC encoding failed for {self.path}')
+        except Exception as exc:
+            self.error = exc
+            if self.pipe.poll() is None:
+                self.pipe.kill()
+                self.pipe.wait()
+
+    def _put(self, frame):
+        saturated = self.frames.full()
+        while self.error is None:
+            try:
+                self.frames.put(frame, timeout=.1)
+                return saturated
+            except queue.Full:
+                saturated = True
+        raise RuntimeError(f'Episode video failed: {self.path}') from self.error
+
+    def append(self, step, pixels):
+        if step != self.count:
+            raise RuntimeError(f'Unexpected step {step} for {self.path}, expected {self.count}')
+        saturated = self._put(pixels)
+        self.count += 1
+        return saturated
+
+    def finish(self):
+        self._put(None)
+        self.thread.join(timeout=WORKER_TIMEOUT_S)
+        if self.thread.is_alive():
+            self.abort()
+            raise RuntimeError(f'FFmpeg NVENC finalization timed out for {self.path}')
+        if self.error is not None:
+            raise RuntimeError(f'Episode video failed: {self.path}') from self.error
+        if self.count == 0:
+            self.path.unlink(missing_ok=True)
+            return None
+        return dict(self.camera, file='videos/' + self.path.name, codec=CODEC, frame_count=self.count,
+                    mapping=dict(first_frame=0, first_step=0, step_stride=1))
+
+    def abort(self):
+        if self.pipe.poll() is None:
+            self.pipe.kill()
+        while self.thread.is_alive():
+            try:
+                self.frames.put(None, timeout=.1)
+                break
+            except queue.Full:
+                continue
+        self.thread.join(timeout=1)
+        self.pipe.wait(timeout=1)
+
+
+class RenderRecording:
+    """Worker side of the tick transport. A successful capture is acknowledged once."""
+
+    def __init__(self, run, cfg, role):
+        self.run = run
+        self.role = role
+        self.cameras = cfg.get('episode_cameras', {}).get(role, [])
+        self.ring = TickRing(run, cfg['episode_cameras'], reading=role) if self.cameras else None
+        self.encoders = {}
+
+    @property
+    def active(self):
+        return bool(self.encoders)
+
+    def request(self, *, prepare=lambda: None):
+        if self.ring is None or (request := self.ring.receive()) is None:
+            return None
+        kind = request['kind']
+        if kind == 'start':
+            prepare()
+            for camera in self.cameras:
+                self.encoders[camera['name']] = VideoEncoder(self.run.parent / request['episode'], camera)
+            self.ring.reply(self.role, {})
+        elif kind == 'finish':
+            cameras = [encoder.finish() for encoder in self.encoders.values()]
+            self.encoders.clear()
+            self.ring.reply(self.role, dict(cameras=[camera for camera in cameras if camera]))
+        else:
+            return request
+
+    def captured(self, request, frames, timing_ns):
+        begin = time.monotonic_ns()
+        saturated = False
+        for name, encoder in self.encoders.items():
+            saturated |= encoder.append(request['step'], frames[name])
+        ready = time.monotonic_ns()
+        self.ring.reply(self.role, dict(step=request['step'], ready_ns=ready, saturated=saturated,
+            timing_ns={f'{self.role}_{name}': duration for name, duration in
+                       dict(timing_ns, enqueue_ns=ready-begin).items()}))
+
+    def close(self):
+        for encoder in self.encoders.values():
+            encoder.abort()
+        if self.ring is not None:
+            self.ring.close()

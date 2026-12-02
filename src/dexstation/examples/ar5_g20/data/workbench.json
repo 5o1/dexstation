@@ -32,7 +32,7 @@
         "sha256": "2acbf4eb7cd9945255fe0eab133fad882179fa0779b0b61ba9606a185bc8c3d0"
       }
     },
-    "sha256": "6e378cdd76c74c6b828d4d522bab55b3bf5f19286220e17e66c8c64f6e115664"
+    "sha256": "31310c1dfe646e7bcb1ae6822ab4aa566d28d0d8af5a05021b2ce2dd3b4f5bc0"
   },
   "world_frame": "world",
   "geometry": {
@@ -1116,6 +1116,7 @@
   "cameras": [
     {
       "name": "camera_3",
+      "record": true,
       "real": {
         "port_key": "camera.usb_ports.camera_3",
         "model": "D435 (recorded, physical model unverified)",
@@ -1154,6 +1155,7 @@
     },
     {
       "name": "cam_2_1",
+      "record": false,
       "real": {
         "port_key": "camera.usb_ports.cam_2_1",
         "model": "D435",

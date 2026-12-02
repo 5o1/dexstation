@@ -45,7 +45,7 @@ def presets(tmp_path, monkeypatch):
 def test_presets_merge_and_resolve_relative_calibration(presets):
     root, declare = presets
     bench = load_workbench(STATION)
-    camera = dict(name='tool_camera', real=None, sim=deepcopy(bench['cameras'][0]['sim']))
+    camera = dict(name='tool_camera', record=False, real=None, sim=deepcopy(bench['cameras'][0]['sim']))
     calibration = root/'alt-calibration.json'
     calibration.write_bytes((DATA/'calibration/teleop.json').read_bytes())
     declare('camera_preset', STATION, dict(cameras=dict(entries=[camera], remove=['cam_2_1']),
@@ -92,8 +92,6 @@ def test_incompatible_pair_is_rejected_before_start(presets, tmp_path):
 
 
 def test_physical_and_virtual_task_camera_frames_go_to_task_layer(tmp_path):
-    from dexstation.contracts.backend import FakeBackend
-    from dexstation.recording.episode import EpisodeWriter
     from dexstation.recording.real import RealEpisodeWriter
     from dexstation.profiles.task_objects import render_payload
     from dexstation.render.auxiliary_views import available_views
@@ -101,26 +99,15 @@ def test_physical_and_virtual_task_camera_frames_go_to_task_layer(tmp_path):
     bench = load_workbench(STATION)
     task = load_task('tabletop_cube_grasp')
     task['cameras'] = [
-        dict(name='task_usb', real=dict(port_key='camera.usb_ports.task_usb',
+        dict(name='task_usb', record=True, real=dict(port_key='camera.usb_ports.task_usb',
                                        model='RGB-D', start_by_default=False), sim=None),
-        dict(name='task_virtual', real=None, sim=deepcopy(bench['cameras'][0]['sim'])),
+        dict(name='task_virtual', record=True, real=None, sim=deepcopy(bench['cameras'][0]['sim'])),
     ]
     scene = compose(bench, task, 'sapien', seed=2)
     declared = {camera['name']: camera for camera in scene.camera_catalog}
     assert declared['task_usb']['owner'] == declared['task_virtual']['owner'] == 'task'
     assert 'task_virtual' in available_views(cfg={'runtime_scene': render_payload(scene)})
     assert 'task_usb' not in available_views(cfg={'runtime_scene': render_payload(scene)})
-
-    fake = FakeBackend()
-    fake.step(.02)
-    sim = EpisodeWriter(tmp_path/'sim', {}, scene=scene, task_format=task['recording']['format'])
-    sim.append(fake.observe(), {}, camera_frames={
-        'camera_3': (b'workbench PNG', {}), 'task_virtual': (b'task PNG', {})})
-    sim.close()
-    sim_task = sim.path/'task'/task['id']
-    assert json.loads((sim.path/'workbench/cameras.jsonl').read_text())['cameras'].keys() == {'camera_3'}
-    assert json.loads((sim_task/'steps.jsonl').read_text())['cameras'].keys() == {'task_virtual'}
-    assert (sim_task/'images/task_virtual/000000.png').read_bytes() == b'task PNG'
 
     real = RealEpisodeWriter(tmp_path/'real', {}, [declared['task_usb'], declared['task_virtual']])
     real.append(dict(sim_time_s=.02, wall_time_ns=1),

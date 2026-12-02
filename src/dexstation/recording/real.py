@@ -122,10 +122,13 @@ class RealRecordingSession(Session):
         if self.writer:
             for event in events:
                 self.writer.event('real_backend', event['kind'], event)
-            self.writer.append(row, self.backend.camera_captures, kwargs.get('camera_frames'))
+            self.writer.append(row, self.backend.camera_captures)
         return dict(row, robot=asdict(observation.robot), commands=dict(self.commands),
                     applied_monotonic_ns=kwargs.get('applied_monotonic_ns'),
                     recording=self.writer is not None, recording_status=self.status())
+
+    def status(self):
+        return dict(super().status(), cameras=list(self.backend.camera_captures))
 
     def finish(self, status='complete'):
         writer, self.writer = self.writer, None

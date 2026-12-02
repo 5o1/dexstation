@@ -1,0 +1,191 @@
+"""REC-60 declaration, tick transport and video reader contracts."""
+from dataclasses import asdict
+import json
+import shutil
+from types import SimpleNamespace
+
+import pytest
+
+from dexstation.contracts.session_clock import ClockStats
+from dexstation.control.commands import ArmCommand, HandCommand
+from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
+from dexstation.profiles.compose import _schema, load_task, load_workbench
+from dexstation.recording.episode import read_episode
+from dexstation.recording.integrity import check_integrity
+from dexstation.recording.lerobot_export import export_episode
+from dexstation.recording.video import CODEC
+from dexstation.render import episode_video
+from dexstation.render.operator_view import OperatorView, episode_camera_settings
+from dexstation.contracts.profiles import camera_catalog
+from helpers import append, load_schema, observations, validate_instance, writer_for
+
+
+def test_recording_flags_required_in_all_profile_camera_lists():
+    workbench = load_workbench('ar5_08_g20_bench_bimanual')
+    task = load_task('xbox_gamepad_v3_4')
+    task['cameras'] = [dict(workbench['cameras'][0], name='calibrated_task')]
+    for profile, kind, field in [(workbench, 'workbench', 'cameras'),
+                                 (task, 'task', 'cameras'), (task, 'task', 'auxiliary_cameras')]:
+        original = profile[field][0].pop('record')
+        with pytest.raises(ValueError, match='missing.*record'):
+            _schema(profile, kind)
+        profile[field][0]['record'] = 1
+        with pytest.raises(ValueError, match='record.*boolean'):
+            _schema(profile, kind)
+        profile[field][0]['record'] = original
+
+
+def test_camera_routing_and_native_resolution_follow_declarations():
+    workbench = load_workbench('ar5_08_g20_bench_bimanual')
+    task = load_task('xbox_gamepad_v3_4')
+    cfg = dict(view='camera_3', cap_letters=True, main_view_renderer=dict(
+        renderer='rt', samples_per_pixel=1, denoiser='oidn', path_depth=8))
+    initial = episode_camera_settings(camera_catalog(workbench, task), cfg)
+    assert list(initial) == ['render']
+    assert [camera['name'] for camera in initial['render']] == ['camera_3']
+    workbench['cameras'][0]['record'] = False
+    workbench['cameras'][1]['record'] = True
+    task['auxiliary_cameras'][-1]['record'] = True
+    enabled = episode_camera_settings(camera_catalog(workbench, task), cfg)
+    assert list(enabled) == ['auxiliary']
+    assert {c['name']: c['resolution'] for c in enabled['auxiliary']} == {
+        'cam_2_1': [1280, 720], 'table': [960, 540]}
+    assert all(camera['renderer']['renderer'] == 'raster' for camera in enabled['auxiliary'])
+
+
+class FakeTransport:
+    def __init__(self):
+        self.requests = []
+        self.ack = {}
+
+    def send(self, request):
+        self.requests.append(request)
+        sequence = len(self.requests)
+        if request['kind'] == 'finish':
+            self.ack[sequence] = [dict(cameras=[])]
+        return sequence
+
+    def replies(self, sequence):
+        return self.ack.get(sequence)
+
+    def complete(self, sequence, clock, saturated=False):
+        self.ack[sequence] = [dict(step=self.requests[sequence-1]['step'], ready_ns=clock,
+                                   timing_ns={'render_enqueue_ns': 1}, saturated=saturated)]
+
+
+def sample(step, *, deadline=None, saturated=False):
+    return dict(step=step, tick=step+1, start_sim_time_s=step/60, end_sim_time_s=(step+1)/60,
+                deadline_ns=deadline, saturated=saturated)
+
+
+def test_tick_slots_block_physics_and_flush_the_last_render():
+    ring = FakeTransport()
+    receipts, waits = [], []
+
+    def sleep(_):
+        waits.append(True)
+        ring.complete(len(waits), 100)
+
+    video = episode_video.EpisodeTicks(ring, lambda: None, clock=lambda: 100, sleep=sleep)
+    video.on_receipt = receipts.append
+    for step in range(2):
+        assert video.before_tick() is False
+        video.submit({'pose': step}, sample(step))
+    assert waits == []
+    assert video.before_tick() is True
+    video.submit({'pose': 2}, sample(2))
+    video.finish()
+    assert len(waits) == 3
+    assert [r['step'] for r in receipts] == [0, 1, 2]
+    assert not any(r['missed'] for r in receipts)
+    assert [r['kind'] for r in ring.requests] == ['frame', 'frame', 'frame', 'finish']
+
+
+def test_realtime_late_frames_and_full_queues_coalesce_in_validity():
+    now = [100]
+    ring = FakeTransport()
+    video = episode_video.EpisodeTicks(ring, lambda: None, clock=lambda: now[0])
+    stats = ClockStats('episode')
+    video.on_receipt = stats.add_recording
+    for step, (ready, full) in enumerate([(110, False), (120, True), (131, False), (130, False)]):
+        video.submit({'pose': step}, sample(step, deadline=130))
+        ring.complete(step+1, ready, saturated=full)
+        video.before_tick()
+        stats.add(dict(sample(step), tick_compute_s=0, lag_s=0, command_age_s={},
+                       deadline_missed=(step == 1)))
+        now[0] += 1
+    video.finish()
+    state = stats.validity()
+    assert state['deadline_misses'] == 1
+    assert state['recording_frame_misses'] == 2
+    intervals = {item['reason']: item for item in state['invalid_intervals']}
+    assert intervals['recording_frame_miss'] == dict(reason='recording_frame_miss',
+        first_tick=2, last_tick=3, count=2, start_sim_time_s=1/60, end_sim_time_s=3/60)
+    assert [r['step'] for r in ring.requests if r['kind'] == 'frame'] == list(range(4))
+
+
+def test_republished_final_state_does_not_submit_a_recorded_tick():
+    view = OperatorView.__new__(OperatorView)
+    view.step_id = 0
+    view.worker_error = lambda: None
+    live, captured = [], []
+    view.snapshot = SimpleNamespace(write=lambda payload: live.append(json.loads(payload)))
+    view.episode_ticks = SimpleNamespace(submit=lambda state, tick: captured.append((state, tick)))
+    state = dict(applied_monotonic_ns=1, sim_time_s=1/60)
+    view.publish(state, recording_tick=sample(0))
+    view.publish(state)
+    assert len(live) == 2 and len(captured) == 1
+    assert captured[0][0]['episode_step'] == captured[0][1]['step'] == 0
+
+
+def test_episode_video_reader_integrity_and_lerobot_round_trip(tmp_path, monkeypatch):
+    pytest.importorskip('pyarrow')
+    if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
+        pytest.skip('video fixture requires FFmpeg and ffprobe')
+
+    # Exercise the product writer's pipe and frame ordering with a CPU test codec.
+    def fixture_command(path, width, height):
+        return ['ffmpeg', '-v', 'error', '-filter_threads', '1', '-f', 'rawvideo',
+                '-pixel_format', 'rgb24', '-video_size', f'{width}x{height}', '-framerate', '60',
+                '-i', 'pipe:0', '-c:v', 'libx264rgb', '-threads', '1', '-crf', '0',
+                '-bf', '0', '-video_track_timescale', '60000', str(path)]
+
+    monkeypatch.setattr(episode_video, 'encode_command', fixture_command)
+    writer = writer_for(tmp_path/'episode')
+    writer.meta.update(fps=60, recording_cameras=['sample'], receive_start_sequence=0,
+                       receive_end_sequence=0, received_input_messages=0,
+                       recording_start_sim_time_s=0., recording_end_sim_time_s=2/60)
+    commands = {}
+    for side in ('left', 'right'):
+        commands[side+'_arm'] = asdict(ArmCommand(side, (.2,)*7, 0.))
+        commands[side+'_hand'] = asdict(HandCommand(side, dict.fromkeys(G20_JOINT_NAMES, .1), 0., (127.,)*20))
+    camera = dict(name='sample', resolution=[16, 16], owner='workbench',
+                  renderer=dict(renderer='raster', samples_per_pixel=1, denoiser='none',
+                                path_depth=None, cap_letters=False))
+    encoder = episode_video.VideoEncoder(writer.path, camera)
+    colors = [bytes([241, 27, 17])*256, bytes([17, 27, 241])*256]
+    for step, obs in enumerate(observations()):
+        obs.robot.sim_time_s = (step+1)/60
+        append(writer, obs, commands=commands)
+        encoder.append(step, colors[step])
+    descriptor = encoder.finish()
+    descriptor['codec'] = dict(CODEC, encoder='libx264rgb', qp=0)
+    writer.meta['camera_videos'] = [descriptor]
+    writer.close()
+
+    assert check_integrity(writer.path)['checks']['camera_video_timeline']
+    episode = read_episode(writer.path)
+    validate_instance(episode.meta, load_schema('episode'))
+    assert list(episode.camera_frames('sample')) == list(enumerate(colors))
+    destination = tmp_path/'lerobot'
+    exported = export_episode(writer.path, destination)
+    assert exported['features']['observation.images.sample'] == [16, 16, 3]
+    copied = destination/'videos/observation.images.sample/chunk-000/file-000.mp4'
+    assert copied.read_bytes() == (writer.path/descriptor['file']).read_bytes()
+
+    manifest = writer.path/'episode.json'
+    meta = json.loads(manifest.read_text())
+    meta['camera_videos'] = []
+    manifest.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match='video set differs'):
+        read_episode(writer.path)
