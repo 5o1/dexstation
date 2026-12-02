@@ -49,6 +49,25 @@ def toy(tmp_path, monkeypatch):
     return wl.WorkspaceLimits(PARAMETERS, scene, cache_dir=tmp_path/'field-cache')
 
 
+def test_guard_reads_declared_convex_pieces(toy):
+    urdf = Path(toy.robots['left'].hand.urdf)
+    root = urdf.parent
+    (root/'convex.obj').write_text(
+        'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n'
+        'f 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n')
+    urdf.with_suffix('.collision.json').write_text(json.dumps({
+        'version': 'g20_l25_coll_v1c',
+        'links': {'index_distal': {'pieces': [{
+            'type': 'convex', 'file': 'convex.obj', 'mesh_scale': .004,
+        }]}},
+    }))
+
+    robot = wl.RobotGeometry(toy.scene.spec, 'left')
+    assert set(robot.hand_points) == {'index_distal'}
+    assert {tuple(point) for point in robot.hand_points['index_distal']} >= {
+        (0., 0., 0.), (.004, 0., 0.), (0., .004, 0.), (0., 0., .004)}
+
+
 def test_whole_table_azimuth_allows_both_sides_of_centre(toy):
     lo, hi = toy.angular_range['left']
     assert lo < -75 and hi > 75

@@ -1,0 +1,8 @@
+# Station tooling, CPython 3.10 on Linux x86_64. No runtime dependencies.
+# C2 invokes the project-pinned SAPIEN wheel in a separate read-only interpreter.
+coacd==1.0.7
+manifold3d==3.5.4
+numpy==2.2.6
+rtree==1.4.1
+scipy==1.15.3
+trimesh==5.1.1

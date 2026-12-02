@@ -84,6 +84,23 @@ def _link_points(urdf):
     return result
 
 
+def _declared_hand_triangles(urdf):
+    if not Path(urdf).with_suffix('.collision.json').is_file():
+        return None
+    from dexstation.model.hand_collision import read_hand_collision
+
+    links = {}
+    for name, record in read_hand_collision(urdf)['links'].items():
+        parts = []
+        for piece in record['pieces']:
+            if piece['type'] != 'convex':
+                raise ValueError(f"unsupported declared robot collision geometry: {piece['type']}")
+            parts.append(np.asarray(piece['vertices'])[np.asarray(piece['faces'])])
+        if parts:
+            links[name] = parts
+    return links
+
+
 def _triangle_closest_exact(triangles, points):
     """Point/triangle projections without a fixed, dimensioned region tolerance.
 
@@ -447,7 +464,11 @@ class RobotGeometry:
         self.mount = pose_to_matrix(self.hand.mount)
         self.arm_points = {name: points for name, points in _link_points(self.arm.urdf).items()
                            if name != self.arm.base_link and name not in frame_only_links(spec, side)}
-        self.hand_points = _link_points(self.hand.urdf)
+        declared = _declared_hand_triangles(self.hand.urdf)
+        self.hand_points = (_link_points(self.hand.urdf) if declared is None else {
+            name: np.concatenate([surface_points(part) for part in parts])
+            for name, parts in declared.items()
+        })
         self.hand_chains = [SerialChain(self.hand.urdf, finger+'_distal')
                             for finger in ('thumb', 'index', 'middle', 'ring', 'pinky')]
         self.joint_links = {f'J{i+1}': joint['child'] for i, joint in enumerate(self.chain.joints) if joint['type'] != 'fixed'}
@@ -584,8 +605,8 @@ class WorkspaceLimits:
         self.angular_enabled = angular['enabled']
         self.spatial_enabled = parameters['spatial']['enabled']
         if cache_dir is None:
-            from dexstation.config.site import workspace_root
-            cache_dir = workspace_root()/'cache/workspace_limits'
+            cache_root = Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache').expanduser()
+            cache_dir = cache_root/'dexstation/workspace_limits'
         self.cache_dir = Path(cache_dir)
         # A grid domain covering all reachable arm and finger surfaces. Queries
         # outside it still fall through to exact checks, never a blind pass.
@@ -995,6 +1016,8 @@ def _initial_robots(scene):
             path = compose_robot_urdf(scene.spec, Path(directory)/(side+'.urdf'), side)
             root = ET.parse(path).getroot()
             prefix = 'right_' if side == 'right' else ''
+            declared_hand = _declared_hand_triangles(hand.urdf)
+            declared = {prefix+name: parts for name, parts in (declared_hand or {}).items()}
             positions = dict(zip(arm.joint_names, arm.home_q))
             positions.update(zip([prefix+n for n in G20_JOINT_NAMES], hand.home_q))
             base = pose_to_matrix(arm.base_pose)
@@ -1011,8 +1034,10 @@ def _initial_robots(scene):
                     poses = RobotGeometry._evaluate(RobotGeometry._compile(chain), dict(positions),
                         np.eye(4), {chain.root_link:np.eye(4)}, expand_mimic=False)
                     local = poses[name]
-                for collision in link.findall('collision'):
-                    triangles = _collision_triangles(collision, path.parent)
+                parts = declared.get(name)
+                if parts is None:
+                    parts = [_collision_triangles(collision, path.parent) for collision in link.findall('collision')]
+                for triangles in parts:
                     result.append((side+':'+name, _InitialShape(_transform(triangles, base @ local))))
     return result
 

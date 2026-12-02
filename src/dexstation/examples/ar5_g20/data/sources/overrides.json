@@ -17,8 +17,8 @@
   "hands": {
     "hand_model": "g20-l25-joints@d0224b8da58802fe7cb2e35dcc9771693c4543b6+pbr-v0.1.1",
     "joint_sections_sha256": "acf62e24c1880161242e54e6fbc5c3332d2d79344400c126167b21fd7f3cfca2",
-    "left": "workspace://assets/derived/g20_l25_d0224b8d/g20_left.urdf",
-    "right": "workspace://assets/derived/g20_l25_d0224b8d/g20_right.urdf"
+    "left": "workspace://assets/derived/g20_l25_coll_v1c/g20_left_candidate_b_contact.urdf",
+    "right": "workspace://assets/derived/g20_l25_coll_v1c/g20_right_candidate_b_contact.urdf"
   },
   "replaced_fixtures": [
     "station_column",

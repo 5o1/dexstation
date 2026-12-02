@@ -74,6 +74,7 @@
     "dexstation.model.constants": "model",
     "dexstation.model.contact": "model",
     "dexstation.model.fixture_collision": "model",
+    "dexstation.model.hand_collision": "model",
     "dexstation.model.kinematics": "model",
     "dexstation.model.mechanics": "model",
     "dexstation.model.mount_geometry": "model",

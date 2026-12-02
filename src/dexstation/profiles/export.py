@@ -29,6 +29,7 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joi
 from dexstation.model.kinematics import _origin, axis_angle_to_matrix
 from dexstation.config.paths import resolve_workspace_path
 from dexstation.model.robot_description import compose_robot_urdf
+from dexstation.model.hand_collision import axial_tip_height, collision_sha256, hand_collision_path, read_hand_collision
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, apply_joint_model
 from dexstation.model.spec import matrix_to_pose, pose_to_matrix
 
@@ -441,16 +442,20 @@ def allowed_collision_pairs(objects, fixtures=()):
 
 
 def collision_masks(objects, fixtures=()):
-    """Encode the relation; each task object gets an engine-local bit.
+    """Encode the relation with one engine-local bit per colliding task object.
 
     Unique object bits also preserve gamepad's disabled internal collisions.
     """
     nodes = {'robot:left': 2, 'robot:right': 4, 'environment:table': 16}
     nodes.update({'environment:' + f.name: 8 for f in fixtures if f.collision})
-    for index, obj in enumerate(objects):
-        nodes['object:' + obj.name] = 1 << (5 + index)
+    pairs = allowed_collision_pairs(objects, fixtures)
+    active = {node for pair in pairs for node in pair}
+    object_nodes = ['object:' + obj.name for obj in objects]
+    nodes.update(dict.fromkeys(object_nodes, 0))
+    for index, node in enumerate(node for node in object_nodes if node in active):
+        nodes[node] = 1 << (5 + index)
     masks = {node: [bit, 0] for node, bit in nodes.items()}
-    for a, b in allowed_collision_pairs(objects, fixtures):
+    for a, b in pairs:
         masks[a][1] |= nodes[b]
         masks[b][1] |= nodes[a]
     return masks
@@ -556,6 +561,19 @@ class _Assets:
             mesh.set('filename', os.path.relpath(asset, target.parent))
         target.parent.mkdir(parents=True, exist_ok=True)
         tree.write(target, encoding='unicode')
+        declaration = hand_collision_path(source)
+        if declaration.is_file():
+            data = json.loads(declaration.read_text())
+            data['urdf_sha256'] = _hash(target)
+            for link in data['links'].values():
+                for piece in link['pieces']:
+                    if piece['type'] == 'convex':
+                        asset = self.copy(source.parent / piece['file'], area)
+                        piece['file'] = os.path.relpath(asset, target.parent)
+                        piece['sha256'] = collision_sha256({k: v for k, v in piece.items()
+                                                           if k not in ('sha256', 'error', 'structure')})
+                link['sha256'] = collision_sha256([piece['sha256'] for piece in link['pieces']])
+            _write(hand_collision_path(target), data)
         return target
 
 
@@ -589,6 +607,10 @@ def _tip_offsets(spec):
     result = {}
     for side in SIDES:
         hand = Path(getattr(spec, side + '_hand').urdf)
+        if hand_collision_path(hand).is_file():
+            links = read_hand_collision(hand)['links']
+            result[side] = {finger: [0., 0., axial_tip_height(links[f'{finger}_distal'])] for finger in FINGERS}
+            continue
         root = ET.parse(hand).getroot()
         result[side] = {}
         for finger in FINGERS:
@@ -677,6 +699,8 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
         robots[side] = dict(path=str(target), urdf=target.relative_to(output).as_posix(), base_pose=list(arm.base_pose),
             home_q=home, palm_link=prefix + hand.root_link, tip_links={f: prefix + f + '_distal' for f in FINGERS},
             arm_joint_names=list(arm.joint_names), hand_mount=list(hand.mount), mount_status=hand.mount_status)
+        if hand_collision_path(hand.urdf).is_file():
+            robots[side]['hand_collision_urdf'] = f'robots/{side}_hand_source.urdf'
     from dexstation.model.mechanics import arm_drive
     for side in robots:
         robots[side]['drive'] = arm_drive(scene.spec, side)
@@ -693,7 +717,7 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
             target = output / 'objects' / obj['name'] / 'object.urdf'
             assets.urdf(source, target, 'objects/meshes')
             geometry['urdf'] = target.relative_to(output).as_posix()
-        if 'mesh' in geometry:
+        if isinstance(geometry.get('mesh'), dict):
             geometry['mesh']['file'] = assets.copy(geometry['mesh']['file'], 'objects/meshes').relative_to(output).as_posix()
     spec = asdict(scene.spec)
     spec.pop('source_dir', None)
@@ -914,7 +938,9 @@ def _load_export_primitive(scene, obj, root, desc, work_dir, sapien, physics_sce
 def load_sapien_scene(root, *, work_dir):
     """Load the portable scene with CPU PhysX, no renderer/ROS/CAN/network."""
     import sapien
-    from dexstation.backends.sapien_physics import _physics_urdf, _PhysicsScene, CollectionSapienBackend, ARM_GAINS, HAND_GAINS
+    from dexstation.backends.sapien_physics import (
+        _load_robot_urdf, _physics_urdf, _PhysicsScene, CollectionSapienBackend, ARM_GAINS, HAND_GAINS,
+    )
     from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
     from dexstation.model.fixture_collision import add_sapien_fixture_collision, configure_sapien_shapes, sapien_shapes
     from dexstation.contracts.profiles import ObjectSpec
@@ -948,11 +974,12 @@ def load_sapien_scene(root, *, work_dir):
         actors['environment:' + fixture.name] = actor
     for side, definition in desc['robots'].items():
         source = root / definition['urdf']
-        physics = _physics_urdf(source, work_dir / (side + '.urdf'))
+        robot_urdf = _physics_urdf(source, work_dir / (side + '.urdf'))
         loader = DeclaredUrdfLoader(scene.create_urdf_loader())
         loader.fix_root_link = True
         loader.native_mimic_joints = True
-        robot = loader.load(str(physics))
+        hand = root / definition['hand_collision_urdf'] if 'hand_collision_urdf' in definition else None
+        robot = _load_robot_urdf(loader, robot_urdf, hand, side)
         robot.set_root_pose(sapien.Pose(definition['base_pose'][:3], definition['base_pose'][3:]))
         for joint in robot.get_active_joints():
             if joint.name in definition['arm_joint_names']:
@@ -964,7 +991,7 @@ def load_sapien_scene(root, *, work_dir):
             CollectionSapienBackend._configure(joint, gains)
             joint.set_drive_target(definition['home_q'][joint.name])
         from dexstation.model.physics import joint_model
-        apply_joint_model(robot, joint_model(physics))
+        apply_joint_model(robot, joint_model(robot_urdf))
         robot.set_qpos([definition['home_q'][joint.name] for joint in robot.get_active_joints()])
         robot.set_qvel(np.zeros(len(robot.get_active_joints())))
         robots[side] = robot

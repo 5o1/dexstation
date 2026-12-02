@@ -842,6 +842,21 @@
       ]
     },
     {
+      "id": "g20_l25_collision_v1c",
+      "group": "simulation",
+      "kind": "derived",
+      "version": "g20_l25_coll_v1c",
+      "derived": "assets/derived/g20_l25_coll_v1c",
+      "derivation": "scripts/derive_g20_l25_hands.py",
+      "generation_revision": "bba36d8bb7d3dcaebcae7ddc38a5ffa5fb039e06",
+      "source_resources": ["g20_l25_joints", "g20_pbr"],
+      "manifest": "urdf/manifest.json",
+      "manifest_sha256": "bfc3fd96dde27f9a0a736fab00de6d71dd1cbc6645705c0d28a2d0b6e1b9d3ff",
+      "collision_manifest": "c2/manifest.json",
+      "collision_manifest_sha256": "8b02666c589e01562b4e2750df87c5ae1ba8757723d01e02726c90d887ad1e18",
+      "purpose": "Contact-only fine G20/L25 collision pieces cooked and verified by SAPIEN a5. Uses the existing G20 PBR v0.1.1 visuals and the existing derived L25 kinematics."
+    },
+    {
       "id": "g20_l25_joints",
       "group": "simulation",
       "kind": "files",
