@@ -10,20 +10,51 @@ from ..profiles import load_profile
 
 
 class PhysicalEvidence:
-    def __init__(self, backend, output):
+    def __init__(self, backend, output, *, qte=False):
         self.backend, self.output = backend, Path(output)
         self.output.mkdir(parents=True, exist_ok=True)
         self.count = 0
         self.arrays = {}
+        self.qte = qte
+        self.diagnostics_coverage = {"missing": {}}
+        state = backend.gamepad.gamepad_state()
+        self.available = np.asarray(state.available_mask, bool)
+        # The physical transport has no evaluator task suppression.
+        self.task_mask = self.available.copy()
         self.contacts = []
         self.pairs = {}
-        self.body_names, self.bodies = [], []
+        self.joint_names, self.body_names, self.bodies, self.shape_ledger = [], [], [], []
+        self.diagnostic(("joint_state",), "setup", self._init_joints)
+        self.diagnostic(("body_pose", "contacts", "force", "contact_min_separation"),
+                        "setup", self._init_bodies)
+        self.diagnostic(("contacts", "force", "contact_min_separation"),
+                        "setup", self._init_contacts)
+
+    def diagnostic(self, items, phase, operation, *args):
+        """Keep the historical writer strict and isolate optional QTE diagnostics."""
+        missing = self.diagnostics_coverage["missing"]
+        if any(item in missing for item in items):
+            return
+        try:
+            return operation(*args)
+        except Exception as error:
+            if not self.qte:
+                raise
+            detail = {"phase": phase, "type": type(error).__name__, "message": str(error)}
+            missing.update(dict.fromkeys(items, detail))
+
+    def _init_joints(self):
+        backend = self.backend
         self.articulations = dict(backend.robots, gamepad=backend.gamepad.articulation)
         self.joint_names = [side+':'+j.name for side, art in self.articulations.items()
                             for j in art.get_active_joints()]
         self.engine_caps = np.array([j.get_max_velocity() for art in self.articulations.values()
                                      for j in art.get_active_joints()], float)
-        for side, art in self.articulations.items():
+
+    def _init_bodies(self):
+        backend = self.backend
+        articulations = dict(backend.robots, gamepad=backend.gamepad.articulation)
+        for side, art in articulations.items():
             for link in art.get_links():
                 self.body_names.append(side+':'+link.name)
                 self.bodies.append(link)
@@ -38,52 +69,52 @@ class PhysicalEvidence:
                     self.body_names.append(name+':'+body.name)
                     self.bodies.append(body)
                     known.add(entity)
+
+    def _init_contacts(self):
         self.entities = {getattr(body, 'entity', body): i for i, body in enumerate(self.bodies)}
         self.shapes = {}
         from dexstation.model.fixture_collision import sapien_shapes
-        self.shape_ledger = []
         for i, body in enumerate(self.bodies):
             for j, shape in enumerate(sapien_shapes(body)):
                 sid = self.body_names[i]+':shape'+str(j)
                 self.shapes[shape] = sid
                 self.shape_ledger.append(dict(id=sid, body=self.body_names[i],
                     groups=list(shape.get_collision_groups())))
-        state = backend.gamepad.gamepad_state()
-        self.available = np.asarray(state.available_mask, bool)
-        # The physical transport has no evaluator task suppression.
-        self.task_mask = self.available.copy()
 
-    def begin(self, schedule, samples):
-        self.schedule = schedule
-        shapes = dict(signals=(samples,33), qpos=(samples,len(self.joint_names)),
-                      qvel=(samples,len(self.joint_names)), reference=(samples,len(self.joint_names)),
-                      body_pose=(samples,len(self.bodies),7),
-                      physics_clock=(samples,3),
-                      force=(samples,5), numerical=(samples,3), contact_min_separation=(samples,))
+    def _allocate(self, **shapes):
         for key, shape in shapes.items():
             self.arrays[key] = np.lib.format.open_memmap(self.output/(key+'.npy'),
                 mode='w+', dtype='float64', shape=shape)
+
+    def _begin_joints(self, samples):
+        shape = (samples, len(self.joint_names))
+        self._allocate(qpos=shape, qvel=shape, reference=shape)
         np.save(self.output/'engine_caps.npy', self.engine_caps)
-        (self.output/'adapter.json').write_text(json.dumps(dict(available=self.available.tolist(),
-            task_mask=self.task_mask.tolist(), y_sign='down'))+'\n')
+
+    def _begin_layout(self):
         (self.output/'physical-layout.json').write_text(json.dumps(dict(format=BENCHMARK_PHYSICAL_FORMAT,joints=self.joint_names,
-            bodies=self.body_names, shapes=self.shape_ledger, physics_dt=schedule.physics_dt,
+            bodies=self.body_names, shapes=self.shape_ledger, physics_dt=self.schedule.physics_dt,
             physics_clock_columns=['runner_tick','backend_tick','backend_requested_time_s'],
             cap_source='PhysxArticulationJoint.get_max_velocity; proximity fallback',
             pair_scope='Ruling 1: generated enabled-contact manifolds only; filtered self pairs offline diagnostics'),indent=2)+'\n')
 
-    def capture(self, tick, relative_time):
-        b, i = self.backend, self.count
+    def begin(self, schedule, samples):
+        self.schedule = schedule
+        self._allocate(signals=(samples, 33), physics_clock=(samples, 3))
+        (self.output/'adapter.json').write_text(json.dumps(dict(available=self.available.tolist(),
+            task_mask=self.task_mask.tolist(), y_sign='down'))+'\n')
+        self.diagnostic(("joint_state",), "setup", self._begin_joints, samples)
+        self.diagnostic(("body_pose",), "setup",
+                        lambda: self._allocate(body_pose=(samples, len(self.bodies), 7)))
+        self.diagnostic(("force", "contact_min_separation"), "setup",
+                        lambda: self._allocate(force=(samples, 5), contact_min_separation=(samples,)))
+        self.diagnostic(("numerical",), "setup", lambda: self._allocate(numerical=(samples, 3)))
+        self.diagnostic(("physical_layout",), "setup", self._begin_layout)
+
+    def _capture_joints(self, i):
+        b = self.backend
         q = np.concatenate([a.get_qpos() for a in self.articulations.values()])
         v = np.concatenate([a.get_qvel() for a in self.articulations.values()])
-        pose = []
-        for body in self.bodies:
-            p = body.get_entity_pose() if hasattr(body, 'get_entity_pose') else body.get_pose()
-            pose.append([*p.p, *p.q])
-        state = b.gamepad.gamepad_state()
-        values = np.asarray(state.values, float)
-        if not np.array_equal(state.available_mask, self.available):
-            raise ValueError('physical signal availability changed')
         ref = []
         for side, art in self.articulations.items():
             if side == 'gamepad':
@@ -95,9 +126,23 @@ class PhysicalEvidence:
                 ref.extend(targets[j.name] for j in art.get_active_joints())
             else:
                 ref.extend(float(np.asarray(j.get_drive_target()).ravel()[0]) for j in art.get_active_joints())
+        self.arrays['qpos'][i] = q
+        self.arrays['qvel'][i] = v
+        self.arrays['reference'][i] = ref
+        return q, v
+
+    def _capture_bodies(self, i):
+        pose = []
+        for body in self.bodies:
+            p = body.get_entity_pose() if hasattr(body, 'get_entity_pose') else body.get_pose()
+            pose.append([*p.p, *p.q])
+        self.arrays['body_pose'][i] = pose
+        return pose
+
+    def _capture_contacts(self, tick):
         force, summed, peak, minsep = np.zeros(3), 0., 0., np.nan
         contacts_finite = True
-        for c in b.scene.get_contacts():
+        for c in self.backend.scene.get_contacts():
             shape_ids = [self.shapes[shape] for shape in c.shapes]
             key = tuple(sorted(shape_ids))
             pair = self.pairs.setdefault(key, len(self.pairs))
@@ -118,39 +163,91 @@ class PhysicalEvidence:
                     force += f
                     summed += float(np.linalg.norm(f))
                     peak = max(peak, float(np.linalg.norm(f)))
+        return [*force, summed, peak], minsep, contacts_finite
+
+    def _capture_numerical(self, tick, i, joints, pose, contacts, values):
+        for item in ("joint_state", "body_pose", "contacts"):
+            if item in self.diagnostics_coverage["missing"]:
+                raise ValueError(f"{item} evidence is unavailable")
+        q, v = joints
         o3 = load_profile()['O3']['value'] if not hasattr(self,'_o3') else self._o3
         self._o3 = o3
         near = np.abs(v) >= self.engine_caps-np.maximum(o3['velocity_epsilon_absolute'],
                                                        o3['velocity_epsilon_relative']*self.engine_caps)
         finite = (np.isfinite(q).all() and np.isfinite(v).all() and np.isfinite(pose).all()
-                  and np.isfinite(values[self.available]).all() and contacts_finite)
-        for key, data in dict(signals=[relative_time,*values],qpos=q,qvel=v,reference=ref,
-                              physics_clock=[tick,b._ticks,b._requested_time],
-                              body_pose=pose,force=[*force,summed,peak],
-                              numerical=[tick,not finite,near.any()],
-                              contact_min_separation=minsep).items():
-            self.arrays[key][i] = data
-        self.count += 1
+                  and np.isfinite(values[self.available]).all() and contacts[2])
+        self.arrays['numerical'][i] = [tick, not finite, near.any()]
 
-    def finish(self, result):
-        for array in self.arrays.values():
-            array.flush()
+    def _capture_force(self, i, contacts):
+        force, minsep, _ = contacts
+        self.arrays['force'][i] = force
+        self.arrays['contact_min_separation'][i] = minsep
+
+    def capture(self, tick, relative_time):
+        b, i = self.backend, self.count
+        state = b.gamepad.gamepad_state()
+        values = np.asarray(state.values, float)
+        if not np.array_equal(state.available_mask, self.available):
+            raise ValueError('physical signal availability changed')
+        self.arrays['signals'][i] = [relative_time, *values]
+        self.arrays['physics_clock'][i] = [tick, b._ticks, b._requested_time]
+        if self.qte:
+            self.count += 1
+        joints = self.diagnostic(("joint_state",), "capture", self._capture_joints, i)
+        pose = self.diagnostic(("body_pose",), "capture", self._capture_bodies, i)
+        contacts = self.diagnostic(("contacts",), "capture", self._capture_contacts, tick)
+        if contacts is None:
+            missing = self.diagnostics_coverage["missing"]
+            for item in ("force", "contact_min_separation"):
+                missing.setdefault(item, missing["contacts"])
+        else:
+            self.diagnostic(("force", "contact_min_separation"), "capture",
+                            self._capture_force, i, contacts)
+        self.diagnostic(("numerical",), "capture",
+                        self._capture_numerical, tick, i, joints, pose, contacts, values)
+        if not self.qte:
+            self.count += 1
+
+    def _flush(self, *keys):
+        for key in keys:
+            self.arrays[key].flush()
+
+    def _save_contacts(self):
         contacts = np.asarray(self.contacts,float).reshape(-1,12)
         np.save(self.output/'contacts.npy', contacts)
         (self.output/'contact-pairs.json').write_text(json.dumps([
             dict(id=v, shapes=list(k), exempt=False) for k,v in self.pairs.items()],indent=2)+'\n')
+
+    def _save_game_stream(self):
+        raw = self.arrays['signals'][:self.count]
+        keep = raw[:,0] >= 0
+        if keep.any():
+            t, values, source_t = game_stream(raw[keep,0],raw[keep,1:],self.schedule.end_s,load_profile())
+            np.savez(self.output/'game-stream.npz', times=t, values=values, source_times=source_t)
+
+    def finish(self, result):
+        self._flush('signals', 'physics_clock')
         result['captured_samples'] = self.count
         clock=self.arrays['physics_clock'][:self.count]
         result['physics_clock_complete'] = bool(np.array_equal(clock[:,0],clock[:,1]) and
             np.all(np.diff(clock[:,1])==1))
         result['recorded_grid_complete'] = self.count == result['planned_samples'] and not result['aborted']
         result['evidence_complete'] = result['recorded_grid_complete'] and result['physics_clock_complete']
-        (self.output/'execution.json').write_text(json.dumps(result,indent=2)+'\n')
-        raw = self.arrays['signals'][:self.count]
-        keep = raw[:,0] >= 0
-        if keep.any():
-            t, values, source_t = game_stream(raw[keep,0],raw[keep,1:],self.schedule.end_s,load_profile())
-            np.savez(self.output/'game-stream.npz', times=t, values=values, source_times=source_t)
+        execution = self.output/'execution.json'
+        if self.qte:
+            # Save the essential evidence before attempting any diagnostic writes.
+            execution.write_text(json.dumps(result,indent=2)+'\n')
+        self.diagnostic(("joint_state",), "write", self._flush, 'qpos', 'qvel', 'reference')
+        self.diagnostic(("body_pose",), "write", self._flush, 'body_pose')
+        self.diagnostic(("force", "contact_min_separation"), "write",
+                        self._flush, 'force', 'contact_min_separation')
+        self.diagnostic(("numerical",), "write", self._flush, 'numerical')
+        self.diagnostic(("contacts",), "write", self._save_contacts)
+        if not self.qte:
+            execution.write_text(json.dumps(result,indent=2)+'\n')
+        self.diagnostic(("game_stream",), "write", self._save_game_stream)
+        if self.qte:
+            result['diagnostics_coverage'] = self.diagnostics_coverage
 
 
 def load_evidence(output):

@@ -2,7 +2,7 @@
 
 ## 中文摘要
 
-本规范于 2026-12-02 冻结为 `qte-spec-1.1`，取代 2026-11-30 冻结的 `qte-spec-1.0`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
+本规范的当前版本是 `qte-spec-1.2`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
 
 按负责人 2026-12-02 的决定，QTE 目标仅包括 ABXY、LB/RB、LT/RT、十字键四个方向及两个摇杆的倾斜。View、Menu、Guide 的网格尚未调校，仿真交互也未测试，因此不作为目标。倾斜摇杆时仍容易误触按下，游戏中通常不会因此产生损失，所以误操作排外清单仅包括 L3/R3。
 
@@ -17,23 +17,35 @@
 分工：仿真平台按运行声明有效性，benchmark 只核对声明属于本次运行；手柄资产负责通道、能力与开关语义。
 - 数字键读取资产 v2 的 0/1 输出。
 - 扳机在 v2 中仍是模拟量，按 0.5 行程判定按下；依据是 Unity Input System 默认按下点和 SDL 轴转按键的中点。
-- 任何一个物理步缺失或信号非有限，整次运行作废重跑。
+- 缺失物理步或无效信号只使依赖该证据的试题作废，其他有完整证据的试题正常计分。
 - 模型预测只作可行性标注，困难档保留。
 
 一次实验（session）的结构：先是 10 s 的就位段，不出提示、不计分；然后 5 个计分回合首尾相接、共用一条时钟。每个回合的铺垫，即从回合开始到第一个窗口打开，从 2.0 s（demo）、6.273 s、8.543 s 中抽取，均取自真实游戏。
 
 统计与评估：比较采用逐 QTE 配对设计，95% 双侧区间（按 session 整体重抽的配对 bootstrap），demo 比较的目标半宽为 0.01。留出种子在控制器冻结后当场抽取。旧规范保留为历史记录。
 
-**Frozen as `qte-spec-1.1` on December 2, 2026**, superseding `qte-spec-1.0`
-(November 30, 2026). The revision sets the 14 QTE targets and adds a
-misoperation exclusion list for stick clicks. The implementation is in
-`benchmark/qte/`, with `qte-v3` as the default profile. Any later change needs
-a new version ID.
+**Current version `qte-spec-1.2`.** Version 1.1 (December 2, 2026) set the 14
+QTE targets and added a misoperation exclusion list for stick clicks.
+The implementation is in `benchmark/qte/`, with `qte-v3` as the default
+profile. Any later change needs a new version ID.
 In this document, **must** states a requirement and **Open** marks a decision
 not made here. Authority is the November 29, 2026 owner review, owner decisions
 in issues 28–59, and the December 2, 2026 owner decisions below. A later decision
 takes precedence over an earlier one.
 Private decision material is cited by issue number only.
+
+### Changelog for qte-spec-1.2
+
+- OVERDEF-AUDIT **C02, C08, C12, C15** make auxiliary evidence optional,
+  accept equivalent clock encodings with native proof, accept archival build
+  provenance, and consolidate stick reporting. These items make **no trial verdict changes**.
+- OVERDEF-AUDIT **C04 and C11** implement the owner-directed scope rule from
+  QTE-RELAX ruling 1. The December 2 platform audit quotes the owner's request to
+  “assess which kinds of strictness actually matter” and avoid “AI over-defense”
+  blocking progress on formal experiments. Under the ruling, evidence defects
+  void only the trials that depend on them, and finite filler in a channel the
+  asset declares unavailable is flagged and excluded. Complete, valid
+  recordings retain the same trial verdicts.
 
 ## 1. Purpose and ownership
 
@@ -82,6 +94,9 @@ The benchmark consumes the asset's `sdl3-gamepad-core-v2` contract (issue 43).
 - Use the loaded asset's declared neutral threshold. Issue 37 records a 0.02 radial cleanup. Add no XInput or game dead zone.
 - Read capability from `available_channels()`. Share is absent on model 1708; Guide is available.
 - A missing capability declaration is unknown, never all-available.
+- Finite nonzero filler in a declared-unavailable channel is excluded from
+  predicates and reported under `nonzero_unavailable_channels`. Available
+  channels retain their full validation.
 - Do not relabel a controller's failure to serve an available control as an asset limitation.
 
 View, Menu, Guide, L3, and R3 are outside the `qte-v3` QTE target set, and L3
@@ -108,15 +123,29 @@ at 1 ms resolution. Recording starts at the first physics step of the episode,
 so every later sample has a known predecessor. A control already high at the
 first sample has no rising edge there.
 
-**Run completeness.** A run is scored only if every physics step, from the
-first sample to the recording end (§6), is present, and every required signal
-value is finite and within its contract. Otherwise the whole run is void and
-is rerun. There is no per-observation `unknown` bookkeeping. Gaps are never
-bridged by interpolation, carry-forward, or neutral or zero values. Void runs
-are listed with their cause.
+**Trial coverage.** Score each trial whose decision interval has complete
+evidence. The interval includes the closed response window, the (m_s)
+preceding samples for button-class controls or one preceding sample for sticks
+(bounded by tick zero), and any later samples that could decide the latest
+allowed pulse or hold. Each required signal value must be finite and within
+contract. Mark the affected trial void if a required sample or cue is missing
+or invalid. Never infer a state or edge across a gap. Report the number of
+`scored_trials` and the IDs and reasons in `void_trials` in the execution
+record. A missing schedule or inventory, an unknown signal contract, or an
+unusable clock declaration can make the entire session unscorable.
+
+The essential QTE record consists of the device rows, the asset inventory,
+native clock evidence, actual cue deliveries, and the schedule. Auxiliary
+physical diagnostics and the historical game-stream archive may fail
+independently. Report missing diagnostic items and their errors under
+`diagnostics_coverage`. Preserve any matching platform declaration.
 
 **Clocks.**
 - Use the declared executed physics clock and record its relationship to the external task clock.
+- A recording with native-step proof and a declared 1 ms cadence may use
+  zero-based integer tick IDs, seconds that round to the same ticks, or both.
+  A skip, repeat, or disagreement with the executed tick or requested native
+  timer is an evidence defect at the affected tick.
 - Record nominal reveal, actual delivery and observed edge times separately.
 - Never subtract measured controller latency, backdate edges or repair backend stepping.
 - Window and band bounds are inclusive and evaluated exactly. No numerical epsilon widens them.
@@ -440,6 +469,11 @@ evaluation time, after the controller revision and configuration are frozen and
 committed. The seeds are recorded with that commit. A new random seed alone
 does not establish compositional generalization.
 
+Official and held-out comparisons require a known build and controller
+revision for each input. A source archive may supply the revisions directly
+or use a provenance JSON record. A run with an unknown revision can be scored
+and is labeled `identity: exploratory`.
+
 **Population.**
 - The `qte-v3` population uses the target controls in §4 and the published strata, with sampling probabilities and aggregate weights visible. Every listed target must be declared available by the loaded asset. Historical profiles use the asset's declared controls as their target set.
 - Do not tune windows, start poses, gaps, counts, target mix or ordering to a controller's success, finger assignments or measured travel time.
@@ -484,8 +518,9 @@ D_i=X_i-Y_i,\qquad \Delta=E[X-Y],\qquad
 
 State the population and success endpoint for each contrast.
 
-**Completeness.** Every enrolled pair must be complete. A void run (§2) is
-rerun, so no missing-pair treatment is needed.
+**Completeness.** Every enrolled pair must be complete for the specified
+paired interval. Keep unaffected outcomes and account for void trials
+explicitly before computing the paired interval.
 
 **Interval.**
 - The interval is a **95% two-sided paired cluster bootstrap** with 10,000 resamples and the percentile interval. For `qte-v2` and `qte-v3`, resample whole paired sessions with replacement, preserving all episodes and both controllers' trial outcomes in each draw. For `qte-v1` and `qte-v1-dev`, resample whole paired episodes with replacement.
@@ -515,7 +550,11 @@ success directly.
 
 **Reporting.**
 - Group `qte-v2` and `qte-v3` outcomes by session and episode. Report positioning edges as setup diagnostics.
-- Report each control/type/difficulty/direction/radius/lead/\(T_s\) condition with scheduled counts, outcomes and flags, task parameters and platform status.
+- Report each control/type/difficulty/direction/radius/lead condition with
+  counts, outcomes, flags, task parameters, and platform status. Include
+  \(T_s\) for buttons and triggers. For sticks, label the read period
+  inapplicable and merge its 30 and 60 Hz cells within otherwise identical
+  strata. The schedule retains both labels and their original sampling and weights.
 - Attach the specification, scorer, generator, controller, asset and platform revisions, together with the signal contract, declaration references, cue transcript and recorded samples.
 - Do not pool development and held-out results, or different observer, asset or clock contracts, into one unlabeled rate.
 - Unavailable platform validity cannot be presented as physical task failure.
@@ -526,8 +565,8 @@ This document supersedes [the earlier gamepad benchmark](gamepad-benchmark.md)
 as the proposed task and ownership specification. Keep that document, profiles,
 and archived scores for historical reproduction. The existing
 [benchmark package](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/benchmark/)
-was inspected as implementation evidence; this documentation change does not
-modify it. In particular, the existing v2 physical hold still begins at a
+retains the historical scorer and evidence requirements. In particular,
+the existing v2 physical hold still begins at a
 matched game-stream head and ends at scheduled release. That is not the QTE
 minimum-duration definition above.
 
@@ -543,10 +582,8 @@ minimum-duration definition above.
 | Old synthetic timing/level/population grids and preview scan | Issue 38 strata and lead grid, with remaining population choices explicitly open. See existing [generator](../../src/dexstation/task_plugins/xbox_gamepad_v3_4/benchmark/generator.py). |
 | Schedule-level Hoeffding design and five-point precision proposal | Paired per-QTE estimand, paired/cluster intervals, h=0.01 for prespecified demo contrasts, and variance-based planning. |
 
-Existing task/revelation/report schemas are historical interfaces, not a claim
-of QTE support. A later implementation must identify its new semantics explicitly
-and validate them before any freeze or formal score claim. No code, asset,
-platform contract, or test implementation is delivered by this document.
+Task, revelation, and report schemas for the earlier benchmark remain
+historical interfaces. The QTE implementation lives under `benchmark/qte/`.
 
 ## 9. Items owned by others, and known limitations
 

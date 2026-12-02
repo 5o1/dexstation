@@ -4,6 +4,8 @@ import numpy as np
 
 from dexstation.contracts.versions import QTE_STATS_VERSION
 
+from .provenance import require_known_identity
+
 
 RESAMPLES = 10_000
 DEMO_TARGET_HALF_WIDTH = 0.01
@@ -11,12 +13,21 @@ DEMO_TARGET_HALF_WIDTH = 0.01
 
 def paired_cluster_bootstrap(x, y, *, seed, population, endpoint,
                              planned_episodes=None, planned_trials=None, demo=False,
-                             cluster="episode", planned_sessions=None):
+                             cluster="episode", planned_sessions=None,
+                             comparison="development", provenance=None):
     """Compare matched episode -> trial mappings of binary outcomes.
 
     With cluster="session", provide session -> episode -> trial mappings.
     Both inputs must contain the full enrolled design and complete outcomes.
+    Official and held-out comparisons require the provenance of both inputs.
     """
+    if comparison not in ("development", "official", "held_out"):
+        raise ValueError("comparison must be development, official, or held_out")
+    if comparison != "development":
+        if provenance is None or len(provenance) != 2:
+            raise ValueError("comparison requires provenance for both inputs")
+        for record in provenance:
+            require_known_identity(record)
     if cluster == "session":
         if not x or x.keys() != y.keys():
             raise ValueError("session pairs must be complete and nonempty")
@@ -65,6 +76,8 @@ def paired_cluster_bootstrap(x, y, *, seed, population, endpoint,
     if cluster == "session":
         report.update(cluster=cluster, planned_sessions=planned_sessions,
                       achieved_sessions=cluster_count)
+    if comparison != "development":
+        report.update(comparison=comparison, provenance=provenance)
     return report
 
 
