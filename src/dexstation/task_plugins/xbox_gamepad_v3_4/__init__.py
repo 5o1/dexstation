@@ -4,7 +4,13 @@ ACTIONS = {}
 
 
 def cell_state(task):
-    return {'signals': task.get('channels', {})}
+    from .qte_state import project
+
+    result = {'signals': task.get('channels', {})}
+    qte = project()
+    if qte is not None:
+        result['qte'] = qte
+    return result
 
 
 def task_sets(data_directory, source=None):

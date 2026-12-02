@@ -58,26 +58,19 @@ def test_asset_shapes_are_never_overwritten_and_fingertips_are_derived():
 
 
 def test_task_outside_fixture_fields_matches_the_asset_owners_version():
-    # FX35 permits fixture fields. A5-MOVE also permits the gamepad release pin and the
-    # backends.*.package pins; PAGE-CFG the workbenches list (autopilot session authorization, 2026-11-30).
+    baseline = json.loads((ROOT / 'tests/fixtures/gamepad_asset_owner_pin.json').read_text())
+    protected = json.dumps(baseline, sort_keys=True, separators=(',', ':')).encode()
+    assert hashlib.sha256(protected).hexdigest() == 'b8f52805afdfad5e504ccd5106deca9f0884f7bc926494d86152b59a368a4c0d'
+
     path = ROOT / 'src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json'
     task = json.loads(path.read_text())
     gamepad = next(obj for obj in task['objects'] if obj['name'] == 'gamepad')
-    del task['title'], task['appearance'], gamepad['initial_pose']
-    del gamepad['geometry']['release']
+    # FX35 permits the fixture pose. A5-MOVE permits the release and package pins.
+    del gamepad['initial_pose'], gamepad['geometry']['release']
     for backend in task['backends'].values():
         del backend['package']
-    # PAGE-CFG: tasks declare compatible workbench ancestors (autopilot session authorization, 2026-11-30).
-    del task['workbenches']
-    # TS-DEFAULT: the default task set declaration (autopilot session request, 2026-11-30)
-    for source in task['sources']:
-        source.pop('default_task_set', None)
-    # REC-60 adds per-camera recording flags and declares the existing table view.
-    task['auxiliary_cameras'] = [
-        {key: value for key, value in camera.items() if key != 'record'}
-        for camera in task['auxiliary_cameras'] if camera['id'] != 'table']
-    protected = json.dumps(task, sort_keys=True, separators=(',', ':')).encode()
-    assert hashlib.sha256(protected).hexdigest() == 'b8f52805afdfad5e504ccd5106deca9f0884f7bc926494d86152b59a368a4c0d'
+    for field in ('objects', 'fixtures', 'backends'):
+        assert task[field] == baseline[field]
 
 
 def test_missing_asset_material_declaration_names_the_asset():

@@ -1,0 +1,190 @@
+from fractions import Fraction
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from dexstation.backends.channel_types import channel_type
+from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND, SDL3_LAYOUT_ID
+from dexstation.inputs.registry import get_source
+from dexstation.profiles.compose import load_task
+from dexstation.runtime.controller import CollectionController, CollectionOptions
+from dexstation.runtime.plugins import task_plugin
+from dexstation.task_plugins.xbox_gamepad_v3_4 import cell_state
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import QteSchedule
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
+from dexstation.task_plugins.xbox_gamepad_v3_4.gamepad_types import _tick_listeners, _observe_gamepad
+
+
+def options(**kwargs):
+    return CollectionOptions(**(dict(backend='sapien', source='qte', output=Path('.'), duration=None,
+        clock='lockstep', workbench='ar5_08_g20_bench_bimanual', task='xbox_gamepad_v3_4') | kwargs))
+
+
+def test_qte_registry_defaults_and_options():
+    entry = get_source('qte')
+    assert entry.capabilities.task_declared
+    assert (entry.capabilities.clock, entry.capabilities.default_clock) == ('simulation', 'lockstep')
+    assert entry.required_workbenches == ['ar5_08_g20_bench_bimanual']
+    plugin = task_plugin('xbox_gamepad_v3_4')
+    default = plugin.default_task_set('qte')
+    assert Path(default).name == 'qte-v3.json'
+    assert default in plugin.task_sets('qte')
+    selected = options()
+    entry.validate(selected)
+    assert (str(selected.autopilot_tasks), selected.seed, selected.record) == (default, 1, True)
+
+
+@pytest.mark.parametrize('kwargs, message', [
+    ({'seed': True}, 'session seed'),
+    ({'seed': -1}, 'session seed'),
+    ({'autopilot_tasks': Path('/tmp/qte-v3.json')}, 'listed by the task'),
+    ({'clock': 'realtime'}, 'lockstep'),
+    ({'motion_profile': 'legacy'}, 'station motion profile'),
+])
+def test_qte_rejects_incompatible_options(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        get_source('qte').validate(options(**kwargs))
+
+
+def test_empty_listener_registry_returns_the_original_gamepad_values():
+    reads = []
+
+    def gamepad_state():
+        reads.append('state')
+        return SimpleNamespace(values=np.arange(32, dtype=float), available_mask=np.arange(32) % 2)
+
+    def joint_positions():
+        reads.append('joints')
+        return {'button_a': .01}
+
+    obj = SimpleNamespace(gamepad=SimpleNamespace(
+        gamepad_state=gamepad_state, joint_positions=joint_positions))
+    assert not _tick_listeners
+    assert _observe_gamepad(SimpleNamespace(), obj, None, None) == dict(
+        values=[float(i) for i in range(32)], available_mask=[bool(i % 2) for i in range(32)],
+        control_joint_positions={'button_a': .01})
+    assert reads == ['state', 'joints'] and not _tick_listeners
+
+
+def test_source_listener_lifecycle_on_early_stop_and_error(tmp_path, monkeypatch):
+    for error in (None, RuntimeError('step failed'), None):
+        controller = CollectionController(options(output=tmp_path))
+
+        def setup(entry, capabilities, progress):
+            assert not _tick_listeners
+            controller.source = entry.factory(SimpleNamespace(scene=object(), options=controller.options))
+            assert _tick_listeners == {controller.source.observe_tick}
+            return ()
+
+        def run_steps(*args):
+            if error is not None:
+                raise error
+
+        monkeypatch.setattr(controller, '_setup_run', setup)
+        monkeypatch.setattr(controller, '_run_steps', run_steps)
+        if error is None:
+            controller.run()
+        else:
+            with pytest.raises(RuntimeError, match='step failed'):
+                controller.run()
+        assert not _tick_listeners
+
+
+def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
+    from dexstation.task_plugins.xbox_gamepad_v3_4 import qte_source
+    from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte import legacy
+
+    task = load_task('xbox_gamepad_v3_4')
+    assert task['observations'] == [dict(name='gamepad', kind=GAMEPAD_CHANNEL_KIND, object='gamepad')]
+    observer = channel_type(GAMEPAD_CHANNEL_KIND)
+    trial = QteTrial('trial', 'a', 'press_n', t_c=.100, T_w=.050, n=1,
+                     lead_L=.050, stratum=('easy',))
+    schedule = QteSchedule((trial,), .184, 60, 'composed_scene_home', 1,
+                           'test', 'development', tuple(CHANNELS), 1, None)
+    monkeypatch.setattr(qte_source, 'generate', lambda *args: schedule)
+    monkeypatch.setattr(qte_source, 'asset_declarations', lambda pad: dict(
+        layout_id=SDL3_LAYOUT_ID, channels=CHANNELS, available_channels=CHANNELS,
+        stick_neutral={'left_x':.1, 'right_x':.1}))
+    polls = []
+    pad = SimpleNamespace(available_mask=np.ones(len(CHANNELS), dtype=bool), values=np.zeros(len(CHANNELS)))
+    gamepad = SimpleNamespace(gamepad_state=lambda: pad, joint_positions=lambda: {'button_a': .01})
+    obj = SimpleNamespace(gamepad=gamepad)
+    scene = SimpleNamespace(task=task, identity={'code': {'git_commit': 'test'}})
+
+    class Backend(SimpleNamespace):
+        pass
+
+    backend = Backend(gamepad=gamepad, _ticks=0, _requested_time=Fraction(0),
+        runtime_scene=scene, apply=lambda commands: None)
+
+    def observe_gamepad(backend):
+        return observer.observe_sapien(backend, obj, None, None, {})
+
+    backend.observe = lambda: observe_gamepad(backend)
+
+    def native_step(dt):
+        assert dt == .001
+        backend._ticks += 1
+        backend._requested_time += Fraction(1, 1000)
+        pad.values[CHANNELS.index('south')] = .120 <= backend._ticks / 1000 < .160
+
+    backend.step = native_step
+    controller = SimpleNamespace(deliver=lambda cues, origin_s: None, observe=lambda obs: None,
+        poll=lambda now: polls.append(now) or (), source=SimpleNamespace(drain_events=lambda: []))
+    monkeypatch.setattr(legacy, 'make_legacy_controller', lambda *args, **kwargs: controller)
+    events = []
+    session = SimpleNamespace(output=tmp_path, record_inputs=lambda events: None,
+        meta={'input_source': {'kind': 'qte'}},
+        writer=SimpleNamespace(event=lambda layer, kind, payload: events.append(dict(kind=kind, payload=payload))))
+    backend.control_gate = SimpleNamespace(session=session)
+    entry = get_source('qte')
+    selected = options(rate_hz=60)
+    entry.validate(selected)
+    source = entry.factory(SimpleNamespace(scene=scene, options=selected))
+    assert _tick_listeners == {source.observe_tick}
+    assert backend.observe() == dict(values=[0.] * 32, available_mask=[True] * 32,
+                                     control_joint_positions={'button_a': .01})
+    assert source.backend is backend and backend._ticks == 0
+    for _ in range(round(source.options.duration * source.options.rate_hz)):
+        backend.step(1 / 60)
+        signals = backend.observe()
+    assert source.finished and backend._ticks == 200 and source.count == 185
+    live = cell_state({'channels': {'gamepad': signals}})['qte']
+    assert live['complete'] and live['now_s'] == .184 and not live['replay']
+    assert polls[:5] == [0, .017, .034, .050, .067]
+    assert (np.load(tmp_path / 'physics_clock.npy')[:, :2] == np.arange(185)[:, None]).all()
+    expected = [('qte_reveal', .050), ('qte_window_open', .100), ('qte_window_close', .150),
+                ('qte_verdict', .184), ('qte_complete', .184)]
+    assert [(e['kind'], e['payload']['sim_time_s']) for e in events[2:]] == expected
+    source.close()
+    assert backend.step == native_step
+    assert not _tick_listeners
+    episode = tmp_path / 'episode-000000'
+    event_file = episode / 'task' / task['id'] / 'events.jsonl'
+    event_file.parent.mkdir(parents=True)
+    event_file.write_text(''.join(json.dumps(event) + '\n' for event in events))
+    session = SimpleNamespace(meta={'input_source': {'kind': 'replay', 'replay': str(episode)}})
+    replay = Backend(runtime_scene=scene, control_gate=SimpleNamespace(session=session))
+    for tick in (49, 50, 100, 149, 150, 183, 184):
+        replay._ticks = tick
+        signals = observe_gamepad(replay)
+        actual = cell_state({'channels': {'gamepad': signals}})['qte']
+        assert actual['replay']
+        assert actual['window_open'] == (100 <= tick < 150)
+        assert bool(actual['reveals']) == (tick >= 50)
+        assert bool(actual['verdicts']) == (tick == 184)
+    assert actual['verdicts'][0]['status'] == 'satisfied'
+    assert actual['levels'] == {'easy': {'passed': 1, 'judged': 1}}
+    assert not _tick_listeners
+    replay._ticks = 50
+    observe_gamepad(replay)
+    assert cell_state({})['qte']['verdicts'] == []
+    del replay
+    ordinary = SimpleNamespace(control_gate=SimpleNamespace(
+        session=SimpleNamespace(meta={'input_source': {'kind': 'ik_autopilot'}})))
+    signals = observe_gamepad(ordinary)
+    assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}
