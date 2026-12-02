@@ -149,20 +149,21 @@ class QteSource:
                       episode_count=self.episode_count, trial_count=len(self.schedule.trials), audio=False)
             self.advance(0)
         self.requested = advance_requested_time(self.requested, dt)
-        target = min(self.final_tick, self.requested * PHYSICS_HZ // 1)
-        if self.backend._ticks == target:
-            return
+        target = self.requested * PHYSICS_HZ // 1
         # Each physical step gets its own native requested timestamp, as in the CLI.
         while self.backend._ticks < target:
             tick = self.backend._ticks + 1
             self.native_step(self.schedule.physics_dt)
             if self.backend._ticks != tick:
                 raise ValueError('Native physics clock disagrees with the QTE clock')
-            self.capture(tick)
-            self.advance(tick)
-        if target == self.final_tick:
-            self.save_score()
-            self.emit('qte_complete', self.final_tick)
+            # Complete the collection frame after the last QTE sample so the
+            # saved episode retains its regular recording and video cadence.
+            if tick <= self.final_tick:
+                self.capture(tick)
+                self.advance(tick)
+            if tick == self.final_tick:
+                self.save_score()
+                self.emit('qte_complete', tick)
 
     def advance(self, tick):
         if tick >= math.ceil(Fraction(self.poll_index * PHYSICS_HZ, self.schedule.control_hz)):

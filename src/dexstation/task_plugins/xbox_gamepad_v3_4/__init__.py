@@ -7,7 +7,7 @@ def cell_state(task):
     from .qte_state import project
 
     channels = task.get('channels', {})
-    result = {'signals': channels}
+    result = {'signals': {name: value for name, value in channels.items() if name != 'qte_clock'}}
     qte = project(channels.get('qte_clock'))
     if qte is not None:
         result['qte'] = qte

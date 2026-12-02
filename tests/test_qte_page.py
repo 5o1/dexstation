@@ -85,7 +85,7 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     source.attach(backend, session)
     for _ in range(round(source.options.duration * source.options.rate_hz)):
         backend.step(1 / 60)
-    assert source.finished and backend._ticks == 184 and source.count == 185
+    assert source.finished and backend._ticks == 200 and source.count == 185
     assert polls[:5] == [0, .017, .034, .050, .067]
     assert (np.load(tmp_path / 'physics_clock.npy')[:, :2] == np.arange(185)[:, None]).all()
     expected = [('qte_reveal', .050), ('qte_window_open', .100), ('qte_window_close', .150),

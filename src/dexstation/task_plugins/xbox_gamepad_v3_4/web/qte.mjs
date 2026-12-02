@@ -120,7 +120,7 @@ export function mount(root, api) {
   try {
    const response = await fetch('/api/v1/session/start', {
     method:'POST', headers:{'Content-Type':'application/json', 'X-Gamepad-VLA-Client':'web'},
-    body:JSON.stringify({episode:api.status().recording_status.last_saved.episode_id, clock:'realtime'}),
+    body:JSON.stringify({episode:api.status().episode_id, clock:'realtime'}),
    });
    if (!response.ok) {
     const error = await response.json();
@@ -195,6 +195,6 @@ export function mount(root, api) {
   }
   painted = state.verdicts.length;
   replay.hidden = !livePane || !state.complete || status.session_state !== 'stopped' ||
-   !status.recording_status?.last_saved?.episode_id;
+   !status.episode_id;
  });
 }

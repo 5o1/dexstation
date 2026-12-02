@@ -7,6 +7,8 @@ from weakref import WeakValueDictionary
 
 from dexstation.contracts.recording import FILES
 
+from .benchmark.qte.trials import PHYSICS_HZ
+
 
 _sources = WeakValueDictionary()
 _states = WeakValueDictionary()
@@ -44,6 +46,7 @@ class QtePaneState:
     def at(self, now):
         if self.session is None:
             return None
+        now = min(now, self.session['duration_s'])
         ordered = sorted(self.cues.values(), key=lambda cue: cue['t_c'])
         current = next((cue for cue in ordered if cue['trial_id'] in self.open), None)
         if current is None:
@@ -78,7 +81,7 @@ class QteReplay:
         self.last_tick = tick
         while self.index < len(self.events):
             kind, payload = self.events[self.index]
-            if payload['sim_time_s'] > tick / 1000:
+            if payload['sim_time_s'] > tick / PHYSICS_HZ:
                 break
             self.state.apply(kind, payload)
             self.index += 1
@@ -124,4 +127,4 @@ def project(clock):
         token, tick = clock
         state = _states.get(token)
         if state is not None:
-            return state.at(tick / 1000)
+            return state.at(tick / PHYSICS_HZ)
