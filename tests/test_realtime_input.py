@@ -40,7 +40,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(
     monkeypatch.setattr(module.time,'sleep',sleep)
     origin=now();origin_ns=ns()
     m=JointMotion(spec(),cache=tmp_path/'native')
-    journal=[];measurements=[];published=[];clock_samples=[]
+    journal=[];measurements=[];published=[];clock_samples=[];starts_ns=[]
     def target(index):return .3 if index%2 else .7
     class Source:
         health=InputHealth(now);decode_errors=0
@@ -69,7 +69,6 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(
         def __init__(self):
             self.scene=SimpleNamespace(step=self.native_step)
             self._ticks=0;self._requested_time=0.
-            self.deadline=now()
         def reset(self):pass
         def native_step(self):
             sequence=m.input_sequences.get('left_arm')
@@ -78,11 +77,12 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(
                 newest=source.received_packets-1  # latest available at the step's receive boundary
                 measurements.append((age,sequence,newest,float(m.requested['left_arm'][0])))
             # 1 ms physics costs 1.25 ms wall time: RTF = 0.8.
-            self.deadline+=.00125
             sleep(.00125)
         def _apply_targets(self, commands):pass
         def _apply_motion_targets(self):pass
-        def step(self,dt):CollectionSapienBackend.step(self,dt)
+        def step(self,dt):
+            starts_ns.append(ns())
+            CollectionSapienBackend.step(self,dt)
         def observe(self):return observation(self._ticks*.001)
         def close(self):pass
     class Recorder:
@@ -111,6 +111,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(
     assert result['clock'] == 'realtime'
     assert backend._ticks == 6000
     assert len(clock_samples) == result['ticks'] == 180
+    assert all(b - a >= 33_333_334 for a, b in zip(starts_ns, starts_ns[1:]))
     breaks = result['platform_validity']['invalid_intervals']
     if gap:
         assert result['platform_validity']['status'] == 'invalid'

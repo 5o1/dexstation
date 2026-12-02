@@ -11,6 +11,7 @@ class ClockStats:
     def __init__(self, run_id, rate_hz=60):
         self.run_id = run_id
         self.ticks = self.last_tick = 0
+        self.first_tick = None
         self.recording_ticks = 0
         self.intervals = []
         self.last_breaks = {}
@@ -35,6 +36,8 @@ class ClockStats:
     def add(self, sample):
         self.ticks += 1
         self.last_tick = sample['tick']
+        if self.first_tick is None:
+            self.first_tick = self.last_tick
         self._measure('tick_compute_s', sample['tick_compute_s'])
         self._measure('command_age_s', max(sample['command_age_s'].values(), default=None))
         wall, sim = sample['wall_duration_s'], sample['sim_duration_s']
@@ -49,7 +52,7 @@ class ClockStats:
             self.add_break(reason, sample['tick'], sample['start_sim_time_s'],
                            sample['end_sim_time_s'], channel=channel)
 
-    def add_break(self, reason, tick, start_sim_time_s, end_sim_time_s, *, channel=None, detail=None):
+    def add_break(self, reason, tick, start_sim_time_s, end_sim_time_s, *, channel=None, detail=None, last_tick=None):
         key = reason, channel
         interval = self.last_breaks.get(key)
         if interval is None or interval['last_tick'] + 1 != tick:
@@ -60,7 +63,8 @@ class ClockStats:
                 interval['detail'] = detail
             self.intervals.append(interval)
             self.last_breaks[key] = interval
-        interval.update(last_tick=tick, count=interval['count']+1, end_sim_time_s=end_sim_time_s)
+        end_tick = tick if last_tick is None else last_tick
+        interval.update(last_tick=end_tick, count=interval['count']+end_tick-tick+1, end_sim_time_s=end_sim_time_s)
 
     @staticmethod
     def _scale_summary(wall, sim, scales):

@@ -413,8 +413,43 @@
     },
     {
       "properties": {
-        "format": {"enum": ["dexhand-episode-v3", "dexhand-episode-v4"]},
+        "format": {"const": "dexhand-episode-v3"},
         "hand_motor_convention": {"const": "physical"}
+      },
+      "required": ["hand_motor_convention", "camera_videos"]
+    },
+    {
+      "properties": {
+        "format": {"const": "dexhand-episode-v4"},
+        "hand_motor_convention": {"const": "physical"},
+        "platform_validity": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "minLength": 1},
+            "status": {"enum": ["valid", "invalid", "unavailable"]},
+            "ticks": {"type": "integer", "minimum": 0},
+            "invalid_intervals": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "reason": {"enum": ["live_input_missing", "live_input_stale", "recording_frame_lost", "session_failure"]},
+                  "first_tick": {"type": "integer", "minimum": 1},
+                  "last_tick": {"type": "integer", "minimum": 1},
+                  "count": {"type": "integer", "minimum": 1},
+                  "start_sim_time_s": {"type": "number", "minimum": 0},
+                  "end_sim_time_s": {"type": "number", "minimum": 0},
+                  "channel": {"type": "string", "minLength": 1},
+                  "detail": {"type": "string"}
+                },
+                "required": ["reason", "first_tick", "last_tick", "count", "start_sim_time_s", "end_sim_time_s"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["run_id", "status", "ticks", "invalid_intervals"],
+          "additionalProperties": false
+        }
       },
       "required": ["hand_motor_convention", "camera_videos"]
     }

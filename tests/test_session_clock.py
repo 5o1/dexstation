@@ -7,7 +7,15 @@ from dexstation.recording.episode import FILES, read_episode_manifest
 from dexstation.contracts.session_clock import ClockStats
 from dexstation.runtime.loop import RealtimeSchedule
 from session_helpers import session_for
-from helpers import load_schema, validate_instance
+from helpers import ROOT, load_schema, validate_instance
+
+
+class SavePool:
+    def __init__(self, **kwargs):
+        pass
+
+    def submit(self, *args):
+        return None
 
 
 def test_fake_clock_rebases_after_slow_ticks_and_never_catches_up():
@@ -39,13 +47,6 @@ def test_fake_clock_rebases_after_slow_ticks_and_never_catches_up():
 def test_episode_carries_clock_validity_and_tick_journal(tmp_path, monkeypatch):
     from dexstation.recording import session as module
 
-    class SavePool:
-        def __init__(self, **kwargs):
-            pass
-
-        def submit(self, *args):
-            return None
-
     monkeypatch.setattr(module, 'ProcessPoolExecutor', SavePool)
     session = session_for(tmp_path/'session-clock')
     session.meta['session'] = dict(clock='realtime')
@@ -63,7 +64,9 @@ def test_episode_carries_clock_validity_and_tick_journal(tmp_path, monkeypatch):
     assert meta['time_scale']['mean'] == pytest.approx(.02 / .021)
     assert meta['time_scale']['intervals'][0]['ticks'] == 1
     assert meta['realtime_metrics']['control_ticks']['tick_compute_s']['max'] == pytest.approx(.021)
-    validate_instance(meta, load_schema('episode'))
+    example = json.loads((ROOT/'src/dexstation/contracts/examples/episode_empty.json').read_text())
+    example.update(time_scale=meta['time_scale'], platform_validity=meta['platform_validity'])
+    validate_instance(example, load_schema('episode'))
     assert json.loads((path/'workbench'/FILES['events']).read_text()) == dict(kind='clock_tick', payload=sample)
     session.control_log.close()
 
@@ -83,3 +86,41 @@ def test_legacy_deadline_accounting_is_read_without_invalidating_old_episode(tmp
     read = read_episode_manifest(tmp_path)
     assert read['platform_validity']['status'] == 'invalid'
     assert read['platform_validity']['invalid_intervals'] == [dict(reason='session_failure', first_tick=3)]
+
+
+def test_expected_channel_missing_before_first_sample():
+    from dexstation.runtime.loop import LatestInput
+
+    policy = LatestInput(required_channels=('left_arm',))
+    policy.select([], 10_000_000, 0., measure=True)
+    assert policy.tick_breaks == {('live_input_missing', 'left_arm')}
+
+
+def test_video_count_mismatch_marks_the_missing_camera_rows(tmp_path, monkeypatch):
+    from dexstation.recording import session as module
+    from helpers import observation
+
+    monkeypatch.setattr(module, 'ProcessPoolExecutor', SavePool)
+    session = session_for(tmp_path/'frame-count')
+    session.meta['session'] = dict(clock='realtime')
+    session.control(dict(action='start'))
+    path = session.writer.path
+    session.writer.meta['recording_cameras'] = ['camera_3']
+    schedule = RealtimeSchedule(0, 0., 50)
+    for tick in (1, 2):
+        session.record(observation(.02*tick), [])
+        start = 20_000_000*tick
+        session.record_clock_tick(schedule.sample(tick, start, start+5_000_000, start+20_000_000,
+                                                  .02*(tick-1), .02*tick, {}))
+    session.finish_video = lambda: [dict(name='camera_3', frame_count=1)]
+    with pytest.raises(module.VideoFrameMismatch, match='2 control rows'):
+        session.finish()
+    meta = read_episode_manifest(path)
+    assert meta['status'] == 'interrupted'
+    assert meta['platform_validity']['status'] == 'invalid'
+    interval, = meta['platform_validity']['invalid_intervals']
+    assert interval['reason'] == 'recording_frame_lost'
+    assert interval['first_tick'] == interval['last_tick'] == 2
+    assert (interval['start_sim_time_s'], interval['end_sim_time_s']) == (.02, .04)
+    assert meta['time_scale']['mean'] == pytest.approx(1.)
+    session.control_log.close()

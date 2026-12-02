@@ -17,7 +17,7 @@ from dexstation.contracts.takeover import ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 import numpy as np
-from dexstation.recording.session import Session, create_backend as _legacy_create_backend
+from dexstation.recording.session import Session, VideoFrameMismatch, create_backend as _legacy_create_backend
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import StepObservation
 from dexstation.contracts.takeover import FakeTakeover
@@ -1359,6 +1359,7 @@ class CollectionController:
         """Advance collection while retaining partial progress if a step is interrupted."""
         a = self.options
         schedule = self.realtime_schedule
+        last_boundary_ns = last_writer = None
         if schedule is not None:
             # A full period is due before the first native advance.
             self.pace_until(schedule.deadline(schedule.origin_ns), cancellable=True)
@@ -1376,7 +1377,7 @@ class CollectionController:
                     self.control(event)
             if schedule is not None:
                 started_ns = time.monotonic_ns()
-                previous_sim_s = self.last_row.get('sim_time_s', physics_start)
+                previous_sim_s = self.last_row.get('sim_time_s', schedule.sim_origin_s)
             if self.live_input is not None:
                 self.live_input.tick_breaks.clear()
             video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
@@ -1456,8 +1457,12 @@ class CollectionController:
                 paced_ns = time.monotonic_ns()
                 if self.clock_stats is not None:
                     ages = self.command_ages(sequences, finished_ns)
+                    # Include inter-tick journal work, and start a new wall interval
+                    # when a recording boundary blocks to arm or save an episode.
+                    wall_start_ns = started_ns if writer is not last_writer else last_boundary_ns
                     sample = schedule.sample(tick, started_ns, finished_ns, paced_ns, previous_sim_s,
-                                             self.last_row['sim_time_s'], ages)
+                                             self.last_row['sim_time_s'], ages, wall_start_ns=wall_start_ns)
+                    last_boundary_ns, last_writer = paced_ns, writer
                     if self.live_input is not None:
                         sample['input_breaks'] = sorted(self.live_input.tick_breaks)
                     if video:
@@ -1513,13 +1518,16 @@ class CollectionController:
     def mark_failure(self, exc):
         self.error = str(exc)
         if self.clock_stats is not None:
-            from dexstation.recording.session import VideoFrameMismatch
-            reason = 'recording_frame_lost' if isinstance(exc, VideoFrameMismatch) else 'session_failure'
-            sim_time_s = self.last_row.get('sim_time_s', getattr(self.session, 'last_sim_time_s', 0.))
-            tick = self.clock_stats.ticks + 1
-            self.clock_stats.add_break(reason, tick, sim_time_s, sim_time_s, detail=self.error)
-            if self.session and self.session.writer:
-                self.session.record_clock_break(reason, tick, sim_time_s, detail=self.error)
+            if isinstance(exc, VideoFrameMismatch) and exc.interval is not None:
+                first, start, end, last = exc.interval
+                self.clock_stats.add_break('recording_frame_lost', first, start, end,
+                                           detail=self.error, last_tick=last)
+            else:
+                sim_time_s = self.last_row.get('sim_time_s', getattr(self.session, 'last_sim_time_s', 0.))
+                tick = self.clock_stats.ticks + 1
+                self.clock_stats.add_break('session_failure', tick, sim_time_s, sim_time_s, detail=self.error)
+                if self.session and self.session.writer:
+                    self.session.record_clock_break('session_failure', tick, sim_time_s, detail=self.error)
 
     def _finalize_run(self, success):
         """Close owned resources with the same nested cleanup guarantees."""

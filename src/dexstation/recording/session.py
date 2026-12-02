@@ -4,6 +4,7 @@ from concurrent.futures import ProcessPoolExecutor
 import multiprocessing as mp
 from dataclasses import asdict
 import importlib.metadata
+from itertools import islice
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL
 import json
 import os
@@ -16,7 +17,7 @@ import numpy as np
 from dexstation.contracts.session_clock import ClockStats
 from dexstation.recording.integrity import check_and_store, pending_integrity, read_integrity, store_integrity, episode_id
 from dexstation.control.commands import ArmCommand, HandCommand
-from dexstation.recording.episode import EpisodeWriter, SIDES, fingertip_offsets, _json
+from dexstation.recording.episode import EpisodeWriter, FILES, SIDES, fingertip_offsets, _json
 from dexstation.contracts.backend import StepObservation
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.inputs.arm_mapping import VERSION as ARM_MAPPING_VERSION
@@ -54,6 +55,11 @@ def overlay_state(obs, gamepad_signals=None):
 
 class VideoFrameMismatch(AssertionError):
     """A completed camera stream did not contain one frame per recorded row."""
+
+    def __init__(self, detail, first_missing_row):
+        super().__init__(detail)
+        self.first_missing_row = first_missing_row
+        self.interval = None
 
 
 class Session:
@@ -246,6 +252,22 @@ class Session:
                     duration_s=max(0., self.last_sim_time_s-writer.meta['recording_start_sim_time_s']) if writer else
                                (self.last_saved or {}).get('duration_s', 0.), last_saved=self.last_saved)
 
+    def record_frame_mismatch(self, writer, error):
+        stats = self.episode_clock_stats()
+        first_row = error.first_missing_row
+        rows = writer.meta['rows']
+        if first_row < rows:
+            first_tick = stats.first_tick or min((i['first_tick'] for i in stats.intervals), default=1)
+            start_sim_time_s = writer.meta['recording_start_sim_time_s']
+            if first_row:
+                with (writer.path/'workbench'/FILES['steps']).open() as stream:
+                    start_sim_time_s = json.loads(next(islice(stream, first_row-1, first_row)))['sim_time_s']
+            error.interval = (first_tick+first_row, start_sim_time_s, self.last_sim_time_s, first_tick+rows-1)
+        else:
+            error.interval = (stats.last_tick+1, self.last_sim_time_s, self.last_sim_time_s, stats.last_tick+1)
+        first, start, end, last = error.interval
+        stats.add_break('recording_frame_lost', first, start, end, detail=str(error), last_tick=last)
+
     def finish(self, status='complete'):
         writer = self.writer
         self.recording_state = 'saving'
@@ -263,16 +285,19 @@ class Session:
                 counts = {camera['name']: camera['frame_count'] for camera in writer.meta['camera_videos']}
                 expected = writer.meta.get('recording_cameras', counts)
                 if (rows and set(counts) != set(expected)) or any(count != rows for count in counts.values()):
+                    first_missing_row = min([rows, *(counts.get(camera, 0) for camera in expected)])
                     raise VideoFrameMismatch(f'Episode video frame counts {counts} differ from {rows} control rows'
-                                             f' for cameras {list(expected)}')
+                                             f' for cameras {list(expected)}', first_missing_row)
             except Exception as exc:
                 video_error = exc
                 status = 'interrupted'
                 writer.meta['recording_error'] = str(exc)
                 if writer.meta.get('session', {}).get('clock') == 'realtime':
-                    reason = 'recording_frame_lost' if isinstance(exc, VideoFrameMismatch) else 'session_failure'
-                    self.record_clock_break(reason, self.episode_clock_stats().last_tick + 1,
-                                            self.last_sim_time_s, detail=str(exc))
+                    if isinstance(exc, VideoFrameMismatch):
+                        self.record_frame_mismatch(writer, exc)
+                    else:
+                        self.record_clock_break('session_failure', self.episode_clock_stats().last_tick + 1,
+                                                self.last_sim_time_s, detail=str(exc))
         if self.clock_stats is not None:
             if self.clock_stats.ticks or self.clock_stats.intervals:
                 writer.meta['platform_validity'] = self.clock_stats.validity()

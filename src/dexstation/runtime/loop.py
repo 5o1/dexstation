@@ -110,9 +110,11 @@ class RealtimeSchedule:
     def deadline(self, anchor_ns):
         return anchor_ns + self.period_ns
 
-    def sample(self, tick, started_ns, finished_ns, paced_ns, previous_sim_s, sim_s, command_age_s):
+    def sample(self, tick, started_ns, finished_ns, paced_ns, previous_sim_s, sim_s, command_age_s,
+               *, wall_start_ns=None):
+        wall_start_ns = started_ns if wall_start_ns is None else wall_start_ns
         return dict(tick=tick, start_sim_time_s=previous_sim_s, end_sim_time_s=sim_s,
-            wall_duration_s=(paced_ns - started_ns)/1e9, sim_duration_s=sim_s - previous_sim_s,
+            wall_duration_s=(paced_ns - wall_start_ns)/1e9, sim_duration_s=sim_s - previous_sim_s,
             command_age_s=command_age_s, tick_compute_s=(finished_ns - started_ns)/1e9)
 
 
