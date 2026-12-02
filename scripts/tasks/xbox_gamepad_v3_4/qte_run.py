@@ -103,6 +103,8 @@ def run(args):
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
         evidence = PhysicalEvidence(backend, args.output, qte=True)
+        if not np.array_equal(evidence.available, [name in channels for name in signal["channels"]]):
+            raise ValueError("physical signal availability changed")
         save(args.output / "profile.json", profile.record)
         save(args.output / "schedule.json", schedule.to_record())
         save(args.output / "provenance.json", {
@@ -149,7 +151,8 @@ def run(args):
         )
         report.update(identity)
         report["specification_version"] = QTE_SPEC_VERSION
-        report["diagnostics_coverage"] = evidence.diagnostics_coverage
+        if evidence.diagnostics_coverage["missing"]:
+            report["diagnostics_coverage"] = evidence.diagnostics_coverage
         if not report["void"]:
             report["split"] = schedule.split
             report["profile_id"] = schedule.profile_id

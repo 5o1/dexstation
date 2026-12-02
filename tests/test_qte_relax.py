@@ -20,7 +20,7 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.runner import (
 )
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.score import score_trials
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.stats import paired_cluster_bootstrap
-from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteSessionTrial, QteTrial
 
 
 TRIALS = (QteTrial("first", "a", "press_n", .1, .05, n=1),
@@ -60,6 +60,7 @@ def test_serialized_seconds_and_explicit_native_ticks_are_equivalent():
     clock[300, 2] = .30000000000000004
     assert statuses(expected) == {"first": "satisfied", "second": "satisfied"}
     assert recorded(times, signals, clock) == expected
+    assert recorded(times, signals, clock, recording_end=np.nextafter(END, 1)) == expected
     assert recorded(None, signals, clock, tick_ids=ticks) == expected
     assert recorded(times, signals, clock, tick_ids=ticks) == expected
     assert recorded(None, signals, None, tick_ids=ticks)["void"]
@@ -127,6 +128,7 @@ def test_gap_between_trials_does_not_void_either_or_invent_edges():
     assert not report["void"]
     assert report["void_trials"] == []
     assert report["scored_trials"] == 2
+    assert report["evidence_defects"] == {"nonfinite_or_nonnumeric_signals": 1}
     assert statuses(report) == {"first": "satisfied", "second": "satisfied"}
     assert report["outside_window_button_edges"] == []
 
@@ -149,15 +151,21 @@ def test_missing_cue_is_scoped_to_its_trial():
     report = recorded(times, signals, clock, deliveries=[{"id": "second", "delivered_s": .4}])
     assert statuses(report) == {"second": "satisfied"}
     assert report["void_trials"] == [{"id": "first", "reasons": ["missing_cue_delivery"]}]
+    malformed = recorded(times, signals, clock, deliveries=[
+        {"id": "first", "delivered_s": None}, {"id": "second", "delivered_s": .4},
+    ])
+    assert statuses(malformed) == {"second": "satisfied"}
+    assert malformed["void_trials"] == [{"id": "first", "reasons": ["invalid_cue_delivery"]}]
 
 
 def test_unavailable_filler_is_visible_and_active_channels_are_checked():
     _, times, signals, clock = trace()
-    inventory = tuple(channel for channel in CHANNELS if channel != "share")
+    share = INDICES["share"][0]
+    inventory = tuple(channel for channel in CHANNELS if channel != CHANNELS[share])
     expected = recorded(times, signals, clock, inventory=inventory)
-    signals[120:123, INDICES["share"][0]] = 12.5
+    signals[120:123, share] = 12.5
     filler = recorded(times, signals, clock, inventory=inventory)
-    assert filler.pop("nonzero_unavailable_channels") == {"share": 3}
+    assert filler.pop("nonzero_unavailable_channels") == {CHANNELS[share]: 3}
     assert filler == expected
     # The same filler, when the channel is available, must fail the v2 contract.
     active = recorded(times, signals, clock)
@@ -357,3 +365,18 @@ def test_read_period_consolidation_is_only_for_sticks(control):
     others = [row for row in report["condition_counts"] if row["condition"]["control"] == control]
     assert [row["condition"]["T_s"] for row in others] == [float(slow), float(fast)]
     assert [item["T_s"] for item in schedule_record["trials"][:2]] == [float(slow), float(fast)]
+
+
+def test_stick_report_groups_across_episodes_with_the_same_lead_in():
+    first = QteSessionTrial("stick-one", "ls", "hold_t", .1, .03, t=.25,
+                            T_s=Fraction(1, 30), target_r=.75, target_theta_rad=0.,
+                            eps_theta_rad=.1, session=1, episode=1, episode_start_s=0.,
+                            lead_in_s=.1)
+    second = replace(first, id="stick-two", t_c=.5, T_s=Fraction(1, 60),
+                     episode=2, episode_start_s=.4)
+    third = replace(first, id="stick-three", t_c=.9, episode=3, episode_start_s=.6, lead_in_s=.3)
+    times = np.arange(1301) / 1000
+    values = np.zeros((len(times), len(CHANNELS)))
+    report = score_trials(times, values, SDL3_LAYOUT_V2_ID, (first, second, third), .02)
+    assert [(cell["condition"]["lead_in_s"], cell["scheduled"])
+            for cell in report["condition_counts"]] == [(.1, 2), (.3, 1)]

@@ -10,8 +10,8 @@ from dexstation.contracts.versions import QTE_SCORE_VERSION, SDL3_LAYOUT_ID, SDL
 
 from ..inventory import CHANNELS
 from .decode import (
-    align_native_rows, binary_states, declared_controls, decode_values, signal_defects,
-    stick_neutral_thresholds,
+    align_native_rows, binary_states, declared_controls, decode_values, serialized_grid_time,
+    signal_defects, stick_neutral_thresholds,
 )
 from .trials import BUTTONS, PHYSICS_HZ, STICKS, seconds, validate_timeline
 
@@ -243,6 +243,23 @@ def _recorded_states(times, signals, contract_id, inventory, last_tick, *,
     return (*decode_values(aligned, contract_id), defects, valid, filler, unplaced)
 
 
+def _cue_deliveries(deliveries):
+    records, invalid = {}, set()
+    for delivery in deliveries:
+        if not isinstance(delivery, dict) or not isinstance(delivery.get("id"), str):
+            continue
+        trial_id = delivery["id"]
+        try:
+            when = seconds(delivery.get("delivered_s"))
+        except ValueError:
+            invalid.add(trial_id)
+            continue
+        if when < 0 or trial_id in records:
+            invalid.add(trial_id)
+        records[trial_id] = delivery
+    return records, invalid
+
+
 def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
                  inventory=None, recording_end=None, run_id=None,
                  platform_declaration=None, deliveries=None, evidence_reasons=(),
@@ -272,7 +289,13 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
         return {"void": True, "void_reasons": ["missing_schedule"]}
     validate_timeline(trials)
     last_decision = max((trial.decision_time_exact for trial in trials), default=0)
-    required_end = last_decision if recording_end is None else max(last_decision, seconds(recording_end))
+    required_end = last_decision
+    if recording_end is not None:
+        end = seconds(recording_end)
+        tick = round(end * PHYSICS_HZ)
+        if recorded and serialized_grid_time(recording_end, tick / PHYSICS_HZ):
+            end = seconds(tick / PHYSICS_HZ)
+        required_end = max(last_decision, end)
     last_tick = math.ceil(required_end * PHYSICS_HZ)
     defects, filler, unplaced = {}, {}, False
     valid_pairs = True
@@ -311,7 +334,10 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
     button_edges = {name: _edges(state, valid_pairs) for name, state in button_states.items()}
     radii = {name: np.hypot(values[:, 0], values[:, 1]) for name, values in xy.items()
              if controls is None or name in controls}
-    delivery_by_id = {delivery["id"]: delivery for delivery in deliveries or ()}
+    if recorded:
+        delivery_by_id, invalid_delivery_ids = _cue_deliveries(deliveries or ())
+    else:
+        delivery_by_id = {delivery["id"]: delivery for delivery in deliveries or ()}
     misoperation_exclusions = frozenset(misoperation_exclusions)
     results, void_trials = [], []
     open_window = np.zeros(len(b), dtype=bool)
@@ -326,7 +352,9 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
             affected = [reason for reason, mask in defects.items() if mask[first:last + 1].any()]
             if trial.control not in controls:
                 affected.append("scheduled_control_not_declared_available")
-            if deliveries is not None and delivery is None:
+            if trial.id in invalid_delivery_ids:
+                affected.append("invalid_cue_delivery")
+            elif deliveries is not None and delivery is None:
                 affected.append("missing_cue_delivery")
             if affected:
                 void_trials.append({"id": trial.id, "reasons": affected})
@@ -357,6 +385,9 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
     }
     if recorded and (len(invalid_ticks) or unplaced or void_trials or execution_error or evidence_reasons):
         report.update(void_trials=void_trials, scored_trials=len(results))
+        counts = {reason: int(mask.sum()) for reason, mask in defects.items() if mask.any()}
+        if counts:
+            report["evidence_defects"] = counts
         if execution_error:
             report["execution_error"] = execution_error
         if unplaced:
