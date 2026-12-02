@@ -90,7 +90,7 @@ class QteSource:
             if gate is None:
                 return
             self.attach(backend, gate.session)
-        publish_projection(self.state, backend._ticks)
+        publish_projection(backend, self.state)
 
     def attach(self, backend, session):
         from dexstation.runtime.controller import flatten_observation

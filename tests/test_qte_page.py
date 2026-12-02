@@ -1,4 +1,3 @@
-from contextvars import Context
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -115,7 +114,11 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     gamepad = SimpleNamespace(gamepad_state=lambda: pad, joint_positions=lambda: {'button_a': .01})
     obj = SimpleNamespace(gamepad=gamepad)
     scene = SimpleNamespace(task=task, identity={'code': {'git_commit': 'test'}})
-    backend = SimpleNamespace(gamepad=gamepad, _ticks=0, _requested_time=Fraction(0),
+
+    class Backend(SimpleNamespace):
+        pass
+
+    backend = Backend(gamepad=gamepad, _ticks=0, _requested_time=Fraction(0),
         runtime_scene=scene, apply=lambda commands: None)
 
     def observe_gamepad(backend):
@@ -165,7 +168,7 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     event_file.parent.mkdir(parents=True)
     event_file.write_text(''.join(json.dumps(event) + '\n' for event in events))
     session = SimpleNamespace(meta={'input_source': {'kind': 'replay', 'replay': str(episode)}})
-    replay = SimpleNamespace(runtime_scene=scene, control_gate=SimpleNamespace(session=session))
+    replay = Backend(runtime_scene=scene, control_gate=SimpleNamespace(session=session))
     for tick in (49, 50, 100, 149, 150, 183, 184):
         replay._ticks = tick
         signals = observe_gamepad(replay)
@@ -180,10 +183,8 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     replay._ticks = 50
     observe_gamepad(replay)
     assert cell_state({})['qte']['verdicts'] == []
+    del replay
     ordinary = SimpleNamespace(control_gate=SimpleNamespace(
         session=SimpleNamespace(meta={'input_source': {'kind': 'ik_autopilot'}})))
-    def plain_worker():
-        signals = observe_gamepad(ordinary)
-        assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}
-
-    Context().run(plain_worker)
+    signals = observe_gamepad(ordinary)
+    assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}

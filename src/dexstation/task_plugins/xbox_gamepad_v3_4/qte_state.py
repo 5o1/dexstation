@@ -3,6 +3,7 @@
 from contextvars import ContextVar
 import json
 from pathlib import Path
+from weakref import ref
 
 from dexstation.contracts.recording import FILES
 
@@ -83,8 +84,8 @@ class QteReplay:
         return self.state
 
 
-def publish_projection(state, tick):
-    _projection.set((state, tick))
+def publish_projection(backend, state):
+    _projection.set((ref(backend), state, backend._ticks))
 
 
 def observe_replay(backend, recording):
@@ -100,12 +101,13 @@ def observe_replay(backend, recording):
                 replay = recorded
         backend._xbox_qte_replay = replay
     if replay:
-        publish_projection(replay.advance(backend._ticks), backend._ticks)
+        publish_projection(backend, replay.advance(backend._ticks))
     else:
         _projection.set(None)
 
 
 def project():
     if current := _projection.get():
-        state, tick = current
-        return state.at(tick / PHYSICS_HZ)
+        backend, state, tick = current
+        if backend() is not None:
+            return state.at(tick / PHYSICS_HZ)
