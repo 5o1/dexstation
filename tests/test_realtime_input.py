@@ -76,6 +76,7 @@ def test_slow_physics_tracks_latest_input_through_recording_stall(monkeypatch, t
             # 1 ms physics costs 1.25 ms wall time: RTF = 0.8.
             self.deadline+=.00125
             sleep(.00125)
+        def _apply_targets(self, commands):pass
         def _apply_motion_targets(self):pass
         def step(self,dt):CollectionSapienBackend.step(self,dt)
         def observe(self):return observation(self._ticks*.001)
