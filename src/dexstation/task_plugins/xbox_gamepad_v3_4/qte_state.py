@@ -1,11 +1,7 @@
-"""Project QTE task events against the live or replay simulation clock."""
+"""Reduce QTE events and publish the pane state."""
 
 from contextvars import ContextVar
-import json
-from pathlib import Path
 from weakref import ref
-
-from dexstation.contracts.recording import FILES
 
 from .benchmark.qte.trials import PHYSICS_HZ
 
@@ -62,52 +58,33 @@ class QtePaneState:
                     levels=levels)
 
 
-class QteReplay:
-    def __init__(self, events):
-        self.events = tuple((event['kind'], event['payload']) for event in events
-                            if event['kind'].startswith('qte_'))
-        self.state = QtePaneState(replay=True)
-        self.index = 0
-        self.last_tick = -1
-
-    def advance(self, tick):
-        if tick < self.last_tick:
-            self.state = QtePaneState(replay=True)
-            self.index = 0
-        self.last_tick = tick
-        while self.index < len(self.events):
-            kind, payload = self.events[self.index]
-            if payload['sim_time_s'] > tick / PHYSICS_HZ:
-                break
-            self.state.apply(kind, payload)
-            self.index += 1
-        return self.state
+def publish_projection(backend, state, *, clock_offset_s=0.0):
+    _projection.set((ref(backend), state, clock_offset_s))
 
 
-def publish_projection(backend, state):
-    _projection.set((ref(backend), state, backend._ticks))
+def clear_projection():
+    _projection.set(None)
 
 
-def observe_replay(backend, recording):
-    """Advance a QTE recording from its task events at the backend clock."""
-    replay = getattr(backend, '_xbox_qte_replay', None)
-    if replay is None:
-        event_path = Path(recording) / 'task' / backend.runtime_scene.task['id'] / FILES['events']
-        replay = False
-        if event_path.is_file():
-            with event_path.open(encoding='utf-8') as events:
-                recorded = QteReplay(json.loads(line) for line in events)
-            if recorded.events:
-                replay = recorded
-        backend._xbox_qte_replay = replay
-    if replay:
-        publish_projection(backend, replay.advance(backend._ticks))
-    else:
-        _projection.set(None)
+def apply_replay_event(backend, event, sim_time_s):
+    kind, payload = event['kind'], event['payload']
+    if kind == 'qte_session':
+        state = QtePaneState(replay=True)
+        if event['audio_available'] is not None:
+            payload = dict(payload, audio=event['audio_available'])
+        state.apply(kind, payload)
+        origin = event['recording_start_sim_time_s']
+        recorded_time_s = max(origin, payload.get('sim_time_s', origin))
+        # Cues keep their recorded times. Translate only the display clock.
+        publish_projection(backend, state, clock_offset_s=recorded_time_s - sim_time_s)
+    elif current := _projection.get():
+        owner, state, _ = current
+        if owner() is backend and state.replay:
+            state.apply(kind, payload)
 
 
 def project():
     if current := _projection.get():
-        backend, state, tick = current
-        if backend() is not None:
-            return state.at(tick / PHYSICS_HZ)
+        owner, state, clock_offset_s = current
+        if backend := owner():
+            return state.at(backend._ticks / PHYSICS_HZ + clock_offset_s)

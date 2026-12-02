@@ -1,6 +1,21 @@
 """Xbox gamepad task hooks; importing this package does not load physics assets."""
+from dexstation.contracts.task_plugin import ActionContext, ReplayEvent
+
 API_VERSION = 1
 ACTIONS = {}
+
+
+def replay_event(task: ActionContext, event: ReplayEvent, sim_time_s: float) -> None:
+    from .qte_state import apply_replay_event
+
+    if event['kind'].startswith('qte_'):
+        apply_replay_event(task.backend, event, sim_time_s)
+
+
+def replay_reset(task: ActionContext) -> None:
+    from .qte_state import clear_projection
+
+    clear_projection()
 
 
 def cell_state(task):
