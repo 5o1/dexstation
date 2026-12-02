@@ -1294,7 +1294,8 @@ class CollectionController:
                 for event in self.view.events():
                     self.control(event)
             video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
-            occupancy = video.await_slot() if video and schedule is None else None
+            if video:
+                occupancy, queue_wait_s = video.await_slot()
             now = {
                 'simulation': lambda: ((progress.ticks+(1 if motion is not None else 0))/a.rate_hz
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
@@ -1357,9 +1358,8 @@ class CollectionController:
                 getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
             if video:
                 self.view.publish(self.status(include_inputs=True), recording_tick=dict(
-                    step=writer.meta['rows']-1, tick=tick, realtime=schedule is not None,
-                    queue_occupancy=occupancy, start_sim_time_s=previous_sim_s if schedule else None,
-                    end_sim_time_s=self.last_row['sim_time_s']))
+                    step=writer.meta['rows']-1, realtime=schedule is not None,
+                    queue_occupancy=occupancy, queue_wait_s=queue_wait_s))
             elif self.view:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1
@@ -1369,6 +1369,8 @@ class CollectionController:
                 ages = self.command_ages(sequences, finished_ns)
                 sample = schedule.sample(tick, started_ns, finished_ns, previous_sim_s,
                                          self.last_row['sim_time_s'], ages)
+                if video:
+                    sample['recording_queue_wait_s'] = queue_wait_s
                 self.clock_stats.add(sample)
                 self.session.record_clock_tick(sample)
         writer = getattr(self.session, 'writer', None)

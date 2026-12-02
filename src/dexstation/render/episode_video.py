@@ -113,15 +113,14 @@ class EpisodeTicks:
         while self.pending and self._reap(wait=False):
             pass
         occupancy = len(self.pending)
+        wait_s = 0.
         if occupancy == TICK_SLOTS:
+            started_ns = self.clock()
             self._reap(wait=True)
-        return occupancy
+            wait_s = (self.clock() - started_ns) / 1e9
+        return occupancy, wait_s
 
     def submit(self, state, sample):
-        if sample['realtime']:
-            # A mature frame can release its slot while physics computes this
-            # state. Sample occupancy at submission, when a wait actually matters.
-            sample = dict(sample, queue_occupancy=self.await_slot())
         if len(self.pending) >= TICK_SLOTS:
             raise RuntimeError('Episode tick transport is full')
         sample = dict(sample, applied_ns=state['applied_ns'], queue_capacity=TICK_SLOTS)
