@@ -33,7 +33,7 @@ def encode_command(path, width, height):
             '-color_range', c['color_range'], '-profile:v', c['profile'],
             '-color_primaries', c['color_primaries'], '-color_trc', c['color_transfer'],
             '-tune', 'ull', '-rc', c['rate_control'], '-qp', str(c['qp']),
-            '-movflags', '+empty_moov+frag_keyframe+default_base_moof',
+            '-movflags', '+empty_moov+frag_keyframe+default_base_moof', '-flush_packets', '1',
             '-video_track_timescale', str(TIMESCALE), str(path)]
 
 

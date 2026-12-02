@@ -158,7 +158,9 @@ def _recover_video_prefix(path, manifest, workbench, count):
 def recover_episode(path):
     """Trim a closed or abandoned recording to its strictly readable common prefix."""
     path = Path(path).resolve()
-    manifest, layers = _read_layers(path, prefix=True)
+    _, layers = _read_layers(path, prefix=True)
+    # Preserve the stored identity. The reader adds compatibility defaults in memory.
+    manifest = json.loads((path/'episode.json').read_text())
     count, last = 0, -1.
     for rows in zip(*(layer.rows for layer in layers)):
         candidates = [type(layer)(layer.format, [row]) for layer, row in zip(layers, rows)]

@@ -343,4 +343,41 @@ def test_recovery_intersects_rows_and_each_camera_pts(tmp_path, monkeypatch):
     assert all(camera['frame_count'] == 3 for camera in recovered.camera_videos.values())
     for path, _ in recovered.video_streams.values():
         assert json.loads(path.read_text()) == [0, 1000, 2000]
-    validate_instance(recovered.meta, load_schema('episode'))
+    validate_instance(json.loads((writer.path/'episode.json').read_text()), load_schema('episode'))
+
+
+def test_recovery_rolls_back_a_truncated_mp4_fragment(tmp_path):
+    import subprocess
+    from dexstation.recording.integrity import recover_episode
+    from dexstation.recording.video import ffmpeg_tool
+
+    if not shutil.which(ffmpeg_tool('ffmpeg')) or not shutil.which(ffmpeg_tool('ffprobe')):
+        pytest.skip('video fixture requires FFmpeg and ffprobe')
+    writer = writer_for(tmp_path/'episode')
+    writer.meta.update(fps=60, recording_cameras=['sample'])
+    path = writer.path/'videos/sample.mp4'
+    path.parent.mkdir()
+    for step in range(6):
+        obs = next(observations())
+        obs.robot.sim_time_s = (step+1)/60
+        append(writer, obs)
+    writer.close('interrupted')
+    subprocess.run([ffmpeg_tool('ffmpeg'), '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+        '-video_size', '16x16', '-framerate', '60', '-i', 'pipe:0',
+        '-c:v', 'libx264rgb', '-threads', '1', '-g', '2', '-bf', '0',
+        '-movflags', '+empty_moov+frag_keyframe+default_base_moof',
+        '-video_track_timescale', '60000', str(path)], input=bytes(16*16*3*6), check=True)
+    content = path.read_bytes()
+    fragments, offset = [], 0
+    while offset < len(content):
+        length = int.from_bytes(content[offset:offset+4], 'big')
+        assert length >= 8
+        if content[offset+4:offset+8] == b'moof':
+            fragments.append(offset)
+        offset += length
+    assert len(fragments) == 3
+    path.write_bytes(content[:fragments[-1]+8])
+    episode = recover_episode(writer.path)
+    assert episode.meta['status'] == 'partial'
+    assert episode.meta['rows'] == episode.camera_videos['sample']['frame_count'] == 4
+    assert [step for step, _ in episode.camera_frames('sample')] == [0, 1, 2, 3]
