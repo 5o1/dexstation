@@ -2,7 +2,7 @@
 
 ## 中文摘要
 
-本规范的当前版本是 `qte-spec-1.2`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
+本规范的当前版本是 `qte-spec-1.3`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
 
 按负责人 2026-12-02 的决定，QTE 目标仅包括 ABXY、LB/RB、LT/RT、十字键四个方向及两个摇杆的倾斜。View、Menu、Guide 的网格尚未调校，仿真交互也未测试，因此不作为目标。倾斜摇杆时仍容易误触按下，游戏中通常不会因此产生损失，所以误操作排外清单仅包括 L3/R3。
 
@@ -24,7 +24,7 @@
 
 统计与评估：比较采用逐 QTE 配对设计，95% 双侧区间（按 session 整体重抽的配对 bootstrap），demo 比较的目标半宽为 0.01。留出种子在控制器冻结后当场抽取。旧规范保留为历史记录。
 
-**Current version `qte-spec-1.2`.** Version 1.1 (December 2, 2026) set the 14
+**Current version `qte-spec-1.3`.** Version 1.1 (December 2, 2026) set the 14
 QTE targets and added a misoperation exclusion list for stick clicks.
 The implementation is in `benchmark/qte/`, with `qte-v3` as the default
 profile. Any later change needs a new version ID.
@@ -33,6 +33,10 @@ not made here. Authority is the November 29, 2026 owner review, owner decisions
 in issues 28–59, and the December 2, 2026 owner decisions below. A later decision
 takes precedence over an earlier one.
 Private decision material is cited by issue number only.
+
+### Changelog for qte-spec-1.3
+
+- OVERDEF-AUDIT **C06** consumes episode v4 per-interval validity; no verdict change on lockstep runs.
 
 ### Changelog for qte-spec-1.2
 
@@ -64,7 +68,7 @@ not its mechanical cause.
 
 | Layer | Responsibility | Benchmark treatment |
 |---|---|---|
-| Simulation platform | Declare physical and numerical validity for the particular run, including reasons, affected intervals and limitations. The pending interface is **PLATFORM-VALIDITY**. | Check only that the declaration names this run (run identity match), then preserve its verdict and limitations as declared. Coverage, freshness and adequacy are the platform's responsibility. Without a matching declaration, platform validity is `unavailable`. |
+| Simulation platform | Declare physical and numerical validity for the particular run, including reasons, affected intervals and limitations. Episode v4 provides clock validity. | Match the run identity and preserve the declaration. Apply declared clock breaks to the affected trials (§2). Coverage, freshness and adequacy are the platform's responsibility. Without a matching declaration, platform validity is `unavailable`. |
 | Gamepad asset | Declare versioned channels, available capabilities, coordinate conventions, neutral thresholds, and switch semantics. | Read the loaded asset's declaration and `available_channels()`/availability metadata. Do not infer the device inventory from controller contact targets or a local task catalog. |
 | Benchmark | Define tasks, revelation, splits, evidence receipt, task outcomes, and statistics. | Score recorded device signals under their declared semantics and report platform validity separately. |
 
@@ -139,6 +143,23 @@ native clock evidence, actual cue deliveries, and the schedule. Auxiliary
 physical diagnostics and the historical game-stream archive may fail
 independently. Report missing diagnostic items and their errors under
 `diagnostics_coverage`. Preserve any matching platform declaration.
+
+**Episode v4 clock validity.** On the same simulation clock as the schedule,
+a `live_input_stale`, `live_input_missing`, `recording_frame_lost`, or
+`session_failure` interval voids only trials whose decision interval it overlaps.
+Use the interval's simulation-second bounds. Include shared endpoints so a
+point failure can affect a required sample. Record each reason and the clipped
+overlap in the trial's `void_trials[].platform_invalid_intervals`. Schema v3
+`legacy_deadline_accounting` and `realtime_deadline_miss`, lockstep clock
+validity (`unavailable`), and missing interval evidence leave verdicts unchanged.
+
+Record `time_scale` as a covariate for each scored trial and each platform-voided
+trial. Keep the original per-interval means, minima, and p5 values for the
+approximately one-simulation-second bins that cover decision samples. A bin
+covers samples after its opening time through its closing time. Across those
+whole bins, report the wall-weighted mean (sum of simulated durations divided
+by sum of wall durations) and the lowest bin minimum. Use `unavailable` when
+there are no matching bins. Time scale never voids a trial.
 
 **Clocks.**
 - Use the declared executed physics clock and record its relationship to the external task clock.
