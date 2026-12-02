@@ -19,6 +19,8 @@ def check_integrity(path):
         rows, events = episode.workbench.rows, episode.inputs
         result['checks']['strict_readback'] = True
         result['checks']['layer_alignment'] = True
+        if episode.camera_videos:
+            result['checks']['camera_video_timeline'] = True
         result['rows'] = len(rows)
         if meta['status'] != 'complete' or not rows:
             raise ValueError('episode is incomplete or empty')
@@ -114,6 +116,8 @@ def recover_episode(path):
     """
     path = Path(path)
     manifest, layers = _read_layers(path, prefix=True)
+    if manifest.get('camera_videos') or (path / 'videos').exists():
+        raise ValueError('Video episode recovery requires the original aligned control rows and MP4 files')
     count = 0
     last = -1.
     for rows in zip(*(layer.rows for layer in layers)):

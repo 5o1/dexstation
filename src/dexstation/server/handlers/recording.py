@@ -20,7 +20,7 @@ async def recording_start(request):
         result=await app_state.manager.command(dict(action='start',client=request['client'],force=v.get('force',False)))
         if not result['accepted']:
             code=result['error_code']
-            if code=='debug_variant':
+            if code in ('debug_variant', 'recording_rate'):
                 raise server.ApiError(409,code,result['error'])
             if code=='real_robot_source':
                 raise server.ApiError(409,code,'Recording is off while the signal source is Real robot. Switch to Teleop first.')
@@ -61,6 +61,22 @@ async def episode(request):
     check=path/'integrity.json'
     return app_state.response(dict(id=request.match_info['id'],meta=meta,
         integrity=server.read_integrity(path),voided=(path/'discarded.json').exists()))
+
+async def video(request):
+    from dexstation.recording.video import video_path
+
+    app_state = request.app[APP_STATE]
+    episode_path = app_state.manager.episode(request.match_info['id'])
+    manifest = server.read_episode_manifest(episode_path)
+    name = request.match_info['camera']
+    camera = next((camera for camera in manifest.get('camera_videos', []) if camera['name'] == name), None)
+    if camera is None:
+        raise server.ApiError(404, 'episode_video_missing', 'Episode camera video is unavailable.')
+    path = video_path(episode_path, camera).resolve()
+    if not path.is_relative_to(episode_path) or not path.is_file():
+        raise server.ApiError(404, 'episode_video_missing', 'Episode camera video is unavailable.')
+    return web.FileResponse(path, headers={'Content-Disposition': f'attachment; filename="{name}.mp4"'})
+
 
 async def void(request):
     app_state = request.app[APP_STATE]

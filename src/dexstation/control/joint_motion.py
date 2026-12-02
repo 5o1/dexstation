@@ -1,4 +1,5 @@
 """Timestamped joint motion. Station host rules and vendor simulation gains are separate."""
+from collections import Counter
 from dexstation.contracts.versions import MOTION_PROFILE_VERSION, MOTION_SNAPSHOT_VERSION
 import copy
 import heapq
@@ -117,6 +118,8 @@ class JointMotion:
                     weight = period / (period + 1. / (2. * math.pi * np.float64(cutoff)))
                 self._filter_weights[kind] = weight, 1. - weight
         self.admission=None
+        self.admission_transition=None
+        self.transition_admission=None
         self.reset()
 
     def reset(self, positions=None):
@@ -126,6 +129,10 @@ class JointMotion:
         self.requested,self.accepted_goal,self.reference,self.filtered,self.velocity={},{},{},{},{}
         self.pending=[];self._serial=0;self._last_advance=-1.
         self.input_commands={};self.input_sequences={}
+        self._issued_goals = False
+        self._initial_admission = True
+        self._held = set()
+        self.admission_events = Counter()
         for side in ('left','right'):
             for kind,count in (('arm',7),('hand',21)):
                 key=side+'_'+kind
@@ -185,6 +192,7 @@ class JointMotion:
             if isinstance(command,ArmCommand):
                 key=command.side+'_arm';target=np.clip(vector(command.positions,7,key),*self._bounds_for(key))
                 self.input_commands[key]=command
+                self._issued_goals = True
                 if self.math.difference(np.rad2deg(target),np.rad2deg(self.requested[key]))<self.profile['arm']['deadband_deg']:continue
                 if self.ramp_start is None:self.ramp_start=now
             elif isinstance(command,HandCommand):
@@ -197,6 +205,20 @@ class JointMotion:
                 target=np.clip(apply_mimic_joint_positions(command.side, target, hand_model=self.hand_model),*self._bounds_for(key))
             else:raise TypeError('expected arm or hand command')
             self.requested[key]=target;self.active.add(key)
+            self._issued_goals = True
+
+    def _admit_goals(self, event):
+        admit = self.admission
+        if event not in ('command', 'initial') and self.transition_admission is not None:
+            admit = self.transition_admission
+        goals, self._held = admit(self.commands(values=self.requested))
+        self.admission_events[event] += 1
+        for command in goals:
+            arm = isinstance(command, ArmCommand)
+            key = command.side+('_arm' if arm else '_hand')
+            if key not in self._held:
+                values = command.positions if arm else [command.joint_positions[n] for n in G20_JOINT_NAMES]
+                self.accepted_goal[key] = vector(values, 7 if arm else 21, key)
 
     def hold(self, channel, positions):
         """Set an explicit held reference for an active channel.
@@ -226,20 +248,18 @@ class JointMotion:
                 _,_,command,sequence=heapq.heappop(self.pending)
                 self.accept([command])
                 if sequence is not None:self.input_sequences[command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')]=sequence
-            # Admission sees goals, never an unsent intermediate reference.
             if self.admission is None:
-                held = ()
-                for key in sorted(self.active):
-                    self.accepted_goal[key] = vector(self.requested[key], 7 if key.endswith('_arm') else 21, key)
+                if self._issued_goals or self._initial_admission:
+                    for key in self.active:
+                        self.accepted_goal[key] = self.requested[key].copy()
             else:
-                goals, held = self.admission(self.commands(values=self.requested))
-                for command in goals:
-                    key=command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')
-                    if key not in held:
-                        self.accepted_goal[key]=vector(command.positions if isinstance(command,ArmCommand) else
-                            [command.joint_positions[n] for n in G20_JOINT_NAMES],7 if key.endswith('_arm') else 21,key)
+                transition = self.admission_transition() if self.admission_transition is not None else None
+                event = 'command' if self._issued_goals else 'initial' if self._initial_admission else transition
+                if event:
+                    self._admit_goals(event)
+            self._issued_goals = self._initial_admission = False
             for key in sorted(self.active):
-                if key in held:
+                if key in self._held:
                     self.velocity[key]=np.zeros_like(self.reference[key])
                     continue
                 target,old=self.accepted_goal[key],self.reference[key]
@@ -314,6 +334,9 @@ class JointMotion:
         self.input_sequences=dict(state['input_sequences'])
         self.input_commands={k:command_from_event(dict(channel=k,converted_command=c)) for k,c in state['input_commands'].items()}
         self.pending=[(p['time'],p['serial'],command_from_event(p),p['sequence']) for p in state['pending']];heapq.heapify(self.pending)
+        self._issued_goals = False
+        self._initial_admission = True
+        self._held = set()
 
     def metadata(self):
         return dict(version=MOTION_PROFILE_VERSION,profile=copy.deepcopy(self.profile),provenance=self.math.provenance(),limits=self.limits,calibration='Vendor simulation baseline; not verified hardware equivalence')

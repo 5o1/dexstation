@@ -103,6 +103,7 @@
   "auxiliary_cameras": [
     {
       "id": "face",
+      "record": false,
       "object": "gamepad",
       "position": [
         0.0,
@@ -125,6 +126,7 @@
     },
     {
       "id": "back",
+      "record": false,
       "object": "gamepad",
       "position": [
         0.0,
@@ -147,6 +149,7 @@
     },
     {
       "id": "left",
+      "record": false,
       "object": "gamepad",
       "position": [
         -0.24,
@@ -169,6 +172,7 @@
     },
     {
       "id": "right",
+      "record": false,
       "object": "gamepad",
       "position": [
         0.24,
@@ -188,6 +192,29 @@
       "fit_render_meshes": true,
       "framing_margin": 1.12,
       "atlas_slot": 3
+    },
+    {
+      "id": "table",
+      "record": false,
+      "object": null,
+      "position": [
+        0.55,
+        0.6202,
+        2.6
+      ],
+      "target": [
+        0.55,
+        0.6202,
+        0.767
+      ],
+      "up": [
+        1,
+        0,
+        0
+      ],
+      "fit_render_meshes": false,
+      "framing_margin": 1.12,
+      "atlas_slot": 4
     }
   ],
   "panes": [

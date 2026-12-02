@@ -1,6 +1,6 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.session_clock import ClockStats
-from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION
+from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, EPISODE_FORMAT
 from dataclasses import dataclass, asdict, field, replace
 import json
 import copy
@@ -11,7 +11,7 @@ import time
 from dexstation.config.site import configure_runtime, repository_root, site_value
 from dexstation.inputs.arm_mapping import ArmMapper, MasterIntentMapper
 from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS, MasterPoseMapper, pose_gaps
-from dexstation.control.workspace_limits import decide_release, ReleaseDecision
+from dexstation.control.workspace_limits import WorkspaceLimits, decide_release, ReleaseDecision
 from dexstation.contracts.limits import LimitReport
 from dexstation.contracts.takeover import ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
@@ -29,6 +29,8 @@ from dexstation.control.teleop_status import TeleopMonitor
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
 from dexstation.backends.registry import backend_availability, backend_names, get_backend
 from dexstation.inputs.registry import get_source, resolve_clock, source_capabilities, source_names, validate_source, validate_source_workbench, SourceContext
+
+_LIVE_INPUT_MAX_DELAY_NS = round(LIVE_INPUT_MAX_DELAY_S*1e9)
 
 
 def preflight_linkerta():
@@ -120,9 +122,23 @@ def scene_from_episode(episode):
     if task is None:
         from dexstation.contracts.profiles import EMPTY_TASK
         task = copy.deepcopy(EMPTY_TASK)
-    partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
-        objects=task_meta.get('runtime_objects', []), cameras=wb['cameras']))
     workbench = json.loads(wb['workbench_profile_text'])
+    cameras = wb['cameras']
+    if episode.meta['format'] != EPISODE_FORMAT:
+        # Legacy frozen profiles predate the required recording declaration.
+        # Preserve their cameras for replay without inferring a video selection.
+        task = copy.deepcopy(task)
+        cameras = [dict({'record': False}, **c) for c in cameras]
+        for camera in [*task.get('cameras', ()), *task.get('auxiliary_cameras', ())]:
+            camera.setdefault('record', False)
+    # A new replay of an old episode keeps its original frozen profile text.
+    # Its camera pairs carry the explicitly migrated recording flags.
+    pair_flags = {camera['name']: camera['record'] for camera in cameras}
+    for camera in workbench.get('cameras', ()):
+        if 'record' not in camera:
+            camera['record'] = pair_flags[camera['name']]
+    partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
+        objects=task_meta.get('runtime_objects', []), cameras=cameras))
     frozen = dict(workbench_text=wb['workbench_profile_text'],
         task_text=task_meta.get('task_profile_text', json.dumps(task)), seed=task_meta.get('seed'))
     if 'inherited_camera_owners' in wb:
@@ -283,6 +299,35 @@ class LiveControlGate:
         self.input_commands = {}
         self.pending_events = []
         self._next_map_s = 0.
+        self._native_conditions = None
+        self._issued_release = None
+
+    def _admission_conditions(self):
+        now = self.clock()
+        source_flags = getattr(self.source, 'arm_input_flags', None)
+        source_arms = source_flags() if source_flags is not None else {}
+        rows = []
+        for side in self.mappers:
+            arm, hand = side+'_arm', side+'_hand'
+            command = self.latest.get(arm)
+            arm_fresh = (command is not None and command.raw_master_deg is not None
+                         and arm in self.received and now-self.received[arm] <= _LIVE_INPUT_MAX_DELAY_NS
+                         and source_arms.get(side, True))
+            hand_fresh = (hand in self.latest and hand in self.received and
+                          now-self.received[hand] <= _LIVE_INPUT_MAX_DELAY_NS)
+            rows.append((arm_fresh, hand_fresh, self.decisions.get(side, {}).get('release', False)))
+        return tuple(rows)
+
+    def admission_transition(self):
+        current = self._admission_conditions()
+        previous = self._native_conditions
+        if previous is None or previous == current:
+            return None
+        if any(old[i] and not new[i] for old, new in zip(previous, current) for i in (0, 1)):
+            return 'expiry'
+        if any(new[i] and not old[i] for old, new in zip(previous, current) for i in (0, 1)):
+            return 'fresh_input'
+        return 'takeover'
 
     def receive(self, events):
         sample_time = getattr(self.source, 'arm_sample_time_ns', None)
@@ -428,6 +473,7 @@ class LiveControlGate:
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         proposed, arm_commands, hand_commands = {}, {}, {}
         self.pending.clear()
+        self._issued_release = None
         for side, mapper in self.mappers.items():
             command, status = self._input(side)
             reference = self.last[side]
@@ -492,7 +538,9 @@ class LiveControlGate:
                     hand_commands[side] = command
                 else:
                     hand_invalid.add(side)
-        release = self._limits(arms, hands)
+        release = self._limits(arms, hands) if arm_commands or hand_commands or self.limits is None else None
+        if type(self.limits) is WorkspaceLimits and release is not None and release.report.ok:
+            self._issued_release = (self.limits, release)
         output = []
         for side in self.mappers:
             if side in arm_commands:
@@ -531,7 +579,7 @@ class LiveControlGate:
                 hands[side] = self.hands[side].copy()
         return changed
 
-    def filter_targets(self, commands):
+    def filter_targets(self, commands, *, check_workspace=True):
         """Admit exact WP12 goals; JointMotion generates actuator references later."""
         t = self._time()
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
@@ -560,18 +608,34 @@ class LiveControlGate:
         # Limits can consume the remaining freshness budget.
         # A reverted side changes dual-arm geometry, so check that combination
         # again. Bound retries; if both checks expire new inputs, hold references.
-        for _ in range(2):
-            release = self._limits(arms, hands)
-            arms, hands = release.arm_q, release.hand_q
-            for side in self.mappers:
-                if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
-                    self._hold(side, 'workspace_limit')
-                    self.decisions[side].setdefault('limit_details', {})['workspace'] = self.report
-                    self.decisions[side]['limit_details']['reasons'] = release.reasons[side]
-            if not self._expire_targets(t, arms, hands):
-                break
+        issued, self._issued_release = self._issued_release, None
+        release = None
+        if check_workspace:
+            coupled = getattr(self.limits, 'coupled_goals', True)
+            for attempt in range(2):
+                release = None
+                if attempt == 0 and issued is not None and issued[0] is self.limits:
+                    approved = issued[1]
+                    vectors = [(arms, approved.arm_q)]
+                    if self.limits.checks_hands:
+                        vectors.append((hands, approved.hand_q))
+                    if all(np.asarray(goals[s], float).tobytes() == np.asarray(checked[s], float).tobytes()
+                           for goals, checked in vectors for s in self.mappers):
+                        release = replace(approved, hand_q=hands)
+                if release is None:
+                    release = self._limits(arms, hands)
+                arms, hands = release.arm_q, release.hand_q
+                for side in self.mappers:
+                    if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
+                        self._hold(side, 'workspace_limit')
+                        self.decisions[side].setdefault('limit_details', {})['workspace'] = self.report
+                        self.decisions[side]['limit_details']['reasons'] = release.reasons[side]
+                if not self._expire_targets(t, arms, hands) or not coupled:
+                    break
+            else:
+                arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         else:
-            arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
+            self._expire_targets(t, arms, hands)
         for side in self.mappers:
             if side in self.pending and self.decisions[side]['release'] and np.array_equal(arms[side], self.pending[side]):
                 self.accepted[side] = tuple(np.degrees(arms[side]))
@@ -602,12 +666,20 @@ class LiveControlGate:
         self.held.update(s+'_hand' for s in self.mappers if
             s+'_hand' not in self.latest or
             (self.clock()-self.received[s+'_hand'])/1e9 > LIVE_INPUT_MAX_DELAY_S or
-            not release.hand_release[s])
+            (release is not None and not release.hand_release[s]))
         return output
 
     def admit_targets(self, commands):
         """Return accepted goals and channels whose submitted state must freeze."""
         output = self.filter_targets(commands)
+        self._native_conditions = self._admission_conditions()
+        return output, self.held
+
+    def admit_transition(self, commands):
+        if getattr(self.limits, 'coupled_goals', True):
+            return self.admit_targets(commands)
+        output = self.filter_targets(commands, check_workspace=False)
+        self._native_conditions = self._admission_conditions()
         return output, self.held
 
 
@@ -827,8 +899,6 @@ class CollectionController:
             result['teleop'] = self.teleop_monitor.latest
         if include_inputs:
             from dexstation.inputs.replay import snapshot_input_events, ros_command_topics
-            writer = self.session.writer if self.session is not None else None
-            result['recording_camera_epoch'] = writer.path.name if writer else None
             result['input_topics'] = ros_command_topics(self.options.ros_topic_prefix) if source_capabilities(self.options.source).ros_topics else {}
             result['glove_overlay'] = getattr(self.source, 'glove_samples', {})
             result['glove_overlay_error'] = getattr(self.source, 'glove_error', None)
@@ -903,8 +973,8 @@ class CollectionController:
     def before_live_step(self,sim_time_s):
         self.consume_events(self.source.drain_events(),sim_time_s)
         if self.gate is not None and self.live_pose:
-            # IK runs on the collection grid; native freshness/limits still run
-            # at every physics step, including when no new packet arrives.
+            # IK runs on the collection grid. Native apply also detects input
+            # expiry between issued goals.
             if sim_time_s + 1e-10 >= self.gate._next_map_s:
                 commands = self.gate.filter()
                 self.gate._next_map_s = sim_time_s + 1/self.options.rate_hz
@@ -1001,6 +1071,12 @@ class CollectionController:
                 self.control_result.update(accepted=False,error_code='debug_variant',error='free-space cannot be recorded')
                 self.emit(True)
                 return
+            from dexstation.recording.video import FPS
+            if getattr(self.view, 'episode_ticks', None) is not None and self.options.rate_hz != FPS:
+                self.control_result.update(accepted=False, error_code='recording_rate',
+                    error=f'Episode video requires a {FPS} Hz control rate.')
+                self.emit(True)
+                return
             health = self.source.health.snapshot()
             unhealthy = [k for k,c in health.items() if c['warning']]
             error = ('recording_active' if self.session.writer or self.session.recording_state in ('saving','checking') else
@@ -1019,6 +1095,11 @@ class CollectionController:
             self.session.control(event)
             self.session.writer.meta.update(receive_start_sequence=self.receiver_start,
                                              receive_end_sequence=self.receiver_start, received_input_messages=0)
+            if video := getattr(self.view, 'episode_ticks', None):
+                self.view.warm_recording_view()
+                self.session.writer.meta['recording_cameras'] = self.view.recording_cameras
+                self.session.finish_video = video.finish
+                video.start(self.session.writer.path.name, self.recording_receipt)
             if hasattr(self.source, 'recording_started'):
                 self.source.recording_started()
                 self.session.control(dict(action='note', text=self.source.episode_note()))
@@ -1058,6 +1139,8 @@ class CollectionController:
                       source_cycles=getattr(self.source, 'cycles', 0))
         if self.clock_stats is not None:
             result.update(platform_validity=self.clock_stats.validity(), clock_metrics=self.clock_stats.summary())
+            if pipeline := self.clock_stats.recording_pipeline():
+                result['recording_pipeline'] = pipeline
         (a.output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
         return result
 
@@ -1182,6 +1265,9 @@ class CollectionController:
                 # Gate goals once, then slew/filter once. Native writers receive
                 # only the generated reference and cannot substitute a goal.
                 motion.admission = self.gate.admit_targets
+                if capabilities.teleop_calibration:
+                    motion.admission_transition = self.gate.admission_transition
+                    motion.transition_admission = self.gate.admit_transition
             elif capabilities.teleop_calibration:
                 setattr(self.backend, target_method,
                         lambda commands: apply_targets(self.gate.filter_targets(commands)))
@@ -1210,6 +1296,7 @@ class CollectionController:
             self.view = getattr(self.backend, 'view_factory', OperatorView)(self.backend, view_config,
                 a.output/'view', view_spec, a.port, collection=True, host=a.host, resources=a.resource_root, diagnostics=a.diagnostics,
                 geometry_provider=self.services.geometry_provider, retarget=a.retarget)
+            self.session.recording_cameras = getattr(self.view, 'recording_cameras', [])
             if main_view := getattr(self.view, 'main_view_renderer', None):
                 self.session.meta['session']['main_view_renderer'] = main_view
             self.emit(True)
@@ -1228,7 +1315,10 @@ class CollectionController:
                 max_delay_s=self.live_input.max_delay_s,
                 stale='discard new stale targets; hold previous target; report stale_channels')
         if self.replay_task_events:self.backend.before_step=self.replay_actions
-        if a.record:self.control(dict(action='start'))
+        if a.record:
+            self.control(dict(action='start'))
+            if self.control_result.get('error_code') == 'recording_rate':
+                raise ValueError(self.control_result['error'])
         if a.clock == 'realtime':
             self.realtime_schedule = RealtimeSchedule(time.monotonic_ns(), physics_start, a.rate_hz)
             if 'simulation' in get_backend(a.backend).modes:
@@ -1264,6 +1354,9 @@ class CollectionController:
             if self.view:
                 for event in self.view.events():
                     self.control(event)
+            video = getattr(self.view, 'episode_ticks', None) if self.session.writer else None
+            if video:
+                occupancy, queue_wait_s = video.await_slot()
             now = {
                 'simulation': lambda: ((progress.ticks+(1 if motion is not None else 0))/a.rate_hz
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
@@ -1308,12 +1401,10 @@ class CollectionController:
                 self.task_runtime.observe(observation, writer.path.name if writer else None)
             self.rtf.update(time.monotonic(),observation.robot.sim_time_s if isinstance(observation,StepObservation) else observation.sim_time_s)
             self.session.record_runtime_metrics(self.realtime_metrics())
-            camera_reader = getattr(self.view, 'recording_camera_frames', None) if writer else None
-            camera_frames = dict(camera_frames=camera_reader(writer.path.name)) if camera_reader else {}
             sequences = (self.live_sequences if self.live_pose else motion.input_sequences if motion is not None else
                          self.live_sequences if self.live_input is not None or self.clock_stats is not None else
                          getattr(self.source, 'polled_sequences', None))
-            self.last_row = self.session.record(observation, commands, **camera_frames,
+            self.last_row = self.session.record(observation, commands,
                 applied_monotonic_ns=applied_ns, input_sequences=sequences,
                 motion_reference=None if motion_state is None else
                     dict(control_time_s=motion_state['control_time_s'],reference=copy.deepcopy(self.backend.applied_reference),
@@ -1326,7 +1417,11 @@ class CollectionController:
                 self.last_row['motion_state'] = motion_state
             self.teleop_monitor.update(observation.robot if isinstance(observation,StepObservation) else observation, self.last_row.get('commands', {}),
                 getattr(self.backend, 'applied_reference', {}), hand_bounds, time.monotonic())
-            if self.view:
+            if video:
+                self.view.publish(self.status(include_inputs=True), recording_tick=dict(
+                    step=writer.meta['rows']-1, realtime=schedule is not None,
+                    queue_occupancy=occupancy, queue_wait_s=queue_wait_s))
+            elif self.view:
                 self.view.publish(self.status(include_inputs=True))
             progress.ticks += 1
             self.emit()
@@ -1335,12 +1430,19 @@ class CollectionController:
                 ages = self.command_ages(sequences, finished_ns)
                 sample = schedule.sample(tick, started_ns, finished_ns, previous_sim_s,
                                          self.last_row['sim_time_s'], ages)
+                if video:
+                    sample['recording_queue_wait_s'] = queue_wait_s
                 self.clock_stats.add(sample)
                 self.session.record_clock_tick(sample)
         writer = getattr(self.session, 'writer', None)
         if n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
             # The session length, not a person or the session stop, ended this recording.
             writer.meta['stopped_by'] = 'duration_limit'
+
+    def recording_receipt(self, receipt):
+        self.session.record_video_receipt(receipt)
+        if self.clock_stats is not None:
+            self.clock_stats.add_recording(receipt)
 
     def before_realtime_source_step(self, sim_time_s):
         events = [dict(event, scheduled_sim_time_s=sim_time_s) if event.get('converted_command') is not None

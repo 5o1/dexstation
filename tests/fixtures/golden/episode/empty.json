@@ -9,6 +9,7 @@
   ],
   "keys": {
     "episode.json": {
+      "camera_videos": [],
       "clock": {
         "sim_time_s": null,
         "step": null,
@@ -175,6 +176,7 @@
             "port_key": null,
             "start_by_default": null
           },
+          "record": null,
           "sim": {
             "intrinsics": {
               "cx": null,

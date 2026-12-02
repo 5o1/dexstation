@@ -2,9 +2,9 @@
 """Station-only real-geometry probe; never run this on a compute-restricted host.
 
 Compose the shipped workbench with the empty task, time an isolated cold/cache
-build, and check initial, hand-in-table, and out-of-facing-range poses. Candidate
-search uses existing FK/obstacle utilities, with the other arm and both hands
-held at home. No backend, renderer, hardware, or service is started.
+build, and check initial, arm-in-table, and out-of-facing-range poses. Candidate
+search uses existing arm FK and obstacle utilities with the other arm at home.
+No backend, renderer, hardware, or service is started.
 """
 import argparse
 from dataclasses import asdict
@@ -56,12 +56,12 @@ def main(argv=None):
             q = rng.uniform(np.radians(bounds['lower_deg']), np.radians(bounds['upper_deg']))
             parts, frames = robot.world(q, hands[side])
             candidate = dict(arms, **{side: q.tolist()})
-            if 'hand_in_table' not in found and any(
-                    np.any(table.signed_distances(points)<0) for kind, points in parts.values() if kind=='hand'):
-                result = checked('hand_in_table', candidate)
-                if any(v['side']==side and v['link'] in robot.hand_points and v['obstacle']=='table'
+            if 'arm_in_table' not in found and any(
+                    np.any(table.signed_distances(points)<0) for kind, points in parts.values() if kind=='arm'):
+                result = checked('arm_in_table', candidate)
+                if any(v['side']==side and v['link'] in robot.arm_points and v['obstacle']=='table'
                        for v in result['report']['spatial']):
-                    found['hand_in_table'] = result
+                    found['arm_in_table'] = result
             if 'outside_facing_range' not in found and any(
                     v.reason=='azimuth' for v in limits._angular(side, frames)):
                 result = checked('outside_facing_range', candidate)

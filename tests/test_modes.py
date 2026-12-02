@@ -173,8 +173,9 @@ def test_config_and_camera_listings_use_declarations(tmp_path):
             assert next(backend for backend in config['backends'] if backend['name'] == 'sapien')['modes'] == ['simulation']
             declarations = config['cameras']
             assert {row['name']: row['owner'] for row in declarations} == {
-                'camera_3': 'workbench', 'cam_2_1': 'workbench', **dict.fromkeys(('face', 'back', 'left', 'right'), 'task')}
+                'camera_3': 'workbench', 'cam_2_1': 'workbench', **dict.fromkeys(('face', 'back', 'left', 'right', 'table'), 'task')}
             assert config['state']['camera_declarations'] == declarations
+            assert config['recording_cameras'] == ['camera_3']
             for path in ('/api/v1/cameras', '/api/v1/camera/status'):
                 response = await client.get(path)
                 assert response.status == 200
@@ -182,7 +183,7 @@ def test_config_and_camera_listings_use_declarations(tmp_path):
             response = await client.get('/api/v1/tasks/xbox_gamepad_v3_4/cells')
             panes = (await response.json())['panes']
             assert {pane['camera']: pane['owner_id'] for pane in panes if pane.get('owner') == 'task'} == (
-                dict.fromkeys(('face', 'back', 'left', 'right'), 'xbox_gamepad_v3_4'))
+                dict.fromkeys(('face', 'back', 'left', 'right', 'table'), 'xbox_gamepad_v3_4'))
             from dexstation.profiles.task_objects import render_payload
             from dexstation.render.auxiliary_views import available_views
             scene = client.server.app[APP_STATE].scene

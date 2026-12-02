@@ -137,7 +137,7 @@ def task_set_files(task_id=None, source=None):
 def episode_metadata(path):
     manifest=read_episode_manifest(path)
     workbench=json.loads((path/'workbench/meta.json').read_text())
-    return dict(workbench, **manifest, **manifest.get('session', {}))
+    return workbench | manifest | manifest.get('session', {})
 
 
 def task_web_directory(task_id):
@@ -331,7 +331,7 @@ class SessionManager:
                 duration=(meta['recording_end_sim_time_s']-meta['recording_start_sim_time_s']
                           if 'recording_end_sim_time_s' in meta else None)
                 items.append(dict(id=str(path.parent.relative_to(self.root)).replace('/','~'), episode=path.parent.name,
-                    task=task_id, created_wall_time_ns=meta.get('created_wall_time_ns'),
+                    task=task_id, camera_videos=[camera['name'] for camera in meta.get('camera_videos', [])], created_wall_time_ns=meta.get('created_wall_time_ns'),
                     rows=current.get('rows') if live else meta.get('rows') if meta.get('status')!='recording' else None,
                     duration_s=current.get('duration_s') if live else duration,
                     notes=current.get('notes',[]) if live else meta.get('operator_notes',[]), status=meta.get('status'),
@@ -630,6 +630,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_static('/concept',app_state.root/'concept')
     app.router.add_static('/overlay',app_state.root/'overlay')
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
+    app.router.add_get(API_PREFIX + '/episodes/{id}/video/{camera}', recording.video)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
     for path,handler in [('retarget/switch',inputs.retarget_switch),('signal-source/switch',inputs.signal_source_switch),('session/start',session.start),('session/stop',session.stop),('real/halt',session.halt),('real/estop',session.estop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),

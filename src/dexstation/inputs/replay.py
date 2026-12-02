@@ -271,6 +271,13 @@ class Ros2Source:
                 result[side] = dict(available=available, reason=reason, linkerta=detail)
             return result
 
+    def arm_input_flags(self):
+        """Read receiver validity without refreshing the ROS graph or formatting status."""
+        now = self.clock()
+        with self._lock:
+            return {side: (sample := self.latest.get(('arm', side))) is not None
+                    and now-sample[0] <= self.stale_after_s for side in SIDES}
+
     def _receive_glove(self, msg):
         from dexstation.inputs.glove_overlay import pack_nodes
         side = (msg.side or '').strip().lower()

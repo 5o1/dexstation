@@ -49,6 +49,10 @@
   ],
   [
     "GET",
+    "/api/v1/episodes/{id}/video/{camera}"
+  ],
+  [
+    "GET",
     "/api/v1/events"
   ],
   [
@@ -182,6 +186,10 @@
   [
     "HEAD",
     "/api/v1/episodes/{id}"
+  ],
+  [
+    "HEAD",
+    "/api/v1/episodes/{id}/video/{camera}"
   ],
   [
     "HEAD",

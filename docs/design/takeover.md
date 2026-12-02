@@ -1,10 +1,10 @@
 # Simulation arm takeover
 
-By owner decision, the live workstation has no sweep, straight-line deviation,
-executed-path, or per-step travel check. Its motion safety constraints are the
-configured collision and angle checks at the target pose: workspace limits and
-model limits. Mapping still requires a reachable target. WP11 input validity
-and freshness rules remain unchanged.
+The shipped workspace guard checks arm links against the table, table frame,
+column, and floor. It also checks the configured elbow and wrist facing angles
+at the target pose. The profile excludes hands and fingers from the workspace
+collision samples and disables robot-pair checks. Input freshness, mechanical
+joint bounds and mapper reachability still govern release.
 
 Live sources with `teleop_calibration` (`ros2` and `udp`) construct
 `MasterPoseMapper` with the explicit `LIVE_MAPPING_PARAMS` configuration in
@@ -31,9 +31,8 @@ Each arm independently follows this table:
 The first healthy frame follows immediately, even for a far startup target.
 Recovery follows on the next accepted frame. An unreachable result with active
 joint limits is displayed as `limit`; the original mapper reason remains in
-status. Hands follow immediately subject to their existing part-aware limits.
-Missing configured limits still prevent release. Collision/angle checks examine
-target configurations and existing hold combinations, not interpolated poses.
+status. Hands follow subject to input and mechanical joint limits. Workspace
+checks inspect issued arm goals. Missing configured limits prevent release.
 
 ## Commanded reference
 
@@ -44,11 +43,10 @@ Measured joints never supply `q_now` and never change state or commands, even
 if missing. They remain informational status and recording data.
 
 The controller solves on the collection grid. Pending outputs are committed
-only after native input validity and configured target limits pass. Native
-apply sends the full mapped output and freezes the hidden arm motion state at
-that target; an intermediate arm target is never substituted. Hands retain
-their native motion model. Replay and `ik_autopilot` retain their existing
-`ControlGate`, `FakeTakeover`, and motion paths.
+after native input validity and configured target limits pass. Admission
+commits the full mapped goal. The motion model then generates the actuator
+references. Hands retain their motion model. Replay and `ik_autopilot` use
+`ControlGate` and `FakeTakeover`.
 
 The latest input must be valid and within the existing 100 ms receipt-age
 limit, including after a solve and after native limit checks. Source
@@ -107,20 +105,21 @@ alignment highlighting, travel marker, or advisory prose.
 
 ## Accepted goals and actuator references
 
-Goal admission and actuator reference generation are separate. Live mapping still
-produces the exact WP12 target and rejects unacceptable targets without clipping;
-replay/autopilot retain their existing input normalization. On each 1 ms control
-update, the controller-installed admission callback checks those goals before
-`JointMotion` advances any command. Backend writers receive only its output:
+Live mapping produces the exact WP12 target and rejects unacceptable targets
+without clipping. Replay and autopilot normalize incoming commands before goal
+admission. A command issue runs the workspace check on the effective arm goals
+before the motion model advances the actuator references. Each arm's workspace
+result is independent under the shipped profile.
 
 ```mermaid
 flowchart LR
-    I[Replay / autopilot or live WP12 target] --> A[Per-side gate admission]
-    A --> G[Latest accepted goal]
+    I[Issue live WP12, replay, or autopilot command] --> A[Check effective goals and attribute release]
+    V[Input validity or release transition] --> H
+    A -->|Release| G[Latest accepted goal]
     G --> S[Step previous submitted command toward goal]
     S --> F[Existing client RC filter]
     F --> W[Native drive reference]
-    A --> H[Held side: freeze command and filter]
+    A -->|Hold| H[Freeze command and filter]
     H --> W
 ```
 
@@ -134,10 +133,13 @@ An in-bounds joint flag is `True`; only a `False` flag rejects that side.
 
 `LiveControlGate.filter_targets` is a goal-admission boundary when a motion model
 is present. It must never wrap the native writer after `JointMotion.advance_to`.
-The controller instead installs `gate.admit_targets` on `motion.admission`; that
-callback also reports held channels. Explicit legacy sessions without a motion
-model retain their direct gate application and do not claim a speed-limited
-actuator model.
+The controller installs `gate.admit_targets` as the admission callback. A
+scheduled command becomes eligible when it is popped from the input queue.
+Between issues, native control samples live freshness flags and steps from the
+accepted goals and hold set. Expiry holds the affected channel without a workspace
+check. A profile that declares hand surfaces or robot-pair checks still checks
+mixed goals when expiry or recovery changes the coupled configuration. Explicit
+legacy sessions without a motion model apply gate output directly.
 
 Existing motion status and recording fields now distinguish `accepted_goal`,
 `submitted_command` (before the client filter), and `filtered_drive_reference`.

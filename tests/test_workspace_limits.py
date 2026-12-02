@@ -1,4 +1,5 @@
 import copy
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,12 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from dexstation.model.spec import ArmSpec, HandSpec, TableSpec
 
 ROOT = Path(__file__).resolve().parents[1]
-PARAMETERS = json.loads((ROOT/'src/dexstation/examples/ar5_g20/data/limits.json').read_text())
+ARM_ONLY = json.loads((ROOT/'src/dexstation/examples/ar5_g20/data/limits.json').read_text())
+PARAMETERS = copy.deepcopy(ARM_ONLY)
+PARAMETERS['revision'] = '2026-11-14-wp5'
+del PARAMETERS['spatial']['robot_pairs']
+for geometry in PARAMETERS['spatial']['checked_geometry'].values():
+    geometry['hand'] = 'actual_joint_collision_surface'
 
 
 @pytest.fixture
@@ -77,7 +83,7 @@ def test_whole_table_azimuth_allows_both_sides_of_centre(toy):
     assert not toy._angular('left', frames)
 
 
-def test_actual_finger_state_changes_collision_and_command_is_held(toy):
+def test_legacy_finger_state_changes_collision_but_arm_only_does_not_sample_hands(toy, monkeypatch):
     arms = {'left': [0.]*7}
     old = {'left': [0.]*21}
     new = copy.deepcopy(old); new['left'][G20_JOINT_NAMES.index('index_mcp_roll')] = np.pi/2
@@ -89,6 +95,12 @@ def test_actual_finger_state_changes_collision_and_command_is_held(toy):
     result = wl.decide_release(toy, arms, old, arms, new)
     assert result.arm_release['left'] and not result.hand_release['left']
     assert result.hand_q == old and result.reasons['left'] == ['hand_limit']
+    monkeypatch.setattr(wl, '_declared_hand_triangles', lambda _: pytest.fail('sampled hand geometry'))
+    arm_only = wl.WorkspaceLimits(ARM_ONLY, toy.scene, cache_dir=toy.cache_dir)
+    arm_only.obstacles = toy.obstacles
+    assert not arm_only.robots['left'].hand_points and not arm_only.robots['left'].hand_chains
+    assert arm_only.check(arms, old).ok and arm_only.check(arms, new).ok
+    assert wl.decide_release(arm_only, arms, old, arms, new).hand_release == {'left': True}
 
 
 def test_arm_limit_holds_both_and_does_not_mutate_inputs(toy):
@@ -327,6 +339,165 @@ def test_cached_uncached_and_reference_agree_over_jumps_and_boundaries(toy):
     for x in (.019,.02,.021):
         toy.obstacles=[wl.Obstacle.box('margin',[.51+x,0,1,1,0,0,0],[.01]*3)]
         _assert_reports_equal(toy.check({'left':[0.]*7},{'left':[0.]*21}),toy.check_uncached({'left':[0.]*7},{'left':[0.]*21}))
+
+
+def _report_bytes(report):
+    return json.dumps(asdict(report), separators=(',', ':'), allow_nan=False).encode()
+
+
+def test_workspace_report_is_identical_across_temporal_anchor(toy):
+    robot = toy.robots['left']
+    points = np.array([
+        [0.05522570195442909, -0.46548448623892325, -0.05929289145066874],
+        [0.14484063326923158, -0.39877461172217066, 0.0],
+    ])
+    robot.clustered['link1'] = ('arm', wl.PointClusters.build(points))
+    half = np.array([.09, .08, .05])
+    corner_gap = np.sqrt(.02865**2 - 2*.0199**2)
+    hi = np.array([.3, -.3, 1.]) - [.0199, .0199, corner_gap]
+    toy.obstacles = [wl.Obstacle.box('corner', [*(hi-half), 1., 0., 0., 0.], half)]
+    hands = {'left': [0.]*21}
+    prior = {'left': [.442] + [0.]*6}
+    target = {'left': [.437] + [0.]*6}
+
+    toy.check(prior, hands)
+    warm, warm_stats = toy.check_profiled(target, hands)
+    for _ in range(28):
+        assert _report_bytes(toy.check(target, hands)) == _report_bytes(warm)
+    anchor, anchor_stats = toy.check_profiled(target, hands)
+
+    assert (warm_stats['temporal_anchor'], warm_stats['exact_points']) == (0, 1)
+    assert (anchor_stats['temporal_anchor'], anchor_stats['exact_points']) == (1, 2)
+    assert _report_bytes(warm) == _report_bytes(anchor) == _report_bytes(toy.check_uncached(target, hands))
+
+
+def test_bimanual_workspace_report_has_no_temporal_history(toy):
+    spec = toy.scene.spec
+    spec.right_arm = replace(spec.left_arm, base_pose=(0, .018, 1, 1, 0, 0, 0))
+    spec.right_hand = spec.left_hand
+    scene = toy.scene
+    warm = wl.WorkspaceLimits(PARAMETERS, scene, cache_dir=toy.cache_dir)
+    obstacle = wl.Obstacle.box('corner', [.49, .005, 1, .96, .1, .22, -.1], [.025, .03, .02])
+    warm.obstacles = [obstacle]
+    rng = np.random.default_rng(7371)
+
+    def goals(scale):
+        return tuple({s: rng.normal(0, scale, n) for s in ('left', 'right')} for n in (7, 21))
+
+    for index in range(64):
+        target = goals(.025 if index % 3 else .22)
+        if index % 7 == 0:
+            warm.clear_temporal_cache()
+            for _ in range(int(rng.integers(0, 31))):
+                warm.check(*goals(.015))
+        warm.check(*goals(.005 if index % 4 else .5))
+        actual = warm.check(*target)
+        fresh = wl.WorkspaceLimits(PARAMETERS, scene, cache_dir=toy.cache_dir)
+        fresh.obstacles = [obstacle]
+        assert _report_bytes(actual) == _report_bytes(warm.check_uncached(*target)) == _report_bytes(fresh.check(*target))
+    assert warm._temporal_pairs
+
+
+@pytest.mark.parametrize('paired', [True, False], ids=['legacy-pairs', 'arm-only'])
+def test_expiry_during_live_admission_uses_the_declared_scope(toy, monkeypatch, paired):
+    from dexstation.control.commands import ArmCommand
+    from dexstation.control.joint_motion import JointMotion
+    from dexstation.control.takeover import ArmTakeover
+    from dexstation.runtime.controller import LiveControlGate
+
+    spec = toy.scene.spec
+    spec.right_arm = replace(spec.left_arm, base_pose=(0, .07, 1, 1, 0, 0, 0))
+    spec.right_hand = spec.left_hand
+    limits = wl.WorkspaceLimits(PARAMETERS if paired else ARM_ONLY, toy.scene, cache_dir=toy.cache_dir)
+    old = {side: [0.]*7 for side in ('left', 'right')}
+    hands = {side: list(getattr(spec, side+'_hand').home_q) for side in old}
+    left = [-.12] + [0.]*6
+    near_right = [-.12] + [0.]*6
+    clear_right = [-.02] + [0.]*6
+    coupled = {'left': left, 'right': near_right}
+    uncoupled = {'left': left, 'right': clear_right}
+    check = limits.check
+    assert check(old, hands).ok
+    paired_report = check(coupled, hands)
+    assert paired_report.ok and _report_bytes(paired_report) == _report_bytes(check(uncoupled, hands))
+    assert check(dict(old, right=near_right), hands).ok is not paired
+    assert check(dict(old, right=clear_right), hands).ok
+
+    def issue(target, expire, *, expire_between_issues=False):
+        now = 1_000_000_000
+        checks = []
+
+        def traced(arms, hands):
+            nonlocal now
+            result = check(arms, hands)
+            checks.append(tuple(float(arms[s][0]) for s in old))
+            if len(checks) == 1 and expire:
+                now += 20_000_000
+            return result
+
+        monkeypatch.setattr(limits, 'check', traced)
+        backend = SimpleNamespace(observe=lambda: SimpleNamespace(sim_time_s=0., arm_q=np.zeros((2, 7))))
+        gate = LiveControlGate(toy.scene, backend, SimpleNamespace(), limits,
+                              ArmTakeover(dict(schema='dexhand-takeover-v3', parts=['left_arm', 'right_arm'])),
+                              clock=lambda: now)
+        commands = [ArmCommand(s, tuple(q), 0., raw_master_deg=(0.,)*7) for s, q in target.items()]
+        gate.pending = copy.deepcopy(target)
+        gate.accepted = dict.fromkeys(old, (0.,)*7)
+        gate.latest = {c.side+'_arm': c for c in commands}
+        gate.received = {'left_arm': now-90_000_000, 'right_arm': now}
+        gate.decisions = {s: dict(state='following', release=True, reason=None) for s in old}
+        motion = JointMotion(spec, cache=toy.cache_dir/'motion')
+        motion.admission = gate.admit_targets
+        motion.admission_transition = gate.admission_transition
+        motion.transition_admission = gate.admit_transition
+        motion.accept(commands)
+        motion.advance_to(0.)
+        issue_checks = checks.copy()
+        motion.advance_to(.01)
+        assert checks == issue_checks and motion.admission_events == {'command': 1}
+        if expire_between_issues:
+            now += 20_000_000
+            motion.advance_to(.02)
+            assert checks == issue_checks and motion.admission_events == {'command': 1, 'expiry': 1}
+            assert gate.held == {'left_arm', 'left_hand', 'right_hand'}
+        return gate, checks
+
+    both_fresh, _ = issue(coupled, expire=False)
+    right_blocked, blocked_checks = issue(coupled, expire=True)
+    right_released, released_checks = issue(uncoupled, expire=True)
+    assert both_fresh.last == coupled
+    assert right_blocked.decisions['left']['state'] == right_released.decisions['left']['state'] == 'waiting'
+    if paired:
+        assert right_blocked.decisions['right']['limit_details']['reasons'] == ['dual_limit']
+        assert {s: list(q) for s, q in right_blocked.last.items()} == old
+        assert (0., near_right[0]) in blocked_checks and (0., clear_right[0]) in released_checks
+    else:
+        assert right_blocked.decisions['right']['release']
+        assert list(right_blocked.last['right']) == near_right
+        assert blocked_checks == [(-.12, -.12)] and released_checks == [(-.12, -.02)]
+        expired, _ = issue(coupled, expire=False, expire_between_issues=True)
+        assert expired.last == coupled and expired.decisions['left']['state'] == 'waiting'
+    assert right_released.decisions['right']['release']
+    assert {s: list(q) for s, q in right_released.last.items()} == dict(old, right=clear_right)
+
+
+def test_mesh_distance_rows_are_batch_invariant():
+    trimesh = pytest.importorskip('trimesh')
+    pytest.importorskip('rtree')
+    vertices = np.array([[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]], float)*.02
+    faces = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 5], [3, 4, 5]])
+    models = (trimesh.creation.box(extents=[.04]*3),
+              trimesh.creation.extrude_triangulation(vertices, faces, height=.02))
+    rng = np.random.default_rng(781)
+    points = np.vstack((rng.uniform(-.03, .05, (271, 3)), [[.01, .01, .01], [.03, .03, .01]]))
+    for model in models:
+        obstacle = wl.Obstacle.convex('mesh', model.triangles)
+        expected = obstacle.signed_distances(points)
+        permuted = rng.permutation(len(points))
+        assert expected[permuted].tobytes() == obstacle.signed_distances(points[permuted]).tobytes()
+        for i in (0, 129, 255, 256, 270, 271, 272):
+            assert expected[i:i+1].tobytes() == obstacle.signed_distances(points[i:i+1]).tobytes()
+        assert expected[271] < 0 < expected[272]
 
 
 @pytest.fixture

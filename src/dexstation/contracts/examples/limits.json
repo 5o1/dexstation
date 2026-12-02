@@ -13,7 +13,8 @@
       "station_table_frame_*",
       "station_column*"
     ],
-    "margin_m": null
+    "margin_m": null,
+    "robot_pairs": false
   },
   "angular": {
     "enabled": false,

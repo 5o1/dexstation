@@ -198,7 +198,7 @@ def test_stop_closes_only_owned_operator_children(tmp_path):
     view=OperatorView.__new__(OperatorView)
     view.run=tmp_path;view.collection=True;view.backend=None;view.roles=('render',)
     view.children=[SimpleNamespace(wait=lambda **kw:calls.append('wait'),returncode=0)]
-    view.logs=[];view.recording_frames=None;view.timing=io.StringIO();view.snapshot=SimpleNamespace(close=lambda:calls.append('close'))
+    view.logs=[];view.episode_ticks=None;view.timing=io.StringIO();view.snapshot=SimpleNamespace(close=lambda:calls.append('close'))
     view.close(cancelled=True)
     assert (tmp_path/'stop').exists() and calls==['wait','close']
 
@@ -208,7 +208,8 @@ def test_episode_list_uses_actual_active_measurements(tmp_path):
     m=SessionManager(tmp_path)
     m.output=tmp_path/'session-live'
     path=m.output/'episode-000000'
-    writer=EpisodeWriter(path,dict(scene_spec_text='{}',recording_start_sim_time_s=10.,fps=50))
+    writer=EpisodeWriter(path,dict(scene_spec_text='{}',recording_start_sim_time_s=10.,fps=50,
+                                   session=dict(clock='lockstep')))
     m.latest=dict(recording_status=dict(episode='episode-000000',rows=100,duration_s=2.,notes=[]))
     row=m.episodes()[0]
     assert row['rows']==100 and row['duration_s']==2.

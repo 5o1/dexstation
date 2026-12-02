@@ -31,8 +31,9 @@ def available_views(backend=None, cfg=None):
         pairs = (pair['name'] for pair in calibrated if pair['sim'] is not None)
     else:
         pairs = (pair.name for pair in getattr(runtime, 'camera_pairs', getattr(runtime, 'cameras', ())) if pair.sim is not None) if runtime is not None else ()
-    workbench_views = tuple(name for name in pairs if name != 'camera_3')
-    return tuple(c['id'] for c in camera_declarations(backend, cfg)) + AUXILIARY_VIEWS + workbench_views
+    main = (cfg or {}).get('view', 'camera_3')
+    declared = tuple(c['id'] for c in camera_declarations(backend, cfg))
+    return tuple(name for name in dict.fromkeys((*declared, *AUXILIARY_VIEWS, *pairs)) if name != main)
 
 
 def selected_views(values, available=AUXILIARY_VIEWS):
@@ -51,7 +52,9 @@ TABLE_VIEW = dict(position=(0.55, 0.6202, 2.60), target=(0.55, 0.6202, 0.767), u
 
 def table_vectors(cfg=None):
     import numpy as np
-    source = dict(TABLE_VIEW)
+    declaration = next((camera for camera in camera_declarations(cfg=cfg) if camera['id'] == 'table'), None)
+    source = declaration or TABLE_VIEW
+    source = {key: source[key] for key in TABLE_VIEW}
     source.update({k: v for k, v in ((cfg or {}).get('overview') or {}).items() if k in TABLE_VIEW})
     return tuple(np.asarray(source[k], dtype=float) for k in ('position', 'target', 'up'))
 
@@ -180,7 +183,7 @@ def auxiliary_rgb(camera, cfg=None, background_ids=(), *, background=None):
 
     SAPIEN Segmentation channel 1 is entity ID; zero denotes no surface.
     Working fixtures, robots, task objects and overlays retain their rendered pixels.
-    This function is used only for auxiliary output, never camera_3/recording.
+    Auxiliary display and video share the composited frame.
     """
     import cv2
     import numpy as np
@@ -252,6 +255,9 @@ class AuxiliaryFraming:
             return self.table
         from dexstation.model.spec import pose_to_matrix
         camera = self.declarations[name]
+        if camera['object'] is None:
+            import numpy as np
+            return tuple(np.asarray(camera[key]) for key in ('position', 'target', 'up'))
         obj = self.backend.objects[camera['object']]
         # Use the same composed root pose as the original fixed-root camera
         # path. Mesh vertices still use each link's current rendered pose.
@@ -296,11 +302,12 @@ def tile_size(cfg=None, requested=None):
     return max(2, int(width*scale)//2*2), max(2, int(height*scale)//2*2)
 
 
-def atlas_tiles(cfg=None, backend=None, names=None, sizes=None, *, available=None):
+def atlas_tiles(cfg=None, backend=None, names=None, sizes=None, *, available=None, native=None):
     available = available_views(backend, cfg) if available is None else available
     selected = selected_views(list(available) if names is None else names, available)
     dimensions = {name: tile_size(cfg, sizes.get(name, [TILE_WIDTH, TILE_HEIGHT]) if sizes is not None else None)
                   for name in selected}
+    dimensions.update({name: native[name] for name in selected if native and name in native})
     return pack_tiles(dimensions)
 
 
@@ -342,12 +349,12 @@ class AuxiliaryCameras:
         self.camera_sizes = {}
         self.calibrated = {camera.name: camera for camera in getattr(getattr(backend, 'spec', None), 'cameras', ())}
 
-    def capture(self, names, sizes=None, *, available=None):
+    def capture(self, names, sizes=None, *, available=None, native=None):
         import numpy as np
         from xbox_gamepad_physics.examples.scene import look_at
         available = available_views(self.backend, self.cfg) if available is None else available
         selected = selected_views(names, available)
-        tiles = atlas_tiles(self.cfg, self.backend, selected, sizes, available=available)
+        tiles = atlas_tiles(self.cfg, self.backend, selected, sizes, available=available, native=native)
         width = max((tile['x'] + tile['width'] for tile in tiles.values()), default=0)
         height = max((tile['y'] + tile['height'] for tile in tiles.values()), default=0)
         atlas = np.zeros((height, width, 3), dtype=np.uint8)
