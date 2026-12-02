@@ -19,7 +19,8 @@ from .benchmark.qte.generator import PROFILE_DIRECTORY, generate, load_profile
 from .benchmark.qte.runner import add_session_summary
 from .benchmark.qte.score import score_trials
 from .benchmark.qte.trials import PHYSICS_HZ, seconds
-from .qte_state import QtePaneState, bind_source
+from .gamepad_types import add_tick_listener, remove_tick_listener
+from .qte_state import QtePaneState, publish_projection
 
 
 def validate_options(options):
@@ -44,8 +45,8 @@ def validate_options(options):
 
 
 def make_source(context):
-    source = QteSource(context.options)
-    bind_source(context.scene, source)
+    source = QteSource(context.options, context.scene)
+    add_tick_listener(source.observe_tick)
     return source
 
 
@@ -56,8 +57,9 @@ def _save(path, record):
 class QteSource:
     decode_errors = 0
 
-    def __init__(self, options):
+    def __init__(self, options, scene):
         self.options = options
+        self.scene = scene
         self.state = QtePaneState()
         self.health = InputHealth()
         self.latest_events = {}
@@ -79,6 +81,16 @@ class QteSource:
 
     def boundary(self):
         return [], self.received_packets
+
+    def observe_tick(self, backend):
+        if backend.runtime_scene is not self.scene:
+            return
+        if self.backend is None:
+            gate = getattr(backend, 'control_gate', None)
+            if gate is None:
+                return
+            self.attach(backend, gate.session)
+        publish_projection(self.state, backend._ticks)
 
     def attach(self, backend, session):
         from dexstation.runtime.controller import flatten_observation
@@ -250,6 +262,7 @@ class QteSource:
         self.finished = True
 
     def close(self):
+        remove_tick_listener(self.observe_tick)
         if self.backend is not None:
             self.backend.step = self.native_step
             if self.count and not self.finished:

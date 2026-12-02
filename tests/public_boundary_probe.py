@@ -28,8 +28,9 @@ from dexstation.recording import session as collection
 from dexstation.backends import registry as backend_registry
 from dexstation.backends.registry import backend_names
 from dexstation.runtime.controller import CollectionController, CollectionOptions
+from dexstation.runtime.plugins import task_sources
 from dexstation.server.app import SessionManager, make_app, task_catalog
-from dexstation.inputs.registry import source_names
+from dexstation.inputs.registry import source_entries, source_names
 from dexstation.recording.episode import read_episode
 from dexstation.control import workspace_limits
 
@@ -55,7 +56,10 @@ async def main(root):
     backend_registry._ENTRIES['sapien'] = replace(entry, factory=lambda scene, **kw: SceneBackend(scene),
         imports=(), versions={}, check=None)
     assert {'sapien', 'mujoco'} <= set(backend_names())
-    assert source_names(api=True) == ('ros2', 'replay', 'udp', 'ik_autopilot')
+    declared = {entry.name: entry for entry in source_entries()}
+    declared.update((entry.name, entry) for entry in task_sources())
+    assert source_names(api=True) == tuple(
+        entry.name for entry in sorted(declared.values(), key=lambda entry: entry.api_order))
     assert {'empty', 'tabletop_cube_grasp', 'xbox_gamepad_v3_4'} <= {t['id'] for t in task_catalog()}
     client = TestClient(TestServer(make_app(SessionManager(root/'api'), enable_remote_control=True)))
     async with client:

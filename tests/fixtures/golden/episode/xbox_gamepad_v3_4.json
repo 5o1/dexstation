@@ -484,6 +484,31 @@
           },
           {
             "id": null,
+            "modes": [
+              null
+            ],
+            "module": null,
+            "title": null,
+            "visible_when": {
+              "source": null
+            },
+            "weight": null
+          },
+          {
+            "id": null,
+            "modes": [
+              null
+            ],
+            "module": null,
+            "title": null,
+            "visible_when": {
+              "source": null,
+              "task.cell_state.qte.active": null
+            },
+            "weight": null
+          },
+          {
+            "id": null,
             "module": null,
             "title": null,
             "visible_when": {

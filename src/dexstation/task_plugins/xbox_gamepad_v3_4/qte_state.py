@@ -3,14 +3,12 @@
 from contextvars import ContextVar
 import json
 from pathlib import Path
-from weakref import WeakValueDictionary
 
 from dexstation.contracts.recording import FILES
 
 from .benchmark.qte.trials import PHYSICS_HZ
 
 
-_sources = WeakValueDictionary()
 _projection = ContextVar('qte_projection', default=None)
 
 
@@ -85,43 +83,26 @@ class QteReplay:
         return self.state
 
 
-def bind_source(scene, source):
-    _sources[id(scene)] = source
-
-
-def observe_clock(backend):
-    """Bind the assembled session and project events at the existing physics clock."""
-    state = getattr(backend, '_xbox_qte_state', None)
-    if state is None:
-        gate = getattr(backend, 'control_gate', None)
-        if gate is not None:
-            state = _bind_backend(backend, gate.session)
-            backend._xbox_qte_state = state if state is not None else False
-    if not state:
-        if _projection.get() is not None:
-            _projection.set(None)
-        return
-    tick = backend._ticks
-    if replay := getattr(backend, '_xbox_qte_replay', None):
-        state = replay.advance(tick)
+def publish_projection(state, tick):
     _projection.set((state, tick))
 
 
-def _bind_backend(backend, session):
-    source = session.meta['input_source']
-    if source['kind'] == 'qte':
-        live = _sources[id(backend.runtime_scene)]
-        live.attach(backend, session)
-        return live.state
-    if source['kind'] == 'replay':
-        event_path = Path(source['replay']) / 'task' / backend.runtime_scene.task['id'] / FILES['events']
+def observe_replay(backend, recording):
+    """Advance a QTE recording from its task events at the backend clock."""
+    replay = getattr(backend, '_xbox_qte_replay', None)
+    if replay is None:
+        event_path = Path(recording) / 'task' / backend.runtime_scene.task['id'] / FILES['events']
+        replay = False
         if event_path.is_file():
             with event_path.open(encoding='utf-8') as events:
-                replay = QteReplay(json.loads(line) for line in events)
-            if replay.events:
-                backend._xbox_qte_replay = replay
-                return replay.state
-    return None
+                recorded = QteReplay(json.loads(line) for line in events)
+            if recorded.events:
+                replay = recorded
+        backend._xbox_qte_replay = replay
+    if replay:
+        publish_projection(replay.advance(backend._ticks), backend._ticks)
+    else:
+        _projection.set(None)
 
 
 def project():

@@ -1,0 +1,224 @@
+{
+  "actions": {},
+  "auxiliary_cameras": [
+    {
+      "atlas_slot": 0,
+      "fit_render_meshes": true,
+      "framing_margin": 1.12,
+      "id": "face",
+      "object": "gamepad",
+      "position": [
+        0.0,
+        0.005,
+        0.34
+      ],
+      "target": [
+        0.0,
+        0.005,
+        0.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "atlas_slot": 1,
+      "fit_render_meshes": false,
+      "framing_margin": 1.12,
+      "id": "back",
+      "object": "gamepad",
+      "position": [
+        0.0,
+        0.205,
+        -0.23
+      ],
+      "target": [
+        0.0,
+        0.015,
+        -0.005
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "atlas_slot": 2,
+      "fit_render_meshes": true,
+      "framing_margin": 1.12,
+      "id": "left",
+      "object": "gamepad",
+      "position": [
+        -0.24,
+        0.19,
+        0.28
+      ],
+      "target": [
+        0.0,
+        0.01,
+        0.0
+      ],
+      "up": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "atlas_slot": 3,
+      "fit_render_meshes": true,
+      "framing_margin": 1.12,
+      "id": "right",
+      "object": "gamepad",
+      "position": [
+        0.24,
+        0.19,
+        0.28
+      ],
+      "target": [
+        0.0,
+        0.01,
+        0.0
+      ],
+      "up": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "backends": {
+    "mjcf_export": {
+      "note": "asset timestep <= 0.5 ms"
+    },
+    "sapien": {}
+  },
+  "cells": [],
+  "evaluation": {
+    "offline": "dexstation.task_plugins.xbox_gamepad_v3_4.evaluate"
+  },
+  "fixtures": "fixtures.json",
+  "id": "xbox_gamepad_v3_4",
+  "initial_robot_state": {
+    "hand_q": {
+      "right": [
+        0.7195294117647059,
+        0.7203529411764705,
+        0.4654509803921569,
+        0.25,
+        0.2575,
+        0.23,
+        0.7272156862745098,
+        0.19215686274509805,
+        0.17101960784313727,
+        0.17047058823529412,
+        0.6937254901960784,
+        0.1784313725490196,
+        0.15880392156862747,
+        0.17227450980392153,
+        0.7941960784313725,
+        0.19215686274509805,
+        0.17101960784313727,
+        0.23,
+        0.6793725490196079,
+        0.7137254901960784,
+        0.6352156862745099
+      ]
+    }
+  },
+  "keep_out": [],
+  "objects": [
+    {
+      "collision": {
+        "environment": true,
+        "objects": false,
+        "robots": true
+      },
+      "geometry": {
+        "collision_mesh": "sdf",
+        "fixed_root": true,
+        "profile": "full_controls"
+      },
+      "name": "gamepad",
+      "type": "xbox_gamepad_physics"
+    }
+  ],
+  "observations": [
+    {
+      "kind": "gamepad_sdl3_core_v1",
+      "name": "gamepad",
+      "object": "gamepad"
+    }
+  ],
+  "panes": [
+    {
+      "camera": "face",
+      "id": "face",
+      "modes": [
+        "simulation"
+      ],
+      "title": "Button face",
+      "weight": 10
+    },
+    {
+      "camera": "back",
+      "id": "back",
+      "modes": [
+        "simulation"
+      ],
+      "title": "Back",
+      "weight": 20
+    },
+    {
+      "camera": "left",
+      "id": "left",
+      "modes": [
+        "simulation"
+      ],
+      "title": "Left side",
+      "weight": 30
+    },
+    {
+      "camera": "right",
+      "id": "right",
+      "modes": [
+        "simulation"
+      ],
+      "title": "Right side",
+      "weight": 40
+    },
+    {
+      "id": "gamepad_signals",
+      "module": "web/gamepad-overlay.mjs",
+      "title": "Gamepad signals",
+      "weight": 50
+    },
+    {
+      "id": "autopilot",
+      "module": "web/autopilot-status.mjs",
+      "title": "Autopilot",
+      "visible_when": {
+        "source": "ik_autopilot"
+      },
+      "weight": 85
+    }
+  ],
+  "real_robot": {
+    "twin_objects": "nominal"
+  },
+  "recording": {
+    "format": "xbox-gamepad-rec-v1"
+  },
+  "schema": "dexhand-task-v1",
+  "sources": [
+    {
+      "id": "ik_autopilot",
+      "module": "dexstation.task_plugins.xbox_gamepad_v3_4.autopilot",
+      "task_sets": "autopilot/game_combos_*.json"
+    }
+  ],
+  "version": "1.0"
+}

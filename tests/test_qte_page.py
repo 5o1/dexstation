@@ -1,3 +1,4 @@
+from contextvars import Context
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -10,12 +11,13 @@ from dexstation.backends.channel_types import channel_type
 from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND, SDL3_LAYOUT_ID
 from dexstation.inputs.registry import get_source
 from dexstation.profiles.compose import load_task
-from dexstation.runtime.controller import CollectionOptions
+from dexstation.runtime.controller import CollectionController, CollectionOptions
 from dexstation.runtime.plugins import task_plugin
 from dexstation.task_plugins.xbox_gamepad_v3_4 import cell_state
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import QteSchedule
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
+from dexstation.task_plugins.xbox_gamepad_v3_4.gamepad_types import _tick_listeners, _observe_gamepad
 
 
 def options(**kwargs):
@@ -47,6 +49,50 @@ def test_qte_registry_defaults_and_options():
 def test_qte_rejects_incompatible_options(kwargs, message):
     with pytest.raises(ValueError, match=message):
         get_source('qte').validate(options(**kwargs))
+
+
+def test_empty_listener_registry_returns_the_original_gamepad_values():
+    reads = []
+
+    def gamepad_state():
+        reads.append('state')
+        return SimpleNamespace(values=np.arange(32, dtype=float), available_mask=np.arange(32) % 2)
+
+    def joint_positions():
+        reads.append('joints')
+        return {'button_a': .01}
+
+    obj = SimpleNamespace(gamepad=SimpleNamespace(
+        gamepad_state=gamepad_state, joint_positions=joint_positions))
+    assert not _tick_listeners
+    assert _observe_gamepad(SimpleNamespace(), obj, None, None) == dict(
+        values=[float(i) for i in range(32)], available_mask=[bool(i % 2) for i in range(32)],
+        control_joint_positions={'button_a': .01})
+    assert reads == ['state', 'joints'] and not _tick_listeners
+
+
+def test_source_listener_lifecycle_on_early_stop_and_error(tmp_path, monkeypatch):
+    for error in (None, RuntimeError('step failed'), None):
+        controller = CollectionController(options(output=tmp_path))
+
+        def setup(entry, capabilities, progress):
+            assert not _tick_listeners
+            controller.source = entry.factory(SimpleNamespace(scene=object(), options=controller.options))
+            assert _tick_listeners == {controller.source.observe_tick}
+            return ()
+
+        def run_steps(*args):
+            if error is not None:
+                raise error
+
+        monkeypatch.setattr(controller, '_setup_run', setup)
+        monkeypatch.setattr(controller, '_run_steps', run_steps)
+        if error is None:
+            controller.run()
+        else:
+            with pytest.raises(RuntimeError, match='step failed'):
+                controller.run()
+        assert not _tick_listeners
 
 
 def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
@@ -96,6 +142,7 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     selected = options(rate_hz=60)
     entry.validate(selected)
     source = entry.factory(SimpleNamespace(scene=scene, options=selected))
+    assert _tick_listeners == {source.observe_tick}
     assert backend.observe() == dict(values=[0.] * 32, available_mask=[True] * 32,
                                      control_joint_positions={'button_a': .01})
     assert source.backend is backend and backend._ticks == 0
@@ -110,6 +157,9 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
     expected = [('qte_reveal', .050), ('qte_window_open', .100), ('qte_window_close', .150),
                 ('qte_verdict', .184), ('qte_complete', .184)]
     assert [(e['kind'], e['payload']['sim_time_s']) for e in events[2:]] == expected
+    source.close()
+    assert backend.step == native_step
+    assert not _tick_listeners
     episode = tmp_path / 'episode-000000'
     event_file = episode / 'task' / task['id'] / 'events.jsonl'
     event_file.parent.mkdir(parents=True)
@@ -126,12 +176,14 @@ def test_native_clock_and_recorded_event_projection(tmp_path, monkeypatch):
         assert bool(actual['verdicts']) == (tick == 184)
     assert actual['verdicts'][0]['status'] == 'satisfied'
     assert actual['levels'] == {'easy': {'passed': 1, 'judged': 1}}
+    assert not _tick_listeners
     replay._ticks = 50
     observe_gamepad(replay)
     assert cell_state({})['qte']['verdicts'] == []
     ordinary = SimpleNamespace(control_gate=SimpleNamespace(
         session=SimpleNamespace(meta={'input_source': {'kind': 'ik_autopilot'}})))
-    signals = observe_gamepad(ordinary)
-    assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}
-    source.close()
-    assert backend.step == native_step
+    def plain_worker():
+        signals = observe_gamepad(ordinary)
+        assert cell_state({'channels': {'gamepad': signals}}) == {'signals': {'gamepad': signals}}
+
+    Context().run(plain_worker)

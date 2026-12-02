@@ -2,6 +2,17 @@
 from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND
 
 
+_tick_listeners = set()
+
+
+def add_tick_listener(fn):
+    _tick_listeners.add(fn)
+
+
+def remove_tick_listener(fn):
+    _tick_listeners.discard(fn)
+
+
 def register_object_types():
     from dexstation.backends.object_types import ObjectType, register_object_type
     from dexstation.runtime.plugins import lazy_factory
@@ -31,9 +42,22 @@ def register_channel_types():
 def _observe_gamepad(backend, obj, channel, raw):
     import numpy as np
     state = obj.gamepad.gamepad_state()
-    return dict(values=np.asarray(state.values).tolist(),
+    values = dict(values=np.asarray(state.values).tolist(),
         available_mask=np.asarray(state.available_mask, bool).tolist(),
         control_joint_positions=obj.gamepad.joint_positions())
+    if _tick_listeners:
+        for listener in tuple(_tick_listeners):
+            listener(backend)
+    # Replay owns its source. Advance recorded QTE events without registering
+    # a live listener or changing the recorded gamepad observation.
+    gate = getattr(backend, 'control_gate', None)
+    if gate is not None:
+        source = gate.session.meta['input_source']
+        if source['kind'] == 'replay':
+            from .qte_state import observe_replay
+
+            observe_replay(backend, source['replay'])
+    return values
 
 
 def register_types():
