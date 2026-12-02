@@ -80,6 +80,7 @@ Every `add_get` also registers HEAD through aiohttp's default behavior. Static r
 | GET, HEAD | `/api/v1/events` | SSE status snapshots; read full status after reconnecting | None |
 | GET, HEAD | `/api/v1/episodes` | List recordings under the current output root, optionally filtered by task | Query: optional `task` |
 | GET, HEAD | `/api/v1/episodes/{id}` | Episode meta, integrity, and voided status | Path: `id` |
+| GET | `/api/v1/episodes/{id}/video/{camera}` | Download a saved episode camera MP4 by its declared name | Episode ID and camera name |
 | POST | `/api/v1/retarget/switch` | Switch only the session-owned ROS retarget process | `method` (one of `config.retarget_methods`) |
 | POST | `/api/v1/signal-source/switch` | Switch driving signal in a running ROS2 session | `source` (`teleop` or `real_robot`) |
 | POST | `/api/v1/session/start` | Start a profile-based simulation or replay session | `backend`, `source`, `workbench`, `task`, `seed`, `scene_variant`, `replay`, `episode`, `duration_s`/`duration`, `rate_hz`, `loop_replay`, `ros_topic_prefix`, `arm_startup`, `motion_profile`, `retarget`, `autopilot_tasks`, `diagnostics`; see below |

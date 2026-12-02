@@ -14,11 +14,12 @@ means the identifier exists in code/assets but has no separate schema file in
 
 | Constant | Current value | Schema / current use |
 | --- | --- | --- |
-| `EPISODE_FORMAT` | `dexhand-episode-v2` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Episode index and hand motor convention. |
+| `EPISODE_FORMAT` | `dexhand-episode-v3` | Episode index, hand motor convention and aligned camera MP4s. [Episode schema](../../src/dexstation/contracts/schemas/episode.schema.json) |
+| `PNG_EPISODE_FORMAT` | `dexhand-episode-v2` | Historical simulation episodes with optional PNG camera journals. |
 | `LEGACY_EPISODE_FORMAT` | `dexhand-episode-v1` | Readable episode index from before the hand motor convention was required. |
 | `REAL_RECORDING_FORMAT` | `dexstation-real-v2` | Real measurements, commands, errors, and camera PNGs; see RW-R below. |
 | `LEGACY_REAL_RECORDING_FORMAT` | `dexstation-real-v1` | Readable RW-R recording from before the hand motor convention was required. |
-| `HAND_MOTOR_PHYSICAL` | `physical` | Physical G20 motor counts used by command rows and episode v2 journals. |
+| `HAND_MOTOR_PHYSICAL` | `physical` | Physical G20 motor counts used by command rows and episode v2 and v3 journals. |
 | `HAND_MOTOR_HANDCORE_LEFT5` | `handcore_left5` | Legacy producer convention for left thumb-roll slot 5. |
 | `WORKBENCH_FORMAT` | `dexhand-workbench-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Workbench layer format, referenced by the episode layer descriptor. |
 | `TASK_SCHEMA` | `dexhand-task-v1` | [task.schema.json](../../src/dexstation/contracts/schemas/task.schema.json): Task profile. |
@@ -123,6 +124,20 @@ a public compatibility commitment remains an owner question. Neither this
 inventory nor that reference changes HTTP headers, routes, payloads, or behavior.
 See [Python exports](python.md) for the extension import surface and
 [Add a task](../dev/add-a-task.md) for static validation boundaries.
+
+A simulation episode recorded with the operator view active at 60 Hz has one MP4
+per camera whose workbench or task declaration sets `record: true`. The
+`camera_videos` manifest array contains each stream's effective renderer,
+resolution, encoding parameters, frame count and row mapping. Frame index and
+the workbench `step` are both zero-based and identical. Video PTS is in units of
+1/60,000 s, starting at zero and advancing by 1,000 for each control row. Each
+video uses HEVC NVENC with RGB 4:4:4, P4, CQP 14, a 60-frame GOP and no B-frames.
+The episode integrity check reads the video timeline. LeRobot export includes
+the same MP4 streams by camera name. Explicitly headless collection can still
+write control-only episodes. The v1/v2 reader still validates historical PNG
+references. Legacy sparse PNGs are unavailable as aligned LeRobot video features.
+The journal recovery command handles episodes without video. Video episodes
+require the original aligned MP4s and control rows.
 
 ## Hand motor commands and episode version 2
 

@@ -13,14 +13,14 @@ def camera_panes(task, cameras, weights):
     for pane in panes:
         camera = by_name.get(pane.get('camera'))
         if camera:
-            pane.update(owner=camera['owner'], owner_id=camera['owner_id'])
+            pane.update(owner=camera['owner'], owner_id=camera['owner_id'], record=camera['record'])
     primary = primary_camera_name(camera['name'] for camera in cameras if camera['sim'])
     for name, camera in by_name.items():
         if name == primary or name in represented or not (camera['sim'] or camera.get('auxiliary')):
             continue
         title = camera.get('auxiliary', {}).get('title', name)
         panes.append(dict(id=name, title=title, camera=name, modes=['simulation'],
-                          owner=camera['owner'], owner_id=camera['owner_id']))
+                          owner=camera['owner'], owner_id=camera['owner_id'], record=camera['record']))
     return ordered_panes(panes, weights)
 
 

@@ -160,3 +160,20 @@ extension documents writer paths and the replay-only S0 command. Native drivers,
 camera operation, rendering, and physical behavior require station verification.
 
 Auxiliary camera views stay connected for a ten-minute grace period after the page becomes hidden, including when another window fully covers Chrome. Returning within that period keeps the same streams without reconnecting. If the page stays hidden for ten minutes, auxiliary streams stop and reconnect when it becomes visible again. The server also holds each auxiliary view for ten minutes after its last control subscriber disconnects, matching the client hidden-page grace period (`AUX_DISCONNECT_HOLD_S = 600`, `AUX_HIDDEN_GRACE_MS = 600000`). A page that resubscribes during this hold receives the current allocation with the same unchanged stream IDs and encoders. Without a reconnect, the server releases the view when the hold expires. Explicit pane toggles while connected release demand immediately, and stopping the session releases everything, including disconnected holds. Shared subscriptions retain each unchanged channel and its stream ID; only changed view groups or tile sizes require new encoders.
+
+### Simulation episode video
+
+Use a 60 Hz simulation session with the operator view to capture episode video.
+The workbench and task camera declarations each require a boolean `record`.
+The shipped workbench enables `camera_3`, and the current task and auxiliary
+cameras declare `false`. The episode records the main view's configured
+renderer at the camera's native resolution. The station needs FFmpeg with HEVC
+NVENC RGB 4:4:4 support. The Python 3.12 station prefix provides the tested
+FFmpeg 8.1.1 build.
+
+Saved camera MP4s are available from the episode list and are included in
+LeRobot export. Both clocks wait for capacity when the two recording slots
+are occupied and keep every frame in control-row order. For realtime episodes,
+the tick journal records the queue wait for each recorded tick. Episode metrics
+include p50, p95 and maximum queue wait, apply-to-frame-ready latency and
+apply-to-encoder-enqueue latency. The control clock retains its deadline accounting.

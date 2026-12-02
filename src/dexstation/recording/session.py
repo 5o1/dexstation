@@ -123,6 +123,7 @@ class Session:
         self.control_log = os.fdopen(descriptor,"w",buffering=1)
         self.initial_state_provider = backend.snapshot_motion_state if self.runtime_scene else None
         self.runtime_metrics = self.clock_stats = None
+        self.finish_video = None
         self.latest_runtime_metrics = {}
         self.runtime_dropped_start = 0
 
@@ -172,6 +173,11 @@ class Session:
             self.clock_stats.add(sample)
             self.writer.event('workbench', 'clock_tick', sample)
 
+    def record_video_receipt(self, receipt):
+        if self.clock_stats is None:
+            self.clock_stats = ClockStats(episode_id(self.writer.path))
+        self.clock_stats.add_recording(receipt)
+
     def record_runtime_metrics(self, metrics):
         """Optional episode metadata; original observation/action schema is unchanged."""
         self.latest_runtime_metrics = metrics
@@ -193,7 +199,7 @@ class Session:
         self.writer.meta['realtime_metrics']=dict(stats, sampling='post-frame and recording boundaries; RTF trailing 1 s wall window')
 
     def record(self, observation, commands, *, applied_monotonic_ns=None, input_sequences=None,
-               motion_reference=None, camera_frames=None):
+               motion_reference=None):
         self.update_save()
         self.last_sim_time_s = observation.robot.sim_time_s if isinstance(observation, StepObservation) else observation.sim_time_s
         for c in commands:
@@ -204,7 +210,7 @@ class Session:
         if self.writer:
             self.writer.append(observation, self.commands, applied_monotonic_ns=applied_monotonic_ns,
                                input_sequences=self.input_sequences, arm_clamps=self.arm_clamps(),
-                               motion_reference=motion_reference, camera_frames=camera_frames)
+                               motion_reference=motion_reference)
         values = json.loads(_json(asdict(observation))) if isinstance(observation, StepObservation) else observation.to_dict()
         if isinstance(observation, StepObservation):
             values = dict(values, sim_time_s=observation.robot.sim_time_s)
@@ -223,6 +229,7 @@ class Session:
                     episode=writer.path.name if writer else (self.last_saved or {}).get('episode'),
                     rows=writer.meta['rows'] if writer else (self.last_saved or {}).get('rows', 0),
                     notes=writer.meta.get('operator_notes',[]) if writer else (self.last_saved or {}).get('notes',[]),
+                    cameras=getattr(self, 'recording_cameras', []),
                     duration_s=max(0., self.last_sim_time_s-writer.meta['recording_start_sim_time_s']) if writer else
                                (self.last_saved or {}).get('duration_s', 0.), last_saved=self.last_saved)
 
@@ -234,9 +241,24 @@ class Session:
         if writer.meta.get('stopped_by') is None:
             writer.meta['stopped_by'] = 'session_end'
         writer.meta['recording_end_sim_time_s'] = self.last_sim_time_s
+        video_error = None
+        if finish_video := getattr(self, 'finish_video', None):
+            self.finish_video = None
+            try:
+                writer.meta['camera_videos'] = finish_video()
+                if any(camera['frame_count'] != writer.meta['rows'] for camera in writer.meta['camera_videos']):
+                    raise ValueError('Episode video frame count differs from control rows')
+            except Exception as exc:
+                video_error = exc
+                status = 'interrupted'
+                writer.meta['recording_error'] = str(exc)
         if getattr(self, 'clock_stats', None) is not None:
-            writer.meta['platform_validity'] = self.clock_stats.validity()
-            writer.meta.setdefault('realtime_metrics', {})['control_ticks'] = self.clock_stats.summary()
+            if self.clock_stats.ticks:
+                writer.meta['platform_validity'] = self.clock_stats.validity()
+            metrics = writer.meta.setdefault('realtime_metrics', {})
+            metrics['control_ticks'] = self.clock_stats.summary()
+            if pipeline := self.clock_stats.recording_pipeline():
+                metrics['recording_pipeline'] = pipeline
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, episode_id=episode_id(writer.path), rows=writer.meta['rows'], notes=writer.meta.get('operator_notes',[]),
                                duration_s=self.last_sim_time_s-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)
@@ -247,6 +269,8 @@ class Session:
             self.save_pool = ProcessPoolExecutor(max_workers=1,mp_context=mp.get_context('spawn'))
         self.save_future = self.save_pool.submit(check_and_store,writer.path)
         self.on_status()
+        if video_error is not None:
+            raise RuntimeError('Could not finalize episode video') from video_error
 
     def update_save(self):
         future=getattr(self,'save_future',None)

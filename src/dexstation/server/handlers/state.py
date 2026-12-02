@@ -79,13 +79,17 @@ class AppState:
         current['arm_input'] = arm_input_status(current.get('input_health', {}))
         free=server.shutil.disk_usage(self.manager.root).free
         status=current.get('recording_status',{})
-        saved=status.get('last_saved') or {}
+        episode_id = None
+        if (output := self.manager.output) is not None and status.get('episode'):
+            # The CLI's attached view serves status from a child directory.
+            identifier = output.relative_to(self.manager.root) if output.is_relative_to(self.manager.root) else output.name
+            episode_id = str(identifier).replace('/', '~') + '~' + status['episode']
         current.update(service_code=dict(self.startup_code), server_wall_time_ns=server.time.time_ns(), safety=self.safety, stream=current.get('stream') if self.frame_provider else self.stream, remote_control_enabled=self.remote_enabled,
             disk=dict(free_bytes=free,warning=free<server.DISK_MIN_BYTES),
             integrity=status.get('integrity') or dict(episode_id=None,state='pending',phase='idle',passed=None), recent_control_events=list(self.recent), revision=self.revision,
             scene_snapshot=self.snapshots.status(), glove_recording=self.glove_recorder.status(),
             session_id=self.manager.output.name if self.manager.output else None,
-            episode_id=(str(self.manager.output.relative_to(self.manager.root)).replace('/','~')+'~'+status['episode']) if self.manager.output and status.get('episode') else None)
+            episode_id=episode_id)
         return current
 
     def event(self, endpoint, who, values):

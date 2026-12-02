@@ -1,4 +1,4 @@
-"""Write numeric LeRobot v3.0 with PyArrow; no lerobot or simulator dependency."""
+"""Write LeRobot v3.0 data and episode videos with PyArrow; no lerobot or simulator dependency."""
 from dexstation.config.environment import native_subprocess_environment
 from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT, LEROBOT_CODEBASE_VERSION, SDL3_LAYOUT_ID
 import json
@@ -50,8 +50,12 @@ def export_episode(source, destination, *, video=None):
     gamepad_signals = {}
     if episode.task:
         gamepad_signals = episode.task.meta.get('gamepad_signals', {})
-        channels = set(episode.task.rows[0]) - {'step', 'sim_time_s'}
-        if any(set(row) - {'step', 'sim_time_s'} != channels for row in episode.task.rows):
+        metadata = {'step', 'sim_time_s'}
+        from dexstation.contracts.versions import EPISODE_FORMAT
+        if meta['format'] != EPISODE_FORMAT:
+            metadata.add('cameras')
+        channels = set(episode.task.rows[0]) - metadata
+        if any(set(row) - metadata != channels for row in episode.task.rows):
             raise ValueError('task channels differ across rows')
         for channel in sorted(channels):
             name = 'observation.task.' + channel
@@ -92,16 +96,21 @@ def export_episode(source, destination, *, video=None):
                         dataset_from_index=[0], dataset_to_index=[n],
                         **{"data/chunk_index": [0], "data/file_index": [0],
                            "meta/episodes/chunk_index": [0], "meta/episodes/file_index": [0]})
+    videos = dict(episode.video_streams)
     if video:
         probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                                     "-show_streams", "-of", "json", str(video)], text=True, env=native_subprocess_environment()))["streams"][0]
         num, den = map(int, probe["r_frame_rate"].split("/"))
         if int(probe["nb_read_frames"]) != n or not np.isclose(num / den, fps):
             raise ValueError("optional video must have exactly one aligned frame per row and match fps")
-        key = "observation.images.operator"
+        if 'operator' in videos:
+            raise ValueError("optional video conflicts with the declared operator camera")
+        videos['operator'] = (video, probe)
+    for name, (video_path, probe) in videos.items():
+        key = f"observation.images.{name}"
         path = root / f"videos/{key}/chunk-000/file-000.mp4"
         path.parent.mkdir(parents=True)
-        shutil.copyfile(video, path)
+        shutil.copyfile(video_path, path)
         features[key] = dict(dtype="video", shape=[probe["height"], probe["width"], 3], names=["height", "width", "channels"],
                              info={"video.height": probe["height"], "video.width": probe["width"], "video.fps": fps,
                                    "video.codec": probe["codec_name"], "video.pix_fmt": probe["pix_fmt"],

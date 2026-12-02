@@ -17,9 +17,10 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from dexstation.contracts.backend import RobotObservation, StepObservation
-from dexstation.recording.camera_frames import check_images, store_images
+from dexstation.recording.camera_frames import check_images
+from dexstation.recording.video import FPS, decode_video, read_video
 from dexstation.contracts.recording import EPISODE_FORMAT, WORKBENCH_FORMAT, FILES, WORKBENCH_ROW_KEYS, Episode, EpisodeLayer
-from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT
+from dexstation.contracts.versions import LEGACY_EPISODE_FORMAT, PNG_EPISODE_FORMAT
 from dexstation.control.protocol import PHYSICAL, require_hand_motor_convention
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, LEGACY_SAPIEN_HAND_MIMIC
 from dexstation.examples.ar5_g20.fixture import GAMEPAD_FIXTURE_TASK, LEGACY_FIXTURE_VERSION
@@ -162,6 +163,10 @@ class DiskEpisode(Episode):
     robot replay callers. Task data stays in .task or WP0's nested .joined();
     there is no cross-layer channel overwrite rule or old on-disk format.
     """
+    def camera_frames(self, name):
+        """Iterate decoded RGB24 frames keyed by workbench row step."""
+        return decode_video(self.path, self.camera_videos[name])
+
     def _compat(self):
         meta = dict(self.workbench.meta, **self.meta)
         meta["input_messages"] = self.workbench.meta["input_messages"]
@@ -190,11 +195,8 @@ class EpisodeWriter:
         self.meta = copy.deepcopy(meta)
         self.workbench_meta = copy.deepcopy(workbench_meta or {})
         self.task_meta = copy.deepcopy(task_meta or {})
-        self.camera_owners = {}
-        self.workbench_camera_stream = None
         if scene is not None:
             declarations = scene.camera_catalog
-            self.camera_owners = {camera['name']: camera['owner'] for camera in declarations}
             task_cameras = [camera for camera in declarations if camera['owner'] == 'task' and 'auxiliary' not in camera]
             if task_cameras:
                 self.task_meta['cameras'] = task_cameras
@@ -273,7 +275,8 @@ class EpisodeWriter:
                    "sim_time_s": "physics time of the completed step, identical in every layer",
                    "wall_time_ns": "workbench layer only"}, identity=self.meta.get("identity", {}),
             session=session, operator_notes=self.meta["operator_notes"],
-            realtime_metrics=self.meta.get("realtime_metrics", {}))
+            realtime_metrics=self.meta.get("realtime_metrics", {}),
+            camera_videos=self.meta.get("camera_videos", []))
         if "platform_validity" in self.meta:
             manifest["platform_validity"] = self.meta["platform_validity"]
         # Keep legacy controller metadata in the workbench journal, not in the
@@ -301,7 +304,7 @@ class EpisodeWriter:
         _store_json(self.path / FILES["episode"], manifest)
 
     def append(self, obs, command_state, overlay=None, *, applied_monotonic_ns=None,
-               input_sequences=None, arm_clamps=None, motion_reference=None, camera_frames=None):
+               input_sequences=None, arm_clamps=None, motion_reference=None):
         if self.closed:
             raise ValueError("Episode writer is closed")
         obs = as_step_observation(obs, include_task=self.task_id != "empty")
@@ -319,19 +322,6 @@ class EpisodeWriter:
         # Encode all layers before writing any bytes: invalid task values must
         # never create a half-written snapshot.
         task = dict(step=row["step"], sim_time_s=row["sim_time_s"], **obs.task)
-        for owner, layer, directory in (
-                ("workbench", row, Path("images")),
-                ("task", task, Path("task") / self.task_id / "images")):
-            frames = {name: frame for name, frame in (camera_frames or {}).items()
-                      if self.camera_owners.get(name) == owner}
-            if frames:
-                images = store_images(self.path, directory, row["step"], frames)
-                if owner == "task":
-                    layer["cameras"] = images
-                else:
-                    if self.workbench_camera_stream is None:
-                        self.workbench_camera_stream = (self.path / "workbench" / "cameras.jsonl").open("x")
-                    self.workbench_camera_stream.write(_json(dict(step=row["step"], cameras=images)) + "\n")
         encoded = {"workbench": _json(row)}
         if self.task_id != "empty":
             encoded["task"] = _json(task)
@@ -369,8 +359,6 @@ class EpisodeWriter:
         if not self.closed:
             for stream in [*self.streams.values(), *self.event_streams.values(), self.input_stream]:
                 stream.close()
-            if self.workbench_camera_stream is not None:
-                self.workbench_camera_stream.close()
             self.meta["status"] = status
             self._write_meta()
             self.closed = True
@@ -414,10 +402,11 @@ def _read_layers(path, *, prefix=False):
     if not (path / FILES["episode"]).is_file():
         raise ValueError("expected layered episode.json; old formats are archived")
     manifest = read_episode_manifest(path)
-    if manifest.get("format") not in (LEGACY_EPISODE_FORMAT, EPISODE_FORMAT):
-        raise ValueError(f"expected {LEGACY_EPISODE_FORMAT} or {EPISODE_FORMAT}")
-    if manifest["format"] == EPISODE_FORMAT and manifest.get("hand_motor_convention") != PHYSICAL:
-        raise ValueError(f"{EPISODE_FORMAT} requires hand_motor_convention={PHYSICAL!r}")
+    format = manifest.get("format")
+    if format not in (LEGACY_EPISODE_FORMAT, PNG_EPISODE_FORMAT, EPISODE_FORMAT):
+        raise ValueError(f"Unsupported episode format: {format}")
+    if format != LEGACY_EPISODE_FORMAT and manifest.get("hand_motor_convention") != PHYSICAL:
+        raise ValueError(f"{format} requires hand_motor_convention={PHYSICAL!r}")
     if "hand_motor_convention" in manifest:
         require_hand_motor_convention(manifest["hand_motor_convention"])
     layers = manifest["layers"]
@@ -471,6 +460,28 @@ def read_episode(path):
     _check_rows(layers)
     if manifest["status"] == "recording" or manifest["rows"] != len(layers[0].rows):
         raise ValueError("episode length/status indicates an interrupted recording")
+    videos = {}
+    if manifest['format'] == EPISODE_FORMAT:
+        for camera in manifest['camera_videos']:
+            name = camera['name']
+            if name in videos or manifest['fps'] != FPS:
+                raise ValueError('Invalid episode camera declaration or control rate')
+            videos[name] = (camera, *read_video(path, camera, rows=layers[0].rows))
+        expected = layers[0].meta.get('recording_cameras')
+        if expected is not None and layers[0].rows and set(expected) != videos.keys():
+            raise ValueError('Episode video set differs from active camera declarations')
+    else:
+        _check_legacy_images(path, manifest, layers)
+    inputs = read_input_events(path, meta=layers[0].meta)
+    episode = DiskEpisode(layers[0], layers[1] if len(layers) == 2 else None, manifest, inputs,
+                          [note["text"] for note in manifest["operator_notes"]])
+    episode.path = path
+    episode.camera_videos = {name: value[0] for name, value in videos.items()}
+    episode.video_streams = {name: value[1:] for name, value in videos.items()}
+    return episode
+
+
+def _check_legacy_images(path, manifest, layers):
     workbench_frames = path / "workbench" / "cameras.jsonl"
     if workbench_frames.exists():
         previous = -1
@@ -484,10 +495,6 @@ def read_episode(path):
         directory = Path(manifest["layers"][1]["path"]) / "images"
         for row in layers[1].rows:
             check_images(path, row.get("cameras", {}), directory)
-    inputs = read_input_events(path, meta=layers[0].meta)
-    episode = DiskEpisode(layers[0], layers[1] if len(layers) == 2 else None, manifest, inputs,
-                          [note["text"] for note in manifest["operator_notes"]])
-    return episode
 
 
 def read_input_events(path, *, meta=None):

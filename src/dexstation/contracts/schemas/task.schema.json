@@ -594,8 +594,9 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$"
           },
+          "record": {"type": "boolean"},
           "object": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1
           },
           "position": {
@@ -637,6 +638,7 @@
         },
         "required": [
           "id",
+          "record",
           "object",
           "position",
           "target",
@@ -841,5 +843,5 @@
       ]
     }
   },
-  "description": "Design \u00a7\u00a73\u20135, 8. Tasks may declare camera pairs and auxiliary views. Profiles cannot modify workbench fields. Plugin-specific payloads remain open. Reviewer rulings 1-2: task hand initial state; collision booleans separate from geometry.collision_mesh; articulation initial_joint_positions are radians (omitted = URDF zero). Operator-only auxiliary_cameras/panes do not enter the collection camera list."
+  "description": "Design \u00a7\u00a73\u20135, 8. Tasks may declare camera pairs and auxiliary views. Profiles cannot modify workbench fields. Plugin-specific payloads remain open. Reviewer rulings 1-2: task hand initial state; collision booleans separate from geometry.collision_mesh; articulation initial_joint_positions are radians (omitted = URDF zero). Auxiliary cameras share their native render with recording when record is true."
 }

@@ -20,7 +20,7 @@ export function showRecording(group,status,details,recording,labels){
  const active=recording.state==='recording',duration=Number(recording.duration_s||0),tenths=Math.floor(duration*10);
  numericText(status,active?'REC '+String(Math.floor(tenths/600)).padStart(2,'0')+':'+((tenths%600)/10).toFixed(1).padStart(4,'0'):labels[recording.state]||'Unknown');
  status.classList.toggle('active',active);group.classList.toggle('recording',active);
- numericText(details,`${recording.episode||'No episode yet'} · ${duration.toFixed(2)} s · ${recording.rows??0} rows`);
+ numericText(details,`${recording.episode||'No episode yet'} · ${duration.toFixed(2)} s · ${recording.rows??0} rows${recording.cameras?.length?' · '+recording.cameras.join(', '):''}`);
 }
 
 export function showSessionChip(element,state){

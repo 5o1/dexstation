@@ -1,5 +1,6 @@
 {
-  "format": "dexhand-episode-v2",
+  "format": "dexhand-episode-v3",
+  "camera_videos": [],
   "hand_motor_convention": "physical",
   "episode_id": "episode-000000",
   "status": "complete",
