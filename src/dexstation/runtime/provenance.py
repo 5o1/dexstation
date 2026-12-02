@@ -34,7 +34,9 @@ def code_provenance(root):
                                 capture_output=True, text=True)
         status = subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
                                 check=True, capture_output=True, text=True)
+        tracked_dirty = any(not row.startswith('?? ') for row in status.stdout.splitlines())
         return {"git_commit": commit.stdout.strip() or None, "dirty": bool(status.stdout),
+                "tracked_dirty": tracked_dirty,
                 "source_sha256": source_digest(root, source_files(root))}
     snapshot = root / ".code-provenance.json"
     if snapshot.is_file():

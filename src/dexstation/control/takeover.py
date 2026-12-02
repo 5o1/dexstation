@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from dexstation.contracts.backend import ControlTickError
 from dexstation.contracts.versions import TAKEOVER_SCHEMA, TAKEOVER_SNAPSHOT_VERSION
 from dexstation.contracts.takeover import ArmDecision, ArmState
 
@@ -23,7 +24,7 @@ class ArmTakeover:
     def _set(self, t, side, state, reason):
         t, arm = float(t), self._arms[side]
         if not np.isfinite(t) or (arm['time'] is not None and t < arm['time']):
-            raise ValueError('takeover timestamps must be finite and monotonic per side')
+            raise ControlTickError('takeover timestamps must be finite and monotonic per side')
         arm.update(time=t, state=state.value, reason=reason)
         return ArmDecision(state, state is ArmState.FOLLOWING, [], reason)
 

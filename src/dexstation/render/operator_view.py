@@ -16,7 +16,7 @@ import sys
 import time
 from dexstation.config.site import site_value
 from dexstation.render.camera_shaders import CameraRenderer, cap_letters_enabled
-from dexstation.render.episode_video import EpisodeTicks, POLL_S, RenderRecording, TickRing
+from dexstation.render.episode_video import EpisodeVideoError, EpisodeTicks, POLL_S, RenderRecording, TickRing
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 
 
@@ -128,7 +128,8 @@ class OperatorView:
         frame = Latest(self.run/'frame.mmap', frame_capacity(cfg['width'],cfg['height']), True)
         frame.close()
         video_roles = cfg.get('episode_cameras', {})
-        self.recording_cameras = [camera['name'] for cameras in video_roles.values() for camera in cameras]
+        self.recording_camera_settings = [camera for cameras in video_roles.values() for camera in cameras]
+        self.recording_cameras = [camera['name'] for camera in self.recording_camera_settings]
         self.episode_ticks = EpisodeTicks(TickRing(self.run, video_roles), self.worker_error) if video_roles else None
         if collection:
             for name, capacity in (('aux-frame', auxiliary_frame_capacity(cfg)), ('aux-demand', 4096)):
@@ -143,16 +144,19 @@ class OperatorView:
         self.step_id = 0
         self.last_tick_ns = None
         self.timing = diagnostic_file(self.run, 'physics_timing.jsonl', cfg)
-        env = child_environment(child_env)
+        self.child_env = child_environment(child_env)
+        self._start_workers()
+
+    def _start_workers(self):
         for role in self.roles:
             log = CappedProcessLog(self.run/f'{role}.log')
             self.logs.append(log)
             self.children.append(subprocess.Popen(
-                [sys.executable, '-u', '-m', __name__, role, '--run', str(self.run), '--port', str(port)],
-                cwd=self.run, env=env, stdout=log, stderr=subprocess.STDOUT,
+                [sys.executable, '-u', '-m', __name__, role, '--run', str(self.run), '--port', str(self.port)],
+                cwd=self.run, env=self.child_env, stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True))
         (self.run/'pids.json').write_text(json.dumps({'physics':os.getpid(),
-            **{role: child.pid for role, child in zip(self.roles, self.children)},'port':port}))
+            **{role: child.pid for role, child in zip(self.roles, self.children)},'port':self.port}))
 
     def worker_error(self, *, closing=False):
         for index, child in enumerate(self.children):
@@ -182,9 +186,9 @@ class OperatorView:
             deadline = time.monotonic() + 60
             while not (self.run/'first_frame').exists():
                 if error := self.worker_error():
-                    raise RuntimeError(error)
+                    raise EpisodeVideoError(error)
                 if time.monotonic() >= deadline:
-                    raise RuntimeError('Timed out warming the episode camera preview')
+                    raise EpisodeVideoError('Timed out warming the episode camera preview')
                 time.sleep(.005)
         if native:
             state = json.loads(self.snapshot.read()[1])
@@ -193,7 +197,7 @@ class OperatorView:
 
     def publish(self, row, *, recording_tick=None):
         if error := self.worker_error():
-            raise RuntimeError(error)
+            raise EpisodeVideoError(error)
         state = dict(row, step=self.step_id, applied_ns=row['applied_monotonic_ns'],
                      signals=row.get('gamepad_signal', []), command_id=0, command_applied_ns=None)
         state.setdefault('object_poses', {})
@@ -264,11 +268,21 @@ class OperatorView:
         self.step_id += 1
         return observation
 
-    def close(self, *, cancelled=False):
+    def close(self, *, cancelled=False, tolerate_worker_failure=False):
         if self.collection and not cancelled and (self.run/'ready').exists():
             deadline=time.monotonic()+10
             while not (self.run/'first_frame').exists() and all(c.poll() is None for c in self.children) and time.monotonic()<deadline:
                 time.sleep(.025)
+        self._stop_workers()
+        self.timing.close()
+        self.snapshot.close()
+        if self.episode_ticks is not None:
+            self.episode_ticks.ring.close()
+        if self.backend is not None:self.backend.close()
+        if not tolerate_worker_failure and (error := self.worker_error(closing=True)):
+            raise RuntimeError(error)
+
+    def _stop_workers(self):
         (self.run/'stop').touch()
         for child in self.children:
             try:
@@ -277,16 +291,23 @@ class OperatorView:
                 os.killpg(child.pid, signal.SIGTERM)
                 try:child.wait(timeout=3)
                 except subprocess.TimeoutExpired:os.killpg(child.pid, signal.SIGKILL);child.wait()
-        self.timing.close()
-        self.snapshot.close()
-        if self.episode_ticks is not None:
-            self.episode_ticks.ring.close()
         for log in self.logs:log.close()
-        if self.backend is not None:self.backend.close()
         statuses = {role:child.returncode for role,child in zip(self.roles,self.children)}
         (self.run/'worker_exit.json').write_text(json.dumps(statuses))
-        if error := self.worker_error(closing=True):
-            raise RuntimeError(error)
+
+    def restart_recording_workers(self):
+        """Reopen the worker transport after a broken recording."""
+        self._stop_workers()
+        self.children.clear()
+        self.logs.clear()
+        for marker in ('stop', 'ready', 'first_frame', *(f'{role}-error.txt' for role in self.roles)):
+            (self.run/marker).unlink(missing_ok=True)
+        if self.episode_ticks is not None:
+            ring = self.episode_ticks.ring
+            roles = tuple(ring.responses)
+            ring.close()
+            self.episode_ticks = EpisodeTicks(TickRing(self.run, roles), self.worker_error)
+        self._start_workers()
 
 
 def apply_render_state(backend, state, *, collection=True, update_render=True):

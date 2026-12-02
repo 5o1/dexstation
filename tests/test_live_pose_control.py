@@ -301,20 +301,38 @@ def test_equivalent_pose_follows_despite_full_turn_joint_difference(rig):
     assert rig.gate.decisions['left']['state']=='following'
 
 
-def test_live_hand_limits_reject_before_legacy_normalizer_clips(rig):
+def test_live_hand_clips_only_overshooting_joints(rig, tmp_path):
     from dexstation.control.commands import hand_command_from_packet
     from dexstation.control.protocol import HandCommandPacket
-    names=[n for n in G20_JOINT_NAMES if n not in G20_MIMIC_JOINTS['left']]
-    packet=HandCommandPacket('left','joint-radians',names,[100.]*len(names),[],[],0.)
-    with pytest.raises(ValueError,match='rejected, never clipped'):
-        hand_command_from_packet(packet,reject_limits=True)
-    # Legacy recordings retain their original normalization path.
-    assert max(hand_command_from_packet(packet).joint_positions.values())<100.
-    hand=HandCommand('left',dict.fromkeys(G20_JOINT_NAMES,100.),0.)
+    from dexstation.examples.ar5_g20.mapping import joint_positions_to_motor_positions
+    from dexstation.recording.session import Session
+
+    lower, upper = rig.gate._motion_bounds('left', 'hand')
+    joints = (lower+upper)/2
+    joints[0], joints[1] = upper[0]+.01, lower[1]-.02
+    hand = HandCommand('left', dict(zip(G20_JOINT_NAMES, joints)), 0., (127.,)*20)
+    session = rig.gate.session
+    session.writer = N(path=tmp_path/'episode', meta={})
+    session.hand_joint_clips = 0
+    session.record_hand_clips = lambda *a, **kw: Session.record_hand_clips(session, *a, **kw)
     rig.gate.receive([dict(channel='left_hand',error=None,converted_command=asdict(hand),received_monotonic_ns=0)])
-    assert rig.gate.filter()==[]
-    assert rig.gate.decisions['left']['hand_release'] is False
-    assert rig.gate.decisions['left']['hand_reasons']==['hand_model_limit']
+    result, = rig.gate.filter()
+    assert rig.gate.filter() == [result]
+    assert list(result.joint_positions.values()) == pytest.approx(np.clip(joints, lower, upper))
+    assert rig.gate.decisions['left']['hand_release'] is True
+    assert session.hand_joint_clips == 2
+    metrics = session.writer.meta['hand_joint_clips']['left']
+    assert set(metrics) == set(G20_JOINT_NAMES[:2])
+    for name, amount in zip(G20_JOINT_NAMES, (.01, .02)):
+        assert metrics[name] == dict(max_rad=pytest.approx(amount), count=1)
+    assert list(result.motor_positions) == joint_positions_to_motor_positions(
+        'left', result.joint_positions, hand_model=getattr(rig.gate.scene.spec, 'hand_model', None))
+    assert all(0 <= value <= 255 for value in result.motor_positions)
+
+    names = [name for name in G20_JOINT_NAMES if name not in G20_MIMIC_JOINTS['left']]
+    packet = HandCommandPacket('left','joint-radians',names,[100.]*len(names),[],[],0.)
+    assert hand_command_from_packet(packet, preserve_joint_overshoot=True).joint_positions[names[0]] == 100.
+    assert hand_command_from_packet(packet).joint_positions[names[0]] < 100.
 
 
 def test_both_arms_follow_with_one_far_master(rig):

@@ -339,9 +339,38 @@
             "const": {"first_frame": 0, "first_step": 0, "step_stride": 1}
           }
         },
-        "required": ["name", "owner", "file", "codec", "resolution", "renderer", "frame_count", "mapping"],
+        "required": ["name", "file", "codec", "resolution", "frame_count", "mapping"],
         "additionalProperties": false
       }
+    },
+    "recording_error": {"type": "string", "minLength": 1},
+    "hand_joint_clips": {
+      "type": "object",
+      "propertyNames": {"enum": ["left", "right"]},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "max_rad": {"type": "number", "exclusiveMinimum": 0},
+            "count": {"type": "integer", "minimum": 1}
+          },
+          "required": ["max_rad", "count"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "recovery": {
+      "type": "object",
+      "properties": {
+        "recovered_rows": {"type": "integer", "minimum": 1},
+        "original_status": {"type": "string", "minLength": 1},
+        "original_rows": {"type": "integer", "minimum": 0},
+        "checked_wall_time_ns": {"type": "integer", "minimum": 0},
+        "journals": {"type": "object"},
+        "videos": {"type": "object"}
+      },
+      "required": ["recovered_rows"]
     },
     "platform_validity": {
       "type": "object"
@@ -402,6 +431,9 @@
     "operator_notes",
     "realtime_metrics"
   ],
+  "if": {"properties": {"status": {"const": "partial"}}, "required": ["status"]},
+  "then": {"required": ["recovery"]},
+  "else": {"properties": {"camera_videos": {"items": {"required": ["owner", "renderer"]}}}},
   "oneOf": [
     {"properties": {"format": {"const": "dexhand-episode-v1"}}},
     {

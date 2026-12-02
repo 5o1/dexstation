@@ -8,6 +8,10 @@ import numpy as np
 
 
 
+class ControlTickError(ValueError):
+    pass
+
+
 @dataclass
 class RobotObservation:
     sim_time_s: float

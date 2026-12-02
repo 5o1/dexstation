@@ -1,0 +1,125 @@
+{
+  "format": "dexhand-episode-v4",
+  "camera_videos": [
+    {
+      "name": "camera_3",
+      "owner": "workbench",
+      "file": "videos/camera_3.mp4",
+      "codec": {
+        "encoder": "hevc_nvenc",
+        "preset": "p4",
+        "rate_control": "constqp",
+        "qp": 14,
+        "b_frames": 0,
+        "gop": 60,
+        "pixel_format": "gbrp",
+        "color_space": "rgb",
+        "color_range": "pc",
+        "color_primaries": "bt709",
+        "color_transfer": "iec61966-2-1",
+        "profile": "rext",
+        "fps": 60,
+        "timescale": 60000
+      },
+      "resolution": [
+        640,
+        480
+      ],
+      "renderer": {
+        "renderer": "raster",
+        "samples_per_pixel": 1,
+        "denoiser": "none",
+        "path_depth": null,
+        "cap_letters": false
+      },
+      "frame_count": 2,
+      "mapping": {
+        "first_frame": 0,
+        "first_step": 0,
+        "step_stride": 1
+      }
+    }
+  ],
+  "hand_motor_convention": "physical",
+  "episode_id": "episode-000000",
+  "status": "partial",
+  "rows": 2,
+  "fps": 60,
+  "layers": [
+    {
+      "name": "workbench",
+      "format": "dexhand-workbench-rec-v1",
+      "path": "workbench/"
+    }
+  ],
+  "clock": {
+    "step": "record index from 0, identical in every layer",
+    "sim_time_s": "physics time of the completed step, identical in every layer",
+    "wall_time_ns": "workbench layer only"
+  },
+  "identity": {
+    "workbench": {
+      "name": "ar5_08_g20_bench_bimanual",
+      "revision": "2026-11-12",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "task": {
+      "id": "empty",
+      "version": "1.0",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "backend": {
+      "name": "sapien",
+      "version": "3.0.3+concon.physx5.6.1.a3"
+    },
+    "code": {
+      "git_commit": "b9afce3783439f10f91d15fe88003a859648cebd",
+      "dirty": false
+    },
+    "scene_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "session": {
+    "input_source": {
+      "kind": "replay"
+    },
+    "scene_variant": "full",
+    "motion_profile": "station",
+    "retarget": "manus_dex",
+    "started_by": "web",
+    "stopped_by": "web",
+    "forced": false,
+    "clock": "lockstep"
+  },
+  "operator_notes": [],
+  "realtime_metrics": {},
+  "recording_error": "Could not finalize episode video: Episode video frame count differs from control rows: camera_3 has 2 frames for 3 rows",
+  "hand_joint_clips": {
+    "left": {
+      "thumb_mcp": {
+        "max_rad": 0.03,
+        "count": 1
+      }
+    }
+  },
+  "platform_validity": {
+    "run_id": "episode-000000",
+    "status": "invalid",
+    "ticks": 0,
+    "invalid_intervals": [
+      {
+        "reason": "recording_frame_lost",
+        "first_tick": 3,
+        "last_tick": 3,
+        "count": 1,
+        "start_sim_time_s": 0.03333333333333333,
+        "end_sim_time_s": 0.05,
+        "detail": "Episode video frame count differs from control rows: camera_3 has 2 frames for 3 rows"
+      }
+    ]
+  },
+  "recovery": {
+    "original_status": "failed",
+    "original_rows": 3,
+    "recovered_rows": 2
+  }
+}
