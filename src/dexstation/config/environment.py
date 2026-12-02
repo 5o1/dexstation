@@ -38,3 +38,17 @@ def environment_exports(values):
 
 def publish_environment(key, value):
     os.environ.update(environment_exports({key: value}))
+
+
+def native_subprocess_environment():
+    """Keep the station's native tools on the PATH and libraries outside RoboStack."""
+    if not os.environ.get('DEXSTATION_ROS_OVERLAY'):
+        return None
+    env = os.environ.copy()
+    env.pop('LD_PRELOAD', None)
+    env.pop('LD_LIBRARY_PATH', None)
+    prefix = env.get('CONDA_PREFIX', '')
+    env['PATH'] = os.pathsep.join(
+        path for path in env.get('PATH', os.defpath).split(os.pathsep)
+        if path != os.path.join(prefix, 'bin'))
+    return env
