@@ -127,9 +127,14 @@ def scene_from_episode(episode):
         # Preserve their cameras for replay without inferring a video selection.
         task = copy.deepcopy(task)
         cameras = [dict({'record': False}, **c) for c in cameras]
-        for camera in [*workbench.get('cameras', ()), *task.get('cameras', ()),
-                       *task.get('auxiliary_cameras', ())]:
+        for camera in [*task.get('cameras', ()), *task.get('auxiliary_cameras', ())]:
             camera.setdefault('record', False)
+    # A new replay of an old episode keeps its original frozen profile text.
+    # Its camera pairs carry the explicitly migrated recording flags.
+    pair_flags = {camera['name']: camera['record'] for camera in cameras}
+    for camera in workbench.get('cameras', ()):
+        if 'record' not in camera:
+            camera['record'] = pair_flags[camera['name']]
     partial = render_runtime(None, dict(spec=wb['geometry'], task=task,
         objects=task_meta.get('runtime_objects', []), cameras=cameras))
     frozen = dict(workbench_text=wb['workbench_profile_text'],

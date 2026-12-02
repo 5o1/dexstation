@@ -136,6 +136,8 @@ The episode integrity check reads the video timeline. LeRobot export includes
 the same MP4 streams by camera name. Explicitly headless collection can still
 write control-only episodes. The v1/v2 reader still validates historical PNG
 references. Legacy sparse PNGs are unavailable as aligned LeRobot video features.
+The journal recovery command handles episodes without video. Video episodes
+require the original aligned MP4s and control rows.
 
 ## Hand motor commands and episode version 2
 

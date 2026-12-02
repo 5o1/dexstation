@@ -53,6 +53,28 @@ def test_camera_routing_and_native_resolution_follow_declarations():
     assert all(camera['renderer']['renderer'] == 'raster' for camera in enabled['auxiliary'])
 
 
+def test_legacy_replay_keeps_explicitly_migrated_camera_flags(tmp_path, monkeypatch):
+    from dexstation.contracts.versions import EPISODE_FORMAT, PNG_EPISODE_FORMAT
+    from dexstation.profiles.task_objects import render_payload
+    from dexstation.runtime.controller import scene_from_episode
+    from helpers import ROOT, golden_scene
+
+    source = golden_scene(ROOT / 'src/dexstation/task_plugins/empty/data/task.json', tmp_path, monkeypatch)
+    payload = render_payload(source)
+    workbench = json.loads(source.frozen['workbench_text'])
+    for camera in [*payload['cameras'], *workbench['cameras']]:
+        del camera['record']
+    workbench_meta = dict(geometry=payload['spec'], cameras=payload['cameras'],
+                          workbench_profile_text=json.dumps(workbench), calibration=source.calibration)
+    episode = SimpleNamespace(workbench=SimpleNamespace(meta=workbench_meta), task=None,
+                              meta=dict(format=PNG_EPISODE_FORMAT, identity=source.identity))
+    replay = scene_from_episode(episode)
+    assert all(not camera['record'] for camera in replay.camera_catalog)
+    episode.meta['format'] = EPISODE_FORMAT
+    workbench_meta['cameras'] = [asdict(camera) for camera in replay.cameras]
+    assert scene_from_episode(episode).camera_catalog == replay.camera_catalog
+
+
 class FakeTransport:
     def __init__(self):
         self.requests = []
