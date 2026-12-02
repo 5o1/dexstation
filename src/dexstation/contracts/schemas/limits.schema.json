@@ -24,42 +24,10 @@
           "type": "object",
           "properties": {
             "left": {
-              "anyOf": [
-                {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    {
-                      "type": "object"
-                    }
-                  ]
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "null = not configured; loader must refuse to enable"
+              "$ref": "#/$defs/checked_side"
             },
             "right": {
-              "anyOf": [
-                {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    {
-                      "type": "object"
-                    }
-                  ]
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "null = not configured; loader must refuse to enable"
+              "$ref": "#/$defs/checked_side"
             }
           },
           "required": [
@@ -86,6 +54,10 @@
             }
           ],
           "description": "null = not configured; loader must refuse to enable"
+        },
+        "robot_pairs": {
+          "type": "boolean",
+          "description": "Check distances between left and right robot surfaces declared in checked_geometry."
         }
       },
       "required": [
@@ -260,6 +232,32 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "checked_side": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "arm": {
+          "const": "collision_surface"
+        },
+        "hand": {
+          "enum": [
+            "none",
+            "actual_joint_collision_surface"
+          ]
+        },
+        "max_spacing_m": {
+          "const": 0.01
+        }
+      },
+      "required": [
+        "arm",
+        "hand",
+        "max_spacing_m"
+      ],
+      "additionalProperties": false
+    },
     "report": {
       "type": "object",
       "properties": {
@@ -365,5 +363,23 @@
       "additionalProperties": false
     }
   },
-  "description": "Design \u00a710.1 plus reviewer ruling 1. Null configurable parameters or enabled=false leave the relevant layer disabled; a loader must refuse an attempt to enable an unconfigured layer. angular_range is required in a report and is derived from current workbench geometry."
+  "description": "Design \u00a710.1 plus reviewer ruling 1. Null configurable parameters or enabled=false leave the relevant layer disabled; a loader must refuse an attempt to enable an unconfigured layer. angular_range is required in a report and is derived from current workbench geometry.",
+  "anyOf": [
+    {
+      "properties": {
+        "spatial": {
+          "required": [
+            "robot_pairs"
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "revision": {
+          "const": "2026-11-14-wp5"
+        }
+      }
+    }
+  ]
 }

@@ -494,7 +494,7 @@ def _cluster_pair_distance(left, right, cap, metrics, temporal=None):
 
 
 class RobotGeometry:
-    def __init__(self, spec, side):
+    def __init__(self, spec, side, *, check_hand=True):
         from dexstation.model.physics import frame_only_links
         self.arm = getattr(spec, side+'_arm')
         self.hand = getattr(spec, side+'_hand')
@@ -503,13 +503,15 @@ class RobotGeometry:
         self.mount = pose_to_matrix(self.hand.mount)
         self.arm_points = {name: points for name, points in _link_points(self.arm.urdf).items()
                            if name != self.arm.base_link and name not in frame_only_links(spec, side)}
-        declared = _declared_hand_triangles(self.hand.urdf)
-        self.hand_points = (_link_points(self.hand.urdf) if declared is None else {
-            name: np.concatenate([surface_points(part) for part in parts])
-            for name, parts in declared.items()
-        })
-        self.hand_chains = [SerialChain(self.hand.urdf, finger+'_distal')
-                            for finger in ('thumb', 'index', 'middle', 'ring', 'pinky')]
+        self.hand_points, self.hand_chains = {}, []
+        if check_hand:
+            declared = _declared_hand_triangles(self.hand.urdf)
+            self.hand_points = (_link_points(self.hand.urdf) if declared is None else {
+                name: np.concatenate([surface_points(part) for part in parts])
+                for name, parts in declared.items()
+            })
+            self.hand_chains = [SerialChain(self.hand.urdf, finger+'_distal')
+                                for finger in ('thumb', 'index', 'middle', 'ring', 'pinky')]
         self.joint_links = {f'J{i+1}': joint['child'] for i, joint in enumerate(self.chain.joints) if joint['type'] != 'fixed'}
         self.joint_links['flange'] = self.arm.tip_link
         # Intersection of the J1/J2 lines in the base frame, from URDF origins.
@@ -567,6 +569,8 @@ class RobotGeometry:
     def frames(self, arm_q, hand_q):
         arm = dict(zip(self.chain.active, _vector(arm_q, 7)))
         frames = self._evaluate(self.arm_joints, arm, self.base, {self.arm.base_link:self.base})
+        if not self.hand_chains:
+            return frames, {}
         palm = frames[self.arm.tip_link] @ self.mount
         hand = dict(zip(G20_JOINT_NAMES, _vector(hand_q, 21)))
         hand_frames = self._evaluate(self.hand_joints, hand, palm, {self.hand.root_link:palm}, expand_mimic=False)
@@ -631,18 +635,27 @@ class WorkspaceLimits:
         self.scene = scene
         from dexstation.model.mechanics import command_limits
         self.command_limits = {s: command_limits(scene.spec, s) for s in ('left', 'right')}
-        self.margin = parameters['spatial']['margin_m']
+        spatial = parameters['spatial']
+        self.margin = spatial['margin_m']
         angular = parameters['angular']
         for layer in ('spatial', 'angular'):
             if parameters[layer]['enabled'] and self._has_null(parameters[layer]):
                 raise ValueError(f'limits {layer} not configured: null parameter')
-        self.robots = {side: RobotGeometry(scene.spec, side) for side in ('left', 'right')
+        self.spatial_enabled = spatial['enabled']
+        # This named revision declared full bimanual sampling before the pair
+        # option existed. New declarations must spell out their pair policy.
+        pair_policy = True if parameters['revision'] == '2026-11-14-wp5' and 'robot_pairs' not in spatial else spatial['robot_pairs']
+        self.robot_pairs = self.spatial_enabled and pair_policy
+        self.robots = {side: RobotGeometry(scene.spec, side,
+                           check_hand=self.spatial_enabled and spatial['checked_geometry'][side]['hand'] == 'actual_joint_collision_surface')
+                       for side in ('left', 'right')
                        if getattr(scene.spec, side+'_arm') is not None}
+        self.checks_hands = any(robot.hand_chains for robot in self.robots.values())
+        self.coupled_goals = self.robot_pairs or self.checks_hands
         self.obstacles = _fixtures(scene.spec)
         self.angular_range = {side: _azimuth_range(robot.shoulder, scene.spec.table) for side, robot in self.robots.items()}
         self.keep_out = []
         self.angular_enabled = angular['enabled']
-        self.spatial_enabled = parameters['spatial']['enabled']
         if cache_dir is None:
             cache_root = Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache').expanduser()
             cache_dir = cache_root/'dexstation/workspace_limits'
@@ -653,9 +666,11 @@ class WorkspaceLimits:
         for robot in self.robots.values():
             arm_reach = sum(np.linalg.norm(j['origin'][:3, 3]) for j in robot.chain.joints)
             arm_reach += max(np.linalg.norm(p, axis=1).max() for p in robot.arm_points.values())
-            finger_reach = max(sum(np.linalg.norm(j['origin'][:3, 3]) for j in c.joints) for c in robot.hand_chains)
-            finger_reach += max(np.linalg.norm(p, axis=1).max() for p in robot.hand_points.values())
-            reach = arm_reach+np.linalg.norm(robot.mount[:3, 3])+finger_reach+.05
+            reach = arm_reach+.05
+            if robot.hand_chains:
+                finger_reach = max(sum(np.linalg.norm(j['origin'][:3, 3]) for j in c.joints) for c in robot.hand_chains)
+                finger_reach += max(np.linalg.norm(p, axis=1).max() for p in robot.hand_points.values())
+                reach = arm_reach+np.linalg.norm(robot.mount[:3, 3])+finger_reach+.05
             low.append(robot.base[:3, 3]-reach)
             high.append(robot.base[:3, 3]+reach)
         self.field_lo, self.field_hi = np.min(low, axis=0), np.max(high, axis=0)
@@ -733,7 +748,7 @@ class WorkspaceLimits:
         for side, robot in self.robots.items():
             t = clock() if profile else 0.
             q = _vector(arm_q[side], 7)
-            frames, hand_frames = robot.frames(q, hand_q[side])
+            frames, hand_frames = robot.frames(q, hand_q[side] if robot.hand_chains else None)
             if profile:
                 metrics['fk_s'] += clock()-t
                 t = clock()
@@ -801,7 +816,7 @@ class WorkspaceLimits:
                         spatial.append(SpatialViolation(surface.side, surface.name, obstacle.name, distance))
                 if profile:
                     metrics['exact_s'] += clock()-t
-            if len(bodies) == 2:
+            if self.robot_pairs and len(bodies) == 2:
                 t = clock() if profile else 0.
                 # Vectorized link-sphere screening before any cluster products.
                 left, right = bodies['left'], bodies['right']
@@ -894,8 +909,9 @@ def decide_release(limits, previous_arm_q, previous_hand_q, arm_q, hand_q):
                 hand_release[side] = False
                 hands[side] = old_h[side]
                 reasons[side].append('hand_limit')
-    combined = limits.check(arms, hands) if substituted else original
-    if any(cross(v) for v in combined.spatial):
+    paired = getattr(limits, 'robot_pairs', True)
+    combined = limits.check(arms, hands) if substituted and paired else original
+    if paired and any(cross(v) for v in combined.spatial):
         reject = []
         for side in sides:
             probe_a, probe_h = dict(old_a), dict(old_h)

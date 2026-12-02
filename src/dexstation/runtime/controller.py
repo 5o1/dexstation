@@ -565,7 +565,7 @@ class LiveControlGate:
                 hands[side] = self.hands[side].copy()
         return changed
 
-    def filter_targets(self, commands):
+    def filter_targets(self, commands, *, check_workspace=True):
         """Admit exact WP12 goals; JointMotion generates actuator references later."""
         t = self._time()
         arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
@@ -595,23 +595,33 @@ class LiveControlGate:
         # A reverted side changes dual-arm geometry, so check that combination
         # again. Bound retries; if both checks expire new inputs, hold references.
         issued, self._issued_release = self._issued_release, None
-        for attempt in range(2):
-            if (attempt == 0 and issued is not None and issued[0] is self.limits and
-                all(np.asarray(goals[s], float).tobytes() == np.asarray(approved[s], float).tobytes()
-                    for goals, approved in ((arms, issued[1].arm_q), (hands, issued[1].hand_q)) for s in self.mappers)):
-                release = issued[1]
+        release = None
+        if check_workspace:
+            coupled = getattr(self.limits, 'coupled_goals', True)
+            for attempt in range(2):
+                release = None
+                if attempt == 0 and issued is not None and issued[0] is self.limits:
+                    approved = issued[1]
+                    vectors = [(arms, approved.arm_q)]
+                    if self.limits.checks_hands:
+                        vectors.append((hands, approved.hand_q))
+                    if all(np.asarray(goals[s], float).tobytes() == np.asarray(checked[s], float).tobytes()
+                           for goals, checked in vectors for s in self.mappers):
+                        release = replace(approved, hand_q=hands)
+                if release is None:
+                    release = self._limits(arms, hands)
+                arms, hands = release.arm_q, release.hand_q
+                for side in self.mappers:
+                    if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
+                        self._hold(side, 'workspace_limit')
+                        self.decisions[side].setdefault('limit_details', {})['workspace'] = self.report
+                        self.decisions[side]['limit_details']['reasons'] = release.reasons[side]
+                if not self._expire_targets(t, arms, hands) or not coupled:
+                    break
             else:
-                release = self._limits(arms, hands)
-            arms, hands = release.arm_q, release.hand_q
-            for side in self.mappers:
-                if not release.arm_release[side] and self.decisions[side]['state'] != 'waiting':
-                    self._hold(side, 'workspace_limit')
-                    self.decisions[side].setdefault('limit_details', {})['workspace'] = self.report
-                    self.decisions[side]['limit_details']['reasons'] = release.reasons[side]
-            if not self._expire_targets(t, arms, hands):
-                break
+                arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
         else:
-            arms, hands = copy.deepcopy(self.last), copy.deepcopy(self.hands)
+            self._expire_targets(t, arms, hands)
         for side in self.mappers:
             if side in self.pending and self.decisions[side]['release'] and np.array_equal(arms[side], self.pending[side]):
                 self.accepted[side] = tuple(np.degrees(arms[side]))
@@ -642,12 +652,19 @@ class LiveControlGate:
         self.held.update(s+'_hand' for s in self.mappers if
             s+'_hand' not in self.latest or
             (self.clock()-self.received[s+'_hand'])/1e9 > LIVE_INPUT_MAX_DELAY_S or
-            not release.hand_release[s])
+            (release is not None and not release.hand_release[s]))
         return output
 
     def admit_targets(self, commands):
         """Return accepted goals and channels whose submitted state must freeze."""
         output = self.filter_targets(commands)
+        self._native_conditions = self._admission_conditions()
+        return output, self.held
+
+    def admit_transition(self, commands):
+        if getattr(self.limits, 'coupled_goals', True):
+            return self.admit_targets(commands)
+        output = self.filter_targets(commands, check_workspace=False)
         self._native_conditions = self._admission_conditions()
         return output, self.held
 
@@ -1225,6 +1242,7 @@ class CollectionController:
                 motion.admission = self.gate.admit_targets
                 if capabilities.teleop_calibration:
                     motion.admission_transition = self.gate.admission_transition
+                    motion.transition_admission = self.gate.admit_transition
             elif capabilities.teleop_calibration:
                 setattr(self.backend, target_method,
                         lambda commands: apply_targets(self.gate.filter_targets(commands)))

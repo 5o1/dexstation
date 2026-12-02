@@ -6,6 +6,8 @@
 
 Input sources produce observations and command targets. Mapping and control apply the existing calibration, workspace limits, takeover policy, and motion profiles. The composer loads a workbench plus a task into `RuntimeScene`; profiles carry immutable identities and resource digests. The AR5/G20 workbench is the supplied output example, while tasks own their objects, evaluation, recording channels, and optional web panes.
 
+The AR5/G20 workspace check runs at command issue. Its declared collision scope is arm links against the table, frame, column, and floor, with elbow and wrist facing-angle limits. The workbench profile declares `hand: "none"` on both sides and `robot_pairs: false`. Input expiry holds the affected channel using its timestamps and the current release state. See [takeover and goal admission](../design/takeover.md).
+
 `runtime.controller` coordinates the source, backend, task runtime, and episode writer. `contracts.backend` includes the hardware-free fake backend used in tests. SAPIEN is the online physics backend; MuJoCo is an offline model export. Backend and object registries keep task-specific optional dependencies out of generic empty/cube startup.
 
 The rendering twin consumes physics snapshots through the existing shared-memory pipeline. Operator streaming uses NVENC and browser WebCodecs. Task-defined auxiliary panes render independently. Snapshots preserve a completed simulation state, camera intrinsics, and extrinsics; display-only glove overlays do not modify control targets or episode physics.

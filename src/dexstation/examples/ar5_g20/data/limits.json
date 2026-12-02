@@ -1,17 +1,17 @@
 {
   "schema": "dexhand-workspace-limits-v1",
-  "revision": "2026-11-14-wp5",
+  "revision": "2026-12-02-arm-clearance",
   "spatial": {
     "enabled": true,
     "checked_geometry": {
       "left": {
         "arm": "collision_surface",
-        "hand": "actual_joint_collision_surface",
+        "hand": "none",
         "max_spacing_m": 0.01
       },
       "right": {
         "arm": "collision_surface",
-        "hand": "actual_joint_collision_surface",
+        "hand": "none",
         "max_spacing_m": 0.01
       }
     },
@@ -21,7 +21,8 @@
       "station_column*",
       "station_floor"
     ],
-    "margin_m": 0.02
+    "margin_m": 0.02,
+    "robot_pairs": false
   },
   "angular": {
     "enabled": true,

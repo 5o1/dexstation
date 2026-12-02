@@ -13,7 +13,12 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from dexstation.model.spec import ArmSpec, HandSpec, TableSpec
 
 ROOT = Path(__file__).resolve().parents[1]
-PARAMETERS = json.loads((ROOT/'src/dexstation/examples/ar5_g20/data/limits.json').read_text())
+ARM_ONLY = json.loads((ROOT/'src/dexstation/examples/ar5_g20/data/limits.json').read_text())
+PARAMETERS = copy.deepcopy(ARM_ONLY)
+PARAMETERS['revision'] = '2026-11-14-wp5'
+del PARAMETERS['spatial']['robot_pairs']
+for geometry in PARAMETERS['spatial']['checked_geometry'].values():
+    geometry['hand'] = 'actual_joint_collision_surface'
 
 
 @pytest.fixture
@@ -78,7 +83,7 @@ def test_whole_table_azimuth_allows_both_sides_of_centre(toy):
     assert not toy._angular('left', frames)
 
 
-def test_actual_finger_state_changes_collision_and_command_is_held(toy):
+def test_legacy_finger_state_changes_collision_but_arm_only_does_not_sample_hands(toy, monkeypatch):
     arms = {'left': [0.]*7}
     old = {'left': [0.]*21}
     new = copy.deepcopy(old); new['left'][G20_JOINT_NAMES.index('index_mcp_roll')] = np.pi/2
@@ -90,6 +95,12 @@ def test_actual_finger_state_changes_collision_and_command_is_held(toy):
     result = wl.decide_release(toy, arms, old, arms, new)
     assert result.arm_release['left'] and not result.hand_release['left']
     assert result.hand_q == old and result.reasons['left'] == ['hand_limit']
+    monkeypatch.setattr(wl, '_declared_hand_triangles', lambda _: pytest.fail('sampled hand geometry'))
+    arm_only = wl.WorkspaceLimits(ARM_ONLY, toy.scene, cache_dir=toy.cache_dir)
+    arm_only.obstacles = toy.obstacles
+    assert not arm_only.robots['left'].hand_points and not arm_only.robots['left'].hand_chains
+    assert arm_only.check(arms, old).ok and arm_only.check(arms, new).ok
+    assert wl.decide_release(arm_only, arms, old, arms, new).hand_release == {'left': True}
 
 
 def test_arm_limit_holds_both_and_does_not_mutate_inputs(toy):
@@ -387,7 +398,8 @@ def test_bimanual_workspace_report_has_no_temporal_history(toy):
     assert warm._temporal_pairs
 
 
-def test_expiry_during_live_admission_can_change_the_other_arms_legality(toy, monkeypatch):
+@pytest.mark.parametrize('paired', [True, False], ids=['legacy-pairs', 'arm-only'])
+def test_expiry_during_live_admission_uses_the_declared_scope(toy, monkeypatch, paired):
     from dexstation.control.commands import ArmCommand
     from dexstation.control.joint_motion import JointMotion
     from dexstation.control.takeover import ArmTakeover
@@ -396,7 +408,7 @@ def test_expiry_during_live_admission_can_change_the_other_arms_legality(toy, mo
     spec = toy.scene.spec
     spec.right_arm = replace(spec.left_arm, base_pose=(0, .07, 1, 1, 0, 0, 0))
     spec.right_hand = spec.left_hand
-    limits = wl.WorkspaceLimits(PARAMETERS, toy.scene, cache_dir=toy.cache_dir)
+    limits = wl.WorkspaceLimits(PARAMETERS if paired else ARM_ONLY, toy.scene, cache_dir=toy.cache_dir)
     old = {side: [0.]*7 for side in ('left', 'right')}
     hands = {side: list(getattr(spec, side+'_hand').home_q) for side in old}
     left = [-.12] + [0.]*6
@@ -406,12 +418,12 @@ def test_expiry_during_live_admission_can_change_the_other_arms_legality(toy, mo
     uncoupled = {'left': left, 'right': clear_right}
     check = limits.check
     assert check(old, hands).ok
-    paired = check(coupled, hands)
-    assert paired.ok and _report_bytes(paired) == _report_bytes(check(uncoupled, hands))
-    assert not check(dict(old, right=near_right), hands).ok
+    paired_report = check(coupled, hands)
+    assert paired_report.ok and _report_bytes(paired_report) == _report_bytes(check(uncoupled, hands))
+    assert check(dict(old, right=near_right), hands).ok is not paired
     assert check(dict(old, right=clear_right), hands).ok
 
-    def issue(target, expire):
+    def issue(target, expire, *, expire_between_issues=False):
         now = 1_000_000_000
         checks = []
 
@@ -437,11 +449,17 @@ def test_expiry_during_live_admission_can_change_the_other_arms_legality(toy, mo
         motion = JointMotion(spec, cache=toy.cache_dir/'motion')
         motion.admission = gate.admit_targets
         motion.admission_transition = gate.admission_transition
+        motion.transition_admission = gate.admit_transition
         motion.accept(commands)
         motion.advance_to(0.)
         issue_checks = checks.copy()
         motion.advance_to(.01)
         assert checks == issue_checks and motion.admission_events == {'command': 1}
+        if expire_between_issues:
+            now += 20_000_000
+            motion.advance_to(.02)
+            assert checks == issue_checks and motion.admission_events == {'command': 1, 'expiry': 1}
+            assert gate.held == {'left_arm', 'left_hand', 'right_hand'}
         return gate, checks
 
     both_fresh, _ = issue(coupled, expire=False)
@@ -449,11 +467,18 @@ def test_expiry_during_live_admission_can_change_the_other_arms_legality(toy, mo
     right_released, released_checks = issue(uncoupled, expire=True)
     assert both_fresh.last == coupled
     assert right_blocked.decisions['left']['state'] == right_released.decisions['left']['state'] == 'waiting'
-    assert right_blocked.decisions['right']['limit_details']['reasons'] == ['dual_limit']
-    assert {s: list(q) for s, q in right_blocked.last.items()} == old
+    if paired:
+        assert right_blocked.decisions['right']['limit_details']['reasons'] == ['dual_limit']
+        assert {s: list(q) for s, q in right_blocked.last.items()} == old
+        assert (0., near_right[0]) in blocked_checks and (0., clear_right[0]) in released_checks
+    else:
+        assert right_blocked.decisions['right']['release']
+        assert list(right_blocked.last['right']) == near_right
+        assert blocked_checks == [(-.12, -.12)] and released_checks == [(-.12, -.02)]
+        expired, _ = issue(coupled, expire=False, expire_between_issues=True)
+        assert expired.last == coupled and expired.decisions['left']['state'] == 'waiting'
     assert right_released.decisions['right']['release']
     assert {s: list(q) for s, q in right_released.last.items()} == dict(old, right=clear_right)
-    assert (0., near_right[0]) in blocked_checks and (0., clear_right[0]) in released_checks
 
 
 def test_mesh_distance_rows_are_batch_invariant():

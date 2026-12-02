@@ -119,6 +119,7 @@ class JointMotion:
                 self._filter_weights[kind] = weight, 1. - weight
         self.admission=None
         self.admission_transition=None
+        self.transition_admission=None
         self.reset()
 
     def reset(self, positions=None):
@@ -207,7 +208,10 @@ class JointMotion:
             self._issued_goals = True
 
     def _admit_goals(self, event):
-        goals, self._held = self.admission(self.commands(values=self.requested))
+        admit = self.admission
+        if event not in ('command', 'initial') and self.transition_admission is not None:
+            admit = self.transition_admission
+        goals, self._held = admit(self.commands(values=self.requested))
         self.admission_events[event] += 1
         for command in goals:
             arm = isinstance(command, ArmCommand)
