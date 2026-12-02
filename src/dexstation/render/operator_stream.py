@@ -5,6 +5,7 @@ import json
 import math
 import time
 
+from dexstation.config.environment import native_subprocess_environment
 from dexstation.runtime.logs import diagnostic_file, CappedProcessLog
 
 
@@ -182,7 +183,8 @@ class OperatorStream:
                     self.codec = None
                     self.encoder_subscription = subscription
                     self.encoder = await asyncio.create_subprocess_exec(*self.encoder_args(),
-                        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self.encoder_log)
+                        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self.encoder_log,
+                        env=native_subprocess_environment())
                     for peer in self.peers.values():
                         peer['key'] = True
                     self.reader = asyncio.create_task(self.encoded_reader())
@@ -300,7 +302,7 @@ async def encoder_session_count():
     try:
         process = await asyncio.create_subprocess_exec('nvidia-smi',
             '--query-gpu=encoder.stats.sessionCount', '--format=csv,noheader,nounits',
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, env=native_subprocess_environment())
         stdout, _ = await asyncio.wait_for(process.communicate(), 1)
         return int(stdout.decode().splitlines()[0]) if process.returncode == 0 else None
     except asyncio.TimeoutError:
@@ -450,7 +452,8 @@ class AuxiliaryChannel(OperatorStream):
         self.width, self.height = meta['width'], meta['height']
         try:
             self.encoder = await asyncio.create_subprocess_exec(*self.encoder_args(),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                env=native_subprocess_environment())
             async def errors():
                 while chunk := await self.encoder.stderr.read(4096):
                     self.stderr = (self.stderr + chunk.decode(errors='replace'))[-16384:]

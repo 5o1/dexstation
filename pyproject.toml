@@ -17,8 +17,25 @@ dependencies = ["numpy>=1.24"]
 dev = ["pytest>=8", "build>=1.2"]
 mcp = ["mcp==1.30.0", "httpx>=0.27.1,<1"]
 web = ["aiohttp>=3.9", "opencv-python>=4.10", "PyYAML>=6", "pillow>=10"]
-sim = ["sapien @ https://github.com/5o1/SAPIEN/releases/download/3.0.3-concon.physx5.6.1.a5/sapien-3.0.3%2Bconcon.physx5.6.1.a5-cp310-cp310-manylinux_2_35_x86_64.whl#sha256=a1ab63c5f5f4062c8bd15f10ec395dff83205bf5e3cf39a5f7d021de6178d375", "xbox-gamepad-physics[build,robotwin,teleop] @ https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/xbox_gamepad_physics-0.5.1-py3-none-any.whl#sha256=d20a1c2096dca3e97a3e9d7fd114a81fd8790d40185a9df2a53d38f2e8138b61", "PyYAML>=6", "pillow>=10", "trimesh>=4", "opencv-python>=4.10", "transforms3d>=0.4", "networkx>=3", "scipy>=1.11", "rtree>=1.2"]
-mujoco = ["mujoco>=3.3", "xbox-gamepad-physics[build,mujoco] @ https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/xbox_gamepad_physics-0.5.1-py3-none-any.whl#sha256=d20a1c2096dca3e97a3e9d7fd114a81fd8790d40185a9df2a53d38f2e8138b61"]
+sim = [
+    "sapien @ https://github.com/5o1/SAPIEN/releases/download/3.0.3-concon.physx5.6.1.a5/sapien-3.0.3%2Bconcon.physx5.6.1.a5-cp310-cp310-manylinux_2_35_x86_64.whl#sha256=a1ab63c5f5f4062c8bd15f10ec395dff83205bf5e3cf39a5f7d021de6178d375 ; python_version == '3.10'",
+    "xbox-gamepad-physics[build,robotwin,teleop] @ https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/xbox_gamepad_physics-0.5.1-py3-none-any.whl#sha256=d20a1c2096dca3e97a3e9d7fd114a81fd8790d40185a9df2a53d38f2e8138b61 ; python_version == '3.10'",
+    "xbox-gamepad-physics[build,robotwin,teleop] @ https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.6.0/xbox_gamepad_physics-0.6.0-py3-none-any.whl#sha256=166d1afa8d781f56413b1fcd1c9246d12bfa766e8591c34a763c48ce5f98dc54 ; python_version >= '3.11'",
+    "PyYAML>=6",
+    "pillow>=10",
+    "trimesh>=4",
+    "opencv-python>=4.10",
+    "transforms3d>=0.4",
+    "networkx>=3",
+    "scipy>=1.11",
+    "rtree>=1.2",
+]
+mujoco = [
+    "mujoco>=3.3; python_version == '3.10'",
+    "xbox-gamepad-physics[build,mujoco] @ https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.5.1/xbox_gamepad_physics-0.5.1-py3-none-any.whl#sha256=d20a1c2096dca3e97a3e9d7fd114a81fd8790d40185a9df2a53d38f2e8138b61 ; python_version == '3.10'",
+    "mujoco==3.17.0; python_version >= '3.11'",
+    "xbox-gamepad-physics[build,mujoco] @ https://github.com/5o1/xbox_gamepad_physics/releases/download/v0.6.0/xbox_gamepad_physics-0.6.0-py3-none-any.whl#sha256=166d1afa8d781f56413b1fcd1c9246d12bfa766e8591c34a763c48ce5f98dc54 ; python_version >= '3.11'",
+]
 data = ["pyarrow>=18"]
 
 [project.scripts]

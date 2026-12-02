@@ -1,4 +1,5 @@
 """Write numeric LeRobot v3.0 with PyArrow; no lerobot or simulator dependency."""
+from dexstation.config.environment import native_subprocess_environment
 from dexstation.contracts.versions import GAMEPAD_RECORDING_FORMAT, LEROBOT_CODEBASE_VERSION, SDL3_LAYOUT_ID
 import json
 from pathlib import Path
@@ -93,7 +94,7 @@ def export_episode(source, destination, *, video=None):
                            "meta/episodes/chunk_index": [0], "meta/episodes/file_index": [0]})
     if video:
         probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-                                                    "-show_streams", "-of", "json", str(video)], text=True))["streams"][0]
+                                                    "-show_streams", "-of", "json", str(video)], text=True, env=native_subprocess_environment()))["streams"][0]
         num, den = map(int, probe["r_frame_rate"].split("/"))
         if int(probe["nb_read_frames"]) != n or not np.isclose(num / den, fps):
             raise ValueError("optional video must have exactly one aligned frame per row and match fps")

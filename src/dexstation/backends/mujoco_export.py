@@ -142,8 +142,10 @@ class CollectionMujocoBackend:
         self._renderer = None
         self._render_enabled = render
         self.tip_offsets = None if export_only else fingertip_offsets(spec)
-        resource_root = resolve_workspace_path(str(resource_root or
-            'workspace://assets/xbox_gamepad_physics_mujoco_84f43e6/resources'))
+        from dexstation.backends.registry import XGP_VERSION
+        default_resources = ('assets/xbox_gamepad_physics_mujoco_84f43e6/resources' if XGP_VERSION == '0.5.1'
+                             else 'assets/xbox_gamepad_physics_v0.6.0/resources')
+        resource_root = resolve_workspace_path(str(resource_root or f'workspace://{default_resources}'))
         parent = mj.MjSpec()
         corrections = {}
         for side, own_bit, other_bit in [('left', 2, 4), ('right', 4, 2)]:

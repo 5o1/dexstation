@@ -19,7 +19,7 @@
       "overrides": {
         "name": "sources/overrides.json",
         "variant": "composition-input",
-        "sha256": "377f0eff591dada21e3e3736f35163dcdb2fa5e07aeeadac4b5b973ec59820c3"
+        "sha256": "c7e23e90712531929cbb3a99b14cfb8d60c7fe51b6e39217c885a1aa539c19c7"
       },
       "base_scene": {
         "name": "sources/base_scene.json",
@@ -29,10 +29,10 @@
       "external_resources": {
         "name": "sources/external_resources.json",
         "variant": "composition-input",
-        "sha256": "14f0794ec7bf8d3a1bee48a7c3bcd9330ff642470030f35ef833c2fa45f4ca5a"
+        "sha256": "2acbf4eb7cd9945255fe0eab133fad882179fa0779b0b61ba9606a185bc8c3d0"
       }
     },
-    "sha256": "ba8bf916b7bdb307a19b9fea13bd452989acf5a8d35501fd411dd30a2daa37e9"
+    "sha256": "6e378cdd76c74c6b828d4d522bab55b3bf5f19286220e17e66c8c64f6e115664"
   },
   "world_frame": "world",
   "geometry": {
@@ -1204,7 +1204,7 @@
         "enable_tgs": true,
         "enable_external_forces_every_iteration": true
       },
-      "scene_source": "xbox_gamepad_physics v0.5.1 snap relay, robotwin.recommended_scene_config(dt)"
+      "scene_source": "xbox_gamepad_physics v0.6.0 snap relay, robotwin.recommended_scene_config(dt)"
     },
     "mujoco": {
       "timestep_s": 0.001

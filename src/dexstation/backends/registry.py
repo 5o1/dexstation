@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from collections.abc import Mapping
 import importlib
 from importlib import metadata
+import sys
 from typing import Callable
 
 from dexstation.runtime.plugins import discover_plugins, lazy_factory, register_group
@@ -40,7 +41,11 @@ class BackendEntry:
         return result
 
 
-SAPIEN_VERSION = '3.0.3+concon.physx5.6.1.a5'
+# The station can keep its Python 3.10 installation through the site cutover.
+if sys.version_info[:2] == (3, 10):
+    SAPIEN_VERSION, XGP_VERSION = '3.0.3+concon.physx5.6.1.a5', '0.5.1'
+else:
+    SAPIEN_VERSION, XGP_VERSION = '3.1.0.dev0+concon.physx5.11.a6', '0.6.0'
 _ENTRIES = {}
 
 
@@ -89,7 +94,7 @@ def create_registered_backend(name, scene, **kwargs):
 
 
 register_backend(BackendEntry('sapien', lazy_factory('dexstation.backends.sapien_physics', 'CollectionSapienBackend'),
-    versions={'sapien': SAPIEN_VERSION, 'xbox-gamepad-physics': '0.5.1'},
+    versions={'sapien': SAPIEN_VERSION, 'xbox-gamepad-physics': XGP_VERSION},
     version=SAPIEN_VERSION, imports=('sapien',), motion_adapter='sapien'))
 register_backend(BackendEntry('mujoco', lazy_factory('dexstation.backends.mujoco_export', 'CollectionMujocoBackend'),
     online=False, supports_workers=True, timestep=lambda backend: float(backend.model.opt.timestep)))

@@ -401,7 +401,7 @@ def manus_diagnostics(run):
 
 
 def supervise(run, *, prepare_environment=None, command_factory=None,
-              replace=None, stop_processes=None, module=MODULE, start_timeout_s=None,
+              replace=None, stop_processes=None, manus_launch=None, module=MODULE, start_timeout_s=None,
               default_retarget='manus_anatomical'):
     """Detached supervisor keeps bounded output drains alive for manual launches."""
     prepare_environment = prepare_environment or prepare
@@ -439,7 +439,10 @@ def supervise(run, *, prepare_environment=None, command_factory=None,
                 continue
             log = CappedProcessLog(run/f'{name}.log')
             logs.append(log)
-            child = subprocess.Popen(command, env=env, cwd=run, stdin=subprocess.DEVNULL,
+            child_env = env
+            if name == "manus" and manus_launch is not None:
+                command, child_env = manus_launch(config, command, env)
+            child = subprocess.Popen(command, env=child_env, cwd=run, stdin=subprocess.DEVNULL,
                                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             children[name] = child
             # A child that exits at once has no group left to register; the

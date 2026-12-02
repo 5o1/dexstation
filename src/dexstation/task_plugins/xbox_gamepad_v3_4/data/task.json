@@ -8,10 +8,10 @@
   ],
   "backends": {
     "sapien": {
-      "package": "xbox-gamepad-physics==0.5.1"
+      "package": "xbox-gamepad-physics==0.6.0"
     },
     "mjcf_export": {
-      "package": "xbox-gamepad-physics[mujoco]==0.5.1",
+      "package": "xbox-gamepad-physics[mujoco]==0.6.0",
       "note": "asset timestep <= 0.5 ms"
     }
   },
@@ -20,7 +20,7 @@
       "name": "gamepad",
       "type": "xbox_gamepad_physics",
       "geometry": {
-        "release": "xbox_gamepad_physics==0.5.1",
+        "release": "xbox_gamepad_physics==0.6.0",
         "profile": "full_controls",
         "collision_mesh": "sdf",
         "fixed_root": true

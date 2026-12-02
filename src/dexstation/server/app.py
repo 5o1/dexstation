@@ -479,7 +479,10 @@ class SessionManager:
         path = self.episode(identifier)
         if json.loads((path/'episode.json').read_text())['status'] != 'complete':
             raise ValueError('cannot export an incomplete episode')
-        executable = Path(site_value('collection.export_python') or workspace_root()/'envs/data-tools-py310/bin/python').expanduser()
+        if os.environ.get('DEXSTATION_ROS_OVERLAY'):
+            executable = Path(sys.executable)
+        else:
+            executable = Path(site_value('collection.export_python') or workspace_root()/'envs/data-tools-py310/bin/python').expanduser()
         if not executable.is_file():
             raise ValueError('LeRobot export environment unavailable. Set collection.export_python to the existing data-tools Python; no packages were installed.')
         if self.export_process and self.export_process.returncode is None:

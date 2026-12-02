@@ -435,11 +435,12 @@ def test_backend_probe_reports_import_version_scope(monkeypatch):
     import importlib
     import importlib.metadata
     monkeypatch.setattr(importlib,'import_module',lambda name:N())
-    monkeypatch.setattr(importlib.metadata,'version',lambda name:'3.0.3+concon.physx5.6.1.a5' if name=='sapien' else '0.5.1')
+    from dexstation.backends.registry import SAPIEN_VERSION, XGP_VERSION
+    monkeypatch.setattr(importlib.metadata, 'version', lambda name: SAPIEN_VERSION if name == 'sapien' else XGP_VERSION)
     assert controller.backend_availability()==dict(name='sapien',available=True,reason=None,check='import+version')
     monkeypatch.setattr(importlib.metadata,'version',lambda name:'incorrect')
     value=controller.backend_availability()
-    assert not value['available'] and 'required 3.0.3+' in value['reason']
+    assert not value['available'] and f'required {SAPIEN_VERSION}' in value['reason']
 
 
 def test_gate_checks_each_native_control_period_and_uses_physics_time(simulated,tmp_path):

@@ -12,7 +12,7 @@ source .venv/bin/activate
 python -m pip install '.[web,sim]'
 ```
 
-The `sim` extra pins SAPIEN `3.0.3+concon.physx5.6.1.a5` to the [custom SAPIEN release](https://github.com/5o1/SAPIEN/releases/tag/3.0.3-concon.physx5.6.1.a5) and `xbox-gamepad-physics` to [v0.5.1](https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.5.1). Both wheel hashes are in `pyproject.toml`. Other platforms can use the base package for analysis; they have not been validated for simulation.
+The `sim` extra uses [xbox-gamepad-physics v0.6.0](https://github.com/5o1/xbox_gamepad_physics/releases/tag/v0.6.0) on CPython 3.11 and 3.12 for Linux x86-64 with glibc 2.35 or newer. Its `robotwin` dependency pins [SAPIEN 3.1.0.dev0+concon.physx5.11.a6](https://github.com/5o1/SAPIEN/releases/tag/3.1.0.dev0-concon.physx5.11.a6) by wheel SHA-256. Use CPython 3.12 for the RoboStack Humble station. Python 3.10 retains the legacy a5/v0.5.1 simulation dependencies. Build resources with the ZIP for the corresponding gamepad release.
 
 ## Two reference examples
 

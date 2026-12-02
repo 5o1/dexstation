@@ -155,7 +155,7 @@
         "ros_setup": {
           "type": "string",
           "default": "/opt/ros/humble/setup.bash",
-          "description": "ROS environment setup script for input and camera processes.",
+          "description": "System Humble setup for native drivers and the legacy Python runtime.",
           "x-read-by": [
             "input_chain",
             "camera_panel",
@@ -177,12 +177,17 @@
         "conda_setup": {
           "type": "string",
           "default": "",
-          "description": "Legacy compatibility field. Only exported unchanged by site --shell; no in-tree consumer reads the export.",
-          "deprecated": true,
-          "x-deprecation-reason": "Only exported unchanged by site --shell; no in-tree consumer reads the export.",
-          "x-read-by": [
-            "site.main --shell"
-          ]
+          "description": "Conda shell hook used for the station Python runtime."
+        },
+        "conda_prefix": {
+          "type": "string",
+          "default": "",
+          "description": "Opt-in Conda prefix for station Python processes. Empty uses the legacy runtime."
+        },
+        "ros_overlay": {
+          "type": "string",
+          "default": "",
+          "description": "Colcon install space built for the Conda Python and RoboStack Humble."
         },
         "input_source": {
           "type": "string",
