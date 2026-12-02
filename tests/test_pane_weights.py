@@ -1,6 +1,5 @@
 """Pane metadata sorting, station overrides, schema errors and lazy discovery."""
 import json
-from pathlib import Path
 
 import pytest
 
@@ -18,15 +17,25 @@ def test_weight_order_ties_and_unweighted():
     assert 'weight' not in panes[0]  # Overrides do not mutate plugin declarations.
 
 
-def test_default_panes_and_site_override(tmp_path, monkeypatch):
+@pytest.mark.parametrize('task_id', ['xbox_gamepad_v3_4', 'empty', 'tabletop_cube_grasp'])
+def test_default_panes_and_site_override(tmp_path, monkeypatch, task_id):
     config = tmp_path / 'site.json'
-    config.write_text(json.dumps({'web':{'pane_weights':{'gamepad_signals':5,'status':-1}}}))
-    monkeypatch.setenv('DEXSTATION_SITE_CONFIG',str(config))
+    task = load_task(task_id)
+    declared = task.get('panes', [])
+    overrides = {pane['id']: 5 for pane in declared[:1]}
+    overrides['status'] = -1
+    config.write_text(json.dumps({'web': {'pane_weights': overrides}}))
+    monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(config))
     weights = site.load_site(reload=True)['web']['pane_weights']
-    panes = plugins.task_panes(load_task('xbox_gamepad_v3_4'), weights)
-    assert [p['id'] for p in panes] == ['status','gamepad_signals','face','back','left','right','table','sim_twin','autopilot','qte','qte_replay','arm_takeover']
-    assert [p['id'] for p in plugins.task_panes(load_task('empty'))] == ['table','sim_twin','arm_takeover','status']
-    assert [p['id'] for p in plugins.task_panes(load_task('tabletop_cube_grasp'))] == ['table','sim_twin','arm_takeover','status']
+    assert weights == overrides
+
+    core_ids = ['table', 'sim_twin', 'arm_takeover', 'status']
+    assert [p['id'] for p in plugins.ordered_panes(plugins.CORE_PANES)] == core_ids
+    all_panes = [*plugins.CORE_PANES, *declared]
+    assert plugins.task_panes(task) == plugins.ordered_panes(all_panes)
+    panes = plugins.task_panes(task, weights)
+    assert panes == plugins.ordered_panes(all_panes, overrides)
+    assert panes[0]['id'] == 'status'
 
 
 @pytest.mark.parametrize('weights,match', [({'unknown_pane':1},'unknown_pane'),

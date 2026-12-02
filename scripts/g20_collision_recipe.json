@@ -1,4 +1,5 @@
 {
+  "diagnostic_rounding": "C1 repair areas in links.json are stored in m² to ten significant digits to keep manifests stable across CPU rounding differences. The full-precision areas are used for mesh repair decisions.",
   "plan": {
     "mode_ruling": {
       "number": 6,

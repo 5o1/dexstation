@@ -17,6 +17,25 @@ from dexstation.model.hand_collision import collision_sha256, read_hand_collisio
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_c1_repair_area_serialization_is_stable_across_cpu_variation(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
+    from g20_collision_stages import normalize_repair_areas, write_json
+
+    paths = []
+    for name, areas in (
+        ('station', (6.594268226200102e-13, 2.5000302800300846e-14)),
+        ('node', (6.594268226200103e-13, 2.500030280034245e-14)),
+    ):
+        repairs = [dict(type='tessellation_seam', area_m2=value) for value in areas]
+        reports = {'left': {'link': {'repairs': repairs}}}
+        normalize_repair_areas(reports)
+        assert [repair['area_m2'] for repair in repairs] == [6.594268226e-13, 2.500030280e-14]
+        path = tmp_path / f'{name}.json'
+        write_json(path, reports)
+        paths.append(path)
+    assert paths[0].read_bytes() == paths[1].read_bytes()
+
+
 def pytest_generate_tests(metafunc):
     if "variant" not in metafunc.fixturenames:
         return
@@ -68,6 +87,29 @@ def test_collision_ancestry(store):
         assert sum(p['parent_child'] for p in pairs) == 21
         assert parameters['unfiltered_intra_hand_pairs'][side] == []
     assert parameters['swept_volume_carves'] == []
+
+
+def test_v1c_readout_matches_resource_and_fixture_pins(store):
+    c2 = load_json(store / 'c2/manifest.json')
+    if c2['version'] != 'g20_l25_coll_v1c':
+        pytest.skip('requires the v1c collision store')
+    ledger = load_json(ROOT / 'references/external_resources.json')
+    resource = next(entry for entry in ledger['resources'] if entry['id'] == 'g20_l25_collision_v1c')
+    c2_hash = sha256(store / resource['collision_manifest'])
+    assert c2_hash == resource['collision_manifest_sha256']
+    fixture = load_json(ROOT / 'tests/fixtures/ruling20_sdf303_v2_pad_g20.json')
+    assert fixture['source']['c2_manifest_sha256'] == c2_hash
+
+    manifest = store / resource['manifest']
+    assert sha256(manifest) == resource['manifest_sha256']
+    outputs = load_json(manifest)['parameters']['outputs_at_store_root']
+    for side in ('left', 'right'):
+        urdf = store / f'g20_{side}_candidate_b_contact.urdf'
+        declaration = read_hand_collision(urdf)
+        for stage, parent in declaration['stages'].items():
+            assert parent['sha256'] == sha256(store / stage / 'manifest.json')
+        for path in (urdf, urdf.with_suffix('.collision.json')):
+            assert outputs[path.name] == sha256(path)
 
 
 def test_render_free_collision_is_byte_identical(store, station_paths):

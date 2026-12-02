@@ -1,5 +1,6 @@
 """Real HTTP/SSE lifecycle with inert input/worker processes and temporary files."""
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -35,11 +36,11 @@ def test_conflict_http_409_preserves_original_pid_and_message(tmp_path,isolated_
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('ending',['idle','service_exit'])
+@pytest.mark.parametrize('ending',['idle','idle_starting','service_exit'])
 def test_http_lifecycle_releases_all_owned_groups_and_receiver(tmp_path,ending,isolated_station_paths):
     async def scenario():
         chain=SurrogateChain(tmp_path/'fixture',delay=.05)
-        manager=session_manager(tmp_path,chain,prepare=.05)
+        manager=session_manager(tmp_path,chain,prepare=300 if ending=='idle_starting' else .05)
         now=[0.]
         app=make_app(manager,enable_remote_control=True,frame_provider=lambda:{},clock=lambda:now[0],idle_timeout_s=1)
         server=TestServer(app);await server.start_server()
@@ -48,10 +49,21 @@ def test_http_lifecycle_releases_all_owned_groups_and_receiver(tmp_path,ending,i
                 async with client.post(server.make_url('/api/v1/session/start'),json={},headers={'X-Gamepad-VLA-Client':'test'}) as response:
                     assert response.status==200
                 await until(lambda:chain.launched.is_set() and chain.status()['state']=='ready')
-                manager.latest.update(session_state='running')
+                journal = manager.output/'events.jsonl'
                 if ending=='idle':
+                    await until(lambda: 'first_frame_s' in manager.refresh()['input_chain']['timings'])
+                    manager.latest.update(session_state='running')
+                if ending.startswith('idle'):
                     now[0]=2
                     await app['stop_idle']()
+                    async with client.get(server.make_url('/api/v1/status')) as response:
+                        status = await response.json()
+                        assert status['recent_control_events'][-1]['operation']=='session/idle-stop'
+                    if ending=='idle_starting':
+                        assert not journal.exists()
+                    else:
+                        assert sum(json.loads(line)['action']=='session/idle-stop'
+                                   for line in journal.read_text().splitlines())==1
                 else:
                     await server.close()
             assert not registered_rows(chain.registry(),processes())

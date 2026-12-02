@@ -1,4 +1,7 @@
 """Status routes and supporting operations."""
+import os
+from contextlib import suppress
+
 from aiohttp import web, ClientSession, ClientTimeout, ClientError
 from dexstation.server import app as server
 from dexstation.config.defaults import CLOCK_OPTION
@@ -187,15 +190,18 @@ async def stop_idle(app_state):
     # Serialize with recording/start so an accepted start cannot race the stop.
     async with app_state.recording_lock:
         if app_state.managed and app_state.manager.worker and app_state.manager.worker.is_alive() and app_state.idle.expired(app_state.manager.refresh(), app_state.manager.pending_start):
+            output = app_state.manager.output
             await app_state.glove_recorder.cancel()
             await app_state.manager.stop('idle-timeout')
             values=dict(idle_timeout_s=app_state.idle.timeout_s)
             app_state.event('session/idle-stop','service',values)
-            # A control event is production audit, not a per-frame diagnostic.
-            if app_state.manager.output:
-                with (app_state.manager.output/'events.jsonl').open('a') as journal:
-                    journal.write(server.json.dumps(dict(action='session/idle-stop',client='service',
-                        wall_time_ns=server.time.time_ns(),**values))+'\n')
+            # Idle expiry can stop a worker before Session creates its journal.
+            if output:
+                with suppress(FileNotFoundError):
+                    descriptor = os.open(output/'events.jsonl', os.O_WRONLY | os.O_APPEND)
+                    with os.fdopen(descriptor, 'w') as journal:
+                        journal.write(server.json.dumps(dict(action='session/idle-stop', client='service',
+                            wall_time_ns=server.time.time_ns(), **values))+'\n')
 
 async def inspect(app_state):
 

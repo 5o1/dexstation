@@ -496,7 +496,7 @@ def read_episode(path):
             raise ValueError('Episode video set differs from active camera declarations')
     else:
         _check_legacy_images(path, manifest, layers)
-    inputs = read_input_events(path, meta=layers[0].meta)
+    inputs = _read_input_events(path, layers[0].meta["input_messages"])
     episode = DiskEpisode(layers[0], layers[1] if len(layers) == 2 else None, manifest, inputs,
                           [note["text"] for note in manifest["operator_notes"]])
     episode.path = path
@@ -527,8 +527,12 @@ def read_input_events(path, *, meta=None):
     # The metadata argument remains accepted for existing Python callers. The
     # authoritative command count belongs to the workbench layer.
     meta = json.loads((path / "workbench" / FILES["meta"]).read_text(encoding="utf-8"))
+    return _read_input_events(path, meta["input_messages"])
+
+
+def _read_input_events(path, expected_count):
     events = _read_jsonl(path / "workbench" / FILES["commands"])
-    if len(events) != meta["input_messages"]:
+    if len(events) != expected_count:
         raise ValueError("input journal length differs from metadata")
     previous_sequence = previous_receive = -1
     for event in events:

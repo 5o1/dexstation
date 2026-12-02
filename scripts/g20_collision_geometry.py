@@ -12,7 +12,9 @@ import trimesh
 
 from g20_collision_convex import canonical_hull
 from g20_collision_meshbase import meshbase, triangles, SEAM_AREA_M2, OPENING_PROBE_M, OPENING_NORMAL_DOT
-from g20_collision_stages import BUDGET_MM, SEED, SIDES, TOOLS, read_json, record, upstream, write_json
+from g20_collision_stages import (
+    BUDGET_MM, SEED, SIDES, TOOLS, normalize_repair_areas, read_json, record, upstream, write_json,
+)
 
 PAD_RADIUS = 0.004
 PAD_BACK_DEPTH = 0.0015
@@ -101,6 +103,7 @@ def build_c1(output):
                 raise ValueError(f'{side}/{name}: C1 is not a closed outward manifold')
             (side_dir / f'{name}.ply').write_bytes(trimesh.exchange.ply.export_ply(base))
             reports[side][name] = {**shape_report(base), **cleanup}
+    normalize_repair_areas(reports)
     write_json(c1 / 'links.json', reports)
     record(c1, 'c1', [upstream(output, 's0'), upstream(output, 'task')], tools=TOOLS,
            parameters={'filter_source': 'src/dexstation/backends/sapien_physics.py:299',

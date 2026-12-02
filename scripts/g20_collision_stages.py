@@ -22,6 +22,14 @@ BUDGET_MM = {'pad': 0.2, 'finger': 1.0, 'palm': 2.0}
 SEED = 347
 
 
+def normalize_repair_areas(reports):
+    """Round diagnostic areas in C1 links.json to ten significant digits."""
+    for links in reports.values():
+        for link in links.values():
+            for repair in link['repairs']:
+                repair['area_m2'] = float(format(repair['area_m2'], '.10g'))
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + '\n')
 
