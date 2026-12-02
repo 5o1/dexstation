@@ -797,6 +797,7 @@ async def gateway(run, port):
                 self.worker=SimpleNamespace(is_alive=lambda:not (run/'stop').exists())
                 self.port=None; self.active_options={}; self.latest={}; self.pending_start=False; self.export_process=None
                 self.view_run=run
+                self.scene=None
             def refresh(self):
                 data=physical.read()
                 self.latest=dict(json.loads(data[1]) if data else {},session_state='running')
