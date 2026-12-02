@@ -1,7 +1,7 @@
 """Quick-time event benchmark using the asset's 1 kHz device signal."""
 
 
-QTE_SPEC_VERSION = "qte-spec-1.2"
+QTE_SPEC_VERSION = "qte-spec-1.3"
 
 
 def known_revision(value):
