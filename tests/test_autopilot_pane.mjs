@@ -1,27 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {mount, unmount} from '../src/dexstation/task_plugins/xbox_gamepad_v3_4/web/autopilot-status.mjs';
+import {byClass, importPane, paneDom, visibleText, walk} from './fixtures/finger-timeline-dom.mjs';
 
-// A DOM double, with SVG namespaces, that forbids HTML rebuilds and layout reads.
-class Element {
- constructor(tag, document, namespace = null) {
-  this.tagName = tag;this.ownerDocument = document;this.namespaceURI = namespace;
-  this.children = [];this.attributes = {};this.style = {};this._text = '';this.hidden = false;
- }
- append(...children) {this.children.push(...children);}
- setAttribute(key, value) {this.attributes[key] = String(value);}
- set textContent(value) {this._text = String(value);this.children = [];}
- get textContent() {return this._text + this.children.map(c=>c.textContent).join('');}
- set innerHTML(_) {throw Error('HTML rebuild');}
- get offsetWidth() {throw Error('layout read');}
- getBoundingClientRect() {throw Error('layout read');}
- attachShadow() {return this.shadowRoot = new Element('shadow-root', this.ownerDocument);}
-}
-const walk = root => [root, ...root.children.flatMap(walk)];
-const hasClass = (node, name) => (node.className || node.attributes.class || '').split(' ').includes(name);
-const byClass = (root, name) => walk(root).filter(n=>hasClass(n, name));
-const visibleText = root => root.hidden || root.style.display === 'none' ? '' : root._text + root.children.map(visibleText).join(' ');
+const {mount, unmount}=await importPane('autopilot-status.mjs');
+
 const bars = view => byClass(view, 'step-bar').filter(n=>walk(view).find(p=>p.children.includes(n))?.style.display !== 'none');
 function step(key,hand,finger,control,start,end,extra={}) {
  return {key,hand,finger,control,start,end,action:end-start>.3 ? control==='ls' || control==='rs' ? 'tilt' : 'hold' : 'press',direction:null,amount:1,judgment:'pending',latency_s:null,...extra};
@@ -42,28 +25,12 @@ function fixture() {
    step('0.1','right','index','rt',43.3,44.1,{judgment:'ok',success:true,latency_s:.050}),
   ],false_triggers:[{control:'rb',time:43.05}]},categories:{all:{latency_s:{median:.066}}}};
 }
-function mounted(status={autopilot:fixture()}, {width=560,height=210,observer=true,config={}}={}) {
- let current=status, update, creates=0, observed, reads=0, size={width,height};
- const listeners=new Map();
- const document={
-  createElement(tag) {creates++;const node=new Element(tag,document);Object.defineProperties(node,{
-   clientWidth:{get(){reads++;return size.width;}},clientHeight:{get(){reads++;return size.height;}},
-  });return node;},
-  createElementNS(ns,tag) {creates++;return new Element(tag,document,ns);},
-  defaultView:{addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)},
- };
- if(observer) document.defaultView.ResizeObserver=class {
-  constructor(callback){this.callback=callback;observed=this;this.disconnected=false;}
-  observe(target){this.target=target;}
-  disconnect(){this.disconnected=true;}
- };
- const root=document.createElement('div'), controls=[];
- mount(root,{config,addSessionControl:node=>controls.push(node),sessionOptions(){},
+function mounted(status={autopilot:fixture()}, {config={},...options}={}) {
+ let current=status, update;
+ const view=paneDom(options);
+ mount(view.root,{config,addSessionControl:node=>view.controls.push(node),sessionOptions(){},
   status:()=>current,subscribe:fn=>{update=fn;fn();}});
- return {root,controls,creations:()=>creates,reads:()=>reads,observer:observed,
-  update:status=>{current=status;update();},setSize:(width,height)=>{size={width,height};},
-  resize:(width,height)=>{size={width,height};if(observed)observed.callback([{target:observed.target,contentRect:size}]);else listeners.get('resize')?.();},
- };
+ return Object.assign(view,{update(status){current=status;update();}});
 }
 const isShown=node=>!node.hidden && node.style.display!=='none';
 const noteFor=(root,key)=>walk(root).find(n=>n.attributes['data-step']===key);
@@ -212,8 +179,7 @@ test('score thresholds, no-late case, waiting and fallback sizing preserve the r
 });
 
 test('state-only theme aliases, clipping and immutable DOM updates use no JSON, title or HTML rebuild',()=>{
- const source=readFileSync(new URL('../src/dexstation/task_plugins/xbox_gamepad_v3_4/web/autopilot-status.mjs',import.meta.url),'utf8');
- const body=source.slice(source.indexOf('// Pane body.'));
+ const body=readFileSync(new URL('../src/dexstation/web_tools/finger-timeline/index.mjs',import.meta.url),'utf8');
  const allowed=['text','muted','line','bg','panel','ok','wait','err','font-ui','font-number','note','body','ink'];
  assert([...body.matchAll(/var\(--([\w-]+)\)/g)].every(m=>allowed.includes(m[1])));
  assert.doesNotMatch(body,/#[\da-f]{3,8}\b|rgba?\(|hsla?\(|innerHTML|offsetWidth|getBoundingClientRect|JSON\.stringify|\btitle\s*=/i);

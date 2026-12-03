@@ -1,0 +1,388 @@
+<svg class="autopilot-art" role="img" aria-label="Autopilot finger timeline" viewBox="0 0 560 210" data-duration="13.3" data-window-start="4.68" data-window-end="17.98">
+ <defs>
+  <pattern id="autopilot-1-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+   <rect width="6" height="6" fill="var(--wait)" opacity="0.08"></rect>
+   <line x1="0" y1="0" x2="0" y2="6" stroke="var(--wait)" stroke-width="1.5" opacity="0.3"></line>
+  </pattern>
+  <clipPath id="autopilot-1-timeline">
+   <rect x="22" y="22" width="532" height="162"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-1">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-1">
+   <rect x="100.4" y="123.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-2">
+   <path d="M124.60000000000001,95.35 V79.33000000000001 Q124.60000000000001,70.15 134.8,70.15 Q145,70.15 145,79.33000000000001 V95.35 Z"></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-2">
+   <rect x="120.4" y="82.75" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-3">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-3">
+   <rect x="160.4" y="42.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-4">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-4">
+   <rect x="172.40000000000003" y="123.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-5">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-5">
+   <rect x="176.4" y="163.75" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-6">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-6">
+   <rect x="208.39999999999998" y="42.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-7">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-7">
+   <rect x="300.40000000000003" y="42.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-8">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-8">
+   <rect x="340.40000000000003" y="123.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-9">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-9">
+   <rect x="346.40000000000003" y="123.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+  <clipPath id="autopilot-1-trigger-10">
+   <path></path>
+  </clipPath>
+  <clipPath id="autopilot-1-half-10">
+   <rect x="352.4000000000001" y="123.25" width="28.799999999999997" height="14.399999999999999"></rect>
+  </clipPath>
+ </defs>
+ <rect class="hand-plate" rx="3" x="22" y="23" width="532" height="79"></rect>
+ <text class="hand-label" text-anchor="middle" transform="translate(16,62.5) rotate(-90)" font-size="9.5" letter-spacing="1.2">LEFT</text>
+ <rect class="hand-plate" rx="3" x="22" y="104" width="532" height="79"></rect>
+ <text class="hand-label" text-anchor="middle" transform="translate(16,143.5) rotate(-90)" font-size="9.5" letter-spacing="1.2">RIGHT</text>
+ <line class="lane-line" x1="26" x2="550" y1="42.25" y2="42.25"></line>
+ <text class="finger-label" aria-label="Left thumb" x="27" y="32" font-size="9">thumb</text>
+ <line class="lane-line" x1="26" x2="550" y1="82.75" y2="82.75"></line>
+ <text class="finger-label" aria-label="Left index" x="27" y="72.5" font-size="9">index</text>
+ <line class="lane-line" x1="26" x2="550" y1="123.25" y2="123.25"></line>
+ <text class="finger-label" aria-label="Right thumb" x="27" y="113" font-size="9">thumb</text>
+ <line class="lane-line" x1="26" x2="550" y1="163.75" y2="163.75"></line>
+ <text class="finger-label" aria-label="Right index" x="27" y="153.5" font-size="9">index</text>
+ <path class="time-ticks" d="M34.80000000000001,19V22M74.80000000000001,19V22M114.80000000000001,19V22M154.8,19V22M194.8,19V22M234.8,19V22M274.8,19V22M314.8,19V22M354.8,19V22M394.8,19V22M434.8,19V22M474.8,19V22M514.8,19V22"></path>
+ <g clip-path="url(#autopilot-1-timeline)">
+  <path class="task-boundaries" d="M74.80000000000001,22V184M194.8,22V184M354.8,22V184M474.8,22V184"></path>
+  <g data-hand="left">
+   <rect class="switch-band" fill="url(#autopilot-1-hatch)" x="42.80000000000002" y="23" width="204.00000000000003" height="79"></rect>
+   <line class="arrival-line" x1="246.80000000000004" x2="246.80000000000004" y1="23" y2="102"></line>
+  </g>
+  <g data-hand="right">
+   <rect class="switch-band" fill="url(#autopilot-1-hatch)" x="214.8" y="104" width="20" height="79"></rect>
+   <line class="arrival-line" x1="234.8" x2="234.8" y1="104" y2="183"></line>
+  </g>
+  <g>
+   <g class="note state-ok" data-step="a" data-control="a" data-state="ok" data-failure="" data-form="glyph">
+    <rect class="hold-tail" x="114.80000000000001" y="119.65" width="4.800000000000004" height="7.199999999999999" rx="3.5999999999999996" opacity="0.85" style="display: none;"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="button" data-radius="12" opacity="1">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="114.80000000000001" cy="123.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-1)" fill="var(--err)" style="display: none;">
+      <circle cx="114.80000000000001" cy="123.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-1)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="114.80000000000001" y="127.69" font-size="12.96">A</text>
+    </g>
+    <line class="failure-overrun" x1="119.60000000000002" x2="133.6" y1="123.25" y2="123.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="102.80000000000001" y="137.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="114.80000000000001" cy="123.25" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="128.8" y="137.25" font-size="9" data-active="false" style="display: none;">×1</text>
+    <text class="latency" x="128.8" y="119.05" font-size="9">+63</text>
+   </g>
+   <g class="note state-err" data-step="b" data-control="lt" data-state="err" data-failure="under_actuated" data-form="glyph">
+    <rect class="hold-tail" x="134.8" y="79.15" width="32.00000000000003" height="7.199999999999999" rx="3.5999999999999996" opacity="0.85"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="trigger" data-radius="12" opacity="1">
+     <circle class="glyph-body" style="display: none;"></circle>
+     <path class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" d="M124.60000000000001,95.35 V79.33000000000001 Q124.60000000000001,70.15 134.8,70.15 Q145,70.15 145,79.33000000000001 V95.35 Z"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-2)" fill="var(--err)">
+      <circle style="display: none;"></circle>
+      <path d="M124.60000000000001,95.35 V79.33000000000001 Q124.60000000000001,70.15 134.8,70.15 Q145,70.15 145,79.33000000000001 V95.35 Z"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-2)" x="124.60000000000001" y="77.71" width="20.4" height="17.64" fill="var(--body)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" d="M124.60000000000001,95.35 V79.33000000000001 Q124.60000000000001,70.15 134.8,70.15 Q145,70.15 145,79.33000000000001 V95.35 Z" stroke-width="1.7999999999999998"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="134.8" y="89.806" font-size="9.36">LT</text>
+    </g>
+    <line class="failure-overrun" x1="166.80000000000004" x2="180.8" y1="82.75" y2="82.75" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="122.80000000000001" y="96.75" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="134.8" cy="82.75" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="148.8" y="96.75" font-size="9" data-active="false" style="display: none;">×1</text>
+    <text class="latency" x="148.8" y="78.55" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-err" data-step="c" data-control="dpad_up" data-state="err" data-failure="same_group_false" data-form="glyph">
+    <rect class="hold-tail" x="174.8" y="38.65" width="6.000000000000014" height="7.199999999999999" rx="3.5999999999999996" opacity="0.85" style="display: none;"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="dpad" data-radius="12" opacity="1">
+     <circle class="glyph-body" style="display: none;"></circle>
+     <path class="glyph-body" fill="var(--panel)" stroke-width="1.7999999999999998" d="M170.48000000000002,30.25 h8.64 v7.68 h7.68 v8.64 h-7.68 v7.68 h-8.64 v-7.68 h-7.68 v-8.64 h7.68 z"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-3)" fill="var(--err)" style="display: none;">
+      <circle style="display: none;"></circle>
+      <path d="M170.48000000000002,30.25 h8.64 v7.68 h7.68 v8.64 h-7.68 v7.68 h-8.64 v-7.68 h-7.68 v-8.64 h7.68 z"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-3)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" x="170.48000000000002" y="30.25" width="8.64" height="7.68"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="174.8" y="46.69" font-size="12.96" style="display: none;">↑</text>
+     <rect class="false-arm" fill="var(--bg)" stroke="var(--err)" stroke-width="1.5" x="162.8" y="37.93" width="7.68" height="8.64"></rect>
+    </g>
+    <line class="failure-overrun" x1="180.8" x2="194.8" y1="42.25" y2="42.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="162.8" y="56.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="174.8" cy="42.25" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="188.8" y="56.25" font-size="9" data-active="false" style="display: none;">×1</text>
+    <text class="latency" x="188.8" y="38.05" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-err" data-step="d" data-control="rs" data-state="err" data-failure="wrong_direction" data-form="glyph">
+    <rect class="hold-tail" x="186.80000000000004" y="119.65" width="31.999999999999957" height="7.199999999999999" rx="3.5999999999999996" opacity="0.85"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="stick" data-radius="12" opacity="1">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="186.80000000000004" cy="123.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-4)" fill="var(--err)" style="display: none;">
+      <circle cx="186.80000000000004" cy="123.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-4)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" x1="186.80000000000004" y1="123.25" x2="182.68400000000003" y2="127.366" stroke="var(--ink)" stroke-width="1.7999999999999998"></line>
+     <circle class="glyph-marker" cx="182.68400000000003" cy="127.366" r="4.32"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="186.80000000000004" y="127.69" font-size="12.96" style="display: none;">RS</text>
+    </g>
+    <line class="failure-overrun" x1="218.8" x2="232.79999999999998" y1="123.25" y2="123.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="174.80000000000004" y="137.25" width="24" height="4"></rect>
+    <circle class="note-pip" cx="186.80000000000004" cy="123.25" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="200.80000000000004" y="137.25" font-size="9" data-active="false" style="display: none;">×1</text>
+    <text class="latency" x="200.80000000000004" y="119.05" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-err" data-step="e" data-control="rb" data-state="err" data-failure="not_held" data-form="glyph">
+    <rect class="hold-tail" x="190.8" y="160.15" width="20" height="7.199999999999999" rx="0" opacity="0.85"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" x1="210.8" y1="163.75" x2="230.8" y2="163.75" stroke-width="7.199999999999999" opacity="0.85"></line>
+    <g class="glyph" data-kind="bumper" data-radius="12" opacity="1">
+     <circle class="glyph-body" style="display: none;"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" x="177" y="156.55" width="27.599999999999998" height="14.399999999999999" rx="6.4799999999999995"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-5)" fill="var(--err)" style="display: none;">
+      <circle style="display: none;"></circle>
+      <path style="display: none;"></path>
+      <rect x="177" y="156.55" width="27.599999999999998" height="14.399999999999999" rx="6.4799999999999995"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-5)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="190.8" y="167.782" font-size="10.655999999999999">RB</text>
+    </g>
+    <line class="failure-overrun" x1="230.8" x2="244.8" y1="163.75" y2="163.75" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="178.8" y="177.75" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="190.8" cy="163.75" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="204.8" y="177.75" font-size="9" data-active="false" style="display: none;">×1</text>
+    <text class="latency" x="204.8" y="159.55" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-active" data-step="f" data-control="ls" data-state="active" data-failure="" data-form="glyph">
+    <rect class="hold-tail" x="222.79999999999998" y="38.65" width="52.00000000000003" height="7.199999999999999" rx="3.5999999999999996" opacity="0.85"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="stick" data-radius="12" opacity="1">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="222.79999999999998" cy="42.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-6)" fill="var(--err)" style="display: none;">
+      <circle cx="222.79999999999998" cy="42.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-6)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" x1="222.79999999999998" y1="42.25" x2="219.47427199999998" y2="38.924272" stroke="var(--ink)" stroke-width="1.7999999999999998"></line>
+     <circle class="glyph-marker" cx="219.47427199999998" cy="38.924272" r="4.32"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="222.79999999999998" y="46.69" font-size="12.96" style="display: none;">LS</text>
+    </g>
+    <line class="failure-overrun" x1="274.8" x2="288.8" y1="42.25" y2="42.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="210.79999999999998" y="56.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="222.79999999999998" cy="42.25" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="236.79999999999998" y="56.25" font-size="9" data-active="true" style="display: none;">×1</text>
+    <text class="latency" x="236.79999999999998" y="38.05" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-upcoming" data-step="g" data-control="l3" data-state="upcoming" data-failure="" data-form="glyph">
+    <rect class="hold-tail" x="314.8" y="38.65" width="3.999999999999986" height="7.199999999999999" rx="3.5999999999999996" opacity="0.35" style="display: none;"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="click" data-radius="12" opacity="1">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="314.8" cy="42.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-7)" fill="var(--err)" style="display: none;">
+      <circle cx="314.8" cy="42.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-7)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" cx="314.8" cy="42.25" r="2.64"></circle>
+     <circle fill="none" cx="314.8" cy="42.25" r="6.6000000000000005" stroke="var(--ink)" stroke-width="1.7999999999999998"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="314.8" y="46.69" font-size="12.96" style="display: none;">L3</text>
+    </g>
+    <line class="failure-overrun" x1="318.8" x2="332.79999999999995" y1="42.25" y2="42.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="302.8" y="56.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="314.8" cy="42.25" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="328.8" y="56.25" font-size="9" data-active="false" style="display: none;">×1</text>
+    <text class="latency" x="328.8" y="38.05" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-upcoming" data-step="h" data-control="x" data-state="upcoming" data-failure="" data-form="glyph">
+    <rect class="hold-tail" x="354.8" y="119.65" width="3.999999999999986" height="7.199999999999999" rx="3.5999999999999996" opacity="0.35" style="display: none;"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="button" data-radius="12" opacity="1">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="354.8" cy="123.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-8)" fill="var(--err)" style="display: none;">
+      <circle cx="354.8" cy="123.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-8)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="354.8" y="127.69" font-size="12.96">X</text>
+    </g>
+    <line class="failure-overrun" x1="358.8" x2="360.8" y1="123.25" y2="123.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="342.8" y="137.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="354.8" cy="123.25" r="3.84" opacity="1" style="display: none;"></circle>
+    <text class="run-count" x="368.8" y="137.25" font-size="9" data-active="false">×3</text>
+    <text class="latency" x="368.8" y="119.05" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-upcoming" data-step="i" data-control="x" data-state="upcoming" data-failure="" data-form="pip">
+    <rect class="hold-tail" x="360.8" y="119.65" width="3.999999999999986" height="7.199999999999999" rx="3.5999999999999996" opacity="0.35" style="display: none;"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="button" data-radius="12" opacity="1" style="display: none;">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="360.8" cy="123.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-9)" fill="var(--err)" style="display: none;">
+      <circle cx="360.8" cy="123.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-9)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="360.8" y="127.69" font-size="12.96">X</text>
+    </g>
+    <line class="failure-overrun" x1="364.8" x2="366.80000000000007" y1="123.25" y2="123.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="348.8" y="137.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="360.8" cy="123.25" r="3.84" opacity="1"></circle>
+    <text class="run-count" x="374.8" y="137.25" font-size="9" data-active="false" style="display: none;">×3</text>
+    <text class="latency" x="374.8" y="119.05" font-size="9" style="display: none;">+0</text>
+   </g>
+   <g class="note state-upcoming" data-step="j" data-control="x" data-state="upcoming" data-failure="" data-form="pip">
+    <rect class="hold-tail" x="366.80000000000007" y="119.65" width="3.999999999999986" height="7.199999999999999" rx="3.5999999999999996" opacity="0.35" style="display: none;"></rect>
+    <line class="lost-hold" stroke="var(--err)" stroke-dasharray="3 2" stroke-linecap="butt" style="display: none;"></line>
+    <g class="glyph" data-kind="button" data-radius="12" opacity="1" style="display: none;">
+     <circle class="glyph-body" fill="var(--body)" stroke-width="1.7999999999999998" cx="366.80000000000007" cy="123.25" r="12"></circle>
+     <path class="glyph-body" style="display: none;"></path>
+     <rect class="glyph-body" style="display: none;"></rect>
+     <g class="half-fill" clip-path="url(#autopilot-1-half-10)" fill="var(--err)" style="display: none;">
+      <circle cx="366.80000000000007" cy="123.25" r="12"></circle>
+      <path style="display: none;"></path>
+      <rect style="display: none;"></rect>
+     </g>
+     <rect class="trigger-level" clip-path="url(#autopilot-1-trigger-10)" style="display: none;"></rect>
+     <path class="glyph-body" fill="none" style="display: none;"></path>
+     <rect class="glyph-marker" style="display: none;"></rect>
+     <line stroke-linecap="round" opacity="0.6" style="display: none;"></line>
+     <circle class="glyph-marker" style="display: none;"></circle>
+     <circle fill="none" style="display: none;"></circle>
+     <text class="glyph-letter" text-anchor="middle" x="366.80000000000007" y="127.69" font-size="12.96">X</text>
+    </g>
+    <line class="failure-overrun" x1="370.8" x2="384.8" y1="123.25" y2="123.25" style="display: none;"></line>
+    <rect class="arm-not-ready" fill="url(#autopilot-1-hatch)" x="354.80000000000007" y="137.25" width="24" height="4" style="display: none;"></rect>
+    <circle class="note-pip" cx="366.80000000000007" cy="123.25" r="3.84" opacity="1"></circle>
+    <text class="run-count" x="380.80000000000007" y="137.25" font-size="9" data-active="false" style="display: none;">×3</text>
+    <text class="latency" x="380.80000000000007" y="119.05" font-size="9" style="display: none;">+0</text>
+   </g>
+  </g>
+  <g>
+   <g data-control="rb" data-lane="3">
+    <path class="false-notch" d="M183.20000000000005,145.5h8l-4,6z"></path>
+    <line class="false-line" x1="187.20000000000005" x2="187.20000000000005" y1="145.5" y2="182"></line>
+   </g>
+   <g data-control="y" data-lane="2">
+    <path class="false-notch" d="M203.60000000000002,105h8l-4,6z"></path>
+    <line class="false-line" x1="207.60000000000002" x2="207.60000000000002" y1="105" y2="141.5"></line>
+   </g>
+  </g>
+ </g>
+ <g class="annotation-strip">
+  <g data-hand="left">
+   <line class="switch-span" x1="42.80000000000002" x2="246.80000000000004" y1="13" y2="13"></line>
+   <text class="arm-moving" text-anchor="end" x="225.8" y="16" font-size="10">arm moving</text>
+   <text class="late" x="249.80000000000004" y="16" font-size="10">late +1.2s</text>
+  </g>
+  <g data-hand="right">
+   <line class="switch-span" x1="214.8" x2="234.8" y1="13" y2="13"></line>
+   <text class="arm-moving" text-anchor="end" x="225.8" y="16" font-size="10" style="display: none;">arm settling</text>
+   <text class="late" x="237.8" y="16" font-size="10" style="display: none;">late +0.1s</text>
+  </g>
+  <path class="now-marker" d="M230.3,13h9l-4.5,5.5z"></path>
+ </g>
+ <line class="now-line" x1="234.8" x2="234.8" y1="18" y2="184"></line>
+ <text class="score-line" xml:space="preserve" x="6" y="201" font-size="11">
+  <tspan>7/13 </tspan>
+  <tspan class="score-rate">54%</tspan>
+  <tspan class="false-count">   false 3</tspan>
+  <tspan class="score-extras">  RB 2  Y 1   median 63 ms</tspan>
+ </text>
+</svg>

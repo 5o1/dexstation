@@ -182,6 +182,7 @@ def test_native_clock_and_replay_hook_projection(tmp_path, monkeypatch):
     assert actual == dict(live, replay=True)
     assert actual['verdicts'][0]['status'] == 'satisfied'
     assert actual['levels'] == {'easy': {'passed': 1, 'judged': 1}}
+    assert actual['false_presses'] == []
     assert not _tick_listeners
     replay_reset(ctx)
     assert cell_state(task_status) == {'signals': task_status['channels']}
@@ -193,10 +194,12 @@ def test_replay_boundaries_clear_projection(next_tick):
         pass
 
     opening = dict(duration_s=.4, sim_time_s=.1, audio=True)
+    wrong = {'control': 'rb', 'time_s': .35}
     events = [dict(kind='action', payload=dict(sim_time_s=0.)),
               dict(kind='qte_session', payload=opening),
               dict(kind='qte_verdict', payload=dict(sim_time_s=.4, trial_id='q',
-                                                   level='easy', status='satisfied')),
+                                                   level='easy', status='failed',
+                                                   diagnostics={'wrong_control_edges': [wrong]})),
               dict(kind='qte_complete', payload=dict(sim_time_s=.4))]
     journal = SimpleNamespace(meta={'audio_available': False}, events=events)
     backend = Backend(_ticks=1400)
@@ -205,6 +208,7 @@ def test_replay_boundaries_clear_projection(next_tick):
     timeline.advance(1.4)
     completed = cell_state({})['qte']
     assert completed['complete'] and completed['verdicts']
+    assert completed['false_presses'] == [wrong]
     assert completed['audio'] is False and opening['audio'] is True
     backend._ticks = next_tick
     timeline.advance(next_tick / 1000)
@@ -213,7 +217,7 @@ def test_replay_boundaries_clear_projection(next_tick):
     timeline.advance(backend._ticks / 1000)
     restarted = cell_state({})['qte']
     assert restarted['now_s'] == pytest.approx(.1)
-    assert not restarted['complete'] and not restarted['verdicts']
+    assert not restarted['complete'] and not restarted['verdicts'] and not restarted['false_presses']
     assert not _tick_listeners
     replay_reset(ctx)
 
