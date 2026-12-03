@@ -171,7 +171,7 @@ class TransitionModel:
                                  and note["kkt_residual_inf"] <= 1e-3)
         return Posture(self.side[0].upper() + "0", q, rest, [], note), note
 
-    def solve_neutral(self, targets, target_matrix, *, iterations=35):
+    def solve_neutral(self, targets, target_matrix, *, iterations=35, rest_seed=None):
         lp, proof = self.neutral_lower_bound(targets)
         arms = np.asarray([p.arm_q for p in targets])
         lower, upper = arms.min(0), arms.max(0)
@@ -180,8 +180,9 @@ class TransitionModel:
         rest = np.mean([np.concatenate([p.rest[f] for f in self.fingers]) for p in targets], axis=0)
         attempts = []
         best = None
-        starts = [("LP", lp, rest)]
-        if not np.array_equal(lp, median):
+        initial_rest = rest if rest_seed is None else np.concatenate([rest_seed[f] for f in self.fingers])
+        starts = [("LP", lp, initial_rest)]
+        if not np.array_equal(lp, median) or not np.array_equal(initial_rest, rest):
             starts.append(("per-joint median", median, rest))
         for target in targets:
             for q in target_matrix["retreats"][target.id][1:]:

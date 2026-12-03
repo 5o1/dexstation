@@ -148,7 +148,8 @@ class PostureProblem:
                     kinematic = min(0.0005 - reach.ik_error, -0.01 * reach.cone_loss, reach.trigger_inset)
                     if kinematic <= best_score:
                         continue
-                    score = min(kinematic, self.surrogate(arm_q, rest, reach)[0])
+                    margin, _, _, stroke_errors = self.surrogate(arm_q, rest, reach)
+                    score = min(kinematic, margin, *(0.0005 - error for error in stroke_errors))
                 except (ValueError, FloatingPointError) as error:
                     if log is not None:
                         log(dict(event="option_error", state=asdict(state), option=asdict(option), message=str(error)))
@@ -203,8 +204,27 @@ class PostureProblem:
         loaded_finger = q - jacobians[3].T @ load / self.model.force.hand_k
         switch_finger = solve_point(self.model.hand.fingers[finger], loaded_finger, palm, reach.local,
                                     None, switch_point, reference[1], iterations=5).q
-        samples = ((loaded_arm, loaded_finger), (arm_q, rest[finger]),
-                   (arm_q, (rest[finger] + switch_finger) / 2), (arm_q, switch_finger))
+        samples = [(loaded_arm, loaded_finger), (arm_q, rest[finger]),
+                   (arm_q, (rest[finger] + switch_finger) / 2), (arm_q, switch_finger)]
+        stroke_errors = []
+        if reach.state.control in ("lt", "rt"):
+            # Keep the physical stroke in the distance optimization. A
+            # phantom command can reach the requested depth while neither
+            # the loaded switch nor the loaded endpoint can touch the cap.
+            push = self.model.force.cone_push(reach.state, None)
+            for index, at in enumerate((pressure.stop_coordinate, button.switch)):
+                force = reference[1] * pressure.effort(at)
+                shifted_arm = arm_q - jacobians[2].T @ force / self.model.force.arm_k
+                point = self.model.force.world_point(self.model.controls.position(button, at, pressure.rest_point))
+                seed = q - jacobians[3].T @ force / self.model.force.hand_k
+                loaded = solve_point(self.model.hand.fingers[finger], seed, self.arm.hand_pose(shifted_arm),
+                                     reach.local, reach.normal, point, push, iterations=12,
+                                     normal_cone_deg=self.model.force.cone_limit_deg)
+                stroke_errors.append(loaded.error_m)
+                if index == 0:
+                    samples[0] = (shifted_arm, loaded.q)
+                else:
+                    samples.append((shifted_arm, loaded.q))
 
         environment = self.environment_probes
         controls = self.control_probes[reach.state.control]
@@ -221,7 +241,7 @@ class PostureProblem:
                 selected = active[index]
             fields.append(selected)
             evaluations.extend(probe.evaluate(frames) for probe in selected if probe is not None)
-        return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations)
+        return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations), stroke_errors
 
     def vector(self, arm_q, rest, reaches, t):
         return np.concatenate((arm_q, *rest.values(), *(r.variables for r in reaches), [t]))
@@ -252,12 +272,13 @@ class PostureProblem:
             error = float(np.linalg.norm(delta))
             updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset,
                             entry.control_point, entry.stop_coordinate)
-            margin, _, grid_trace = self.surrogate(q, r, updated, active[i])
+            margin, _, grid_trace, stroke_errors = self.surrogate(q, r, updated, active[i])
             hard = [0.5 - 1000 * error, -10 * cosine]
             if entry.option.stick_style is None:
                 hard.append(1000 * self.model.force.button_barrier(entry.state, j[0], ref)[0])
             if np.isfinite(inset):
                 hard.append(1000 * inset)
+            hard.extend(0.5 - 1000 * error for error in stroke_errors)
             return hard, 1000 * margin, updated, grid_trace
 
         def evaluate(x):
@@ -372,6 +393,8 @@ class PostureProblem:
                 names.append(tag + " switch force")
             if np.isfinite(reach.trigger_inset):
                 names.append(tag + " trigger inset")
+            if reach.state.control in ("lt", "rt"):
+                names.extend((tag + " loaded stop IK", tag + " loaded switch IK"))
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
         if distance:
             names.extend(f"R1 J{j} distance {direction}" for direction in ("lower", "upper") for j in range(1, 8))
@@ -413,13 +436,16 @@ class PostureProblem:
                                 selected=[pack_reach(r) for r in selected], continuous=continuous))
 
         for round_index in range(start_round, rounds):
-            reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log,
-                                  completed=completed, checkpoint=lambda entries: save_progress(round_index, entries))
-            current = tuple(r.option for r in reaches)
+            selected = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log,
+                                   completed=completed, checkpoint=lambda entries: save_progress(round_index, entries))
+            current = tuple(r.option for r in selected)
             if (continuous_restart is None and current == previous and attempts and attempts[-1]["converged"]
                     and (arm_reference is None or attempts[-1]["stage"] == "distance")):
+                # The last continuous solve owns the contact coordinates
+                # at this wrist. Re-selection only tests discrete stability.
                 selection_stable = True
                 break
+            reaches = selected
             arm_q, rest, reaches, record = self.solve_continuous(
                 arm_q, rest, reaches, iterations=iterations, restart=continuous_restart,
                 checkpoint=lambda iteration: save_progress(round_index, reaches, iteration),

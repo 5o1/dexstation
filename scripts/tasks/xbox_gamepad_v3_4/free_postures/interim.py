@@ -97,7 +97,8 @@ def uncovered_states(profile, postures, attempts, side):
 
 
 def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial,
-                  auxiliary=(), retreat_neutral=False, previous=None, neutral_witness=None, require_optimized=False):
+                  auxiliary=(), retreat_neutral=False, previous=None, neutral_witness=None, require_optimized=False,
+                  neutral_rest_seed=None):
     which = model.side
     peer = "left" if which == "right" else "right"
     available, attempts = recorded_postures(paths, which)
@@ -113,6 +114,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
             source = [available[key] for key in partition]
             result, evidence = JointCover(model, source).solve(
                 iterations=iterations, retreat_neutral=retreat_neutral, neutral_witness=neutral_witness,
+                neutral_rest_seed=neutral_rest_seed,
                 log=lambda message: print(f"Interim K={k} {message}", flush=True),
             )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
@@ -157,6 +159,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                         args=dict(interim_side=which, iterations=iterations, allow_partial=allow_partial,
                                   carried_side_source=None if previous is None else previous["source"]["commit"],
                                   neutral_witness=neutral_witness,
+                                  neutral_rest_seed=neutral_rest_seed,
                                   require_optimized=require_optimized,
                                   retreat_neutral=retreat_neutral,
                                   group_results=[str(path) for path in paths],

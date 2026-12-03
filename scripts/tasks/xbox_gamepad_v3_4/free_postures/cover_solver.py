@@ -102,7 +102,8 @@ class JointCover:
             postures.append(Posture(seed.id, q, rest, records, dict(seed.checks, entries=evidence)))
         return postures, None
 
-    def solve(self, *, iterations=30, log=None, retreat_neutral=False, neutral_witness=None):
+    def solve(self, *, iterations=30, log=None, retreat_neutral=False, neutral_witness=None,
+              neutral_rest_seed=None):
         if log is None:
             log = lambda message: None
         seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
@@ -151,7 +152,8 @@ class JointCover:
             )
         def complete(postures, matrix):
             if any(len(row) != len(postures) for row in matrix["paths"].values()):
-                joined, details = self.transitions.solve_neutral(postures, matrix, iterations=iterations)
+                joined, details = self.transitions.solve_neutral(postures, matrix, iterations=iterations,
+                                                                 rest_seed=neutral_rest_seed)
                 if joined is None:
                     return None, None, details
                 return joined[1], joined, details
@@ -221,7 +223,7 @@ class JointCover:
                                 reach.control_point, reach.stop_coordinate)
                     if constraints:
                         name = f"{ids[index]}:{reach.state.control}:{reach.state.label}"
-                        margin, _, _ = problem.surrogate(q, r, row, field)
+                        margin, _, _, stroke_errors = problem.surrogate(q, r, row, field)
                         add(0.5 - 1000 * error, name + " IK")
                         add(-10 * cosine, name + " cone")
                         if reach.option.stick_style is None:
@@ -229,6 +231,8 @@ class JointCover:
                         add(1000 * margin - x[-1], name + " separation")
                         if np.isfinite(inset):
                             add(1000 * inset, name + " trigger inset")
+                        for label, error_m in zip(("loaded stop", "loaded switch"), stroke_errors):
+                            add(0.5 - 1000 * error_m, name + " " + label + " IK")
                     updated.append(row)
                 vector.append((q, r, updated))
             if constraints:
@@ -312,7 +316,8 @@ class JointCover:
             best_ranked, best_joined, best_neutral = ranked, joined, neutral
         log("target margin stage ended; checking neutral and home path")
         if best_joined is None:
-            result, neutral = self.transitions.solve_neutral(best_postures, best_matrix, iterations=iterations)
+            result, neutral = self.transitions.solve_neutral(best_postures, best_matrix, iterations=iterations,
+                                                             rest_seed=neutral_rest_seed)
         else:
             result, neutral = best_joined, best_neutral
         report = dict(stages=[time_stage, margin_stage], target_switch_ceiling_s=ceiling,

@@ -486,6 +486,7 @@ def main():
     parser.add_argument("--interim-evidence", type=Path, action="append", default=[])
     parser.add_argument("--prior-library", type=Path)
     parser.add_argument("--neutral-witness", type=Path)
+    parser.add_argument("--neutral-rest-seed", type=Path)
     parser.add_argument("--near-r1", type=Path, help="library holding the fixed R1 reference for the RT distance stage")
     parser.add_argument("--require-optimized", action="store_true")
     parser.add_argument("--allow-partial", action="store_true")
@@ -510,11 +511,12 @@ def main():
         legacy, profile, model = reach_setup(args)
         previous = None if args.prior_library is None else json.loads(args.prior_library.read_text())
         neutral_witness = None if args.neutral_witness is None else json.loads(args.neutral_witness.read_text())
+        rest_seed = None if args.neutral_rest_seed is None else json.loads(args.neutral_rest_seed.read_text())["rest"]
         bound = build_interim(model, profile, legacy, args.interim_result, iterations=args.iterations,
                               save=save, directory=args.out, allow_partial=args.allow_partial,
                               auxiliary=args.interim_evidence, retreat_neutral=args.retreat_neutral,
                               previous=previous, neutral_witness=neutral_witness,
-                              require_optimized=args.require_optimized)
+                              require_optimized=args.require_optimized, neutral_rest_seed=rest_seed)
         save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)
