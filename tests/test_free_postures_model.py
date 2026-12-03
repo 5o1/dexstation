@@ -41,6 +41,30 @@ class FreePostureModelTests(unittest.TestCase):
         self.assertAlmostEqual(MODEL.path_duration(np.radians(degrees[::-1])), 50 / 30)
         self.assertAlmostEqual(MODEL.path_duration(np.zeros((2, 7))) + MODEL.MOTION["settle_s"], 0.4)
 
+    def test_trajectory_compression_retains_a_curved_joint_excursion(self):
+        samples = [[0, 0], [1, 0.25], [2, 0]]
+        self.assertEqual(MODEL.bounded_polyline(samples, [1, 2], 0.4), ([0, 1, 2], 0.0))
+        self.assertEqual(MODEL.bounded_polyline(samples, [1, 2], 0.6), ([0, 2], 0.5))
+
+    def test_measured_motion_restarts_dwell(self):
+        options = dict(dt=0.001, tolerance_deg=0.1, dwell_s=0.4)
+        stationary = np.zeros(7)
+        since, reference, ready = MODEL.settled_poll(None, None, stationary, 117, **options)
+        self.assertEqual(since, 117)
+        self.assertFalse(ready)
+        motion = stationary + 0.11
+        since, reference, ready = MODEL.settled_poll(since, reference, motion, 500, **options)
+        self.assertIsNone(since)
+        self.assertFalse(ready)
+        since, reference, ready = MODEL.settled_poll(since, reference, motion, 517, **options)
+        self.assertFalse(ready)
+        self.assertTrue(MODEL.settled_poll(since, reference, motion, 934, **options)[2])
+
+    def test_deflected_move_has_no_switch_cost_certificate(self):
+        evidence = dict(terminal_state="deflected", ready_tick=600, start_tick=0, physics_step_s=0.001)
+        with self.assertRaises(ValueError):
+            MODEL.switch_model_cost(evidence)
+
     def test_neutral_route_joins_once_and_keeps_both_arm_durations(self):
         a, neutral, b = [[value] * 7 for value in (0, 1, 2)]
         first = dict(waypoints=[a, neutral], duration_s=0.2)

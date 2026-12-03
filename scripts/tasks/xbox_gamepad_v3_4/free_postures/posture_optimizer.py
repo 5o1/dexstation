@@ -12,7 +12,7 @@ from finger_ik import solve_point
 from autopilot_clearance import voxel
 from distance_grid import DistanceGrid, ProbeSet
 from initializers import M4
-from model import FAMILIES, State, control_states
+from model import FAMILIES, State, control_states, parse_state
 from reach_solver import LT_LOADED_FOREIGN_MARGIN_M, Option, REST_BODY_MARGIN_M, Reach, ReachModel
 
 
@@ -23,7 +23,12 @@ STROKE_PATH_CONTROLS = BUMPER_CONTROLS | {"lt", "rt"}
 STROKE_PATH_SAMPLES = np.linspace(0.0, 1.0, 9)
 
 
-def physical_rows(control):
+def physical_rows(control, stick_style=None):
+    if stick_style is not None:
+        rows = ["untilted landing IK", "loaded stick radius"]
+        if stick_style == "dish":
+            rows.append("loaded stick friction")
+        return rows
     rows = [f"{probe} {constraint}" for probe in BUTTON_STROKE_ROWS for constraint in ("IK", "cone")]
     if control in STROKE_PATH_CONTROLS:
         rows.append("subthreshold finger path")
@@ -219,8 +224,12 @@ class PostureProblem:
         jacobians, reference, _ = self.model.reference(arm_q, reach.state, reach.option,
                                                        reach.variables, reach.local, palm,
                                                        control_point=reach.control_point, stop=reach.stop_coordinate)
-        if reach.option.stick_style:
-            load = reference[2].force
+        style = reach.option.stick_style
+        if style is not None:
+            equilibrium, note, _ = self.model.force.stick_equilibrium(
+                reach.state, style, jacobians[0], jacobians[-2] + jacobians[-1]
+            )
+            load = equilibrium.force
             switch_point = reference[2].point
         else:
             button = self.model.controls.buttons[reach.state.control]
@@ -266,6 +275,20 @@ class PostureProblem:
                     samples[0] = (shifted_arm, loaded.q)
                 else:
                     samples.append((shifted_arm, loaded.q))
+        else:
+            land = solve_point(chain, rest[finger], palm, reach.local, reach.normal, reference[3], reference[1],
+                               iterations=40, tolerance_m=0.00005,
+                               normal_cone_deg=self.model.force.cone_limit_deg)
+            profile = self.model.force.profile
+            tolerance = profile["stick_bands"]["value"]["demo"][2]
+            _, requested = parse_state(reach.state.control, reach.state.label, profile)
+            stroke.extend((0.5 - 1000 * land.error_m,
+                           1000 * note["lever_m"] * (tolerance - abs(note["equilibrium_radius"] - requested))))
+            if style == "dish":
+                stroke.append(1000 * note["compliance_m_per_n"] * note["friction_reserve_n"])
+            samples = [(loaded_arm, loaded_finger), (arm_q, rest[finger]),
+                       (arm_q, (rest[finger] + land.q) / 2), (arm_q, land.q),
+                       (arm_q, (land.q + switch_finger) / 2), (arm_q, switch_finger)]
 
         environment = self.environment_probes
         controls = self.control_probes[reach.state.control]
@@ -474,8 +497,7 @@ class PostureProblem:
                 names.append(tag + " switch force")
             if np.isfinite(reach.trigger_inset):
                 names.append(tag + " trigger inset")
-            if reach.option.stick_style is None:
-                names.extend(f"{tag} {name}" for name in physical_rows(reach.state.control))
+            names.extend(f"{tag} {name}" for name in physical_rows(reach.state.control, reach.option.stick_style))
         names.append("rest body separation")
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
         if distance:

@@ -253,7 +253,7 @@ class JointCover:
             if np.isfinite(inset):
                 values.append((1000 * inset, "trigger inset"))
             if stroke:
-                values.extend(zip(stroke, physical_rows(reach.state.control), strict=True))
+                values.extend(zip(stroke, physical_rows(reach.state.control, reach.option.stick_style), strict=True))
             return row, values
 
         @lru_cache(maxsize=256)
