@@ -1,5 +1,7 @@
 """Euclidean separation of authored triangle geometry and box solids."""
+from functools import cached_property, reduce
 from itertools import product
+from operator import add
 
 import numpy as np
 from scipy.spatial import ConvexHull, QhullError
@@ -109,6 +111,18 @@ class Mesh:
             self.support = vertices
         self._components = None
 
+    @cached_property
+    def solid(self):
+        parts = [_InitialShape(piece) for piece in self.pieces]
+        if any(not part.mesh.is_watertight for part in parts):
+            return None
+        try:
+            return reduce(add, (part.solid() for part in parts))
+        except ValueError:
+            # Use the original triangles when the platform solid kernel does
+            # not accept a closed mesh's topology.
+            return None
+
     @property
     def components(self):
         if self._components is None:
@@ -126,6 +140,11 @@ class PlacedMesh:
         self.pose = pose
         self.lo, self.hi = (box[0] for box in self.bounds(0))
         self.probes = apply(pose, mesh.probes)
+        self.support = apply(pose, mesh.support)
+
+    @cached_property
+    def solid(self):
+        return None if self.mesh.solid is None else self.mesh.solid.transform(self.pose[:3, :4])
 
     def bounds(self, level, ids=slice(None)):
         centers, radii, _, _ = self.mesh.levels[level]
@@ -143,13 +162,31 @@ class PlacedMesh:
         return False
 
 
+def support_gap(a, b, direction):
+    """A separating plane bounds distance to the original mesh surfaces."""
+    norm = np.linalg.norm(direction)
+    if norm == 0.:
+        return 0.
+    unit = direction / norm
+    return float((b.support @ unit).min() - (a.support @ unit).max())
+
+
 def mesh_distance(a, b, bound):
     """Traverse paired bounding boxes and evaluate the remaining triangle pairs."""
     lower = box_gap(a.lo, a.hi, b.lo, b.hi)
     if lower > bound:
         return bound
     if bound > 0.:
-        bound = min(bound, float(np.linalg.norm(a.probes[:, None] - b.probes, axis=2).min()))
+        differences = b.probes - a.probes[:, None]
+        squared = dot(differences, differences)
+        closest = np.unravel_index(squared.argmin(), squared.shape)
+        bound = min(bound, float(np.sqrt(squared[closest])))
+        if support_gap(a, b, differences[closest]) > bound:
+            return bound
+        # Separated AABBs rule out containment. The platform solid mesh
+        # distance kernel can then find the same nearest boundary much faster.
+        if lower > 0. and a.solid is not None and b.solid is not None:
+            return min(bound, float(a.solid.min_gap(b.solid, bound)))
     stack = [(0, 0, np.zeros(1, int), np.zeros(1, int))]
     while stack:
         la, lb, ia, ib = stack.pop()
