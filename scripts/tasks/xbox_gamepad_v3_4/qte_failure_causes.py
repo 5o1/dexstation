@@ -27,12 +27,28 @@ CONTROLS = (
     "a", "b", "x", "y", "lb", "rb", "lt", "rt",
     "dpad_up", "dpad_down", "dpad_left", "dpad_right", "ls", "rs",
 )
+def free_finger_late(evidence, close):
+    """A9 (lead, 2026-12-03): a free cue whose finger could not start before the window closed arrived late,
+    even when its arm was ready inside the window. Legacy evidence never matches."""
+    record = evidence.get("decision")
+    if evidence["run_kind"] == "legacy" or record is None:
+        return False
+    if str(record.get("reason") or "").startswith("expired"):
+        return True
+    first = record.get("first_contact_s")
+    if first is None:
+        return record.get("decision") == "assigned"
+    return seconds(first) >= close
+
+
 FAILURE_RULES = (
     ("not_actuated", lambda e, close: (
         e["actuation"]["status"] == "not_actuated" if e["run_kind"] == "legacy"
         else e["decision"] is None or e["decision"]["decision"] != "assigned"
     )),
-    ("arrived_late", lambda e, close: e["arrival_s"] is None or seconds(e["arrival_s"]) > close),
+    ("arrived_late", lambda e, close: (
+        e["arrival_s"] is None or seconds(e["arrival_s"]) > close or free_finger_late(e, close)
+    )),
     ("wrong_control", lambda e, close: "wrong_control_edges" in e["flags"]),
     ("no_response", lambda e, close: e["target_max"] <= RESPONSE_THRESHOLD),
     ("under_actuated", lambda e, close: (
