@@ -33,9 +33,11 @@ observations using the camera-fixed fit.
 The planner rejects a route only for an actual model collision: distance zero
 between collision geometry, with no added margin. Three pairs can be switched
 off separately: `hand_table` (moving hand links vs the table),
-`hand_hand` (moving arm and hand vs the held arm and hand) and
+`other_side` (the moving arm and hand vs the other side's arm and hand; this
+includes arm–arm, which the platform itself does not check) and
 `extra_obstacles` (moving links vs the caller's boxes). All three default to
-on, because a calibration route intends no contact.
+on, because a calibration route intends no contact. These pairs belong to the
+planner only; the platform's own checks stay unchanged.
 
 The planner uses the scene's collision geometry. Bounding boxes and
 separating planes prune mesh queries. A positive separation is eligible even

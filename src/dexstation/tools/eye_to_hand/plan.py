@@ -172,7 +172,7 @@ def platform_check(rollout, start, scene, limits, profile, settle_ms, band_deg, 
 
 def plan(scene, *, side, cameras, gauge_camera, markers, arms, hands, obstacles, view_factory,
          limits, profile, settle_ms, band_deg, output, samples, seed, max_count=COUNT,
-         hand_table=True, hand_hand=True, extra_obstacles=True):
+         hand_table=True, other_side=True, extra_obstacles=True):
     """Design and certify a calibration route from supplied scene and measured vectors.
 
     The view factory opens an offline renderer for the supplied camera specs.
@@ -198,7 +198,7 @@ def plan(scene, *, side, cameras, gauge_camera, markers, arms, hands, obstacles,
     bounds = limits.command_limits[side]
     low, high = np.asarray(bounds["lower_rad"]), np.asarray(bounds["upper_rad"])
     collision = CollisionChecks(scene.spec, side, arms, hands, obstacles,
-                                hand_table=hand_table, hand_hand=hand_hand, extra_obstacles=extra_obstacles)
+                                hand_table=hand_table, other_side=other_side, extra_obstacles=extra_obstacles)
     reasons, visibility_reasons = Counter(), Counter()
 
     def state(q):

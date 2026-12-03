@@ -6,7 +6,7 @@ from operator import add
 import numpy as np
 from scipy.spatial import ConvexHull, QhullError
 
-from dexstation.control.workspace_limits import _InitialShape, _mesh_contains, _triangle_closest_exact
+from dexstation.control.workspace_limits import InitialShape, mesh_contains, triangle_closest_exact
 
 from .geometry import apply
 
@@ -65,7 +65,7 @@ def triangle_distance(a, b, bound):
                 return 0.
     for i in range(3):
         for points, triangles in ((a[:, i], b), (b[:, i], a)):
-            nearest = _triangle_closest_exact(triangles, points)
+            nearest = triangle_closest_exact(triangles, points)
             bound = min(bound, float(np.linalg.norm(nearest - points, axis=1).min()))
         for j in range(3):
             bound = min(bound, float(edge_distance(a[:, i], a_edges[:, i], b[:, j], b_edges[:, j]).min()))
@@ -112,7 +112,7 @@ class Mesh:
 
     @cached_property
     def solid(self):
-        parts = [_InitialShape(piece) for piece in self.pieces]
+        parts = [InitialShape(piece) for piece in self.pieces]
         if any(not part.mesh.is_watertight for part in parts):
             return None
         try:
@@ -126,7 +126,7 @@ class Mesh:
     def components(self):
         components = []
         for piece in self.pieces:
-            part = _InitialShape(piece).mesh
+            part = InitialShape(piece).mesh
             components.extend(part.split(only_watertight=False, repair=False))
         return components
 
@@ -154,7 +154,7 @@ class PlacedMesh:
         # With no surface intersection, one vertex per connected component
         # distinguishes containment of any component from separation.
         points = apply(transform, np.array([part.vertices[0] for part in other.mesh.components]))
-        return any(solid.is_watertight and _mesh_contains(solid, points).any()
+        return any(solid.is_watertight and mesh_contains(solid, points).any()
                    for solid in self.mesh.components)
 
 

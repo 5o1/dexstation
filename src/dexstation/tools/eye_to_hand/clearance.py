@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from dexstation.control.workspace_limits import (
-    RobotGeometry, _collision_triangles, _declared_hand_triangles,
+    RobotGeometry, collision_triangles, declared_hand_triangles,
 )
 from dexstation.model.physics import frame_only_links
 from dexstation.model.spec import pose_to_matrix
@@ -20,7 +20,7 @@ class RobotCollision:
         excluded = set(frame_only_links(spec, side))
 
         def pieces(path, names=None):
-            return {link.get("name"): [_collision_triangles(node, Path(path).parent)
+            return {link.get("name"): [collision_triangles(node, Path(path).parent)
                                        for node in link.findall("collision")]
                     for link in ET.parse(path).findall("link")
                     if link.findall("collision") and (names is None or link.get("name") in names)}
@@ -31,7 +31,7 @@ class RobotCollision:
         if not moving:
             links.add(self.model.arm.base_link)
         parts = pieces(self.model.arm.urdf, links - excluded)
-        hand_parts = _declared_hand_triangles(self.model.hand.urdf)
+        hand_parts = declared_hand_triangles(self.model.hand.urdf)
         if hand_parts is None:
             hand_parts = pieces(self.model.hand.urdf)
         self.hand_names = set(hand_parts) - excluded
@@ -74,8 +74,8 @@ class RobotCollision:
 class CollisionChecks:
     """Compare the moving links with three independently enabled fixed groups."""
 
-    def __init__(self, spec, side, arms, hands, obstacles, *, hand_table, hand_hand, extra_obstacles):
-        self.switches = dict(hand_table=hand_table, hand_hand=hand_hand, extra_obstacles=extra_obstacles)
+    def __init__(self, spec, side, arms, hands, obstacles, *, hand_table, other_side, extra_obstacles):
+        self.switches = dict(hand_table=hand_table, other_side=other_side, extra_obstacles=extra_obstacles)
         self.pairs = tuple(pair for pair, enabled in self.switches.items() if enabled)
         self.reach = np.zeros(len(arms[side]))
         self.fixed = {pair: [] for pair in self.pairs}
@@ -84,9 +84,9 @@ class CollisionChecks:
         self.moving = RobotCollision(spec, side, hands[side], moving=True)
         self.reach = self.moving.reach
         held = "right" if side == "left" else "left"
-        if hand_hand:
+        if other_side:
             fixed = RobotCollision(spec, held, hands[held], moving=False)
-            self.fixed["hand_hand"] = [(mesh, None) for mesh in fixed.place(arms[held]).values()]
+            self.fixed["other_side"] = [(mesh, None) for mesh in fixed.place(arms[held]).values()]
         if hand_table:
             half = np.asarray(spec.table.half_extents)
             self.fixed["hand_table"] = [(PlacedMesh(box_mesh(half), pose_to_matrix(spec.table.pose)), half)]

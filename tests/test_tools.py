@@ -71,6 +71,17 @@ def violations(root, words):
                 if not allowed(target):
                     found.append(f"{relative}: imports {target} outside Python tools")
             for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    try:
+                        module = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+                    except ImportError:
+                        module = node.module or ""
+                    if module == "dexstation.tools" or module.startswith("dexstation.tools."):
+                        continue
+                    for alias in node.names:
+                        if alias.name.startswith("_"):
+                            found.append(f"{relative}: imports private name {alias.name} from {module}")
+            for node in ast.walk(tree):
                 if (isinstance(node, ast.Attribute)
                         and node.attr in ("urlopen", "urlretrieve", "HTTPConnection", "HTTPSConnection")):
                     found.append(f"{relative}: calls a service client via {node.attr}")
@@ -89,7 +100,8 @@ def test_checker_flags_routes_task_words_and_outside_imports(tmp_path):
         "from ...runtime import rollouts\n"
         "from importlib import import_module\nimport_module('dexstation.server.app')\n"
         "from urllib import request\nrequest.urlopen('/api/v1/status')\n"
-        "TASK = 'xbox_gamepad_v3_4'\nimport numpy as np\n", encoding="utf-8")
+        "TASK = 'xbox_gamepad_v3_4'\nimport numpy as np\n"
+        "from dexstation.control.workspace_limits import _mesh_contains\n", encoding="utf-8")
     findings = violations(tmp_path, task_words())
     assert any("imports dexstation_linkerhand " in item for item in findings)
     assert any("imports dexstation.runtime " in item for item in findings)
@@ -97,4 +109,6 @@ def test_checker_flags_routes_task_words_and_outside_imports(tmp_path):
     assert any("names task word 'xbox_gamepad_v3_4'" in item for item in findings)
     assert any("uses platform route /api/" in item for item in findings)
     assert any("service client via urlopen" in item for item in findings)
-    assert len(findings) == 6
+    assert any("private name _mesh_contains from dexstation.control.workspace_limits" in item
+               for item in findings)
+    assert len(findings) == 7
