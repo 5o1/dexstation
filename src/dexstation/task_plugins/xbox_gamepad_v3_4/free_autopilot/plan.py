@@ -13,9 +13,10 @@ from ..benchmark.qte.cues import QteRevelation
 from ..benchmark.qte.generator import generate, load_profile
 from ..benchmark.qte.trials import PHYSICS_HZ, seconds
 from .constants import CLOSURE_MODEL, PLANNER_CONSTANTS
+from .decisions import prediction_fields
 from .library import STICK_CONTROLS, load_library
 from .planner import offline_plan
-from .primitives import MODEL, write_primitives
+from .primitives import MODEL, load_primitives, write_primitives
 
 TASK = Path(__file__).resolve().parents[1] / "data/task.json"
 
@@ -86,6 +87,7 @@ def plan_record(schedule, library, home_durations):
             predicted_first_contact_s=prediction.first_start if prediction else None,
             predicted_closure_s=prediction.predicted_closure if prediction else None,
             predicted_release_s=prediction.release if prediction else None,
+            **prediction_fields(job),
         ))
     record = dict(header=dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
                             profile_id=schedule.profile_id, seed=schedule.seed, constants=PLANNER_CONSTANTS,
@@ -94,7 +96,7 @@ def plan_record(schedule, library, home_durations):
     if library.primitives is not None:
         record["header"].update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
                                 primitives=str(library.primitives.path), primitives_sha256=library.primitives.sha256,
-                                closure_prediction_basis="nominal first-pulse rise if the tabulated ramp and delay fit")
+                                closure_prediction_basis="entry-model rise and opening delays, including verified press trains when available")
         for row in rows:
             row["closure_model"] = CLOSURE_MODEL if row["control"] in STICK_CONTROLS else MODEL
     return record
@@ -109,7 +111,9 @@ def main():
     parser.add_argument("--channels-from", type=Path, help="Run provenance with the asset channel declaration")
     parser.add_argument("--workbench", type=Path, help="Required for primitive generation or missing home paths")
     parser.add_argument("--resources", type=Path, help="Installed gamepad resources for primitive generation")
-    parser.add_argument("--primitives", type=Path, help="Generate this primitive table before writing the plan")
+    table_args = parser.add_mutually_exclusive_group()
+    table_args.add_argument("--primitives", type=Path, help="Generate this primitive table before writing the plan")
+    table_args.add_argument("--use-primitives", type=Path, help="Use a generated primitive table")
     args = parser.parse_args()
     library = load_library(args.library)
     try:
@@ -135,6 +139,10 @@ def main():
         if contact_scene is not None:
             table = write_primitives(args.primitives, contact_scene, library, control_hz=schedule.control_hz)
             library = replace(library, primitives=table)
+        elif args.use_primitives is not None:
+            if args.use_primitives.resolve() in (args.out.resolve(), args.out.with_suffix(".sha256").resolve()):
+                raise ValueError("--use-primitives requires a distinct input path")
+            library = replace(library, primitives=load_primitives(args.use_primitives, library))
     except ValueError as error:
         parser.error(str(error))
     record = plan_record(schedule, library, durations)

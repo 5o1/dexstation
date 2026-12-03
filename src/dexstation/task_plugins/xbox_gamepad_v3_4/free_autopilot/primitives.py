@@ -3,11 +3,12 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
-from dexstation.contracts.versions import FREE_PRIMITIVES_SCHEMA
+from dexstation.contracts.versions import FREE_PRIMITIVES_SCHEMA, FREE_PRIMITIVES_TIMING_SCHEMA
 
-from ..benchmark.qte.trials import PHYSICS_DT
+from ..benchmark.qte.trials import PHYSICS_DT, PHYSICS_HZ, READ_PERIODS
 from .library import STICK_CONTROLS, number
 
 MIN_RAMP_TICKS = 1
@@ -16,6 +17,7 @@ HOLD_TICKS = 250
 MODEL = "M5 backward Euler with M2 arm compliance and M4 moving witnesses"
 SCAFFOLD = "none (scaffold)"
 NO_FEASIBLE_RAMP = "no_feasible_ramp"
+NO_VALIDATED_OPENING = "no_validated_opening"
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,24 @@ class Primitive:
     closure_delay_s: float | None
     fall_delay_s: float | None
     model: str
+    trains: dict | None = None
+
+
+@dataclass(frozen=True)
+class PressTrain:
+    closure_delay_s: float
+    opening_delay_s: float
+    cycle_min_s: float
+    first_opening_delay_s: float | None = None
+    phase_ticks: int = 1
+
+
+def press_duration(ramp, closure, high):
+    return max(ramp, closure + high)
+
+
+def release_duration(ramp, opening, low):
+    return max(ramp, opening + low)
 
 
 @dataclass(frozen=True)
@@ -31,6 +51,8 @@ class PrimitiveTable:
     path: Path
     sha256: str
     entries: dict
+    timed: bool = False
+    control_hz: int | None = None
 
     def get(self, side, posture, entry):
         return self.entries[entry_key(side, posture, entry)]
@@ -53,8 +75,9 @@ def load_primitives(path, library):
     path = Path(path).resolve()
     data = path.read_bytes()
     record = json.loads(data)
-    if record.get("schema") != FREE_PRIMITIVES_SCHEMA:
-        raise ValueError(f"expected primitive schema {FREE_PRIMITIVES_SCHEMA}")
+    schema = record.get("schema")
+    if schema not in (FREE_PRIMITIVES_SCHEMA, FREE_PRIMITIVES_TIMING_SCHEMA):
+        raise ValueError(f"expected primitive schema {FREE_PRIMITIVES_TIMING_SCHEMA}")
     if record.get("library_sha256") != library.sha256:
         raise ValueError("primitive table was generated for a different posture library")
     entries = {}
@@ -67,13 +90,13 @@ def load_primitives(path, library):
             if row["model"] != SCAFFOLD:
                 raise ValueError(f"{key}: expected a stick scaffold")
             entries[key] = Primitive(None, None, None, SCAFFOLD)
-        elif row["model"] == MODEL and row.get("status") == NO_FEASIBLE_RAMP:
-            entries[key] = Primitive(None, None, None, NO_FEASIBLE_RAMP)
+        elif row["model"] == MODEL and row.get("status") in (NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING):
+            entries[key] = Primitive(None, None, None, row["status"])
         elif row["model"] == MODEL and row.get("status") == "feasible":
             try:
                 ramp = number(row["ramp_s"], f"{key} ramp_s")
                 delay = number(row["closure_delay_s"], f"{key} closure_delay_s")
-                fall = row["fall_delay_s"]
+                fall = row["opening_delay_s" if schema == FREE_PRIMITIVES_TIMING_SCHEMA else "fall_delay_s"]
                 if fall is not None:
                     fall = number(fall, f"{key} fall_delay_s")
             except KeyError as error:
@@ -82,12 +105,36 @@ def load_primitives(path, library):
                     and 0. < delay <= ramp + HOLD_TICKS * PHYSICS_DT
                     and (fall is None or fall >= 0.)):
                 raise ValueError(f"{key}: invalid primitive duration")
-            entries[key] = Primitive(ramp, delay, fall, MODEL)
+            trains = None
+            if schema == FREE_PRIMITIVES_TIMING_SCHEMA:
+                if fall is None:
+                    raise ValueError(f"{key}: modeled press requires an opening delay")
+                trains = {}
+                for samples, train in row["press_trains"].items():
+                    if train["status"] == "verified":
+                        read = int(samples)
+                        closing, opening, period = (number(train[field], f"{key} {field}") for field in
+                                                    ("closure_delay_s", "opening_delay_s", "cycle_min_s"))
+                        if min(closing, opening, read) <= 0 or period + 1e-12 < (
+                                press_duration(ramp, closing, read * PHYSICS_DT)
+                                + release_duration(ramp, opening, read * PHYSICS_DT)):
+                            raise ValueError(f"{key}: invalid press-train timing")
+                        first_opening = train.get("first_opening_delay_s")
+                        if first_opening is not None:
+                            first_opening = number(first_opening, f"{key} first_opening_delay_s")
+                            if first_opening <= 0.:
+                                raise ValueError(f"{key}: invalid first opening delay")
+                        phase = train.get("phase_ticks", 1)
+                        if not isinstance(phase, int) or isinstance(phase, bool) or phase < 1:
+                            raise ValueError(f"{key}: invalid press-train phase")
+                        trains[read] = PressTrain(closing, opening, period, first_opening, phase)
+            entries[key] = Primitive(ramp, delay, fall, MODEL, trains)
         else:
             raise ValueError(f"{key}: invalid primitive status")
     if entries.keys() != record["entries"].keys():
         raise ValueError("primitive table contains entries absent from the posture library")
-    return PrimitiveTable(path, sha256(data).hexdigest(), entries)
+    return PrimitiveTable(path, sha256(data).hexdigest(), entries, schema == FREE_PRIMITIVES_TIMING_SCHEMA,
+                          record.get("control_hz"))
 
 
 def bisect_first_true(predicate, low, high):
@@ -171,6 +218,83 @@ def solve_primitive(model, finger_pose, bounce_threshold, *, motion, side, entry
                 predicate_trace=trace)
 
 
+def solve_press_train(model, pose, row, samples, *, motion, side, entry, away, control_hz):
+    """Solve and verify a finite train using the observed edges to update its timing."""
+    import numpy as np
+
+    from .constants import TRANSIT_S
+    from .planner import ScheduledStep
+    from .source import finger_references
+
+    ramp = round(row["ramp_s"] * PHYSICS_HZ)
+    first_close = round(row["closure_delay_s"] * PHYSICS_HZ)
+    first_open = round(row["opening_delay_s"] * PHYSICS_HZ)
+    first_start = round(TRANSIT_S * PHYSICS_HZ)
+    count = 8
+    records = []
+    phase_ticks = PHYSICS_HZ // math.gcd(PHYSICS_HZ, control_hz)
+
+    def period(closing, opening, phase):
+        duration = press_duration(ramp, closing, samples) + release_duration(ramp, opening, samples)
+        return -(-duration // phase) * phase
+
+    def certify(phase):
+        measured_first_opening = first_open
+        closing, opening = first_close, first_open
+        # Keep the released finger at hover between pulses. The away transit
+        # is identical to runtime through the first press.
+        for _ in range(count):
+            starts, releases = [], []
+            start = first_start
+            for index in range(count):
+                starts.append(start)
+                end = start + press_duration(ramp, first_close if index == 0 else closing, samples)
+                releases.append(end)
+                start += period(first_close if index == 0 else closing,
+                                measured_first_opening if index == 0 else opening, phase)
+            steps = tuple(ScheduledStep(0, i, entry.control, side, entry.finger, "press",
+                                        a / PHYSICS_HZ, b / PHYSICS_HZ, ramp_s=row["ramp_s"])
+                          for i, (a, b) in enumerate(zip(starts, releases)))
+            references = finger_references(motion, side, entry.finger, away, pose, steps, 0., start,
+                                           control_hz, return_to_away=False)
+            q = np.r_[model.robot_q[:model.arm_dofs], references[0], model.equilibrium()]
+            trace = model.evaluate(lambda t: references[round(t * PHYSICS_HZ) - 1], start,
+                                   initial_state=(q, np.zeros_like(q)))
+            records.append(dict(phase_ticks=phase, starts=starts, release_commands=releases, rises=list(trace.rises),
+                                falls=list(trace.falls)))
+            if len(trace.rises) != count or len(trace.falls) != count:
+                break
+            rises, falls = trace.rises, trace.falls
+            if any(not a < rise < fall <= following or fall <= b for a, rise, b, fall, following in
+                   zip(starts, rises, releases, falls, (*starts[1:], start))):
+                break
+            new_closing = max(closing, *(rise - a for a, rise in zip(starts[1:], rises[1:])))
+            new_opening = max(opening, *(fall - b for b, fall in zip(releases[1:], falls[1:])))
+            new_first_opening = max(measured_first_opening, falls[0] - releases[0])
+            if (new_closing, new_opening, new_first_opening) != (closing, opening, measured_first_opening):
+                closing, opening, measured_first_opening = new_closing, new_opening, new_first_opening
+                continue
+            if (any(fall - rise < samples for rise, fall in zip(rises, falls))
+                    or any(rise - fall < samples for rise, fall in zip(rises[1:], falls))
+                    or any(rise - fall < samples for rise, fall in zip(starts[1:], falls))):
+                break
+            return dict(status="verified", closure_delay_s=closing * PHYSICS_DT, opening_delay_s=opening * PHYSICS_DT,
+                        first_opening_delay_s=measured_first_opening * PHYSICS_DT,
+                        cycle_min_s=period(closing, opening, phase) * PHYSICS_DT,
+                        phase_ticks=phase, trace=records)
+        return None
+
+    result = certify(1)
+    if result is None and phase_ticks > 1:
+        # Align starts to a repeating phase of the exact runner poll grid.
+        # This is a derived cadence, not a sweep of arbitrary padding.
+        result = certify(phase_ticks)
+    if result is not None:
+        return result
+    return dict(status="unverified", closure_delay_s=None, opening_delay_s=None, cycle_min_s=None,
+                trace=records)
+
+
 def write_primitives(path, contact_scene, library, *, control_hz):
     from ..autopilot_ik import ArmModel, HandModel
     from .motion import prepare_play_pose, scene_geometry
@@ -195,12 +319,21 @@ def write_primitives(path, contact_scene, library, *, control_hz):
                 try:
                     pose = prepare_finger(geometry, hand, arm.hand_pose(play_q), posture, entry)
                     model = contact_scene.predictor(side, play_q, entry, pose.q_hover, posture.away)
-                    entries[key] = solve_primitive(model, pose, contact_scene.bounce_threshold,
-                                                   motion=contact_scene.motion, side=side, entry=entry,
-                                                   away=posture.away, control_hz=control_hz)
+                    options = dict(motion=contact_scene.motion, side=side, entry=entry,
+                                   away=posture.away, control_hz=control_hz)
+                    row = solve_primitive(model, pose, contact_scene.bounce_threshold, **options)
+                    if row["status"] == "feasible" and row["fall_delay_s"] is not None:
+                        row["opening_delay_s"] = row["fall_delay_s"]
+                        row["press_trains"] = {
+                            str(samples): solve_press_train(model, pose, row, samples, **options)
+                            for samples in (math.ceil(period * PHYSICS_HZ) for period in READ_PERIODS)
+                        }
+                    elif row["status"] == "feasible":
+                        row.update(status=NO_VALIDATED_OPENING, reason="opening was not observed")
+                    entries[key] = row
                 except ValueError as error:
                     raise ValueError(f"{key}: {error}") from error
-    record = dict(schema=FREE_PRIMITIVES_SCHEMA, library_sha256=library.sha256, model=MODEL,
+    record = dict(schema=FREE_PRIMITIVES_TIMING_SCHEMA, library_sha256=library.sha256, model=MODEL,
                   parameter_sources=contact_scene.parameter_sources,
                   certification_hold_s=HOLD_TICKS * PHYSICS_DT, control_hz=control_hz,
                   command_model="poll-grid whole-SDK-unit G20 command, JointMotion decoding, modeled away transit",

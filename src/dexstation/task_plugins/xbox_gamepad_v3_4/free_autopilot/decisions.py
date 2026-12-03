@@ -2,6 +2,20 @@
 
 import json
 
+from .library import STICK_CONTROLS
+
+
+def prediction_fields(job):
+    timing = job.predicted
+    if timing is not None and timing.outcome is not None:
+        return {**timing.outcome.record(), "runner_up": job.runner_up,
+                "minimum_predicted_fingers": job.minimum_predicted_fingers}
+    unavailable = job.model_plan and job.cue.control not in STICK_CONTROLS and job.decision == "unreachable"
+    return dict(predicted_onset_s=None, predicted_satisfied=False if unavailable else None,
+                predicted_shortfall=dict(missing_edges=job.cue.n or 1, lateness_s=None) if unavailable else None,
+                predicted_infeasible_late=False, predicted_infeasible_cadence=False,
+                press_on_s=[], press_off_s=[], runner_up=None, minimum_predicted_fingers=None)
+
 
 def decision_record(job, final):
     row = dict(cue_id=job.cue.id, control=job.cue.control, kind=job.cue.kind,
@@ -14,6 +28,8 @@ def decision_record(job, final):
                first_contact_s=job.first_contact if final else None,
                release_s=job.release if final else None,
                predicted_closure_s=job.predicted.predicted_closure if job.predicted else None)
+    if job.model_plan or (job.predicted is not None and job.predicted.outcome is not None):
+        row.update(prediction_fields(job))
     if len(job.entries) > 1:
         row["fingers"] = [entry.finger for entry in job.entries]
     return row

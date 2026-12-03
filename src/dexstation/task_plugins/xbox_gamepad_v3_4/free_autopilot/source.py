@@ -107,7 +107,7 @@ def hand_command(side, now, targets):
 
 
 def finger_references(motion, side, finger, away, pose, steps, materialized, ticks, control_hz,
-                      *, origin_tick=0, quantized=True):
+                      *, origin_tick=0, quantized=True, return_to_away=True):
     """Applied finger references for completed ticks 1..N on the runner poll grid."""
     motion.reset()
     names = FINGER_JOINTS[finger]
@@ -124,6 +124,8 @@ def finger_references(motion, side, finger, away, pose, steps, materialized, tic
             poll_tick = -(-poll * PHYSICS_HZ // control_hz)
             now = poll_tick / PHYSICS_HZ
             target, _, _ = finger_at(pose, steps, materialized, now)
+            if not return_to_away and now >= steps[-1].end + step_ramp(steps[-1]):
+                target = pose.q_hover
             targets = {**away, finger: target}
             command = hand_command(side, now, targets)
             if not quantized:
