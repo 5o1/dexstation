@@ -12,9 +12,9 @@ from dexstation.control.protocol import HandCommandPacket
 from dexstation.examples.ar5_g20.mapping import joint_positions_to_motor_positions
 from dexstation.model.spec import pose_to_matrix
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, load_asset
+from solve import save
 from reach_solver import REST_BODY_MARGIN_M
 from rest_signal import make_backend, manifest, pose_hash, pose_record
-from solve import save
 from station_check import DT, digest, full_hand, initialize_pose, revision, stamp
 
 
