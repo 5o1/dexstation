@@ -26,6 +26,8 @@ def freeze(args):
     library = json.loads(args.library.read_text())
     trials = {}
     for side, record in library["sides"].items():
+        if args.side is not None and side != args.side:
+            continue
         for posture in record["postures"]:
             if posture["checks"]["rest_body_separation_mm"] < 1000 * REST_BODY_MARGIN_M:
                 continue
@@ -44,7 +46,7 @@ def freeze(args):
                                            control=entry["control"], state=entry["state"],
                                            drive_finger_q=entry["finger_q"] if label == "loaded" else waypoint["finger_q"],
                                            predicted_deflection_deg=prediction)
-    frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
+    frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library), side=args.side,
                   scene=library["scene"], gamepad_root_pose=library["gamepad_root_pose"],
                   window_ticks=WINDOW_TICKS, deflection_deadband_deg=DEADBAND_DEG, trials=trials)
     path = args.out / "predictions.json"
@@ -175,6 +177,8 @@ def attach(args):
             raise ValueError(f"{name} used a different native hold preregistration")
         results[name] = result
     for side, record in library["sides"].items():
+        if frozen.get("side") is not None and side != frozen["side"]:
+            continue
         if record.get("status") == "pending":
             continue
         keep = []
@@ -230,6 +234,7 @@ def main():
     parser.add_argument("mode", choices=("freeze", "run", "attach"))
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--library", type=Path)
+    parser.add_argument("--side", choices=("left", "right"), help="limit the preregistration to one side")
     parser.add_argument("--trial")
     parser.add_argument("--resources", type=Path, default=os.environ.get("XBOX_GAMEPAD_PHYSICS_RESOURCES"))
     args = parser.parse_args()

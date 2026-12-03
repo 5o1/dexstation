@@ -101,6 +101,19 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                   neutral_rest_seed=None, fixed_targets=False):
     which = model.side
     peer = "left" if which == "right" else "right"
+    other = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
+    if previous is not None:
+        for key in ("scene", "gamepad_root_pose"):
+            if previous[key] != legacy[key]:
+                raise ValueError(f"the existing delivery uses a different {key}")
+        if previous["motion"] != MOTION or previous["schema"] != FREE_POSTURES_SCHEMA:
+            raise ValueError("the existing delivery uses a different motion or schema")
+        other = previous["sides"][peer]
+    opposite = [
+        model.geometry.hand(peer, p["approach"]["away_fingers"],
+                            model.geometry.arms[peer].hand_pose(p["arm_q"]))
+        for p in other["postures"]
+    ]
     available, attempts = recorded_postures(paths, which)
     if auxiliary:
         _, extra = recorded_postures(auxiliary, which)
@@ -112,7 +125,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
         choices = []
         for partition in partitions:
             source = [available[key] for key in partition]
-            result, evidence = JointCover(model, source).solve(
+            result, evidence = JointCover(model, source, opposite=opposite).solve(
                 iterations=iterations, retreat_neutral=retreat_neutral, neutral_witness=neutral_witness,
                 neutral_rest_seed=neutral_rest_seed, fixed_targets=fixed_targets,
                 direct_start=require_optimized,
@@ -133,21 +146,13 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
         )
         uncovered = uncovered_states(profile, postures, attempts, which)
         side = dict(
-            neutral=postures[0].id, postures=[export_posture(model, p, matrix) for p in postures],
+            neutral=postures[0].id, postures=[export_posture(model, p, matrix, opposite=opposite) for p in postures],
             switch_s=matrix["switch_s"], paths=matrix["paths"],
             uncovered=uncovered,
             solver=dict(**optimization_summary(postures, matrix, evidence, uncovered),
                         pending_groups=pending_evidence(profile, attempts, which),
                         partition_log=str(directory / "interim-partitions.json"), cross_hand="pending"),
         )
-        other = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
-        if previous is not None:
-            for key in ("scene", "gamepad_root_pose"):
-                if previous[key] != legacy[key]:
-                    raise ValueError(f"the existing delivery uses a different {key}")
-            if previous["motion"] != MOTION or previous["schema"] != FREE_POSTURES_SCHEMA:
-                raise ValueError("the existing delivery uses a different motion or schema")
-            other = previous["sides"][peer]
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         return dict(
             schema=FREE_POSTURES_SCHEMA, scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],

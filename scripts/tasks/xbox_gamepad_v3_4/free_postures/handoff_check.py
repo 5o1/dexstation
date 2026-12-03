@@ -153,7 +153,6 @@ def attach(args):
     rests, rest_hash = manifest(rest_dir)
     for side, record in library["sides"].items():
         if side not in frozen["startup"]:
-            library["sides"][side] = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
             continue
         neutral = record["neutral"]
         startup = frozen["startup"][side]

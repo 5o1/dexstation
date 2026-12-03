@@ -396,7 +396,8 @@ class TransitionModel:
         for fingers in finger_sets:
             if not any(all(np.array_equal(fingers[k], existing[k]) for k in fingers) for existing in distinct):
                 distinct.append(fingers)
-        reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=diagnostics) for f in distinct]
+        reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=diagnostics,
+                                      opposite=self.opposite) for f in distinct]
         return all(r["certified"] for r in reports), reports
 
     def via(self, start, end, finger_sets, initial, *, iterations=30):
