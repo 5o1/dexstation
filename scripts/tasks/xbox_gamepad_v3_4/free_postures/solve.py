@@ -196,6 +196,42 @@ def run_partition(args):
     save(args.out / "side-candidate.json", side)
 
 
+def select_partition(args):
+    attempts = {}
+    required = None
+    for path in sorted(args.partition_results.rglob("switch-optimization.json")):
+        evidence = json.loads(path.with_name("partition-evidence.json").read_text())
+        feasible = next(row["feasible_partitions"] for row in evidence.values() if row["feasible_partitions"])
+        plans = {tuple(tuple(group) for group in plan) for plan in feasible}
+        if required is None:
+            required = plans
+        elif required != plans:
+            raise ValueError("partition attempts were produced from different family evidence")
+        result = json.loads(path.read_text())
+        plan = tuple(tuple(group) for group in result["partition"])
+        posture_file = path.with_name("side-candidate.json")
+        baseline = result["evidence"].get("target_switch_optimum_s")
+        candidate = dict(partition=plan, evidence=str(path), initial_target_switch_sum_s=baseline,
+                         candidate=str(posture_file) if posture_file.exists() else None)
+        if plan not in attempts or candidate["candidate"] and (
+                not attempts[plan]["candidate"] or baseline < attempts[plan]["initial_target_switch_sum_s"]):
+            attempts[plan] = candidate
+    if not required or required - attempts.keys():
+        raise ValueError("every feasible minimum-cardinality partition needs a switch-sum attempt")
+    ready = [row for row in attempts.values() if row["candidate"]]
+    if not ready:
+        raise ValueError("no tested partition has both verified target switches and a verified neutral")
+    selected = min(ready, key=lambda row: row["initial_target_switch_sum_s"])
+    side = json.loads(Path(selected["candidate"]).read_text())
+    if side["neutral"][0].lower() != args.side[0]:
+        raise ValueError("partition selection side does not match its candidate")
+    args.out.mkdir(parents=True, exist_ok=True)
+    report = args.out / "partition-selection.json"
+    save(report, dict(chosen=selected, attempts=list(attempts.values())))
+    side["solver"]["partition_selection"] = str(report)
+    save(args.out / "side-candidate.json", side)
+
+
 def run_cross(args):
     from cover_solver import JointCover, certify_additional, export_posture, target_switch_sum
     from model import control_states
@@ -308,9 +344,11 @@ def main():
     mode.add_argument("--legacy-rest", action="store_true")
     mode.add_argument("--group", nargs="+")
     mode.add_argument("--partition", type=int)
+    mode.add_argument("--select-partition", action="store_true")
     mode.add_argument("--cross-control")
     mode.add_argument("--assemble", action="store_true")
     parser.add_argument("--group-results", type=Path)
+    parser.add_argument("--partition-results", type=Path)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--opposite", type=Path)
     parser.add_argument("--cross-results", type=Path)
@@ -329,6 +367,10 @@ def main():
         if not args.side or not args.group_results:
             parser.error("--partition requires --side and --group-results")
         run_partition(args)
+    elif args.select_partition:
+        if not args.side or not args.partition_results:
+            parser.error("--select-partition requires --side and --partition-results")
+        select_partition(args)
     elif args.cross_control is not None:
         if not args.side or not args.candidate or not args.opposite:
             parser.error("--cross-control requires --side, --candidate and --opposite")

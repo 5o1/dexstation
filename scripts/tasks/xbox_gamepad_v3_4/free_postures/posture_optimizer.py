@@ -188,7 +188,7 @@ class PostureProblem:
     def vector(self, arm_q, rest, reaches, t):
         return np.concatenate((arm_q, *rest.values(), *(r.variables for r in reaches), [t]))
 
-    def solve_continuous(self, arm_q, rest, reaches, *, iterations=20):
+    def solve_continuous(self, arm_q, rest, reaches, *, iterations=20, restart=None, checkpoint=None):
         split = self.offset + np.cumsum([len(r.variables) for r in reaches[:-1]])
         limits = [self.model.bounds(r.option, r.state.control) for r in reaches]
         active = [self.surrogate(arm_q, rest, reach)[1] for reach in reaches]
@@ -227,6 +227,10 @@ class PostureProblem:
         first_hard, first_geometry, _ = evaluate(start)
         restoring = first_hard.min() < 0
         start[-1] = min(first_geometry.min(), first_hard.min()) if restoring else first_geometry.min()
+        elapsed = 0
+        if restart is not None:
+            start = np.asarray(restart["vector"])
+            elapsed = int(restart["iterations"])
 
         def constraints(x):
             hard, clearance, _ = evaluate(x)
@@ -245,12 +249,19 @@ class PostureProblem:
                 best = x.copy()
                 best[-1] = best_value = float(value)
 
+        def on_iteration(x):
+            nonlocal elapsed
+            retain(x)
+            elapsed += 1
+            if checkpoint is not None:
+                checkpoint(dict(vector=best.tolist(), iterations=elapsed))
+
         jac = np.zeros(len(start))
         jac[-1] = -1
         solved = minimize(lambda x: -x[-1], start, method="SLSQP",
                           jac=lambda x: jac, bounds=list(zip(lower, upper, strict=True)),
-                          constraints=[{"type": "ineq", "fun": constraints}], callback=retain,
-                          options={"maxiter": iterations, "ftol": 1e-5, "eps": 1e-5})
+                          constraints=[{"type": "ineq", "fun": constraints}], callback=on_iteration,
+                          options={"maxiter": max(1, iterations - elapsed), "ftol": 1e-5, "eps": 1e-5})
         retain(solved.x)
         x = best
         hard, clearance, entries = evaluate(x)
@@ -258,7 +269,7 @@ class PostureProblem:
             solver="SLSQP", stage="restoration" if restoring else "clearance",
             objective_mm=best_value, min_kinematic_margin_mm=float(hard.min()),
             min_search_clearance_mm=float(clearance.min()),
-            status=int(solved.status), message=str(solved.message), iterations=int(solved.nit),
+            status=int(solved.status), message=str(solved.message), iterations=elapsed,
         )
 
     def run(self, arm_q, rest, *, log, iterations=20, rounds=3, option_evaluations=18,
@@ -269,6 +280,7 @@ class PostureProblem:
         attempts = []
         completed = []
         start_round = 0
+        continuous_restart = None
         if restart is not None:
             arm_q = np.array(restart["arm_q"])
             rest = {finger: np.array(q) for finger, q in restart["rest"].items()}
@@ -276,25 +288,31 @@ class PostureProblem:
             attempts = restart["attempts"]
             start_round = restart["round"]
             completed = [unpack_reach(r) for r in restart["selected"]]
+            continuous_restart = restart.get("continuous")
         previous = None if reaches is None else tuple(r.option for r in reaches)
 
-        def save_progress(round_index, selected):
+        def save_progress(round_index, selected, continuous=None):
             if checkpoint is not None:
                 checkpoint(dict(round=round_index, arm_q=arm_q.tolist(), rest={f: q.tolist() for f, q in rest.items()},
                                 reaches=[pack_reach(r) for r in reaches or []], attempts=attempts,
-                                selected=[pack_reach(r) for r in selected]))
+                                selected=[pack_reach(r) for r in selected], continuous=continuous))
 
         for round_index in range(start_round, rounds):
             reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log,
                                   completed=completed, checkpoint=lambda entries: save_progress(round_index, entries))
             current = tuple(r.option for r in reaches)
-            if current == previous and attempts and attempts[-1]["stage"] == "clearance":
+            if (continuous_restart is None and current == previous and attempts
+                    and attempts[-1]["stage"] == "clearance"):
                 break
-            arm_q, rest, reaches, record = self.solve_continuous(arm_q, rest, reaches, iterations=iterations)
+            arm_q, rest, reaches, record = self.solve_continuous(
+                arm_q, rest, reaches, iterations=iterations, restart=continuous_restart,
+                checkpoint=lambda iteration: save_progress(round_index, reaches, iteration),
+            )
             log(dict(event="continuous_nlp", **record))
             attempts.append(record)
             previous = current
             completed = []
+            continuous_restart = None
             save_progress(round_index + 1, [])
         certificates = []
         for reach in reaches:
