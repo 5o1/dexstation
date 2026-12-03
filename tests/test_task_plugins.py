@@ -199,7 +199,7 @@ class Source:
     def drain_events(self): return []
     def boundary(self): return [],0
     def close(self): pass
-register_source(SourceEntry('inert',lambda context:Source()))
+register_source(SourceEntry('inert',lambda context:Source(), modes=('simulation',)))
 from helpers import permissive_limits_builder
 with patch('dexstation.control.workspace_limits.WorkspaceLimits',permissive_limits_builder), patch('dexstation.runtime.controller.configure_runtime'), patch('dexstation.runtime.controller.create_backend',lambda *a,**k:FakeBackend()), patch('dexstation.recording.session.fingertip_offsets',lambda spec:{}):
     c=CollectionController(CollectionOptions('sapien','inert',root/'run',.1,rate_hz=30,task=sys.argv[2],motion_profile='legacy'))
@@ -268,7 +268,7 @@ def test_invalid_task_hooks_are_reported_without_mutating_registries(task_entrie
     root, web = external_profile(tmp_path,'invalid_task')
     provider = NS(API_VERSION=2 if fault=='version' else 1,ACTIONS={})
     if fault=='hook':provider.cell_state=42
-    sources = (SourceEntry('invalid_input',None),) if fault=='source' else ()
+    sources = (SourceEntry('invalid_input',None, modes=('simulation',)),) if fault=='source' else ()
     task_entries['dexstation.tasks'] = [endpoint('invalid_task',TaskPlugin('invalid_task',provider,root,web,sources=sources))]
     result=asyncio.run(config(SessionManager(tmp_path/'sessions')))
     assert result['plugin_status']['errors'][0]['name']=='invalid_task'

@@ -51,7 +51,10 @@ def input_source_meta(source, replay, loop):
 def flatten_observation(observation):
     """Expose robot fields and named task channels to flat-observation sources."""
     from types import SimpleNamespace
-    return SimpleNamespace(**asdict(observation.robot), **observation.task)
+    fields = dict(**asdict(observation.robot), **observation.task)
+    if observation.control is not None:
+        fields['control'] = observation.control
+    return SimpleNamespace(**fields)
 
 
 def create_backend(name, scene, **kwargs):
@@ -69,9 +72,10 @@ def validate_initial_state(scene):
     return dict(checked=False, reason='initial-state geometry check pending WP5')
 
 
-def compose_options(options):
+def compose_options(options, *, mode=None):
     from dexstation.profiles.compose import load_workbench, load_task, compose
-    scene = compose(load_workbench(options.workbench), load_task(options.task), options.backend, seed=options.seed)
+    scene = compose(load_workbench(options.workbench), load_task(options.task), options.backend,
+                    seed=options.seed, mode=mode)
     if scene.task['id'] != 'empty' and not scene.task.get('recording', {}).get('format'):
         raise ValueError(f"Task {scene.task['id']}: Non-empty task needs a recording format")
     return scene
@@ -941,6 +945,7 @@ class CollectionOptions:
 class _RunProgress:
     begin: float
     ticks: int = 0
+    stopped_by: str | None = None
 
 
 class CollectionController:
@@ -1030,6 +1035,8 @@ class CollectionController:
         if self.clock_stats is not None:
             result['platform_validity'] = self.clock_stats.validity()
             result['time_scale'] = self.clock_stats.time_scale_status()
+        elif stats := getattr(self.session, 'session_clock_stats', None):
+            result['platform_validity'] = stats.validity()
         result.update(task=self.task_runtime.status() if self.task_runtime else dict(id=self.options.task, channels={}, actions={}, cell_state={}, plugin_error=None),
             workbench=None if self.scene is None else self.scene.identity['workbench'],
             takeover={} if self.gate is None else self.gate.decisions, limits=dict(self.limits_status,report=None if self.gate is None else self.gate.report), scene_check=self.scene_check,
@@ -1341,11 +1348,15 @@ class CollectionController:
         result = dict(clock=a.clock, ticks=progress.ticks, sim_time_s=self.last_row.get('sim_time_s', 0),
                       wall_elapsed_s=time.monotonic()-progress.begin, decode_errors=self.source.decode_errors,
                       source_cycles=getattr(self.source, 'cycles', 0))
+        if progress.stopped_by is not None:
+            result['stopped_by'] = progress.stopped_by
         if self.clock_stats is not None:
             result.update(platform_validity=self.clock_stats.validity(), clock_metrics=self.clock_stats.summary(),
                           time_scale=self.clock_stats.time_scale())
             if pipeline := self.clock_stats.recording_pipeline():
                 result['recording_pipeline'] = pipeline
+        elif stats := getattr(self.session, 'session_clock_stats', None):
+            result['platform_validity'] = stats.validity()
         (a.output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
         return result
 
@@ -1539,7 +1550,8 @@ class CollectionController:
         self.state = 'running'
         progress.begin = time.monotonic()
         physics_start=self.observation_time()
-        self.input_clock_origin_ns=time.monotonic_ns()-round(physics_start*1e9)
+        self.input_clock_origin_ns = self.session.meta.get(
+            'monotonic_origin_ns', time.monotonic_ns() - round(physics_start * 1e9))
         self.session.meta['input_clock_origin_ns']=self.input_clock_origin_ns
         self.rtf=RealtimeFactor(progress.begin,physics_start)
         if capabilities.latest_input:
@@ -1558,6 +1570,8 @@ class CollectionController:
                 raise ValueError(self.control_result['error'])
             if a.rollout is not None and not self.session.writer:
                 raise RuntimeError('Certified execution requires recording before arm enable.')
+        if hasattr(self.source, 'attach_session'):
+            self.source.attach_session(self.session)
         if a.clock == 'realtime':
             if not a.record and not (self.stop and self.stop.is_set()):
                 from dexstation.render.episode_video import EpisodeVideoError
@@ -1584,6 +1598,8 @@ class CollectionController:
             # A full period is due before the first native advance.
             self.pace_until(schedule.deadline(schedule.origin_ns), cancellable=True)
         while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
+            if getattr(self.source, 'complete', False):
+                break
             tick = progress.ticks + 1
             if motion is None and self.live_input is None and self.clock_stats is None:
                 self.consume_events(self.source.drain_events())
@@ -1765,7 +1781,11 @@ class CollectionController:
                     self.clock_stats.add(sample)
                     self.session.record_clock_tick(sample)
         writer = getattr(self.session, 'writer', None)
-        if n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
+        if getattr(self.source, 'complete', False):
+            progress.stopped_by = 'source_complete'
+            if writer is not None:
+                writer.meta['stopped_by'] = progress.stopped_by
+        elif n is not None and progress.ticks >= n and writer is not None and writer.meta.get('stopped_by') is None:
             # The session length, not a person or the session stop, ended this recording.
             writer.meta['stopped_by'] = 'duration_limit'
 

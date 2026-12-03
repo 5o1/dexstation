@@ -65,7 +65,7 @@ def pipeline(tmp_path, monkeypatch):
         import dexstation.recording.session as recording
         monkeypatch.setattr(recording, 'fingertip_offsets', lambda _: {})
         caps = SourceCapabilities(teleop_calibration=live, motion_profile='station', clock='simulation')
-        entry = SourceEntry('cmdfix-test', lambda _:N(), caps)
+        entry = SourceEntry('cmdfix-test', lambda _:N(), caps, modes=('simulation',))
         options = module.CollectionOptions('sapien','udp' if live else 'replay',
             tmp_path/('live' if live else 'replay'), 1., runtime_scene=scene,
             replay=tmp_path/'synthetic.npz', motion_profile=profile)

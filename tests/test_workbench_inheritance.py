@@ -140,7 +140,7 @@ def test_source_workbench_requirements_filter_config_and_reject_api_starts(prese
     path = declare('station_preset', STATION)
     original_sources = set(sources.source_names(api=True, mode='simulation'))
     entry = sources.SourceEntry('bench_input', lambda _: pytest.fail('source factory called'),
-                                requires={'workbench': [STATION]})
+                                modes=('simulation',), requires={'workbench': [STATION]})
     sources.validate_source_entry(entry)
     monkeypatch.setitem(sources._ENTRIES, entry.name, entry)
 
@@ -180,4 +180,4 @@ def test_source_workbench_requirements_filter_config_and_reject_api_starts(prese
 def test_invalid_source_workbench_requirements_are_rejected(requires, error):
     from dexstation.inputs.registry import SourceEntry, validate_source_entry
     with pytest.raises(ValueError, match=error):
-        validate_source_entry(SourceEntry('invalid', lambda _: None, requires=requires))
+        validate_source_entry(SourceEntry('invalid', lambda _: None, modes=('simulation',), requires=requires))

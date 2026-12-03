@@ -12,12 +12,12 @@ def builtin_tasks():
         sources=(SourceEntry('ik_autopilot', lazy_factory(package + '.autopilot', 'make_source'),
             SourceCapabilities(clock='simulation', default_clock='lockstep', motion_profile='station', async_realtime=True, task_declared=True,
                 flattened_observation=True, task_set_option='autopilot_tasks'),
-            validate=lazy_factory(package + '.autopilot', 'validate_options'), api_order=3,
+            validate=lazy_factory(package + '.autopilot', 'validate_options'), api_order=3, modes=('simulation',),
             # The play poses and pads are solved for this station workbench.
             requires={'workbench': ['ar5_08_g20_bench_bimanual']}),
             SourceEntry('qte', lazy_factory(package + '.qte_source', 'make_source'),
                 SourceCapabilities(clock='simulation', default_clock='lockstep', motion_profile='station',
                     task_declared=True, task_set_option='autopilot_tasks'),
-                validate=lazy_factory(package + '.qte_source', 'validate_options'), api_order=4,
+                validate=lazy_factory(package + '.qte_source', 'validate_options'), api_order=4, modes=('simulation',),
                 requires={'workbench': ['ar5_08_g20_bench_bimanual']})),
         activate=lazy_factory(package + '.gamepad_types', 'register_types')),)

@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypedDict, runtime_checkable
 
 import numpy as np
 
@@ -16,7 +16,7 @@ class ControlTickError(ValueError):
 class RobotObservation:
     sim_time_s: float
     wall_time_ns: int
-    hand_q: np.ndarray
+    hand_q: np.ndarray | list[list[float] | None] | None
     arm_q: np.ndarray
     palm_pose_world: np.ndarray
     fingertip_pose_world: np.ndarray
@@ -28,6 +28,40 @@ class StepObservation:
     robot: RobotObservation
     task: dict[str, object]
     object_poses: dict[str, list[float]]
+    control: dict[str, dict[str, str]] | None = None
+
+
+class ReaderSnapshot(TypedDict):
+    values: object
+    available_mask: object
+    valid: bool
+    synced_through_ns: int
+    events: list
+    gaps: list
+    device: dict
+
+
+class Reader(Protocol):
+    """Real task observation reader from session attach through backend close.
+
+    The factory receives a binding with device and ledger_path. When ledger_path
+    is set, the reader appends raw [mono_ns, type, code, value] records as JSONL.
+    The clock callable and all *_ns fields use host monotonic nanoseconds.
+    """
+
+    def snapshot(self) -> ReaderSnapshot:
+        """Read without side effects. Preserve values and mask even when invalid.
+
+        Events are a ring tail covering at least the last two seconds, each
+        [seq, mono_ns, channel_index, value], with strictly increasing seq.
+        Gaps are cumulative {from_ns, to_ns, reason} records. Open gaps have
+        to_ns=None; reasons are syn_dropped, device_lost, and not_synced.
+        Device info is constant: bustype, vendor, product, version, name, uniq,
+        absinfo, contract, and available_channels.
+        """
+        ...
+
+    def close(self) -> None: ...
 
 
 @runtime_checkable

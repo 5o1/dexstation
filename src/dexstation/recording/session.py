@@ -278,6 +278,8 @@ class Session:
             return None
         if isinstance(observation, StepObservation):
             values = dict(values, sim_time_s=observation.robot.sim_time_s)
+            if observation.control is None:
+                values.pop('control', None)
         return dict(values, commands=dict(self.commands), overlay=overlay,
                     recording=self.writer is not None, arm_clamps=self.arm_clamps(), recording_status=self.status(), applied_monotonic_ns=applied_monotonic_ns,
                     input_sequences=dict(self.input_sequences))
