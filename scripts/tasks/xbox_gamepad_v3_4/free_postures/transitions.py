@@ -193,16 +193,26 @@ class TransitionModel:
             fingers = self.rest(start_rest)
             separation = self.endpoint(start, fingers, neutral=True)
             if separation.min() < 0:
-                # First keep the LP wrist fixed and restore only the hand.
-                # A verified solution at the LP bound closes the objective gap.
+                # The fingers do not affect the arm-time lower bound.
+                # Maximize separation at the LP wrist before checking its
+                # routes. A nearest-feasible projection can land just
+                # outside the 3 mm requirement at numerical precision.
+                def rest_margins(values):
+                    candidate = self.rest(values)
+                    return 1000 * np.concatenate((
+                        self.endpoint(start, candidate, neutral=True),
+                        *(self.endpoint(p.arm_q, candidate) for p in targets),
+                    ))
+
+                x0 = np.r_[start_rest, rest_margins(start_rest).min()]
                 restored = minimize(
-                    lambda x: float(np.sum((x - start_rest) ** 2)), start_rest, jac=lambda x: 2 * (x - start_rest),
-                    method="SLSQP", bounds=list(zip(self.lower_hand, self.upper_hand, strict=True)),
-                    constraints=[{"type": "ineq", "fun": lambda x: 1000 * self.endpoint(
-                        start, self.rest(x), neutral=True
-                    )}], options={"maxiter": iterations, "ftol": 1e-6},
+                    lambda x: -x[-1], x0, jac=lambda x: np.r_[np.zeros(len(x) - 1), -1.0],
+                    method="SLSQP", bounds=[*zip(self.lower_hand, self.upper_hand, strict=True), (None, None)],
+                    constraints=[{"type": "ineq", "fun": lambda x: rest_margins(x[:-1]) - x[-1]}],
+                    options={"maxiter": iterations, "ftol": 1e-6},
                 )
-                fingers = self.rest(restored.x)
+                start_rest = restored.x[:-1]
+                fingers = self.rest(start_rest)
                 separation = self.endpoint(start, fingers, neutral=True)
             if separation.min() >= 0:
                 neutral_id = self.side[0].upper() + "0"
