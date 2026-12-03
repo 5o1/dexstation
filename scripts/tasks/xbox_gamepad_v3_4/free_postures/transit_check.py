@@ -36,7 +36,7 @@ def freeze(args):
         raise ValueError("sigma must be finite and nonnegative")
     sigma_sha256 = digest(args.sigma)
     library = json.loads(args.library.read_text())
-    control_hz = json.loads(PROFILE.read_text())["control_hz"]["value"]
+    control_hz = json.loads(PROFILE.read_text())["population"]["control_hz"]["value"]
     frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
                   scene=library["scene"], gamepad_root_pose=library["gamepad_root_pose"],
                   motion=library["motion"], command_hz=control_hz, step_deg=ARM_STEP_DEG,

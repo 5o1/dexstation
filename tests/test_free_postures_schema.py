@@ -124,7 +124,7 @@ class FreePostureSchemaTests(unittest.TestCase):
         self.assertEqual(report["motion_tolerance_deg"], 0.1)
         self.assertEqual(report["deadband_deg"], STATION["arm"]["deadband_deg"])
         self.assertEqual(report["dwell_s"], motion["settle_s"])
-        self.assertEqual(report["command_hz"], PROFILE["control_hz"]["value"])
+        self.assertEqual(report["command_hz"], PROFILE["population"]["control_hz"]["value"])
         self.assertLessEqual(report["target_error_deg"], report["deadband_deg"])
         dt = report["physics_step_s"]
         self.assertEqual(dt, STATION["control_dt_s"])
@@ -475,6 +475,17 @@ class FreePostureSchemaTests(unittest.TestCase):
         asset = (ASSETS / "free_postures.json").read_bytes()
         self.check_library(json.loads(asset, parse_constant=reject_constant),
                            allow_legacy_switch=hashlib.sha256(asset).hexdigest() == FROZEN_LEGACY_SHA256)
+
+    def test_moving_timing_can_certify_before_the_last_held_command(self):
+        report = dict(
+            model="declared-drive-readiness", model_commit="a" * 40, trajectory_sha256="b" * 64,
+            physics_step_s=STATION["control_dt_s"], command_hz=PROFILE["population"]["control_hz"]["value"],
+            deadband_deg=STATION["arm"]["deadband_deg"], motion_tolerance_deg=0.1, dwell_s=0.4,
+            require_target_deadband=False, skip_writer_held=True, start_tick=0, arrival_tick=1000,
+            stable_from_tick=517, ready_tick=934, writer_accepted_changes=1, last_writer_change_tick=500,
+            max_stream_excursion_deg=1.1, terminal_state="ready", target_error_deg=0.1,
+        )
+        self.check_switch_model(report, 0.934, 1.0, MODEL.MOTION)
 
 
 if __name__ == "__main__":
