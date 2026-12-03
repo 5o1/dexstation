@@ -96,7 +96,8 @@ def uncovered_states(profile, postures, attempts):
     return rows
 
 
-def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial, auxiliary=()):
+def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial,
+                  auxiliary=(), retreat_neutral=False):
     available, attempts = recorded_postures(paths)
     if auxiliary:
         _, extra = recorded_postures(auxiliary)
@@ -109,7 +110,8 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
         for partition in partitions:
             source = [available[key] for key in partition]
             result, evidence = JointCover(model, source).solve(
-                iterations=iterations, log=lambda message: print(f"Interim K={k} {message}", flush=True)
+                iterations=iterations, retreat_neutral=retreat_neutral,
+                log=lambda message: print(f"Interim K={k} {message}", flush=True),
             )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
             save(directory / "interim-partitions.json", tried)
@@ -139,6 +141,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                                                             switch_s={}, paths={})},
             source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=revision,
                         args=dict(interim_right=True, iterations=iterations, allow_partial=allow_partial,
+                                  retreat_neutral=retreat_neutral,
                                   group_results=[str(path) for path in paths],
                                   auxiliary_evidence=[str(path) for path in auxiliary])),
         )

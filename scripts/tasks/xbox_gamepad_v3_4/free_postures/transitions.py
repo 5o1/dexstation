@@ -228,6 +228,89 @@ class TransitionModel:
         posture.checks["neutral_optimization"] = result
         return ([posture, *targets], matrix), result
 
+    def retreat_neutral(self, target, target_matrix):
+        """Solve the one-target interim neutral on its certified retreat line."""
+        _, proof = self.neutral_lower_bound((target,))
+        retreat = target_matrix["retreats"][target.id]
+        neutral_id = self.side[0].upper() + "0"
+        arm_q = None
+        remaining = decline = None
+        # Along the retreat, find the first bracket with 3 mm of control
+        # clearance. The away fingers are the same at both path endpoints.
+        if self.endpoint(retreat[0], target.rest, neutral=True).min() >= 0:
+            arm_q = retreat[0]
+            remaining = retreat
+            decline = [arm_q, target.arm_q]
+        else:
+            for j in range(1, len(retreat)):
+                if self.endpoint(retreat[j], target.rest, neutral=True).min() < 0:
+                    continue
+                lower, upper = retreat[j - 1].copy(), retreat[j].copy()
+                while np.max(np.abs(upper - lower)) > 1e-5:
+                    probe = (lower + upper) / 2
+                    if self.endpoint(probe, target.rest, neutral=True).min() >= 0:
+                        upper = probe
+                    else:
+                        lower = probe
+                arm_q = upper
+                remaining = [arm_q, *retreat[j:]]
+                decline = [arm_q, *retreat[:j][::-1]]
+                break
+        if arm_q is None or len(remaining) < 2:
+            return None, dict(**proof, reason="no interior neutral on the certified retreat")
+        posture = Posture(neutral_id, arm_q, target.rest, [], dict(
+            neutral_constraint_mm=(1000 * self.endpoint(arm_q, target.rest, neutral=True)).tolist()
+        ))
+        approach_checks = self.certify(remaining, (target.rest,))
+        if not approach_checks[0]:
+            return None, dict(**proof, reason="neutral retreat suffix", segments=approach_checks[1])
+        lifted = self.arm.hand_pose(remaining[-1])[:3, 3] - self.arm.hand_pose(arm_q)[:3, 3]
+        lift = float(np.linalg.norm(lifted))
+        direction = self.geometry.pad[:3, :3].T @ lifted / lift
+        approaches = dict(target_matrix["approaches"])
+        retreats = dict(target_matrix["retreats"], **{neutral_id: remaining})
+        park = Posture("home", self.arm.home, target.rest, [], {})
+        home_path, home_checks = self.path(park, posture, remaining[-1], {**retreats, "home": [park.arm_q]},
+                                           via_iterations=5)
+        if home_path is None:
+            return None, dict(**proof, reason="home arm phase on retreat", segments=home_checks)
+        finger_phase = self.verifier.path([
+            (self.arm.home, self.home_hand, {}), (self.arm.home, target.rest, {}),
+        ])
+        if not finger_phase["certified"]:
+            return None, dict(**proof, reason="home finger phase", segments=finger_phase)
+        paths = {key: dict(value) for key, value in target_matrix["paths"].items()}
+        reports = {key: dict(value) for key, value in target_matrix["reports"].items()}
+        paths[neutral_id], reports[neutral_id] = {}, {}
+        transition, checks = self.path(posture, target, remaining[-1], retreats, via_iterations=5)
+        if transition is None:
+            valid, checks = self.certify(decline, (target.rest,))
+            if not valid:
+                return None, dict(**proof, reason="neutral to target path", segments=checks)
+            transition = dict(model="legacy-retreat-descend", waypoints=[q.tolist() for q in decline],
+                              duration_s=path_duration(decline))
+        paths[neutral_id][target.id] = transition
+        paths[target.id][neutral_id] = dict(transition, waypoints=transition["waypoints"][::-1])
+        reports[neutral_id][target.id] = reports[target.id][neutral_id] = checks
+        paths[neutral_id][neutral_id] = dict(model="direct-joint", waypoints=[arm_q.tolist()] * 2, duration_s=0.0)
+        _, reports[neutral_id][neutral_id] = self.certify([arm_q, arm_q], (target.rest,))
+        paths["home"] = {neutral_id: dict(home_path, fingers_first=True)}
+        reports["home"] = {neutral_id: dict(finger_phase=finger_phase, arm_phase=home_checks)}
+        home_to_stage = self.certify([self.arm.home, remaining[-1]], (target.rest,))
+        if not home_to_stage[0]:
+            return None, dict(**proof, reason="neutral retreat staging path", segments=home_to_stage[1])
+        approaches[neutral_id] = dict(direction=direction.tolist(), lift_m=lift,
+                                      path_clearance_mm=approach_checks[1][0]["minimum_mm"]["environment"],
+                                      home_clearance_mm=home_to_stage[1][0]["minimum_mm"]["environment"],
+                                      away_fingers={f: v.tolist() for f, v in target.rest.items()})
+        matrix = self._path_matrix(paths, reports, approaches, retreats)
+        value = matrix["switch_s"][neutral_id][target.id]
+        result = dict(**proof, neutral_sum_s=value, gap_s=value - proof["lower_bound_s"],
+                      relative_gap=(value - proof["lower_bound_s"]) / proof["lower_bound_s"],
+                      max_neutral_to_target_s=value, search="constrained to verified retreat line")
+        posture.checks["neutral_optimization"] = result
+        return ([posture, target], matrix), result
+
     def certify(self, waypoints, finger_sets):
         distinct = []
         for fingers in finger_sets:
@@ -300,13 +383,13 @@ class TransitionModel:
                       away_fingers={f: v.tolist() for f, v in posture.rest.items()})
         return record, waypoints
 
-    def path(self, start, end, initial, retreats):
+    def path(self, start, end, initial, retreats, *, via_iterations=30):
         fingers = (start.rest, end.rest)
         q = [start.arm_q, end.arm_q]
         valid, checks = self.certify(q, fingers)
         model = "direct-joint"
         if not valid:
-            solved = self.via(q[0], q[1], fingers, initial)
+            solved = self.via(q[0], q[1], fingers, initial, iterations=via_iterations)
             if solved is not None:
                 q, checks = solved
                 model = "via-joint"

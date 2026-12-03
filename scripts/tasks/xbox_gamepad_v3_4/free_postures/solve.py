@@ -445,6 +445,7 @@ def main():
     parser.add_argument("--interim-result", type=Path, action="append", default=[])
     parser.add_argument("--interim-evidence", type=Path, action="append", default=[])
     parser.add_argument("--allow-partial", action="store_true")
+    parser.add_argument("--retreat-neutral", action="store_true")
     parser.add_argument("--side", choices=SIDES)
     parser.add_argument("--initializer")
     parser.add_argument("--split", nargs="*", default=())
@@ -465,7 +466,7 @@ def main():
         legacy, profile, model = reach_setup(args)
         bound = build_interim(model, profile, legacy, args.interim_result, iterations=args.iterations,
                               save=save, directory=args.out, allow_partial=args.allow_partial,
-                              auxiliary=args.interim_evidence)
+                              auxiliary=args.interim_evidence, retreat_neutral=args.retreat_neutral)
         save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)

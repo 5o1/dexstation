@@ -104,7 +104,7 @@ class JointCover:
             postures.append(Posture(seed.id, q, rest, records, dict(seed.checks, entries=evidence)))
         return postures, None
 
-    def solve(self, *, iterations=30, log=None):
+    def solve(self, *, iterations=30, log=None, retreat_neutral=False):
         if log is None:
             log = lambda message: None
         seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
@@ -115,6 +115,14 @@ class JointCover:
         log("loaded reach certificates reproduced")
         target_paths, initial_failure = self.transitions.target_matrix(self.initial)
         log("initial target paths checked")
+        if retreat_neutral and len(self.initial) == 1 and target_paths is not None:
+            result, neutral = self.transitions.retreat_neutral(self.initial[0], target_paths)
+            return result, dict(
+                stages=[dict(stage="ordered target switch sum", iterations=0,
+                             kkt_residual_inf=0.0, active_constraints=[], certified_target_switch_sum_s=0.0),
+                        dict(stage="entry margin", retained_verified_margin_mm=measured_margin(self.initial))],
+                target_switch_optimum_s=0.0, target_switch_sum_s=0.0, neutral=neutral,
+            )
         arm = self.model.arm
         upper_hand, lower_hand = self.transitions.upper_hand, self.transitions.lower_hand
         n_rest = len(lower_hand)
