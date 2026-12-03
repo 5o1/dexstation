@@ -173,3 +173,21 @@ def test_http_preflight_preview_and_duplicate_key_refusal(tmp_path, monkeypatch)
             assert (state.rollouts.root / certificate['certificate_id'] / 'certificate.json').is_file()
 
     asyncio.run(exercise())
+
+
+def test_builtin_empty_task_resolves_preflight_inputs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import dexstation.runtime.controller as controller
+    from dexstation.runtime.rollouts import resolve_rollout_inputs
+    from helpers import ROOT, golden_scene
+
+    golden_scene(ROOT / 'src/dexstation/task_plugins/empty/data/task.json', tmp_path, monkeypatch)
+    limits = SimpleNamespace(spatial_enabled=True, angular_enabled=True, checks_hands=False, robot_pairs=False,
+                             parameters={}, field=SimpleNamespace(path=tmp_path / 'distance.npy'))
+    monkeypatch.setattr(controller, 'load_control_limits', lambda scene: (limits, {}))
+    services = SimpleNamespace(rollout_writer_settings=lambda scene: {
+        'speed_deg_s': 40., 'ramp_s': 1., 'deadband_deg': .5})
+    inputs = resolve_rollout_inputs(services, {'git_commit': 'a' * 40, 'private': {'git_commit': 'b' * 40}},
+                                    'empty', None)
+    assert inputs.scene.task['id'] == 'empty'
+    assert inputs.profile['arm']['filter_hz'] == 100.

@@ -113,14 +113,13 @@ class VerifiedRollout:
 def resolve_rollout_inputs(services, code, task, seed):
     from dexstation.control.joint_motion import load_profile
     from dexstation.runtime.controller import CollectionOptions, compose_options, load_control_limits
-    from dexstation.runtime.plugins import task_plugins
 
-    if task not in task_plugins():
-        raise ValueError('Select a declared task.')
     if services.rollout_writer_settings is None:
         raise RolloutError('rollout_hardware_unqualified', 'The station writer settings are unavailable.')
     scene = compose_options(CollectionOptions('sapien', 'replay', Path('.'), None, task=task, seed=seed,
         workbench=site_value('real_robot.workbench', DEFAULT_WORKBENCH)))
+    if scene.task['id'] != task:
+        raise ValueError('Select a declared task.')
     if any(offset != 0 for angles in scene.calibration['real_robot']['arm'].values() for offset in angles):
         raise RolloutError('rollout_hardware_unqualified', 'Certified replay requires the measured-mount arm convention.')
     limits, _ = load_control_limits(scene)
