@@ -51,7 +51,7 @@ def test_pending_side_emits_no_commands(bench_with_urdfs):
     source.deliver([cue()], origin_s=0.)
     assert [(type(command), command.side) for command in source.poll(0.)] == [
         (ArmCommand, "left"), (HandCommand, "left")]
-    assert source.controller.jobs["cue"].reason == "side right pending"
+    assert source.controller.jobs["cue"].reason.endswith("side right pending")
 
 
 def test_commands_follow_exact_primitive_during_a_bench_hold(bench_with_urdfs):

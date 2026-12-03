@@ -378,10 +378,18 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
                                                                    "predicted_shortfall")})
         return winner
     if not candidates:
-        pending = "; ".join(f"side {side} pending" for side in library.pending_sides)
-        reason = (f"{cue.control}: excluded reach entries ({', '.join(excluded)})" if excluded else
-                  pending or f"no reach entry for {cue.control}/{':'.join(map(str, state))}")
-        return replace(job, decision="unreachable", reason=reason)
+        # Name every cause, side by side: a pending side, a side without an entry, and excluded entries.
+        label = f"{cue.control}/{':'.join(map(str, state))}"
+        causes = []
+        for side in sorted(set(library.sides) | set(library.pending_sides)):
+            if side in library.pending_sides:
+                causes.append(f"side {side} pending")
+            elif not any(posture.matches(cue.control, state)
+                         for posture in library.sides[side].postures.values()):
+                causes.append(f"side {side}: no entry for {label}")
+        if excluded:
+            causes.append(f"excluded reach entries ({', '.join(excluded)})")
+        return replace(job, decision="unreachable", reason="; ".join(causes) or f"no reach entry for {label}")
 
     earliest = min(item[0] for item in candidates)
     tied = (item for item in candidates if item[0] - earliest <= 1. / control_hz)

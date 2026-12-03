@@ -260,8 +260,22 @@ def test_pending_side_has_no_arm_and_explains_unreachable():
     subject.tick(0., [cue()])
     assert list(subject.arms) == ["left"]
     assert subject.library.pending_sides == ["right"]
-    assert subject.jobs["cue"].reason == "side right pending"
+    assert subject.jobs["cue"].reason == "side left: no entry for a/press; side right pending"
     assert subject.jobs["cue"].decision == "unreachable"
+
+
+def test_unreachable_reason_names_every_side_cause():
+    """A cue the covered side lacks is not blamed on the pending side (8780 seed-1 review)."""
+    left = posture("L0", entry(control="a"))
+    doc = library_doc([left], [posture("R0", entry(control="a"))])
+    subject = controller(doc)
+    subject.tick(0., [cue(control="b")])
+    assert subject.jobs["cue"].reason == "side left: no entry for b/press; side right: no entry for b/press"
+    pending = library_doc([posture("L0", entry(control="a"))], [posture("R0", entry())])
+    pending["sides"]["right"] = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
+    subject = controller(pending)
+    subject.tick(0., [cue(control="b")])
+    assert subject.jobs["cue"].reason == "side left: no entry for b/press; side right pending"
 
 
 def test_stick_matching_is_exact_on_a7_grid():
