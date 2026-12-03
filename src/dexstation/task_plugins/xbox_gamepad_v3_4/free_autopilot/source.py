@@ -21,8 +21,13 @@ from .decisions import DecisionLog
 from .library import SIDES, STICKS
 from .motion import StreamingArm, prepare_play_pose, scene_geometry
 from .planner import QueueController, step_ramp, step_ramps
+from .primitives import NO_EXECUTABLE_SCAFFOLD
 
 SOURCE = "free_autopilot"
+
+
+class FingerIKError(ValueError):
+    """Both seeds missed a required hover or land target."""
 
 
 @dataclass(frozen=True)
@@ -48,8 +53,8 @@ def prepare_finger(geometry, hand, palm, posture, entry):
             if result.error_m <= c.FINGER_POSITION_TOLERANCE_M:
                 return result.q, name
             misses.append(f"{name} {result.error_m * 1e3:.3f} mm")
-        raise ValueError(f"{hand.side}/{posture.id}/{entry.control}/{entry.state}/{entry.finger}/"
-                         f"{entry.contact}: {phase} IK missed ({', '.join(misses)})")
+        raise FingerIKError(f"{hand.side}/{posture.id}/{entry.control}/{entry.state}/{entry.finger}/"
+                            f"{entry.contact}: {phase} IK missed ({', '.join(misses)})")
 
     hover, hover_seed = solve(c.hover_depth(entry.finger), "hover")
     land, land_seed = solve(c.DISH_TILT_M, "land") if entry.control in STICKS else (None, None)
@@ -164,6 +169,8 @@ class FreeAutopilotSource:
             self.finger_poses[side] = {
                 (name, entry): prepare_finger(geometry, hand, arm.hand_pose(poses[name].q), posture, entry)
                 for name, posture in data.postures.items() for entry in posture.reach
+                if library.primitives is None
+                or library.primitives.get(side, name, entry).model != NO_EXECUTABLE_SCAFFOLD
             }
         self.log = DecisionLog(decisions_path)
         self.controller = QueueController(library, self.arms, control_hz, self.log.write)

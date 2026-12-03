@@ -29,7 +29,7 @@ def timed_library(doc, timing):
     library = parse_library(doc)
     return replace(library, primitives=SimpleNamespace(
         get=lambda side, posture, reach: timing[side, posture, reach.finger],
-        path=Path("synthetic"), sha256="synthetic",
+        path=Path("synthetic"), sha256="synthetic", excluded_entries={},
     ))
 
 

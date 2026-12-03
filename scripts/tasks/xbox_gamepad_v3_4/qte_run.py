@@ -134,7 +134,8 @@ def run(args):
 
                 free_provenance.update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
                                        primitives=str(library.primitives.path),
-                                       primitives_sha256=library.primitives.sha256)
+                                       primitives_sha256=library.primitives.sha256,
+                                       excluded_entries=library.primitives.excluded_entries)
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
         evidence = PhysicalEvidence(backend, args.output, qte=True,

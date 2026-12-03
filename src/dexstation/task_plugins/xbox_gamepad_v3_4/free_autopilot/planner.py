@@ -9,7 +9,7 @@ from ..benchmark.qte.trials import PHYSICS_HZ, read_period, seconds
 from . import constants as c
 from .library import FINGERS, STICKS, TRIGGERS, cue_state
 from .motion import startup_finger_duration
-from .primitives import NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING, press_duration, release_duration
+from .primitives import entry_key, press_duration, release_duration
 
 EXPIRED = "expired: window closed before the first step"
 
@@ -333,7 +333,7 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
         return replace(job, decision="unreachable", reason=f"{cue.control}: target is outside the A7 stick grid")
 
     candidates, model_candidates = [], []
-    unavailable = False
+    excluded = []
     for side, side_library in library.sides.items():
         arm, queue = arms[side], queues[side]
         for posture in side_library.postures.values():
@@ -341,10 +341,13 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
             primitives = None
             if library.primitives is not None:
                 primitives = {entry: library.primitives.get(side, posture.id, entry) for entry in matching}
-                usable = tuple(entry for entry in matching if primitives[entry].model not in
-                               (NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING))
-                unavailable |= len(usable) < len(matching)
-                matching = usable
+                usable = []
+                for entry, primitive in primitives.items():
+                    if (reason := primitive.exclusion_reason) is None:
+                        usable.append(entry)
+                    else:
+                        excluded.append(f"{entry_key(side, posture.id, entry)}: {reason}")
+                matching = tuple(usable)
             options = (False, True) if arm.state == "moving" and arm.returning and not queue else (False,)
             if matching and primitives and primitives[matching[0]].trains is not None:
                 seed = replace(job, side=side, posture=posture.id, primitives=primitives)
@@ -372,7 +375,7 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
         return winner
     if not candidates:
         pending = "; ".join(f"side {side} pending" for side in library.pending_sides)
-        reason = (f"{cue.control}: no feasible model-derived ramp or validated opening" if unavailable else
+        reason = (f"{cue.control}: excluded reach entries ({', '.join(excluded)})" if excluded else
                   pending or f"no reach entry for {cue.control}/{':'.join(map(str, state))}")
         return replace(job, decision="unreachable", reason=reason)
 
