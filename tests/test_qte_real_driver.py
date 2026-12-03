@@ -1,3 +1,4 @@
+import errno
 import json
 from types import SimpleNamespace as NS
 
@@ -79,8 +80,14 @@ def run(tmp_path, monkeypatch):
 
     monkeypatch.setattr(real_qte, 'make_free_controller', build)
     monkeypatch.setattr(real_qte, 'generate', short_schedule)
+    planned = []
+
+    def plan_path(scene, sides, arms, hands):
+        planned.append(tuple(arms['right']))
+        return plan
+
     driver = real_qte.RealQteDriver(setup, scene, library=library, clock_ns=lambda: clock[0],
-                                     plan_path=lambda *_: plan)
+                                     plan_path=plan_path)
     obs = NS(arm_q=[None, np.zeros(7)], hand_q=[None, np.zeros(21)],
              control={part: dict(state='following', reason=None) for part in ('right_arm', 'right_hand')})
 
@@ -105,7 +112,7 @@ def run(tmp_path, monkeypatch):
 
     try:
         yield NS(driver=driver, obs=obs, plan=plan, device=device, reader=reader,
-                 tick=tick, start=start, built=built, setup=setup, scene=scene)
+                 tick=tick, start=start, built=built, planned=planned, setup=setup, scene=scene)
     finally:
         reader.close()
 
@@ -140,9 +147,31 @@ def test_waits_for_sync_capability_and_clear_path(run):
     assert run.tick(1003) == ()
     assert run.driver.reasons == ['start_path_blocked:right:palm:gamepad']
     assert not run.built
-    run.plan.block = None
-    run.tick(1004)
+    for i in range(1, 20):
+        run.obs.arm_q[1][0] = 1e-6 * i
+        assert run.tick(1003 + i) == ()
+    assert run.driver.phase == 'waiting' and len(run.planned) == 1
+
+
+def test_measured_jitter_plans_once_per_announced_start_attempt(run):
+    assert run.tick(1001) == ()
     assert run.driver.phase == 'announce'
+    for i in range(1, 20):
+        run.obs.arm_q[1][0] = 1e-6 * i
+        assert run.tick(1001 + i * 17) == ()
+    assert len(run.planned) == 1
+
+    run.obs.hand_q[1] = None
+    assert run.tick(1400) == ()
+    assert run.driver.phase == 'waiting'
+    run.obs.hand_q[1] = np.zeros(21)
+    assert run.tick(1417) == ()
+    assert run.driver.phase == 'announce'
+    assert len(run.planned) == 2
+    run.obs.arm_q[1][0] = 1e-3
+    assert run.tick(4416) == ()
+    assert run.tick(4417)
+    assert run.driver.phase == 'to_start' and len(run.planned) == 2
     assert len(run.built) == 1
 
 
@@ -169,7 +198,12 @@ def test_announcement_and_settle_restart_on_motion(run):
     assert run.driver.drain_events()[0]['source'] == 'qte'
 
 
-def test_deliveries_verdict_sync_complete_and_fallback(run, tmp_path):
+def test_deliveries_verdict_sync_complete_and_session_events(run, tmp_path):
+    events = []
+    run.driver.attach_session(NS(
+        meta={'monotonic_origin_ns': 1000 * MS},
+        writer=NS(event=lambda layer, kind, payload: events.append(dict(layer=layer, kind=kind, payload=payload))),
+    ))
     t0 = run.start()
     run.tick(t0 + 49)
     assert not run.driver.deliveries
@@ -190,14 +224,16 @@ def test_deliveries_verdict_sync_complete_and_fallback(run, tmp_path):
     assert run.tick(t0 + 801) == ()
     assert len(run.built) == 1
     assert run.built[0].finished == [.8]
-    events = [json.loads(line) for line in (tmp_path / 'qte_events.jsonl').read_text().splitlines()]
     assert events[0]['kind'] == 'qte_session'
     assert events[0]['payload']['monotonic_ns'] == t0 * MS
+    assert events[0]['payload']['t0_session_s'] == 3.418
+    assert all(e['layer'] == 'task' for e in events)
     assert [e['payload']['sim_time_s'] for e in events if e['kind'] == 'qte_verdict'] == [.185, .6]
     assert events[-1]['kind'] == 'qte_complete'
     assert np.load(tmp_path / 'signals.npy').shape == (801, 33)
     assert (tmp_path / 'gamepad_events.npy').is_file()
     assert (tmp_path / 'gamepad_gaps.json').is_file()
+    assert json.loads((tmp_path / 'os_clock.json').read_text())['t0_session_s'] == 3.418
     assert json.loads((tmp_path / 'score.json').read_text())['observer'] == 'os_input_stream'
 
 
@@ -205,7 +241,9 @@ def test_deliveries_verdict_sync_complete_and_fallback(run, tmp_path):
     ('part_error', 'error', 'announce'),
     ('part_halted', 'disconnected', 'to_start'),
     ('part_halted', 'off', 'running'),
-    ('measured_stale', None, 'running'),
+    ('part_halted', 'halted', 'running'),
+    ('measured_stale', 'waiting', 'running'),
+    ('session_failure', 'following', 'running'),
     ('gamepad_lost', None, 'announce'),
     ('gamepad_lost', None, 'running'),
 ])
@@ -224,24 +262,61 @@ def test_abort_is_terminal_with_open_platform_interval(run, tmp_path, cause, sta
         run.tick(t0 + 250)
         stamp = t0 + 300
     if state is not None:
-        run.obs.control['right_arm'].update(state=state, reason='test gate')
-    elif cause == 'measured_stale':
-        run.obs.arm_q[1] = None
+        reason = 'measured_stale' if state == 'waiting' else 'test gate'
+        run.obs.control['right_arm'].update(state=state, reason=reason)
+        if cause == 'session_failure':
+            run.obs.arm_q[1] = None
     else:
-        import errno
         run.device.push(errno.ENODEV)
     assert run.tick(stamp) == ()
     assert run.driver.complete and run.driver.phase == 'aborted'
     assert run.driver.aborted_reason == cause
     assert run.tick(stamp + 100) == ()
-    assert not (tmp_path / 'qte_events.jsonl').exists()
     assert events[-1][:2] == ('task', 'qte_complete')
     data = json.loads((tmp_path / 'score.json').read_text())
     assert data['aborted_reason'] == cause
     assert data['platform_validity']['invalid_intervals'][0]['end_sim_time_s'] is None
+    if cause == 'session_failure':
+        assert data['platform_validity']['invalid_intervals'][0]['detail'] == 'evidence_contract_violation'
     assert all(cause in trial['reasons'] for trial in data['void_trials'])
     assert [trial['id'] for trial in data['void_trials']] == (
         ['press2'] if phase == 'running' else ['press1', 'press2'])
+
+
+@pytest.mark.parametrize(('channel', 'reason', 'void'), [
+    ('right_arm', 'part_halted', True),
+    ('left_arm', 'part_halted', False),
+    (None, 'watchdog_stop', True),
+])
+def test_platform_intervals_convert_and_filter_at_verdict_and_finish(run, tmp_path, channel, reason, void):
+    class Stats:
+        calls = 0
+
+        def validity(self):
+            self.calls += 1
+            return dict(run_id=tmp_path.name, status='invalid', invalid_intervals=[
+                dict(reason=reason, start_sim_time_s=3.0, end_sim_time_s=3.3, channel=channel),
+                dict(reason=reason, start_sim_time_s=3.4, end_sim_time_s=3.55, channel=channel),
+            ])
+
+    stats = Stats()
+    run.driver.attach_session(NS(writer=None, session_clock_stats=stats,
+                                 meta={'monotonic_origin_ns': 1000 * MS}))
+    t0 = run.start()
+    run.tick(t0 + 200)
+    verdict = run.driver.state.verdicts['press1']
+    assert verdict['status'] == ('void' if void else 'failed')
+    assert stats.calls == 1
+    run.tick(t0 + 800)
+    assert stats.calls == 3
+    data = json.loads((tmp_path / 'score.json').read_text())
+    intervals = data['platform_validity']['invalid_intervals']
+    if void:
+        assert intervals == [dict(reason=reason, start_sim_time_s=0., end_sim_time_s=.132, channel=channel)]
+        assert [(row['id'], row['reasons']) for row in data['void_trials']] == [('press1', [reason])]
+    else:
+        assert intervals == [] and not data.get('void_trials')
+    assert 'press2' in {row['condition']['id'] for row in data['trials']}
 
 
 def test_real_registry_and_option_resolution(monkeypatch, run):

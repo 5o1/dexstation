@@ -1,6 +1,8 @@
 import errno
 import json
 import random
+import subprocess
+import sys
 from dataclasses import asdict
 
 import pytest
@@ -155,3 +157,15 @@ def test_clock_ioctl_failure_stays_unsynced():
 def test_device_declaration():
     assert device_declaration(0x045E, 0x02EA)['stick_neutral'] is None
     assert device_declaration(0x045E, 0x028E) is None
+
+
+def test_task_channel_registration_is_lazy():
+    subprocess.run([sys.executable, '-B', '-c', """
+import sys
+from dexstation.backends.channel_types import channel_type
+from dexstation.contracts.versions import GAMEPAD_CHANNEL_KIND
+from dexstation.task_plugins.xbox_gamepad_v3_4 import gamepad_types
+assert channel_type(GAMEPAD_CHANNEL_KIND).real_reader is gamepad_types.real_reader
+assert not any(name == 'xbox_gamepad_physics' or name.startswith('xbox_gamepad_physics.')
+               for name in sys.modules)
+"""], check=True)

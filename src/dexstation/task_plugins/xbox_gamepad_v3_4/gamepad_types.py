@@ -39,11 +39,9 @@ def real_reader(binding, clock_ns):
 
 
 def register_channel_types():
-    from dataclasses import fields
     from dexstation.backends.channel_types import ChannelType, register_channel_type
-    readers = {'real_reader': real_reader} if 'real_reader' in {f.name for f in fields(ChannelType)} else {}
     register_channel_type(ChannelType(GAMEPAD_CHANNEL_KIND,
-        ((32,), 'float32', 'normalized'), _observe_gamepad, **readers))
+        ((32,), 'float32', 'normalized'), _observe_gamepad, real_reader=real_reader))
 
 
 def _observe_gamepad(backend, obj, channel, raw):

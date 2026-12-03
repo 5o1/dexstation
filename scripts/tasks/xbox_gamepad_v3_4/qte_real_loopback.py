@@ -269,7 +269,8 @@ def run(args):
              (output / 'gate-events.jsonl').open('w', encoding='utf-8') as gate_events, \
              (output / 'gate-control.jsonl').open('w', encoding='utf-8') as control_log:
             journal = Journal(task_events, gate_events)
-            session = SimpleNamespace(output=output, writer=journal, control_log=control_log)
+            session = SimpleNamespace(output=output, writer=journal, control_log=control_log,
+                                      meta={'monotonic_origin_ns': T_BASE})
             gate = ControlGate(scene, backend, session, limits, FakeTakeover())
             backend.control_gate = gate
             backend.motion.admission = gate.admit_targets

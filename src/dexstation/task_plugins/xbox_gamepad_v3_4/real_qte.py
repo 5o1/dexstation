@@ -3,7 +3,6 @@
 from bisect import bisect_right
 from dataclasses import asdict
 from fractions import Fraction
-import json
 import math
 from pathlib import Path
 import time
@@ -73,9 +72,9 @@ class RealQteDriver:
         self.deliveries, self.poll_index = [], 0
         self.phase, self.reasons = 'waiting', []
         self.t0_ns = self.ended_ns = self.device = self.start = None
-        self.device_declaration = self.aborted_reason = self.platform_validity = None
+        self.device_declaration = self.aborted_reason = self.abort_interval = None
         self.complete = False
-        self._plan = self._plan_poses = self._planner = None
+        self._plan = self._planner = None
         self._set_phase('waiting', self._waiting_reasons())
         owner = ref(self)
         publish_projection(self, self.state, clock=lambda: owner()._now_s())
@@ -135,13 +134,19 @@ class RealQteDriver:
         for part in self.parts:
             status = control.get(part, {})
             state = status.get('state')
-            if state in ('error', 'disconnected') or (self.phase == 'running' and state == 'off'):
-                return ('part_error' if state == 'error' else 'part_halted',
-                        f'{part}: {status.get("reason") or state}')
+            reason = status.get('reason')
+            detail = f'{part}: {reason or state}'
+            if state == 'error':
+                return 'part_error', detail
+            if state in ('disconnected', 'halted') or (self.phase == 'running' and state == 'off'):
+                return 'part_halted', detail
+            if state == 'waiting' and reason == 'measured_stale':
+                return 'measured_stale', detail
         if self.phase == 'running':
             arms = _measured(self.observation, 'arm')
-            if any(arms[side] is None for side in self.sides):
-                return 'measured_stale', 'Measured arm position is unavailable'
+            if any(arms[side] is None and control.get(f'{side}_arm', {}).get('state') in ('matching', 'following')
+                   for side in self.sides):
+                return 'session_failure', 'evidence_contract_violation'
         if self.pad is None or any(gap['reason'] == 'device_lost' for gap in self.pad['gaps']):
             return 'gamepad_lost', 'Gamepad reader lost the device'
         return None
@@ -177,20 +182,17 @@ class RealQteDriver:
             decisions_path=self.output / 'controller-decisions.jsonl', control_hz=self.schedule.control_hz,
             trigger_press_point=self.profile.record['trigger_press_point']['value'])
 
-    def _check_start(self):
+    def _plan_start(self):
         arms, hands = (_measured(self.observation, part) for part in ('arm', 'hand'))
-        poses = tuple(None if q is None else tuple(q) for q in (*arms.values(), *hands.values()))
-        if self._plan is None or self._plan_poses != poses:
-            if self.plan_path is not None:
-                self._plan = self.plan_path(self.scene, self.sides, arms, hands)
-            else:
-                if self._planner is None:
-                    from .start_path import StartPathPlanner
-                    self._planner = StartPathPlanner(self.scene, self.sides)
-                self._plan = self._planner.plan(arms, hands)
-            self._plan_poses = poses
-            self._hands_at_start = {side: np.asarray(hands[side], float).copy() for side in self.sides}
-            self.start = self._plan.to_record()
+        if self.plan_path is not None:
+            self._plan = self.plan_path(self.scene, self.sides, arms, hands)
+        else:
+            if self._planner is None:
+                from .start_path import StartPathPlanner
+                self._planner = StartPathPlanner(self.scene, self.sides)
+            self._plan = self._planner.plan(arms, hands)
+        self._hands_at_start = {side: np.asarray(hands[side], float).copy() for side in self.sides}
+        self.start = self._plan.to_record()
         if block := self._plan.block:
             self._set_phase('waiting', [f'start_path_blocked:{block.side}:{block.link}:{block.obstacle}'])
             return False
@@ -200,13 +202,21 @@ class RealQteDriver:
         qte_s = 0.0 if self.t0_ns is None else (stamp - self.t0_ns) / NS_PER_S
         event = dict(payload, sim_time_s=qte_s, monotonic_ns=stamp)
         self.state.apply(event_kind, event)
-        if self.session is not None:
-            if self.session.writer is not None:
-                self.session.writer.event('task', event_kind, event)
-        else:
-            # R14 fallback until CollectionController calls attach_session.
-            with (self.output / 'qte_events.jsonl').open('a', encoding='utf-8') as file:
-                file.write(json.dumps(dict(kind=event_kind, payload=event)) + '\n')
+        if self.session is not None and self.session.writer is not None:
+            self.session.writer.event('task', event_kind, event)
+
+    def _session_clock_offset(self):
+        origin_ns = getattr(self.session, 'meta', {}).get('monotonic_origin_ns')
+        if origin_ns is not None and self.t0_ns is not None:
+            return Fraction(self.t0_ns - origin_ns, NS_PER_S)
+        return None
+
+    def _session_clock_record(self):
+        offset = self._session_clock_offset()
+        if offset is not None:
+            return dict(t0_session_s=float(offset))
+        reason = 'QTE origin unavailable' if self.t0_ns is None else 'Session monotonic origin unavailable'
+        return dict(t0_session_s=None, t0_session_reason=reason)
 
     def _start_running(self, stamp, arms):
         self.start['settle_residual_deg'] = {
@@ -219,7 +229,7 @@ class RealQteDriver:
         self._emit('qte_session', stamp, run_id=self.output.name, profile=self.schedule.profile_id,
                    seed=self.schedule.seed, duration_s=self.schedule.end_s,
                    positioning_s=self.schedule.positioning_s or 0, episode_count=self.episode_count,
-                   trial_count=len(self.schedule.trials), audio=False)
+                   trial_count=len(self.schedule.trials), audio=False, **self._session_clock_record())
 
     def _move_to_start(self, stamp):
         elapsed = (stamp - self._move_ns) / NS_PER_S
@@ -294,6 +304,8 @@ class RealQteDriver:
     def poll(self, _now):
         if self.complete:
             return ()
+        if self.phase == 'waiting' and self._plan is not None and self._plan.block is not None:
+            return ()
         stamp = self.clock_ns()
         if self.phase != 'waiting':
             if cause := self._terminal_cause():
@@ -307,14 +319,14 @@ class RealQteDriver:
             self._set_phase('waiting', reasons)
             return ()
         if self.phase == 'waiting':
-            if self._check_start():
+            if self._plan_start():
                 if self.schedule is None:
                     self._prepare_schedule()
                 self._announce_ns = self.clock_ns()
                 self._set_phase('announce')
             return ()
         if self.phase == 'announce':
-            if stamp - self._announce_ns < ANNOUNCE_LEAD_S * NS_PER_S or not self._check_start():
+            if stamp - self._announce_ns < ANNOUNCE_LEAD_S * NS_PER_S:
                 return ()
             self._move_ns = stamp = self.clock_ns()
             self._end_target_sent = False
@@ -346,17 +358,35 @@ class RealQteDriver:
     def _abort(self, stamp, reason, detail):
         aborted_s = 0.0 if self.t0_ns is None else (stamp - self.t0_ns) / NS_PER_S
         self.aborted_reason = reason
-        self.platform_validity = dict(run_id=self.output.name, status='invalid', invalid_intervals=[
-            dict(start_sim_time_s=aborted_s, end_sim_time_s=None, reason=reason, detail=detail),
-        ])
+        self.abort_interval = dict(start_sim_time_s=aborted_s, end_sim_time_s=None, reason=reason, detail=detail)
         self._set_phase('aborted', [reason])
         self._finish(stamp)
+
+    def _platform_validity(self):
+        stats = getattr(self.session, 'session_clock_stats', None)
+        validity = stats.validity() if stats is not None else None
+        offset = self._session_clock_offset()
+        if self.abort_interval is None and (validity is None or offset is None):
+            return None
+        intervals = []
+        if validity is not None and offset is not None:
+            for interval in validity['invalid_intervals']:
+                if interval.get('channel') not in (None, *self.parts):
+                    continue
+                end = seconds(interval['end_sim_time_s']) - offset
+                if end >= 0:
+                    start = max(0, seconds(interval['start_sim_time_s']) - offset)
+                    intervals.append(dict(interval, start_sim_time_s=float(start), end_sim_time_s=float(end)))
+        if self.abort_interval is not None:
+            intervals.append(self.abort_interval)
+        status = 'invalid' if intervals else 'valid' if validity['status'] != 'unavailable' else 'unavailable'
+        return dict(validity or {}, run_id=self.output.name, status=status, invalid_intervals=intervals)
 
     def _score(self, trials, tick, signals, valid):
         neutral = None if self.device_declaration is None else self.device_declaration.get('stick_neutral')
         return score_trials(None, signals, SDL3_LAYOUT_V2_ID, trials, neutral,
             inventory=self.profile.available_channels, recording_end=tick / PHYSICS_HZ,
-            run_id=self.output.name, platform_declaration=self.platform_validity, deliveries=self.deliveries,
+            run_id=self.output.name, platform_declaration=self._platform_validity(), deliveries=self.deliveries,
             misoperation_exclusions=self.profile.misoperation_exclusions,
             os_stream=dict(valid=valid, observer='os_input_stream'))
 
@@ -384,7 +414,8 @@ class RealQteDriver:
         ticks = np.arange(self.final_tick + 1, dtype=np.float64)
         np.save(self.output / 'signals.npy', np.column_stack((ticks * self.schedule.physics_dt, signals)))
         clock = dict(t0_monotonic_ns=self.t0_ns, clock_id='CLOCK_MONOTONIC',
-                     first_state_ns=self.ledger.first_state_ns, synced_through_ns=self.ledger.synced_through_ns)
+                     first_state_ns=self.ledger.first_state_ns, synced_through_ns=self.ledger.synced_through_ns,
+                     **self._session_clock_record())
         if self.t0_ns is None:
             clock['t0_reason'] = 'Session ended before the start pose settled'
         _save(self.output / 'os_clock.json', clock)
