@@ -17,6 +17,9 @@ from reach_solver import Option, Reach, ReachModel
 
 
 TRIGGER_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
+TRIGGER_PATH_ROW = "subthreshold finger path"
+# Search points on each physical segment. Acceptance uses the interval verifier.
+TRIGGER_PATH_SAMPLES = np.linspace(0.0, 1.0, 9)
 
 
 def family_states(profile, side, refinements=()):
@@ -120,8 +123,11 @@ class PostureProblem:
             [DistanceGrid(mesh) for mesh in reach_model.verify.obstacles],
         )
         self.control_probes = {}
+        self.control_groups = {}
         for control in {state.control for state in states}:
             fixed, _ = reach_model.controls.fixed_control_geometries(self.geometry, control)
+            ends = np.cumsum([0, *(len(shapes) for shapes in fixed.values())])
+            self.control_groups[control] = tuple(np.arange(a, b) for a, b in zip(ends, ends[1:]) if a < b)
             self.control_probes[control] = ProbeSet(
                 tuple(hand_clouds), tuple(hand_clouds.values()),
                 [DistanceGrid(mesh) for shapes in fixed.values() for mesh in shapes],
@@ -256,6 +262,26 @@ class PostureProblem:
                 selected = active[index]
             fields.append(selected)
             evaluations.extend(probe.evaluate(frames) for probe in selected if probe is not None)
+        if trigger:
+            stop_arm, stop_finger = samples[0]
+            segments = (((arm_q, rest[finger]), (arm_q, switch_finger)),
+                        ((arm_q, switch_finger), (stop_arm, stop_finger)))
+            path_values = []
+            groups = self.control_groups[reach.state.control]
+            for leg, ((start_arm, start_finger), (end_arm, end_finger)) in enumerate(segments):
+                for s in TRIGGER_PATH_SAMPLES[bool(leg):]:
+                    arm = start_arm + s * (end_arm - start_arm)
+                    digit = start_finger + s * (end_finger - start_finger)
+                    frames = self.geometry.hand_frames(side, dict(rest, **{finger: digit}),
+                                                       self.arm.hand_pose(arm))
+                    if active is None:
+                        cloud = controls.points(frames)
+                        selected = tuple(controls.minimum(cloud, indices) for indices in groups)
+                    else:
+                        selected = active[len(fields)]
+                    fields.append(selected)
+                    path_values.extend(probe.evaluate(frames)[0] for probe in selected)
+            stroke.append(1000 * min(path_values))
         return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations), stroke
 
     def vector(self, arm_q, rest, reaches, t):
@@ -411,6 +437,7 @@ class PostureProblem:
             if reach.state.control in ("lt", "rt"):
                 names.extend(f"{tag} {probe} {constraint}"
                              for probe in TRIGGER_STROKE_ROWS for constraint in ("IK", "cone"))
+                names.append(f"{tag} {TRIGGER_PATH_ROW}")
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
         if distance:
             names.extend(f"R1 J{j} distance {direction}" for direction in ("lower", "upper") for j in range(1, 8))

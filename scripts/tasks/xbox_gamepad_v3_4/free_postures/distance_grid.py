@@ -70,10 +70,11 @@ class ProbeSet:
         return np.concatenate([c @ frames[n][:3, :3].T + frames[n][:3, 3]
                                for n, c in zip(self.links, self.clouds, strict=True)])
 
-    def minimum(self, points):
+    def minimum(self, points, indices=None):
         if not self.grids:
             return None
-        gaps = np.maximum(np.maximum(self.low[:, None] - points, points - self.high[:, None]), 0)
+        indices = np.arange(len(self.grids)) if indices is None else indices
+        gaps = np.maximum(np.maximum(self.low[indices, None] - points, points - self.high[indices, None]), 0)
         lower = np.linalg.norm(gaps, axis=2)
         best, probe = np.inf, None
         # This is a sampled surrogate. It chooses active points for the
@@ -82,7 +83,7 @@ class ProbeSet:
             distance = lower[j]
             if distance.min() > max(0, best) + GRID_M:
                 break
-            grid = self.grids[j]
+            grid = self.grids[indices[j]]
             count = min(16, len(points))
             nearby = np.argpartition(distance, count - 1)[:count]
             for i in sorted(nearby, key=lambda index: (distance[index], int(index))):

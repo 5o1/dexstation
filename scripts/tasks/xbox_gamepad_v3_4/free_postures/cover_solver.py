@@ -7,7 +7,7 @@ import numpy as np
 from scipy.optimize import lsq_linear, minimize
 
 from model import MOTION
-from posture_optimizer import PostureProblem, TRIGGER_STROKE_ROWS, partitions, unpack_reach
+from posture_optimizer import PostureProblem, TRIGGER_PATH_ROW, TRIGGER_STROKE_ROWS, partitions, unpack_reach
 from reach_solver import Reach
 from transitions import Posture, TransitionModel
 
@@ -247,8 +247,9 @@ class JointCover:
                         if np.isfinite(inset):
                             add(1000 * inset, name + " trigger inset")
                         if stroke:
-                            labels = (f"{name} {probe} {constraint}" for probe in TRIGGER_STROKE_ROWS
-                                      for constraint in ("IK", "cone"))
+                            labels = [f"{name} {probe} {constraint}" for probe in TRIGGER_STROKE_ROWS
+                                      for constraint in ("IK", "cone")]
+                            labels.append(f"{name} {TRIGGER_PATH_ROW}")
                             for value, label in zip(stroke, labels, strict=True):
                                 add(value, label)
                     updated.append(row)

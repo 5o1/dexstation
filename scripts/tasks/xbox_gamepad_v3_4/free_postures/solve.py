@@ -111,7 +111,7 @@ def reach_setup(args):
 
 def run_group(args):
     from model import State
-    from posture_optimizer import PostureProblem, family_states, initializers, pack_reach
+    from posture_optimizer import PostureProblem, family_states, initializers, pack_reach, unpack_reach
     from reach_solver import Option, Reach
 
     legacy, profile, model = reach_setup(args)
@@ -130,6 +130,7 @@ def run_group(args):
                               singleton_results=singletons, rng_seed=args.seed,
                               random_count=args.random_initializers))
     reference = None
+    saved_iterate = None
     if args.near_r1 is not None:
         if args.side != "right" or group != ("rt",):
             raise ValueError("the Ruling 11 distance stage takes the right RT group")
@@ -138,11 +139,18 @@ def run_group(args):
         reference = np.asarray(posture["arm_q"], float)
         seeds = [(name, q, r) for name, q, r in seeds if name == "M4:rt_closure"]
         seeds.insert(0, ("R1", reference, posture["approach"]["away_fingers"]))
+        if args.near_iterate is not None:
+            saved_iterate = json.loads(args.near_iterate.read_text())
+            seeds.append(("saved RT iterate", np.asarray(saved_iterate["arm_q"]), saved_iterate["fingers"]))
+    elif args.near_iterate is not None:
+        raise ValueError("a saved RT iterate requires the R1 reference library")
     possible = [name for name, _, _ in seeds]
     if args.initializer not in possible:
         raise ValueError(f"initializer {args.initializer!r} is not in {possible}")
     name, q, r = next(seed for seed in seeds if seed[0] == args.initializer)
     warm = {}
+    if name == "saved RT iterate":
+        warm = {entry.state: entry for entry in map(unpack_reach, saved_iterate["reaches"])}
     if name == "M4:four_3" and args.anchor_witness:
         known = json.loads(args.anchor_witness.read_text())
         if known["common_posture_certified"] and np.array_equal(q, known["states"][0]["arm_q"]):
@@ -163,7 +171,8 @@ def run_group(args):
     identity = dict(side=args.side, group=list(group), initializer=name, commit=commit, solver_tree=solver_tree,
                     split=list(args.split), seed=args.seed, random_initializers=args.random_initializers,
                     iterations=args.iterations, rounds=args.rounds, option_evaluations=args.option_evaluations,
-                    anchor_witness=str(args.anchor_witness) if warm else None,
+                    anchor_witness=None if args.anchor_witness is None else str(args.anchor_witness),
+                    near_iterate=None if args.near_iterate is None else str(args.near_iterate),
                     near_reference=None if reference is None else reference.tolist())
     checkpoint = args.out / "checkpoint.json"
     restart = None
@@ -189,7 +198,7 @@ def run_group(args):
         if reference is not None:
             result["distance_from_r1"] = dict(start_tau_rad=float(np.max(np.abs(q - reference))),
                                               final_tau_rad=float(np.max(np.abs(result["arm_q"] - reference))))
-        if set(warm) == set(states):
+        if name == "M4:four_3" and set(warm) == set(states):
             certificates = []
             for state in states:
                 entry, checks = model.certify(q, r, warm[state])
@@ -488,6 +497,7 @@ def main():
     parser.add_argument("--neutral-witness", type=Path)
     parser.add_argument("--neutral-rest-seed", type=Path)
     parser.add_argument("--near-r1", type=Path, help="library holding the fixed R1 reference for the RT distance stage")
+    parser.add_argument("--near-iterate", type=Path, help="previous RT solve used as an additional initializer")
     parser.add_argument("--require-optimized", action="store_true")
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--retreat-neutral", action="store_true")
