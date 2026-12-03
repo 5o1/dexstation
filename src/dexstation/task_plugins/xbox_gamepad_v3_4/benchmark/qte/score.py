@@ -18,6 +18,7 @@ from .trials import BUTTONS, PHYSICS_HZ, STICKS, seconds, validate_timeline
 
 PLATFORM_BREAKS = (
     "live_input_stale", "live_input_missing", "recording_frame_lost", "session_failure",
+    "part_halted", "part_error", "measured_stale", "watchdog_stop",
 )
 TIME_SCALE_STATS = ("mean", "min", "p5", "sim_duration_s", "wall_duration_s")
 
@@ -218,7 +219,7 @@ def _trial_interval(trial):
     return max(0, start - before), close + after - 1
 
 
-def _sim_intervals(record, key):
+def _sim_intervals(record, key, *, allow_open=False):
     intervals = record.get(key) if isinstance(record, dict) else None
     if not isinstance(intervals, (list, tuple)):
         return
@@ -227,14 +228,15 @@ def _sim_intervals(record, key):
             continue
         try:
             start = seconds(interval.get("start_sim_time_s"))
-            end = seconds(interval.get("end_sim_time_s"))
+            end = interval.get("end_sim_time_s")
+            end = math.inf if allow_open and end is None else seconds(end)
         except ValueError:
             continue
         if 0 <= start <= end:
             yield start, end, interval
 
 
-def _platform_evidence(declaration, run_id):
+def _platform_evidence(declaration, run_id, *, os_observer=False):
     # The scorer also accepts the historical, bare platform declaration.
     declaration = declaration or {}
     validity = declaration.get("platform_validity", declaration)
@@ -243,9 +245,10 @@ def _platform_evidence(declaration, run_id):
     if validity.get("status") == "unavailable":
         return dict(validity), [], []
 
-    breaks = [(start, end, interval["reason"])
-              for start, end, interval in _sim_intervals(validity, "invalid_intervals")
-              if interval.get("reason") in PLATFORM_BREAKS]
+    reasons = (*PLATFORM_BREAKS, "gamepad_lost") if os_observer else PLATFORM_BREAKS
+    breaks = [(start, end, interval["reason"]) for start, end, interval in _sim_intervals(
+        validity, "invalid_intervals", allow_open=os_observer,
+    ) if interval.get("reason") in reasons]
     scales = []
     for start, end, interval in _sim_intervals(declaration.get("time_scale"), "intervals"):
         try:
@@ -319,11 +322,28 @@ def _cue_deliveries(deliveries):
     return records, invalid
 
 
+def _os_states(signals, contract_id, inventory, last_tick, os_stream):
+    values = np.asarray(signals)
+    if values.ndim != 2 or values.shape[1] != len(CHANNELS):
+        raise ValueError("invalid_signal_shape")
+    if len(values) <= last_tick:
+        raise ValueError("recording_ends_before_required_tick")
+    coverage = np.asarray(os_stream["valid"])
+    if coverage.shape != (len(values),) or coverage.dtype.kind != "b":
+        raise ValueError("invalid_os_stream_coverage")
+    defects, filler = signal_defects(values, contract_id, inventory)
+    defects = {"os_stream_gap": ~coverage, **defects}
+    valid = ~np.logical_or.reduce(list(defects.values()))
+    aligned = np.zeros(values.shape, dtype=np.float64)
+    aligned[valid] = values[valid]
+    return (*decode_values(aligned, contract_id), defects, valid, filler)
+
+
 def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
                  inventory=None, recording_end=None, run_id=None,
                  platform_declaration=None, deliveries=None, evidence_reasons=(),
                  misoperation_exclusions=(), native_clock=None, physics_dt=None,
-                 tick_ids=None, execution_error=None):
+                 tick_ids=None, execution_error=None, os_stream=None):
     """Score QTE trials from a raw trace or a proven native recording.
 
     Inventory is the asset's channel declaration. When capability is unknown,
@@ -332,22 +352,30 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
     for integer-encoded input, and pass times=None to omit redundant seconds.
     Deliveries, when supplied for a native recording, must cover scored cues.
     Pass the episode manifest or a bare validity record as platform_declaration.
-    Platform interval times must share the trial schedule's simulation clock.
+    Platform interval times must share the trial schedule's clock. An OS input
+    stream uses one row per 1 ms tick and declares a per-tick coverage mask.
     """
+    os_observer = os_stream is not None
+    clock_declared = any(value is not None for value in (native_clock, physics_dt, tick_ids))
+    if os_observer and clock_declared:
+        raise ValueError("os_stream_conflicts_with_native_clock")
+    if os_observer and os_stream.get("observer") != "os_input_stream":
+        raise ValueError("invalid_os_stream_observer")
+    observer = {"observer": "os_input_stream"} if os_observer else {}
     if contract_id not in (SDL3_LAYOUT_ID, SDL3_LAYOUT_V2_ID):
-        return {"void": True, "void_reasons": ["unknown_contract_id"]}
+        return {"void": True, "void_reasons": ["unknown_contract_id"], **observer}
     if trials is None:
-        return {"void": True, "void_reasons": ["missing_schedule"]}
-    recorded = native_clock is not None or physics_dt is not None or tick_ids is not None
+        return {"void": True, "void_reasons": ["missing_schedule"], **observer}
+    recorded = os_observer or clock_declared
     if recorded and inventory is None:
-        return {"void": True, "void_reasons": ["missing_asset_inventory"]}
+        return {"void": True, "void_reasons": ["missing_asset_inventory"], **observer}
     inventory = None if inventory is None else tuple(inventory)
     if inventory is not None and not set(inventory) <= set(CHANNELS):
-        return {"void": True, "void_reasons": ["invalid_asset_inventory"]}
+        return {"void": True, "void_reasons": ["invalid_asset_inventory"], **observer}
 
     trials = tuple(trials)
     if recorded and not trials:
-        return {"void": True, "void_reasons": ["missing_schedule"]}
+        return {"void": True, "void_reasons": ["missing_schedule"], **observer}
     validate_timeline(trials)
     last_decision = max((trial.decision_time_exact for trial in trials), default=0)
     required_end = last_decision
@@ -361,7 +389,12 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
     defects, filler, unplaced = {}, {}, False
     valid_pairs = True
     invalid_ticks = np.empty(0, dtype=int)
-    if recorded:
+    if os_observer:
+        try:
+            b, xy, defects, valid, filler = _os_states(signals, contract_id, inventory, last_tick, os_stream)
+        except ValueError as error:
+            return {"void": True, "void_reasons": [*evidence_reasons, str(error)], **observer}
+    elif recorded:
         try:
             b, xy, defects, valid, filler, unplaced = _recorded_states(
                 times, signals, contract_id, inventory, max(last_tick, len(signals) - 1),
@@ -370,8 +403,6 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
             )
         except ValueError as error:
             return {"void": True, "void_reasons": [*evidence_reasons, str(error)]}
-        invalid_ticks = np.flatnonzero(~valid)
-        valid_pairs = valid[:-1] & valid[1:]
     else:
         b, xy, decode_reasons = binary_states(times, signals, contract_id, inventory)
         reasons = [*evidence_reasons, *decode_reasons]
@@ -381,13 +412,18 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
             return {"void": True, "void_reasons": ["recording_ends_before_required_tick"]}
         if inventory is not None:
             _, filler = signal_defects(np.asarray(signals), contract_id, inventory)
+    if recorded:
+        invalid_ticks = np.flatnonzero(~valid)
+        valid_pairs = valid[:-1] & valid[1:]
 
     controls = None if inventory is None else declared_controls(inventory)
     if not recorded and controls is not None and any(trial.control not in controls for trial in trials):
         return {"void": True, "void_reasons": ["scheduled_control_not_declared_available"]}
 
-    platform, platform_breaks, time_scales = _platform_evidence(platform_declaration, run_id)
-    neutral = stick_neutral_thresholds(neutral_threshold)
+    platform, platform_breaks, time_scales = _platform_evidence(
+        platform_declaration, run_id, os_observer=os_observer,
+    )
+    neutral = None if neutral_threshold is None else stick_neutral_thresholds(neutral_threshold)
     button_states = {name: b[:, i] for i, name in enumerate(BUTTONS)
                      if controls is None or name in controls}
     button_edges = {name: _edges(state, valid_pairs) for name, state in button_states.items()}
@@ -424,6 +460,8 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
             next_index = invalid_ticks.searchsorted(last, side="right")
             if next_index < len(invalid_ticks):
                 next_defect = invalid_ticks[next_index]
+        if trial.control in STICKS and neutral is None:
+            affected.append("stick_neutral_undeclared")
         if affected or overlaps:
             void = {"id": trial.id, "reasons": list(dict.fromkeys(
                 affected + [overlap["reason"] for overlap in overlaps]))}
@@ -454,6 +492,7 @@ def score_trials(times, signals, contract_id, trials, neutral_threshold, *,
         "trials": results,
         "condition_counts": _condition_counts(results),
         "outside_window_button_edges": outside,
+        **observer,
     }
     if void_trials or (recorded and (len(invalid_ticks) or unplaced or execution_error or evidence_reasons)):
         report.update(void_trials=void_trials, scored_trials=len(results))
