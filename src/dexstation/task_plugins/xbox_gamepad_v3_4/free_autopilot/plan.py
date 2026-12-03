@@ -15,6 +15,7 @@ from ..benchmark.qte.trials import PHYSICS_HZ, seconds
 from .constants import CLOSURE_MODEL, PLANNER_CONSTANTS
 from .decisions import prediction_fields
 from .library import STICK_CONTROLS, load_library
+from .motion import startup_finger_duration
 from .planner import offline_plan
 from .primitives import MODEL, load_primitives, write_primitives
 
@@ -92,6 +93,8 @@ def plan_record(schedule, library, home_durations):
     record = dict(header=dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
                             profile_id=schedule.profile_id, seed=schedule.seed, constants=PLANNER_CONSTANTS,
                             motion=dict(arm_speed_deg_s=library.arm_speed_deg_s, settle_s=library.settle_s),
+                            fingers_first={side: bool(startup_finger_duration(item))
+                                           for side, item in library.sides.items()},
                             git_revision=git_revision(), closure_model=CLOSURE_MODEL), cues=rows)
     if library.primitives is not None:
         record["header"].update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,

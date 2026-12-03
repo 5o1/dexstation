@@ -105,6 +105,12 @@ def startup_path(arm, side_library, poses):
     return build_path(arm.home, "home", neutral, poses, stored)
 
 
+def startup_finger_duration(side_library):
+    """Return the finger-only phase before the stored home-to-neutral path."""
+    path = side_library.paths.get(("home", side_library.neutral))
+    return c.FINGERS_FIRST_S if path is not None and path.fingers_first else 0.
+
+
 def fallback_startup_durations(spec, library, sides):
     geometry = scene_geometry(spec, library)
     result = {}
@@ -126,7 +132,10 @@ class StreamingArm:
         self.measured = arm.home.copy()
         self.away_posture = side_library.neutral
         self.last_tick = self.reached = self.settle_reference = None
-        self._start(startup_path(arm, side_library, poses), "home", side_library.neutral, 0., False)
+        self.startup_finger_s = startup_finger_duration(side_library)
+        self.staging_fingers = bool(self.startup_finger_s)
+        self._start(startup_path(arm, side_library, poses), "home", side_library.neutral,
+                    self.startup_finger_s, False)
 
     def _start(self, path, origin, destination, now, returning):
         self.path, self.origin, self.posture, self.move_start = path, origin, destination, now
@@ -154,6 +163,11 @@ class StreamingArm:
     def advance(self, now):
         dt = 0. if self.last_tick is None else now - self.last_tick
         self.last_tick = now
+        if self.staging_fingers:
+            if now < self.move_start:
+                return
+            # This poll sends the final away pose with the arm still home.
+            self.staging_fingers, self.move_start, dt = False, now, 0.
         if self.state == "moving":
             self.progress = min(self.path.length, self.progress + self.speed * dt)
             remaining = (self.path.length - self.progress) / c.APPROACH_STEP_DEG

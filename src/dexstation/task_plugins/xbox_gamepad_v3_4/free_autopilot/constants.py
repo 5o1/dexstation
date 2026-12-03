@@ -22,6 +22,7 @@ from ..autopilot_source import (
 
 MIN_SINGLE_PRESS_S = 0.2  # benchmark/qte/legacy.py:_translate single-press floor
 PRESS_PERIOD_FRACTION = 0.5  # benchmark/qte/legacy.py:_translate half-period press
+FINGERS_FIRST_S = TRANSIT_S  # Startup scaffold pending a hand-motion model.
 PLAY_POSITION_TOLERANCE_M = 1e-3  # autopilot_source._prepare_mode position tolerance
 PLAY_ANGLE_TOLERANCE_DEG = 0.5  # autopilot_source._prepare_mode angle tolerance
 APPROACH_IK_ITERATIONS = 300  # autopilot_source._prepare_mode approach solve
@@ -37,6 +38,6 @@ CLOSURE_MODEL = "scaffold: commanded onset"
 PLANNER_CONSTANTS = {
     name: globals()[name] for name in (
         "TRANSIT_S", "RAMP_S", "TRIGGER_RAMP_S", "TILT_RAMP_S", "LAND_S",
-        "MIN_SINGLE_PRESS_S", "PRESS_PERIOD_FRACTION",
+        "MIN_SINGLE_PRESS_S", "PRESS_PERIOD_FRACTION", "FINGERS_FIRST_S",
     )
 }

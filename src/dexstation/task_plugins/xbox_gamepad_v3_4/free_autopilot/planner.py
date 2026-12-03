@@ -8,6 +8,7 @@ from ..autopilot_tasks import Step
 from ..benchmark.qte.trials import PHYSICS_HZ, read_period, seconds
 from . import constants as c
 from .library import FINGERS, STICKS, TRIGGERS, cue_state
+from .motion import startup_finger_duration
 from .primitives import NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING, press_duration, release_duration
 
 EXPIRED = "expired: window closed before the first step"
@@ -487,7 +488,9 @@ class PredictedArm:
 
     def __init__(self, side_library, settle_s, home_duration):
         self.side_library, self.settle_s = side_library, settle_s
-        self._start("home", side_library.neutral, 0., home_duration, False)
+        finger_s = startup_finger_duration(side_library)
+        self.staging_fingers = bool(finger_s)
+        self._start("home", side_library.neutral, finger_s, home_duration, False)
         self.now = 0.
 
     def _start(self, origin, destination, now, duration, returning):
@@ -500,10 +503,15 @@ class PredictedArm:
 
     @property
     def travel_elapsed(self):
-        return min(self.move_end, self.now) - self.move_start
+        return 0. if self.staging_fingers else min(self.move_end, self.now) - self.move_start
 
     def advance(self, now):
         self.now = now
+        if self.staging_fingers:
+            if now < self.move_start:
+                return
+            self.staging_fingers = False
+            self._start("home", self.posture, now, self.move_end - self.move_start, False)
         if now >= self.ready_at:
             self.state = "ready"
         elif now >= self.move_end:

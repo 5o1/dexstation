@@ -150,11 +150,17 @@ class FreeAutopilotSource:
             self.task_definition = json.loads((Path(__file__).parents[1] / "data/task.json").read_text())
         geometry = scene_geometry(spec, library)
         self.hands, self.arms, self.finger_poses = {}, {}, {}
+        self.startup_home_fingers = {}
         for side, data in library.sides.items():
             arm = ArmModel(spec, side)
             hand = self.hands[side] = HandModel(spec, side)
             poses = {name: prepare_play_pose(arm, geometry, posture) for name, posture in data.postures.items()}
             self.arms[side] = StreamingArm(arm, data, poses, library.arm_speed_deg_s, library.settle_s)
+            if self.arms[side].staging_fingers:
+                home = dict(zip(G20_JOINT_NAMES, getattr(spec, side + "_hand").home_q, strict=True))
+                self.startup_home_fingers[side] = {
+                    finger: np.array([home[name] for name in names]) for finger, names in FINGER_JOINTS.items()
+                }
             self.finger_poses[side] = {
                 (name, entry): prepare_finger(geometry, hand, arm.hand_pose(poses[name].q), posture, entry)
                 for name, posture in data.postures.items() for entry in posture.reach
@@ -180,6 +186,9 @@ class FreeAutopilotSource:
         arm, library_side = self.arms[side], self.library.sides[side]
         targets = dict(library_side.postures[arm.away_posture].away)
         labels = []
+        if arm.staging_fingers:
+            return {finger: interpolate(q, np.asarray(targets[finger]), now, arm.startup_finger_s)
+                    for finger, q in self.startup_home_fingers[side].items()}, labels
         if arm.state != "ready":
             return targets, labels
         for job in self.controller.queues[side]:

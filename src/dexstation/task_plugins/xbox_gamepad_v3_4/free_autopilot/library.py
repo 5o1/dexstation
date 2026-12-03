@@ -93,6 +93,7 @@ class Posture:
 class PathRecord:
     waypoints: tuple
     duration_s: float
+    fingers_first: bool = False
 
 
 @dataclass(frozen=True)
@@ -157,7 +158,12 @@ def _posture(record, side):
                          for entry in record["reach"]))
 
 
-def _path(record, label, start, end, speed):
+def _path(record, label, start, end, speed, *, from_home):
+    fingers_first = record.get("fingers_first", False)
+    if not isinstance(fingers_first, bool):
+        raise ValueError(f"{label}: fingers_first must be a boolean")
+    if fingers_first and not from_home:
+        raise ValueError(f"{label}: fingers_first is only supported on home paths")
     points = tuple(vector(point, 7, label) for point in record["waypoints"])
     if len(points) < 2:
         raise ValueError(f"{label}: expected at least two waypoints")
@@ -169,7 +175,7 @@ def _path(record, label, start, end, speed):
     duration = number(record["duration_s"], f"{label}.duration_s")
     if not math.isclose(duration, arc_degrees(points) / speed, abs_tol=1e-6):
         raise ValueError(f"{label}: duration_s does not match arc at arm_speed_deg_s")
-    return PathRecord(points, duration)
+    return PathRecord(points, duration, fingers_first)
 
 
 def parse_library(document, *, path=None, digest=None):
@@ -210,7 +216,8 @@ def parse_library(document, *, path=None, digest=None):
                         or (origin == "home" and destination != neutral) or destination == origin):
                     raise ValueError(f"{label}: invalid endpoints")
                 start = None if origin == "home" else postures[origin].arm_q
-                item = _path(spec, label, start, postures[destination].arm_q, speed)
+                item = _path(spec, label, start, postures[destination].arm_q, speed,
+                             from_home=origin == "home")
                 if origin != "home" and not math.isclose(
                         switches[origin][destination], item.duration_s + settle, abs_tol=1e-6):
                     raise ValueError(f"{label}: switch_s must equal duration_s + settle_s")
