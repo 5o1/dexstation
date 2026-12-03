@@ -1,6 +1,7 @@
 """Implicit 1 ms, one-contact dynamics for an isolated free-controller press."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -327,7 +328,7 @@ class ContactScene:
             robot_inertia="composed URDF, workbench hand mass normalization, native URDF mimic and motion-profile armature",
             robot_drives="station motion profile and workbench arm stiffness / home critical damping derivation",
             robot_gravity="sapien_physics.py applies gravity and Coriolis/centrifugal compensation each tick",
-            controller=str(path), trigger="asset placeholder lower-stop preload, linear hinge spring and damping",
+            controller=f"resources/robotwin/{profile}/manifest.json sha256 {sha256(path.read_bytes()).hexdigest()}", trigger="asset placeholder lower-stop preload, linear hinge spring and damping",
             contact="workbench mechanics.simulation.contact; one zero-rest-gap material witness",
             bounce_threshold="effective SAPIEN scene configuration", friction=list(self.friction),
             bounce_threshold_m_s=self.bounce_threshold, gravity_m_s2=self.gravity.tolist())
