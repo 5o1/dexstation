@@ -163,7 +163,8 @@ def test_free_page_builds_controller_and_finalizes_decision_log(free_assets, tmp
         assert free.library.primitives.path == table
         assert free.controller.control_hz == 60
         assert decisions.is_file() and free.log.file is not None
-        backend.observe = lambda: SimpleNamespace(arm_q=[free.arms[side].target for side in library.SIDES])
+        backend.observe = lambda: SimpleNamespace(arm_q=[free.arms[side].target for side in library.SIDES],
+                                                 gamepad_signal=pad.values)
         if step_to_end:
             backend.step(schedule.end_s)
             assert page.finished and free.log.file is None

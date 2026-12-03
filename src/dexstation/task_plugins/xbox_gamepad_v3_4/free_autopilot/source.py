@@ -239,7 +239,7 @@ class FreeAutopilotSource:
                 or library.primitives.get(side, name, entry).model != NO_EXECUTABLE_SCAFFOLD
             }
         self.log = DecisionLog(decisions_path)
-        self.controller = QueueController(library, self.arms, control_hz, self.log.write)
+        self.controller = QueueController(library, self.arms, control_hz, self.log.write, feedback=feedback)
         self.pending = []
         self.events, self.sequence = [], 0
 
@@ -264,25 +264,26 @@ class FreeAutopilotSource:
                     for finger, q in self.startup_home_fingers[side].items()}, labels
         if arm.state not in RESTING_STATES:
             return targets, labels
+        adjust = getattr(self.feedback, "adjust", None)
         for job in self.controller.queues[side]:
-            if job.timing is None:
+            if job.timing is None or not job.timing.steps:
                 continue
             timing = job.timing
             if now >= timing.first_start and job.first_contact is None:
                 job.first_contact = timing.first_start
-            if now >= timing.release:
+            if job.release_state is None and now >= timing.release:
                 job.release = timing.release
             for entry in job.entries:
                 finger = entry.finger
-                if now >= timing.finger_free[finger]:
+                if now >= timing.finger_free.get(finger, now):
                     continue
                 steps = [step for step in timing.steps if step.finger == finger]
                 pose = self.finger_poses[side][job.posture, entry]
                 q, step, phase = finger_at(pose, steps, timing.materialized, now)
                 if step is not None:
                     labels.append(f"{step.key}:{step.control}:{phase}")
-                    if self.feedback is not None:
-                        q = self.feedback.adjust(side, finger, step, phase, now, q.copy(), self.signals)
+                    if adjust is not None:
+                        q = adjust(side, finger, step, phase, now, q.copy(), self.signals)
                 targets[finger] = q
         return targets, labels
 
@@ -290,7 +291,7 @@ class FreeAutopilotSource:
         return hand_command(side, now, targets)
 
     def poll(self, now):
-        self.controller.tick(now, self.pending)
+        self.controller.tick(now, self.pending, signals=self.signals)
         self.pending.clear()
         commands = []
         for side, arm in self.arms.items():

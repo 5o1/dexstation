@@ -39,6 +39,7 @@ def step_ramps(step, following):
 class ScheduledStep(Step):
     ramp_s: float | None = None
     closure_delay_s: float = 0.
+    opening_delay_s: float = 0.
 
 
 def step_ramp(step):
@@ -158,7 +159,7 @@ def modeled_timing(cue, side, entries, ready, serial, primitives):
         end = start + press_duration(ramp, onset - start, high)
         steps.append(ScheduledStep(serial, index, cue.control, side, entry.finger, "hold" if hold else "press",
                                    start / hz, end / hz, ramp_s=ramp / hz,
-                                   closure_delay_s=(onset - start) / hz))
+                                   closure_delay_s=(onset - start) / hz, opening_delay_s=opening / hz))
         onsets.append(onset)
         opens.append(end + opening)
         previous[entry] = (start, end, opening)
@@ -231,6 +232,7 @@ class Job:
     runner_up: dict | None = None
     model_plan: bool = False
     minimum_predicted_fingers: int | None = None
+    release_state: object = None
 
 
 @dataclass(frozen=True)
@@ -402,13 +404,14 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
 class QueueController:
     """Drive arm and cue state using the same policy with real or predicted arms."""
 
-    def __init__(self, library, arms, control_hz, on_record=None):
+    def __init__(self, library, arms, control_hz, on_record=None, *, feedback=None):
         table_hz = getattr(library.primitives, "control_hz", None)
         if getattr(library.primitives, "timed", False) and table_hz is not None and table_hz != control_hz:
             raise ValueError("primitive table poll rate differs from the QTE control rate")
         self.library, self.arms, self.control_hz, self.on_record = library, arms, control_hz, on_record
         self.queues = {side: [] for side in arms}
         self.jobs = {}
+        self.update_timing = getattr(feedback, "update_timing", None)
 
     def _record(self, job, final):
         job.final = final
@@ -425,11 +428,13 @@ class QueueController:
             job.arm_ready = arm.ready_at
             job.arm_deflection_deg = getattr(arm, "deflection_deg", None)
 
-    def tick(self, now, cues):
+    def tick(self, now, cues, *, signals=None):
         for side, arm in self.arms.items():
             arm.advance(now)
             queue = self.queues[side]
             for job in queue[:]:
+                if self.update_timing is not None and job.timing is not None and arm.state in RESTING_STATES:
+                    self.update_timing(job, now, signals)
                 if job.timing is None and now >= close_time(job.cue):
                     if job.move_start == arm.move_start and arm.state in RESTING_STATES:
                         self._record_arm_rest(job, arm)
@@ -460,9 +465,9 @@ class QueueController:
             queue.append(job)
             queue.sort(key=lambda item: cue_order(item.cue))
         for side, arm in self.arms.items():
-            self._drive(side, arm, now)
+            self._drive(side, arm, now, signals)
 
-    def _drive(self, side, arm, now):
+    def _drive(self, side, arm, now, signals):
         queue = self.queues[side]
         if arm.state == "moving":
             return
@@ -482,8 +487,10 @@ class QueueController:
                     queue.remove(job)
                     continue
                 job.timing = timing
+                if self.update_timing is not None:
+                    self.update_timing(job, now, signals)
                 active.append(job)
-                busy.update(timing.finger_free)
+                busy.update(job.timing.finger_free)
         if active:
             return
         if queue and queue[0].posture != arm.posture:

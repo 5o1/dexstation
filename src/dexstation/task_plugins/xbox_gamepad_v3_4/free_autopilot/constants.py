@@ -20,6 +20,9 @@ from ..autopilot_source import (
 
 MIN_SINGLE_PRESS_S = 0.2  # benchmark/qte/legacy.py:_translate single-press floor
 PRESS_PERIOD_FRACTION = 0.5  # benchmark/qte/legacy.py:_translate half-period press
+# Model-residual bound from the FREE-CTRL lead's 8312ec2 A800 non-stick closure
+# forecast analysis (freectl/w83-analysis.json): n=56, median +10 ms, p95 +31 ms, max +40 ms.
+CLOSURE_RESIDUAL_BOUND_S = 0.040
 FINGERS_FIRST_S = TRANSIT_S  # Startup scaffold pending a hand-motion model.
 PLAY_POSITION_TOLERANCE_M = 1e-3  # autopilot_source._prepare_mode position tolerance
 PLAY_ANGLE_TOLERANCE_DEG = 0.5  # autopilot_source._prepare_mode angle tolerance

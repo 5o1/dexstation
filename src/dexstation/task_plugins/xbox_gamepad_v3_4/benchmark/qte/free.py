@@ -1,7 +1,9 @@
 """Adapt the free-assignment source to the lockstep QTE runner."""
 
 from ...free_autopilot.library import load_library
+from ...free_autopilot.release import EventRelease
 from ...free_autopilot.source import FreeAutopilotSource
+from .decode import PRESS_POINT
 
 
 class _FreeController:
@@ -21,8 +23,10 @@ class _FreeController:
         self.source.finish(now)
 
 
-def make_free_controller(scene, backend, *, end_s, flatten, library_path, decisions_path, control_hz):
+def make_free_controller(scene, backend, *, end_s, flatten, library_path, decisions_path, control_hz,
+                         trigger_press_point=PRESS_POINT):
     library = load_library(library_path)
+    feedback = EventRelease(trigger_press_point) if getattr(library.primitives, "timed", False) else None
     source = FreeAutopilotSource(scene.spec, library, scene=scene, decisions_path=decisions_path,
-                                control_hz=control_hz)
+                                control_hz=control_hz, feedback=feedback)
     return _FreeController(source, flatten)

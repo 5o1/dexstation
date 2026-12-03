@@ -126,7 +126,8 @@ def run(args):
 
             controller = make_free_controller(scene, backend, end_s=schedule.end_s, flatten=flatten_observation,
                                               library_path=library_path, control_hz=schedule.control_hz,
-                                              decisions_path=args.output / "controller-decisions.jsonl")
+                                              decisions_path=args.output / "controller-decisions.jsonl",
+                                              trigger_press_point=profile.record["trigger_press_point"]["value"])
             library = controller.source.library
             free_provenance = dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
                                    pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL,

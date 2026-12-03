@@ -139,7 +139,8 @@ class QteSource:
 
             self.controller = make_free_controller(backend.runtime_scene, backend,
                 end_s=self.schedule.end_s, flatten=flatten_observation, library_path=_load_free_library(),
-                decisions_path=session.output / 'controller-decisions.jsonl', control_hz=self.schedule.control_hz)
+                decisions_path=session.output / 'controller-decisions.jsonl', control_hz=self.schedule.control_hz,
+                trigger_press_point=self.profile.record['trigger_press_point']['value'])
         else:
             from .benchmark.qte.legacy import make_legacy_controller
 

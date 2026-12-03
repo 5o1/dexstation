@@ -8,6 +8,7 @@ import pytest
 
 from dexstation.contracts.versions import FREE_PRIMITIVES_TIMING_SCHEMA
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.cues import QteRevelation
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.score import _press
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot import source
@@ -21,6 +22,7 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.planner import (
 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import (
     MODEL, PressTrain, Primitive, entry_key, load_primitives,
 )
+from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.release import EventRelease
 
 from test_free_autopilot import cue, entry, library_doc, posture
 
@@ -29,7 +31,7 @@ def timed_library(doc, timing):
     library = parse_library(doc)
     return replace(library, primitives=SimpleNamespace(
         get=lambda side, posture, reach: timing[side, posture, reach.finger],
-        path=Path("synthetic"), sha256="synthetic", excluded_entries={},
+        path=Path("synthetic"), sha256="synthetic", excluded_entries={}, timed=True,
     ))
 
 
@@ -126,7 +128,7 @@ def test_offline_and_runtime_decisions_match_through_synthetic_press_sequence(mo
     monkeypatch.setattr(source, "prepare_finger", lambda *args: source.FingerPose(
         np.zeros(len(args[-1].finger_q)), np.zeros(len(args[-1].finger_q)), None,
         np.asarray(args[-1].finger_q), "test", None))
-    runtime = source.FreeAutopilotSource(None, library, scene=None, control_hz=60)
+    runtime = source.FreeAutopilotSource(None, library, scene=None, control_hz=60, feedback=EventRelease())
     schedule = SimpleNamespace(trials=(
         QteTrial("first", "a", "press_n", 1., .16, 3, T_s=1/60, lead_L=.5),
         QteTrial("second", "a", "press_n", 1.5, .20, 4, T_s=1/30, lead_L=.1),
@@ -134,15 +136,17 @@ def test_offline_and_runtime_decisions_match_through_synthetic_press_sequence(mo
     ), control_hz=60, end_s=3., profile_id="synthetic", seed=1)
     plan = plan_record(schedule, library, {"left": 0., "right": 0.})
     for now, requests in poll_grid(schedule, QteRevelation(schedule.trials)):
-        runtime.observe(SimpleNamespace(arm_q=[arm.target for arm in runtime.arms.values()]))
+        runtime.observe(SimpleNamespace(arm_q=[arm.target for arm in runtime.arms.values()],
+                                        gamepad_signal=np.zeros(len(CHANNELS))))
         runtime.deliver(requests, origin_s=0.)
         runtime.poll(now)
     runtime.finish(schedule.end_s)
     for row in plan["cues"]:
         live = runtime.controller.jobs[row["cue_id"]]
         log = decision_record(live, True)
-        for key in ("decision", "side", "posture", "predicted_closure_s", "predicted_onset_s",
-                    "predicted_satisfied", "predicted_shortfall", "press_on_s", "press_off_s", "runner_up",
-                    "minimum_predicted_fingers", "final_predicted_satisfied", "final_predicted_shortfall"):
+        # The offline forecast is open-loop. Live fallback and recovery
+        # change timing and final satisfaction without changing these assignments.
+        for key in ("decision", "side", "posture"):
             assert log[key] == row[key], (row["cue_id"], key)
         assert [reach.finger for reach in live.entries] == row["fingers"]
+    assert runtime.controller.jobs[plan["cues"][0]["cue_id"]].release_state.fallback

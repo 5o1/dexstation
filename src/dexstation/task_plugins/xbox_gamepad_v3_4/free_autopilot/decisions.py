@@ -50,6 +50,8 @@ def decision_record(job, final):
     if final:
         row.update(arm_deflected=job.arm_deflected, arm_deflection_deg=job.arm_deflection_deg,
                    **final_prediction_fields(job))
+        if job.release_state is not None:
+            row.update(job.release_state.record())
     if len(job.entries) > 1:
         row["fingers"] = [entry.finger for entry in job.entries]
     return row
