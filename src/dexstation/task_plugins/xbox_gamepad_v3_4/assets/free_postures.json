@@ -387,24 +387,30 @@
               ]
             },
             "neutral_optimization": {
-              "lower_bound_s": 0.39999999999999997,
-              "lp_direct_sum_s": 0.4,
+              "lower_bound_s": 0.0,
+              "lp_direct_sum_s": 0.0,
               "lp_arm_q_rad": [
-                0.11797775244389416,
-                1.193963955035435,
-                -0.1996737944710274,
-                1.079935142831054,
-                1.3100487913542023,
+                0.12670439870386582,
+                1.2026906012954066,
+                -0.19094714821105574,
+                1.0712084965710824,
+                1.3187754376141738,
                 -0.8203047484373349,
-                0.18907466936063014
+                0.1978013156206018
               ],
               "lp_dual_gap_rad": 0.0,
-              "neutral_sum_s": 0.40868636229307465,
-              "gap_s": 0.008686362293074679,
-              "relative_gap": 0.0217159057326867,
-              "max_neutral_to_target_s": 0.40868636229307465,
-              "converged": false,
-              "search": "retained neutral palm transform with recalibrated IK"
+              "lower_bound_model": "deadband-relaxed max-norm",
+              "deadband_deg": 0.5,
+              "neutral_sum_s": 0.0,
+              "gap_s": 0.0,
+              "relative_gap": 0.0,
+              "max_neutral_to_target_s": 0.0,
+              "converged": true,
+              "kkt_residual_inf": 0.0,
+              "active_constraints": [
+                "attained LP lower bound"
+              ],
+              "search": "existing certified neutral evaluated under declared readiness"
             },
             "native_rest": {
               "predictions_sha256": "0a8e090b929a4f723b508b0c68f637b92efa835219eae17f36c3d5487f1887c1",
@@ -6775,15 +6781,15 @@
       ],
       "switch_s": {
         "R0": {
-          "R0": 0.4,
-          "R1": 0.40868636229307465
+          "R0": 0.0,
+          "R1": 0.0
         },
         "R1": {
-          "R0": 0.40868636229307465,
-          "R1": 0.4
+          "R0": 0.0,
+          "R1": 0.0
         },
         "home": {
-          "R0": 2.925152749046426
+          "R0": 3.883
         }
       },
       "paths": {
@@ -6821,7 +6827,32 @@
                 "rest_controls": 3.000953807667184
               }
             },
-            "held_rest": "R0"
+            "held_rest": "R0",
+            "switch_model": {
+              "model": "declared-drive-readiness",
+              "physics_step_s": 0.001,
+              "command_hz": 60,
+              "deadband_deg": 0.5,
+              "motion_tolerance_deg": 0.1,
+              "dwell_s": 0.4,
+              "require_target_deadband": false,
+              "skip_writer_held": true,
+              "start_tick": 400,
+              "arrival_tick": 400,
+              "writer_accepted_changes": 0,
+              "last_writer_change_tick": null,
+              "max_stream_excursion_deg": 0.0,
+              "stable_from_tick": null,
+              "ready_tick": 400,
+              "target_error_deg": 2.4599502282285357e-05,
+              "terminal_state": "writer-held",
+              "writer_held_precondition": {
+                "min_origin_still_s": 0.4,
+                "max_target_error_deg": 0.5
+              },
+              "trajectory_sha256": "dff822cab82b11d0e18e04d14749d94707af2abe618d4781249090b798f3a7b1",
+              "model_commit": "81c9e5a638d759ee9ee2d9150273d2a403f485a9"
+            }
           },
           "R1": {
             "model": "direct-joint",
@@ -6856,7 +6887,32 @@
                 "rest_controls": 2.3777823167333194
               }
             },
-            "held_rest": "R0"
+            "held_rest": "R0",
+            "switch_model": {
+              "model": "declared-drive-readiness",
+              "physics_step_s": 0.001,
+              "command_hz": 60,
+              "deadband_deg": 0.5,
+              "motion_tolerance_deg": 0.1,
+              "dwell_s": 0.4,
+              "require_target_deadband": false,
+              "skip_writer_held": true,
+              "start_tick": 400,
+              "arrival_tick": 417,
+              "writer_accepted_changes": 0,
+              "last_writer_change_tick": null,
+              "max_stream_excursion_deg": 0.26059086879223514,
+              "stable_from_tick": null,
+              "ready_tick": 400,
+              "target_error_deg": 0.26057169576583306,
+              "terminal_state": "writer-held",
+              "writer_held_precondition": {
+                "min_origin_still_s": 0.4,
+                "max_target_error_deg": 0.5
+              },
+              "trajectory_sha256": "e050acd0200bd17bf3bf71fabf1c35b8902200f252c61e1da70b2ec50b45d20e",
+              "model_commit": "81c9e5a638d759ee9ee2d9150273d2a403f485a9"
+            }
           }
         },
         "R1": {
@@ -6893,7 +6949,32 @@
                 "rest_controls": 2.3777823167333194
               }
             },
-            "held_rest": "R1"
+            "held_rest": "R1",
+            "switch_model": {
+              "model": "declared-drive-readiness",
+              "physics_step_s": 0.001,
+              "command_hz": 60,
+              "deadband_deg": 0.5,
+              "motion_tolerance_deg": 0.1,
+              "dwell_s": 0.4,
+              "require_target_deadband": false,
+              "skip_writer_held": true,
+              "start_tick": 400,
+              "arrival_tick": 417,
+              "writer_accepted_changes": 0,
+              "last_writer_change_tick": null,
+              "max_stream_excursion_deg": 0.26059086879223514,
+              "stable_from_tick": null,
+              "ready_tick": 400,
+              "target_error_deg": 0.2606114691547532,
+              "terminal_state": "writer-held",
+              "writer_held_precondition": {
+                "min_origin_still_s": 0.4,
+                "max_target_error_deg": 0.5
+              },
+              "trajectory_sha256": "87684d0e93a5e458094e2e10bab6157c973fee9f60433b06bc7a8aacf1576413",
+              "model_commit": "81c9e5a638d759ee9ee2d9150273d2a403f485a9"
+            }
           },
           "R1": {
             "model": "direct-joint",
@@ -6928,7 +7009,32 @@
                 "rest_controls": 2.3777823167333194
               }
             },
-            "held_rest": "R1"
+            "held_rest": "R1",
+            "switch_model": {
+              "model": "declared-drive-readiness",
+              "physics_step_s": 0.001,
+              "command_hz": 60,
+              "deadband_deg": 0.5,
+              "motion_tolerance_deg": 0.1,
+              "dwell_s": 0.4,
+              "require_target_deadband": false,
+              "skip_writer_held": true,
+              "start_tick": 400,
+              "arrival_tick": 400,
+              "writer_accepted_changes": 0,
+              "last_writer_change_tick": null,
+              "max_stream_excursion_deg": 0.0,
+              "stable_from_tick": null,
+              "ready_tick": 400,
+              "target_error_deg": 2.2545615593116963e-05,
+              "terminal_state": "writer-held",
+              "writer_held_precondition": {
+                "min_origin_still_s": 0.4,
+                "max_target_error_deg": 0.5
+              },
+              "trajectory_sha256": "027582c24ae558d182c98b445ec109247e560857da4d4b02b7636895fea21ee1",
+              "model_commit": "81c9e5a638d759ee9ee2d9150273d2a403f485a9"
+            }
           }
         },
         "home": {
@@ -6975,6 +7081,27 @@
                 "false_press": 176.37210029383428,
                 "rest_controls": 173.72170373535818
               }
+            },
+            "switch_model": {
+              "model": "declared-drive-readiness",
+              "physics_step_s": 0.001,
+              "command_hz": 60,
+              "deadband_deg": 0.5,
+              "motion_tolerance_deg": 0.1,
+              "dwell_s": 0.4,
+              "require_target_deadband": false,
+              "skip_writer_held": true,
+              "start_tick": 134,
+              "arrival_tick": 2667,
+              "writer_accepted_changes": 76,
+              "last_writer_change_tick": 2667,
+              "max_stream_excursion_deg": 74.9846105893973,
+              "stable_from_tick": 3617,
+              "ready_tick": 4017,
+              "terminal_state": "ready",
+              "target_error_deg": 0.0007164911234696092,
+              "trajectory_sha256": "3322180a4cbf466c248c6781005761d07f9a57303c3f4b1083dbbca531ffed25",
+              "model_commit": "81c9e5a638d759ee9ee2d9150273d2a403f485a9"
             }
           }
         }
@@ -7226,24 +7353,30 @@
           "target_pair_distances": []
         },
         "neutral": {
-          "lower_bound_s": 0.39999999999999997,
-          "lp_direct_sum_s": 0.4,
+          "lower_bound_s": 0.0,
+          "lp_direct_sum_s": 0.0,
           "lp_arm_q_rad": [
-            0.11797775244389416,
-            1.193963955035435,
-            -0.1996737944710274,
-            1.079935142831054,
-            1.3100487913542023,
+            0.12670439870386582,
+            1.2026906012954066,
+            -0.19094714821105574,
+            1.0712084965710824,
+            1.3187754376141738,
             -0.8203047484373349,
-            0.18907466936063014
+            0.1978013156206018
           ],
           "lp_dual_gap_rad": 0.0,
-          "neutral_sum_s": 0.40868636229307465,
-          "gap_s": 0.008686362293074679,
-          "relative_gap": 0.0217159057326867,
-          "max_neutral_to_target_s": 0.40868636229307465,
-          "converged": false,
-          "search": "retained neutral palm transform with recalibrated IK"
+          "lower_bound_model": "deadband-relaxed max-norm",
+          "deadband_deg": 0.5,
+          "neutral_sum_s": 0.0,
+          "gap_s": 0.0,
+          "relative_gap": 0.0,
+          "max_neutral_to_target_s": 0.0,
+          "converged": true,
+          "kkt_residual_inf": 0.0,
+          "active_constraints": [
+            "attained LP lower bound"
+          ],
+          "search": "existing certified neutral evaluated under declared readiness"
         },
         "home_finger_phase": {
           "model": "joint-linear",
