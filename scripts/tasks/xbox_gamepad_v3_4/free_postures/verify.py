@@ -190,7 +190,7 @@ class PathVerifier:
         return {link: max(float(np.linalg.norm(piece.vertices, axis=1).max()) for piece in pieces)
                 for link, pieces in meshes.items()}
 
-    def path(self, waypoints, target=None, finger=None, *, max_level=18, midline=True,
+    def path(self, waypoints, target=None, finger=None, *, max_level=24, midline=True,
              diagnostics=True, opposite=()):
         """Certify a piecewise joint-linear path with the Ruling 3 fixtures."""
         side, world = self.side, self.geometry

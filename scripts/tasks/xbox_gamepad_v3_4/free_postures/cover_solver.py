@@ -1,5 +1,6 @@
 """Explicit family partitions and lexicographic switch-time refinement."""
 
+from functools import lru_cache
 from itertools import combinations, product
 import math
 
@@ -225,7 +226,32 @@ class JointCover:
         def arc_seconds(x):
             return 2 * np.sum(x[epigraph_start:-1]) / speed + settle
 
-        def decode(x, constraints, ceiling=None):
+        @lru_cache(maxsize=1024)
+        def evaluate_entry(block_index, entry_index, shared, variables):
+            problem, reaches, _, active = self.blocks[block_index]
+            reach, field = reaches[entry_index], active[entry_index]
+            commands = np.frombuffer(shared, dtype=float)
+            q, rest = commands[:7], problem.rest(commands[7:])
+            v = np.frombuffer(variables, dtype=float)
+            delta, cosine, inset, local, normal, j, ref = self.model.observe(
+                q, reach.state, reach.option, v, facet=facets[block_index][entry_index],
+                control_point=reach.control_point, stop=reach.stop_coordinate,
+            )
+            error = np.linalg.norm(delta)
+            row = Reach(reach.state, reach.option, v, local, normal, error, cosine, inset,
+                        reach.control_point, reach.stop_coordinate)
+            margin, _, _, stroke = problem.surrogate(q, rest, row, field)
+            values = [(0.5 - 1000 * error, "IK"), (-10 * cosine, "cone")]
+            if reach.option.stick_style is None:
+                values.append((1000 * self.model.force.button_barrier(reach.state, j[0], ref)[0], "force"))
+            values.append((1000 * margin, "separation"))
+            if np.isfinite(inset):
+                values.append((1000 * inset, "trigger inset"))
+            if stroke:
+                values.extend(zip(stroke, physical_rows(reach.state.control), strict=True))
+            return row, values
+
+        def decode(x, ceiling=None):
             rows, names = [], []
 
             def add(value, name):
@@ -233,48 +259,31 @@ class JointCover:
                 names.append(name)
 
             vector = []
-            for index, ((problem, reaches, _, active), span) in enumerate(zip(self.blocks, indexes, strict=True)):
+            for index, ((problem, reaches, _, _), span) in enumerate(zip(self.blocks, indexes, strict=True)):
                 values = x[span]
                 q, r = values[:7], problem.rest(values[7:7+n_rest])
+                shared = values[:7+n_rest].tobytes()
                 remaining, updated = values[7+n_rest:], []
-                for reach, field, facet in zip(reaches, active, facets[index], strict=True):
+                for i, reach in enumerate(reaches):
                     v = remaining[:len(reach.variables)]
                     remaining = remaining[len(v):]
-                    delta, cosine, inset, local, normal, j, ref = self.model.observe(
-                        q, reach.state, reach.option, v, facet=facet,
-                        control_point=reach.control_point, stop=reach.stop_coordinate,
-                    )
-                    error = np.linalg.norm(delta)
-                    row = Reach(reach.state, reach.option, v, local, normal, error, cosine, inset,
-                                reach.control_point, reach.stop_coordinate)
-                    if constraints:
-                        name = f"{ids[index]}:{reach.state.control}:{reach.state.label}"
-                        margin, _, _, stroke = problem.surrogate(q, r, row, field)
-                        add(0.5 - 1000 * error, name + " IK")
-                        add(-10 * cosine, name + " cone")
-                        if reach.option.stick_style is None:
-                            add(1000 * self.model.force.button_barrier(reach.state, j[0], ref)[0], name + " force")
-                        add(1000 * margin - x[-1], name + " separation")
-                        if np.isfinite(inset):
-                            add(1000 * inset, name + " trigger inset")
-                        if stroke:
-                            labels = physical_rows(reach.state.control)
-                            for value, label in zip(stroke, labels, strict=True):
-                                add(value, f"{name} {label}")
+                    row, contact_rows = evaluate_entry(index, i, shared, v.tobytes())
+                    name = f"{ids[index]}:{reach.state.control}:{reach.state.label}"
+                    for value, label in contact_rows:
+                        add(value - x[-1] if label == "separation" else value, f"{name} {label}")
                     updated.append(row)
                 vector.append((q, r, updated))
-            if constraints:
-                arms = [row[0] for row in vector]
-                epigraph_values = iter(x[epigraph_start:-1])
-                for i, j, internal in path_rows:
-                    q = (arms[i], *internal, arms[j])
-                    for leg, (start, end) in enumerate(zip(q, q[1:])):
-                        t = next(epigraph_values)
-                        for axis, delta in enumerate(start - end, 1):
-                            add(t + delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} upper")
-                            add(t - delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} lower")
-                if ceiling is not None:
-                    add(ceiling - arc_seconds(x), "ordered target switch sum ceiling")
+            arms = [row[0] for row in vector]
+            epigraph_values = iter(x[epigraph_start:-1])
+            for i, j, internal in path_rows:
+                q = (arms[i], *internal, arms[j])
+                for leg, (start, end) in enumerate(zip(q, q[1:])):
+                    t = next(epigraph_values)
+                    for axis, delta in enumerate(start - end, 1):
+                        add(t + delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} upper")
+                        add(t - delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} lower")
+            if ceiling is not None:
+                add(ceiling - arc_seconds(x), "ordered target switch sum ceiling")
             return vector, np.array(rows), names
 
         def run(guess, time_stage, ceiling=None):
@@ -288,13 +297,13 @@ class JointCover:
                 objective[-1] = -1
 
             def residual(x):
-                return decode(x, True, ceiling)[1]
+                return decode(x, ceiling)[1]
 
             solved = minimize(lambda x: float(objective @ x), guess, method="SLSQP",
                               jac=lambda x: objective, bounds=list(zip(lower_bounds, upper_bounds)),
                               constraints=[{"type": "ineq", "fun": residual}],
                               options={"maxiter": iterations, "ftol": 1e-6, "eps": 1e-5})
-            reaches, rows, names = decode(solved.x, True, ceiling)
+            reaches, rows, names = decode(solved.x, ceiling)
             record = dict(stage="ordered target switch sum" if time_stage else "entry margin",
                           epigraph_sum_s=float(arc_seconds(solved.x)), status=int(solved.status),
                           message=str(solved.message), minimum_search_row=float(rows.min()),
