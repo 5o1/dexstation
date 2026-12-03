@@ -13,8 +13,9 @@ from dexstation.config.site import configure_runtime, repository_root, site_valu
 from dexstation.inputs.arm_mapping import ArmMapper, MasterIntentMapper
 from dexstation.inputs.master_mapping import LIVE_MAPPING_PARAMS, MasterPoseMapper, pose_gaps
 from dexstation.control.workspace_limits import WorkspaceLimits, decide_release, read_limits, ReleaseDecision
+from dexstation.control.replay_admission import assess_replay_arm_goals
 from dexstation.contracts.limits import LimitReport
-from dexstation.contracts.takeover import ArmState
+from dexstation.contracts.takeover import ArmDecision, ArmState
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, joint_positions_to_motor_positions
 import numpy as np
@@ -175,10 +176,11 @@ def scene_from_episode(episode):
 
 class TaskRuntime:
     """Task callbacks run exclusively in the physics controller process."""
-    def __init__(self, scene):
+    def __init__(self, scene, task_options=None):
         from dexstation.runtime.plugins import task_plugin
         import numpy as np
         self.scene = scene
+        self.task_options = copy.deepcopy(task_options) if task_options is not None else {}
         self.backend = None
         self.generator = np.random.default_rng(scene.frozen.get('seed'))
         self.initial_rng_state = copy.deepcopy(self.generator.bit_generator.state)
@@ -367,11 +369,12 @@ class LiveControlGate:
     Both boundaries use reject/hold, never clipping. Replay uses ControlGate.
     """
     def __init__(self, scene, backend, session, limits, takeover, *, source=None, mappers=None,
-                 clock=None):
+                 clock=None, udp_targets=False):
         self.scene, self.backend, self.session = scene, backend, session
         from dexstation.model.mechanics import command_limits
         self.mechanical_bounds={s:command_limits(scene.spec,s) for s in ('left','right')}
         self.limits, self.takeover, self.source, self.clock = limits, takeover, source, clock or time.monotonic_ns
+        self.udp_targets = udp_targets
         self.mappers = mappers or dict.fromkeys(('left', 'right'))
         self.last = {s: copy.deepcopy(getattr(backend, 'applied_reference', {}).get(s+'_arm',
                               getattr(scene.spec, s+'_arm').home_q)) for s in self.mappers}
@@ -397,7 +400,7 @@ class LiveControlGate:
         for side in self.mappers:
             arm, hand = side+'_arm', side+'_hand'
             command = self.latest.get(arm)
-            arm_fresh = (command is not None and command.raw_master_deg is not None
+            arm_fresh = (command is not None and (command.raw_master_deg is not None or self.udp_targets)
                          and arm in self.received and now-self.received[arm] <= _LIVE_INPUT_MAX_DELAY_NS
                          and source_arms.get(side, True))
             hand_fresh = (hand in self.latest and hand in self.received and
@@ -449,7 +452,7 @@ class LiveControlGate:
         reason = None
         if command is None:
             reason = 'no_valid_master_input'
-        elif command.raw_master_deg is None:
+        elif command.raw_master_deg is None and not self.udp_targets:
             reason = 'master_degrees_required'
         elif age is None or age > LIVE_INPUT_MAX_DELAY_S:
             reason = 'stale_input'
@@ -550,6 +553,15 @@ class LiveControlGate:
                 {s: ['limits_unavailable'] for s in sides}, LimitReport(False, [], [], {}, {}))
         else:
             result = decide_release(self.limits, self.last, self.hands, arms, hands)
+            direct = {s: self.mechanical_bounds[s] for s in self.mappers if
+                      self.udp_targets and (c := self.latest.get(s+'_arm')) is not None and c.raw_master_deg is None}
+            if direct:
+                _, accepted = assess_replay_arm_goals(self.limits, direct, arms, hands, report=result.report)
+                for side, ok in accepted.items():
+                    if not ok and result.arm_release[side]:
+                        result.arm_release[side] = False
+                        result.arm_q[side] = self.last[side].copy()
+                        result.reasons[side].append('arm_limit')
         self.report = asdict(result.report)
         return result
 
@@ -564,6 +576,17 @@ class LiveControlGate:
             command, status = self._input(side)
             reference = self.last[side]
             reference_ok = np.shape(reference) == (7,) and np.isfinite(reference).all()
+            if status['available'] and command.raw_master_deg is None:
+                target = np.asarray(command.positions, float)
+                valid = target.shape == (7,) and self._inside_motion_bounds(side, 'arm', target)
+                decision = (ArmDecision(ArmState.FOLLOWING, True, [], None) if valid else
+                            self.takeover.hold(t, side, 'arm_model_limit'))
+                self._set(side, decision, master_input=status, limit_details={})
+                if valid:
+                    arms[side] = target.tolist()
+                    proposed[side] = target
+                    arm_commands[side] = command
+                continue
             if not status['available'] or not reference_ok:
                 reason = status['reason'] or 'no_commanded_reference'
                 self._set(side, self.takeover.waiting(t, side, reason), master_input=status)
@@ -800,7 +823,7 @@ class ControlGate:
         self.report = None
         self.previous_events = {}
 
-    def filter(self, commands):
+    def filter(self, commands, *, require_release=False):
         from dexstation.control.commands import ArmCommand, HandCommand
         from dataclasses import asdict, replace
         commands = list(commands)
@@ -810,17 +833,11 @@ class ControlGate:
                 arm[c.side] = list(c.positions)
             elif isinstance(c, HandCommand):
                 self.hands[c.side] = [c.joint_positions[n] for n in self.joint_names]
-        report = self.limits.check(arm, self.hands) if self.limits is not None else None
+        report, accepted = assess_replay_arm_goals(self.limits, self.mechanical_bounds, arm, self.hands)
         self.report = None if report is None else asdict(report)
         result = {}
         for side in ('left', 'right'):
-            violated = report is not None and not report.ok and (
-                any(v.side == side for v in [*report.spatial, *report.angular]) or
-                not all(report.joint.get(side, [])) or not (report.spatial or report.angular or report.joint))
-            bounds = self.mechanical_bounds[side]
-            q = np.asarray(arm[side])
-            violated = violated or not (np.isfinite(q).all() and
-                np.all(q >= bounds['lower_rad']) and np.all(q <= bounds['upper_rad']))
+            violated = not accepted[side]
             current = getattr(self.backend, 'applied_reference', {}).get(side+'_arm', self.last[side])
             time_s = self.backend._ticks*self.backend.timestep_s if hasattr(self.backend,'_ticks') and hasattr(self.backend,'timestep_s') else getattr(self.session,'last_sim_time_s',0.)
             decision = self.takeover.update(time_s, side, arm[side], current, not violated)
@@ -838,6 +855,8 @@ class ControlGate:
                     self.session.writer.event('workbench', 'limit' if violated else 'takeover', _json_value(payload))
                 self.previous_events[side] = signature
             result[side] = tuple(self.last[side])
+        if require_release and any(not self.decisions[c.side]['release'] for c in commands):
+            raise RuntimeError('Certified rollout goal was refused by the command-issue gate.')
         return [replace(c, positions=result[c.side]) if isinstance(c, ArmCommand) else c for c in commands]
 
     def admit_targets(self, commands):
@@ -859,6 +878,7 @@ class CollectionOptions:
     scene_variant: str = 'full'
     mujoco_workers: int = 1
     replay: Path | None = None
+    rollout: object = None
     ros_topic_prefix: str = ''
     loop_replay: bool = False
     resource_root: Path | None = None
@@ -879,6 +899,7 @@ class CollectionOptions:
     autopilot_tasks: Path | None = None
     clock: str | None = None
     clock_deprecation: str | None = field(init=False, default=None)
+    task_options: dict = field(default_factory=dict)
 
     def validate(self, services=None):
         services = services or configured_services()
@@ -894,6 +915,10 @@ class CollectionOptions:
             raise ValueError('duration and rate must be positive (null duration means unlimited)')
         if self.mujoco_workers < 1 or (not get_backend(self.backend).supports_workers and self.mujoco_workers != 1):
             raise ValueError('--mujoco-workers must be positive and applies only to MuJoCo')
+        if self.rollout is not None:
+            from dexstation.runtime.rollouts import VerifiedRollout
+            if not isinstance(self.rollout, VerifiedRollout):
+                raise ValueError('Invalid certified replay options.')
         source = validate_source(self)
         self.clock, self.clock_deprecation = resolve_clock(source.capabilities,
             get_backend(self.backend).modes[0], self.clock, self.realtime)
@@ -903,6 +928,12 @@ class CollectionOptions:
             raise ValueError('seed must be a nonnegative integer')
         if type(self.diagnostics) is not bool:
             raise ValueError('diagnostics must be a boolean')
+        if not isinstance(self.task_options, dict):
+            raise ValueError('task_options must be an object')
+        try:
+            json.dumps(self.task_options, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('task_options must contain JSON values') from exc
         require_loopback(self.host)
 
 
@@ -1152,6 +1183,10 @@ class CollectionController:
                 self.control_result.update(accepted=False, error=str(exc))
             self.emit(True)
             return
+        if self.options.rollout is not None and action in ('task-action', 'signal-source', 'retarget'):
+            self.control_result.update(accepted=False, error='The source and task are fixed during certified replay.')
+            self.emit(True)
+            return
         if action == 'task-action':
             name, params = event.get('name'), event.get('params', {})
             recording = self.session.writer is not None
@@ -1321,7 +1356,7 @@ class CollectionController:
         from dexstation.control.joint_motion import resolve_profile
         replay_episode = None
         replay_meta = {}
-        if capabilities.replay and a.replay.is_dir():
+        if capabilities.replay and a.replay is not None and a.replay.is_dir():
             if (a.replay/'episode.json').is_file():
                 from dexstation.recording.episode import read_episode
                 replay_episode=read_episode(a.replay)
@@ -1354,7 +1389,7 @@ class CollectionController:
                     if selected[0] == identifier:
                         lineage = selected
                 validate_source_workbench(entry, lineage)
-            self.task_runtime=TaskRuntime(self.scene)
+            self.task_runtime=TaskRuntime(self.scene, a.task_options)
             if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
                 raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")
             if capabilities.task_declared:
@@ -1400,6 +1435,14 @@ class CollectionController:
             gamepad_collisions=gamepad_collisions, motion_profile=profile)
         view_spec=self.scene
         self.backend.reset()
+        if a.rollout is not None:
+            if a.backend == 'real':
+                self.backend.configure_rollout(a.rollout, self.limits)
+            else:
+                self.backend.initialize_rollout(a.rollout.certificate['start_pose_rad'])
+                for commands in self.source.events:
+                    for command in commands:
+                        self.backend.motion.schedule(command, command.stamp)
         if initial:
             physical=initial['physical']
             if replay_episode is not None:
@@ -1416,6 +1459,13 @@ class CollectionController:
             mapper=mapper, fps=a.rate_hz, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
                 workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
                 task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
+        self.session.meta['task_options'] = copy.deepcopy(a.task_options)
+        if a.rollout is not None:
+            self.session.meta['rollout'] = a.rollout.certificate
+            if a.backend == 'real':
+                self.session.meta['rollout_recording'] = dict(clock_domain='host_monotonic_ns',
+                    cameras={name: dict(video=f'videos/{name}/color.mkv', frames=f'videos/{name}/frames.jsonl',
+                                        summary=f'videos/{name}/archive-summary.json') for name in a.rollout.cameras})
         if self.scene:
             if replay_episode is not None and replay_episode.task and 'initial_state' in replay_episode.task.meta:
                 rng_state=replay_episode.task.meta['initial_state'].get('rng')
@@ -1425,7 +1475,7 @@ class CollectionController:
             self.task_runtime.on_plugin_error=self.record_plugin_error
             if capabilities.teleop_calibration:
                 self.gate = LiveControlGate(self.scene, self.backend, self.session, self.limits,
-                                            self.takeover, source=self.source)
+                                            self.takeover, source=self.source, udp_targets=a.source == 'udp')
             else:
                 self.gate=ControlGate(self.scene,self.backend,self.session,self.limits,self.takeover)
             self.backend.control_gate = self.gate
@@ -1443,6 +1493,9 @@ class CollectionController:
             elif capabilities.teleop_calibration:
                 setattr(self.backend, target_method,
                         lambda commands: apply_targets(self.gate.filter_targets(commands)))
+            elif a.rollout is not None:
+                setattr(self.backend, target_method,
+                        lambda commands: apply_targets(self.gate.filter(commands, require_release=True)) if commands else None)
             else:
                 setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
         if get_backend(a.backend).supports_workers:
@@ -1503,6 +1556,8 @@ class CollectionController:
             self.control(dict(action='start'))
             if self.control_result.get('error_code') == 'recording_rate':
                 raise ValueError(self.control_result['error'])
+            if a.rollout is not None and not self.session.writer:
+                raise RuntimeError('Certified execution requires recording before arm enable.')
         if a.clock == 'realtime':
             if not a.record and not (self.stop and self.stop.is_set()):
                 from dexstation.render.episode_video import EpisodeVideoError
@@ -1515,6 +1570,8 @@ class CollectionController:
                 self.realtime_source = RealtimeSource(self.source)
                 self.backend.before_step = self.before_realtime_source_step
         n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
+        if a.rollout and n is not None:
+            n = __import__('math').ceil(a.duration * a.rate_hz)
         return motion, hand_bounds, physics_start, n
 
     def _run_steps(self, capabilities, progress, motion, hand_bounds, physics_start, n):
@@ -1556,7 +1613,39 @@ class CollectionController:
                     if capabilities.replay else self.last_row.get('sim_time_s', physics_start)),
                 'wall': time.monotonic,
             }[capabilities.clock]()
-            commands = self.source.poll(now) if self.realtime_source is None else []
+            if a.rollout is not None and not simulated:
+                self.backend.check_rollout()
+                if self.backend.rollout_ready and a.rollout is not self.backend.rollout:
+                    a.rollout = self.backend.rollout
+                    self.gate.last = {side: a.rollout.certificate['start_pose_rad'][side+'_arm']
+                                      for side in ('left', 'right')}
+                    metadata = dict(rollout=a.rollout.certificate, rollout_preflight=self.backend.rollout_diagnostics)
+                    self.session.meta.update(metadata)
+                    if self.session.writer:
+                        self.session.writer.meta.update(metadata)
+                now = time.monotonic()
+                if self.source.start is not None and now - self.source.start >= self.source.cycle_s:
+                    if self.source.last_index != (0, len(self.source.times) - 1):
+                        raise RuntimeError('Rollout ended before its final segment was issued.')
+                    if self.session.writer:
+                        self.session.writer.meta['stopped_by'] = 'duration_limit'
+                    break
+                commands = self.source.poll(now) if self.backend.rollout_ready else []
+                if commands:
+                    from dexstation.control.rollout_preflight import segment_commands
+                    segment = int(self.source.last_index[1])
+                    planned = a.rollout.rollout['segments']
+                    started = planned[segment]['start_ms']
+                    ended = planned[segment + 1]['start_ms'] if segment + 1 < len(planned) else a.rollout.rollout['duration_ms']
+                    self.backend.apply(c for c in segment_commands(planned[segment])
+                                       if c.side+'_arm' in self.backend.rollout_moving)
+                    if self.session.writer:
+                        self.session.writer.event('workbench', 'rollout_segment', dict(
+                            certificate_id=a.rollout.id, ordinal=segment, label=planned[segment].get('label'),
+                            start_ms=started, end_ms=ended, issued_monotonic_ns=dict(self.backend.rollout_issue_ns),
+                            first_output_monotonic_ns=None))
+            else:
+                commands = self.source.poll(now) if self.realtime_source is None else []
             try:
                 if self.live_input is not None and capabilities.teleop_calibration and motion is None:
                     self.before_live_step(self.observation_time())
@@ -1564,15 +1653,19 @@ class CollectionController:
                     self.realtime_source.check()
                     if motion is None:self.before_realtime_source_step(self.observation_time())
                 elif self.live_input is None:
-                    if motion is not None or self.clock_stats is not None:
+                    if a.rollout is not None and simulated:
+                        self.session.record_inputs(self.source.drain_events())
+                    elif motion is not None or self.clock_stats is not None:
                         self.consume_events(self.source.drain_events())
-                    if motion is None:
+                    if motion is None and a.rollout is None:
                         self.backend.apply(commands)
                 if self.task_replay is not None or self.replay_task_events:
                     self.before_replay_step(self.observation_time())
                 applied_ns = time.monotonic_ns()
                 self.backend.step(schedule.period if self.clock_stats is not None else 1/a.rate_hz)
             except ControlTickError as exc:
+                if a.rollout is not None:
+                    raise
                 if self.session.writer:
                     self.session.finish(error=f'Control tick: {exc}')
                 elif getattr(self, 'control_tick_error', None) != str(exc):
@@ -1719,6 +1812,15 @@ class CollectionController:
 
     def mark_failure(self, exc, tick=None):
         self.error = str(exc)
+        if self.options.rollout and self.session and self.session.writer:
+            if hasattr(self.backend, 'drain_recording_events'):
+                for event in self.backend.drain_recording_events():
+                    self.session.writer.event('real_backend', event['kind'], event)
+            self.session.writer.event('workbench', 'rollout_failed', dict(
+                certificate_id=self.options.rollout.id, reason=self.error,
+                error_code=getattr(self.backend, 'rollout_error_code', None) or 'rollout_interrupted',
+                monotonic_ns=time.monotonic_ns()))
+
         if tick is None:
             stats = self.clock_stats or getattr(self.session, 'clock_stats', None)
             tick = stats.last_tick + 1 if stats is not None else 1
@@ -1743,7 +1845,10 @@ class CollectionController:
             elif self.source:
                 self.source.close()
         except Exception as exc:
-            if self.clock_stats is None:
+            if self.options.rollout is not None:
+                self.mark_failure(exc)
+                success = False
+            elif self.clock_stats is None:
                 close_session = False
             else:
                 self.mark_failure(exc)

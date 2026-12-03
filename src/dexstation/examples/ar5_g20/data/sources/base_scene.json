@@ -319,18 +319,18 @@
       "type": "mesh",
       "parent": "world",
       "pose": [
-        0.321860546,
-        0.619791644,
-        1.454657384,
-        0.269642534,
-        0.64928106,
-        0.649380498,
-        0.289882696
+        0.20686315729868907,
+        0.6240410893674502,
+        1.3326127066068039,
+        0.21553561997526846,
+        0.6662655999235498,
+        0.6742446629226342,
+        0.23458192897308305
       ],
       "collision": false,
       "status": "estimated",
       "mesh": "workspace://external/online_20261015/realsense_d435_d455/realsense2_description/meshes/d435.dae",
-      "source": "2026-10-23 ego optical pose with the existing nominal optical-to-D435-shell transform preserved; visual only."
+      "source": "2026-11-29 flat-board ChArUco calibration (references/calibration/2026-11-29-flat-board/result_camera_3.json), as adopted in the workbench camera_3 optical pose. Preserves the nominal optical-to-D435-shell transform. Visual only."
     },
     {
       "name": "station_backdrop_green",

@@ -1,6 +1,34 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dexhand.example/contracts/calibration.schema.json",
+  "$defs": {
+    "nominal_base_orientation": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "right": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "left",
+        "right"
+      ],
+      "additionalProperties": false
+    }
+  },
   "oneOf": [
     {
       "type": "object",
@@ -61,6 +89,9 @@
             "right"
           ],
           "additionalProperties": false
+        },
+        "nominal_base_orientation_wxyz": {
+          "$ref": "#/$defs/nominal_base_orientation"
         },
         "reference_description": {
           "type": "string",
@@ -141,6 +172,9 @@
           ],
           "additionalProperties": false
         },
+        "nominal_base_orientation_wxyz": {
+          "$ref": "#/$defs/nominal_base_orientation"
+        },
         "measured_rotation_deg_about_vendor": {
           "type": "object",
           "properties": {
@@ -214,5 +248,5 @@
       "additionalProperties": false
     }
   ],
-  "description": "Design §5.5; physical facts exactly compatible with 1bab677. No stored scene-name matching or derived J1 offsets. Quaternion normalization, tilt and model coverage checks remain in existing loaders."
+  "description": "Design §5.5. Optional nominal orientations describe the pre-correction mount axes for vendor and historical geometry. J1 offsets are derived from declared orientations without scene-name matching."
 }

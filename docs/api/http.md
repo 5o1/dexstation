@@ -24,7 +24,7 @@ report `null`.
 
 Fields are `backend`, `source`, `task`, `workbench`, `scene_variant`, `seed`,
 `rate_hz`, `replay`, `loop_replay`, `autopilot_tasks`, `motion_profile`, `retarget`,
-`duration`, `arm_startup`, `ros_topic_prefix`, `diagnostics`, and `episode`.
+`duration`, `arm_startup`, `ros_topic_prefix`, `diagnostics`, `task_options`, and `episode`.
 Paths are strings; unused replay/task-set/episode values are null. The HTTP
 `duration_s` alias is normalized to `duration` in seconds (null means unlimited).
 Episode replay overrides are resolved before publication; `episode` retains the
@@ -139,6 +139,14 @@ Read `/api/v1/config` for effective defaults, which merge site configuration and
 | `retarget` | Method from `config.retarget_methods`; default `manus_dex` |
 | `autopilot_tasks` | For `ik_autopilot`, a path in the selected task's `task_sets.ik_autopilot.files` catalog field. When omitted, the start uses an explicit server override or the task's declared default, then falls back to its first sorted file. The top-level `config.autopilot_tasks` lists all task sets. |
 | `diagnostics` | Boolean, default false; enables bounded diagnostics for this session only |
+| `task_options` | Object keyed by names in the selected task's `config.tasks[].session_options`. Omitted applicable options use their declared defaults. |
+
+The server returns HTTP 400 if `task_options` is outside its declared shape or
+contains an unknown name, an invalid value, or an option that does not apply to
+the selected source and console mode. The effective `session_options.task_options`
+is an empty object when no options apply. Simulation episode manifests record
+the accepted values in `session.task_options`. Real recording manifests store
+them in `task_options`.
 
 `output_root`, `resource_root`, UDP bind host/port, video host/port, `view`, and `realtime` are not body-controlled session options. The manager selects them through server/site configuration or internally. `--spec` and legacy scene files are retired.
 
@@ -208,3 +216,13 @@ workbench. `sources_by_mode` supplies mode candidates for the browser to filter
 using the selected workbench and its ancestors. Session start returns HTTP 400
 with `source_workbench_incompatible` when the selected lineage does not meet
 the source's declaration.
+
+### Certified arm rollouts
+
+In either mode, submit `POST /api/v1/rollouts/preflight` with `rollout`, `start_pose_rad` (seven controller-frame radians per arm), and optional `task` and `seed`. Use the rollout and certificate schemas in `src/dexstation/contracts/schemas`. Poll `GET /api/v1/rollouts/preflight/{id}` for the certificate or refusal. A successful job includes per-arm segment arrival ticks and informational path-facing diagnostics. Targets pass the same spatial, facing, and joint predicate as live replay. The start pose and predicted path references must pass spatial and joint limits. Facing excursions between goals are reported without refusing otherwise valid paths.
+
+`POST /api/v1/rollouts/preview` in simulation and `POST /api/v1/rollouts/execute` in real robot mode each accept `{"certificate_id": "..."}`. The real session requires the active station stage, a matching fresh measured start, and both `camera_3` and `cam_2_1` video archives. Both arms use the existing sparse writer path. Hand parts remain disabled. Stop with the existing `POST /api/v1/session/stop`. A start receipt reports an accepted session start. Check `/api/v1/status` for preparation, refusal, or execution state.
+
+`GET /api/v1/real/arm-joints` reads cached joints with host monotonic timestamps. The idle-only `POST /api/v1/real/arm-joints/acquire` accepts an empty object and requests a fresh read-only SDK acquisition through the private observe provider. Acquisition is a hardware operation.
+
+Certificates are usable during the issuing server's lifetime. The default rollout settings are 200 ms of settle margin, a 0.01° inclusive ambiguity band around the writer deadband, and 0.03° start tolerance. A first goal that changes admission when compared with the measured seed also refuses at start.

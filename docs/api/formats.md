@@ -32,11 +32,15 @@ means the identifier exists in code/assets but has no separate schema file in
 | `AUTOPILOT_FINGER_PADS_SCHEMA` | `dexhand-autopilot-finger-pads-v1` | No dedicated JSON schema. Autopilot finger-pad data. |
 | `AUTOPILOT_PLAY_POSES_SCHEMA` | `dexhand-autopilot-play-poses-v2` | No dedicated JSON schema. Autopilot play-pose data. |
 | `FREE_POSTURES_SCHEMA` | `xgp-free-postures-v1` | No dedicated JSON schema. Free-assignment posture library. |
+| `FREE_PRIMITIVES_SCHEMA` | `xgp-free-primitives-v1` | No dedicated JSON schema. Model-derived press ramps and closure timing by reach entry. |
+| `FREE_PRIMITIVES_TIMING_SCHEMA` | `xgp-free-primitives-v2` | No dedicated JSON schema. Model-derived ramps, isolated edge delays, and press-train timing by reach entry and read period. |
 | `MASTER_RANGE_SCHEMA` | `dexhand-master-range-reference-v1` | No dedicated JSON schema. Master range reference data. |
 | `REAL_ROBOT_CALIBRATION_SCHEMA` | `dexhand-real-robot-calibration-v2` | [calibration.schema.json](../../src/dexstation/contracts/schemas/calibration.schema.json): Real-robot calibration variant. |
 | `TELEOP_CALIBRATION_SCHEMA` | `dexhand-teleop-calibration-v2` | [calibration.schema.json](../../src/dexstation/contracts/schemas/calibration.schema.json): Teleoperation calibration variant. |
 | `TAKEOVER_SCHEMA` | `dexhand-takeover-v3` | [takeover.schema.json](../../src/dexstation/contracts/schemas/takeover.schema.json): Takeover configuration. |
 | `WORKSPACE_LIMITS_SCHEMA` | `dexhand-workspace-limits-v1` | [limits.schema.json](../../src/dexstation/contracts/schemas/limits.schema.json): Workspace limits configuration. |
+| `ROLLOUT_SCHEMA` | `dexstation-rollout-v1` | [rollout.schema.json](../../src/dexstation/contracts/schemas/rollout.schema.json) defines the timed arm targets. |
+| `ROLLOUT_CERTIFICATE_SCHEMA` | `dexstation-rollout-certificate-v1` | [rollout-certificate.schema.json](../../src/dexstation/contracts/schemas/rollout-certificate.schema.json) defines the platform-issued preflight certificate. |
 | `GAMEPAD_RECORDING_FORMAT` | `xbox-gamepad-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Task-owned gamepad layer; episode schema accepts the layer descriptor, not every row. |
 | `CUBE_RECORDING_FORMAT` | `tabletop-cube-grasp-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Task-owned cube layer; episode schema accepts the layer descriptor, not every row. |
 | `GLOVE_RECORDING_FORMAT` | `manus-cdr-jsonl-v1` | No dedicated JSON schema. Glove capture JSONL metadata. |

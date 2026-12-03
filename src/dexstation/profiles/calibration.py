@@ -17,7 +17,8 @@ def load_teleop_calibration(path, spec) -> dict[str, list[float]]:
             continue
         if arm.base_link not in data['arm_base_links'][side]:
             raise ValueError(f'calibration does not cover arm model {arm.base_link}; recalibrate')
-        offsets[side] = [j1_offset_deg(arm.base_pose[3:], data['reference_base_orientation_wxyz'][side]),
+        offsets[side] = [j1_offset_deg(arm.base_pose[3:], data['reference_base_orientation_wxyz'][side],
+                                      nominal_wxyz=data.get('nominal_base_orientation_wxyz', {}).get(side)),
                          *([0.] * 6)]
     return offsets
 
@@ -33,7 +34,8 @@ def load_calibration(path, spec):
             continue
         if scene_arm.base_link not in data['arm_base_links'][side]:
             raise ValueError(f'calibration does not cover arm model {scene_arm.base_link}; recalibrate')
-        arm[side] = [j1_offset_deg(scene_arm.base_pose[3:], data['measured_base_orientation_wxyz'][side]),
+        arm[side] = [j1_offset_deg(scene_arm.base_pose[3:], data['measured_base_orientation_wxyz'][side],
+                                  nominal_wxyz=data.get('nominal_base_orientation_wxyz', {}).get(side)),
                      *([0.] * 6)]
     hand = {side: sorted(int(i) for i in data['hand_motor_reverse'][side]) for side in SIDES}
     if any(len(v) != 7 for v in arm.values()) or any(not 0 <= i < 20 for v in hand.values() for i in v):

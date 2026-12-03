@@ -117,6 +117,7 @@ class RealRecordingSession(Session):
         self.last_sim_time_s = observation.robot.sim_time_s
         self.commands.update({c.side+('_arm' if hasattr(c, 'positions') else '_hand'): asdict(c) for c in commands})
         row = dict(sim_time_s=self.last_sim_time_s, wall_time_ns=observation.robot.wall_time_ns,
+                   tick_monotonic_ns=time.monotonic_ns(),
                    **self.backend.recording_state(), input_sequences=kwargs.get('input_sequences') or {})
         events = self.backend.drain_recording_events()
         if self.writer:

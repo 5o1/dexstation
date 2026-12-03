@@ -448,8 +448,8 @@ class Ros2Source:
 
 class CollectionReplay:
     """Replay final slave targets directly. Optional loops preserve original rate."""
-    def __init__(self, path, *, loop=False, stateful=None, episode=None):
-        path = Path(path)
+    def __init__(self, path, *, loop=False, stateful=None, episode=None, rollout=None):
+        path = None if rollout else Path(path)
         self.loop = loop
         self.decode_errors = 0
         self.cycles = 0
@@ -460,11 +460,19 @@ class CollectionReplay:
         self.latest_events = {}
         self.received_packets = 0
         self.health = InputHealth()
-        self.uniform_grid = path.is_dir()
+        self.uniform_grid = bool(path and path.is_dir())
+        self.rollout = rollout
         self.motion_journal = None
         self._journal_index = 0
         self.emit_all = bool(stateful)
         self._emitted_index = -1
+        if rollout:
+            from dexstation.control.rollout_preflight import segment_commands
+            self.times = np.asarray([s['start_ms'] / 1000 for s in rollout.rollout['segments']])
+            self.events = [segment_commands(s) for s in rollout.rollout['segments']]
+            self.cycle_s = rollout.rollout['duration_ms'] / 1000
+            self.emit_all = False
+            return
         if path.is_dir():
             episode = read_episode(path) if episode is None else episode
             meta, rows = episode
@@ -539,7 +547,8 @@ class CollectionReplay:
         self.cycles = int(elapsed // self.cycle_s) if self.loop else 0
         phase = elapsed % self.cycle_s if self.loop else elapsed
         query = phase + (1e-12 if self.uniform_grid else 0.)
-        index = min(len(self.events) - 1, max(0, np.searchsorted(self.times, query, side="right") - 1))
+        # Python int: the index reaches JSON event payloads (np.int64 is not serializable).
+        index = int(min(len(self.events) - 1, max(0, np.searchsorted(self.times, query, side="right") - 1)))
         if self.emit_all:
             flat=self.cycles*len(self.events)+index
             commands=[]
@@ -554,6 +563,10 @@ class CollectionReplay:
             self._emitted_index=flat
             return commands
         marker = (self.cycles, index)
+        if self.rollout and marker != self.last_index:
+            previous = self.last_index[1] if self.last_index is not None else -1
+            if index != previous + 1 or elapsed - self.times[index] > self.rollout.settle_ms / 1000:
+                raise RuntimeError(f'Rollout missed the issue deadline for segment {previous + 1}.')
         if marker == self.last_index:
             return []
         self.last_index = marker

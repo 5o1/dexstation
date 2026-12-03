@@ -66,6 +66,16 @@
       "default_task_set": "benchmark/profiles/qte-v3.json"
     }
   ],
+  "session_options": {
+    "controller": {
+      "type": "enum",
+      "values": ["legacy", "free"],
+      "default": "legacy",
+      "label": "Controller",
+      "sources": ["qte"],
+      "modes": ["simulation"]
+    }
+  },
   "cells": [],
   "actions": {},
   "evaluation": {

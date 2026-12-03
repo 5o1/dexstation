@@ -24,6 +24,7 @@ from dexstation.runtime.health import HardwareLease, HardwareConflict, HardwareL
 from dexstation.recording.episode import read_episode_manifest
 from dexstation.recording.integrity import discard_episode, read_integrity
 from dexstation.contracts.services import CameraConflict, InputConflict, ForeignPublisherError
+from dexstation.contracts.session_options import SESSION_OPTION_KEYS, resolve_task_options, validate_task_options
 from dexstation.config.service_defaults import configured_services
 from dexstation.inputs.glove_recording import WebGloveRecording, GloveRecordingConflict, PROTOCOL
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
@@ -45,13 +46,6 @@ def defaults():
                 autopilot_tasks=None)
 
 
-SESSION_OPTION_KEYS = (
-    'backend', 'source', 'task', 'workbench', 'scene_variant', 'seed', 'rate_hz',
-    'replay', 'loop_replay', 'autopilot_tasks', 'motion_profile', 'retarget',
-    'duration', 'arm_startup', 'ros_topic_prefix', 'diagnostics', 'clock',
-)
-
-
 def describe_session_options(options, *, episode=None):
     """JSON-safe accepted start settings, independent of worker status packets."""
     result = dict({key: str(value) if isinstance(value, Path) else deepcopy(value)
@@ -61,7 +55,7 @@ def describe_session_options(options, *, episode=None):
     return result
 
 
-def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0, mode=None):
+def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0, mode=None, rollout=None):
     """Resolve accepted request fields once for simulation and mode adapters."""
     v = dict(defaults(), **(default_values or {}))
     v.update(values)
@@ -96,10 +90,18 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
     if source.required_workbenches:
         lineage = [workbench['id'], *workbench['ancestors']] if workbench else selected_workbench_lineage(v['workbench'])
         validate_source_workbench(source, lineage)
-    if workbench is not None:
-        task = next((item for item in task_catalog(include_task_sets=False) if item['id'] == v['task']), None)
-        if task is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
-            raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
+    task = next((item for item in task_catalog(include_task_sets=False) if item['id'] == v['task']), None)
+    if task is not None and workbench is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
+        raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
+    if task is None and isinstance(v['task'], (str, Path)):
+        task_path = Path(v['task'])
+        if task_path.is_file() or (task_path / 'task.json').is_file():
+            from dexstation.profiles.compose import load_task
+            task = load_task(task_path)
+    declarations = (task or {}).get('session_options', {})
+    if declarations or not isinstance(declarations, dict):
+        validate_task_options(declarations, sources=set(source_names()))
+    task_options = resolve_task_options(declarations, v.get('task_options', {}), source=source.name, mode=mode)
     task_set_option = source.capabilities.task_set_option
     tasks = v.get(task_set_option) if task_set_option else None
     if task_set_option:
@@ -120,10 +122,15 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
         motion_profile=v.get('motion_profile',site_value('collection.motion_profile','auto')),
         retarget=v.get('retarget','manus_anatomical'),
         autopilot_tasks=Path(tasks) if tasks else None,
+        task_options=task_options,
         resource_root=Path(site_value('collection.resource_root')) if site_value('collection.resource_root') else None,
         view=True, clock=clock, realtime=values.get('realtime'), host='127.0.0.1', port=port,
         diagnostics=values.get('diagnostics', False),
         udp_host=site_value('udp.bind_host','127.0.0.1'), udp_port=site_value('udp.port',50200))
+    options.rollout = rollout
+    if rollout is not None:
+        options.motion_profile = rollout.profile
+        options.record = mode == 'real_robot'
     options.clock_deprecation = clock_deprecation
     return options
 
@@ -159,6 +166,8 @@ def task_catalog(*, include_task_sets=True):
     rows = []
     for task_id, profile in sorted(tasks.items()):
         row = {key: profile[key] for key in ('id', 'title', 'version', 'workbenches')}
+        if 'session_options' in profile:
+            row['session_options'] = profile['session_options']
         if include_task_sets:
             entry = entries.get(task_id)
             row['task_sets'] = {
@@ -351,7 +360,7 @@ class SessionManager:
                 items.append(dict(id=str(path.parent.relative_to(self.root)).replace('/','~'),status='failed',error=str(exc)))
         return items
 
-    async def start(self, values):
+    async def start(self, values, *, rollout=None):
         clicked = time.monotonic()
         async with self.lock:
             if self.worker and self.worker.is_alive():
@@ -362,14 +371,18 @@ class SessionManager:
                 sock.bind(('127.0.0.1',0))
                 port = sock.getsockname()[1]
             options = resolve_start_options(values, default_values=self.default_values,
-                                            episode=self.episode, output=output, port=port)
+                                            episode=self.episode, output=output, port=port, rollout=rollout)
+            if options.backend == 'real' and options.source == 'replay' and rollout is None:
+                raise ApiError(409, 'certificate_required', 'Real replay requires a certified rollout.')
             options.validate(self.services)
-            if options.replay and options.replay.is_dir() and (options.replay/'episode.json').is_file():
+            if rollout is not None:
+                self.scene = rollout.scene
+            elif options.replay and options.replay.is_dir() and (options.replay/'episode.json').is_file():
                 from dexstation.recording.episode import read_episode
                 self.scene=scene_from_episode(read_episode(options.replay))
             else:
                 self.scene=compose_options(options)
-            TaskRuntime(self.scene)  # Resolve plugin actions before any input or physics start.
+            TaskRuntime(self.scene, options.task_options)  # Resolve plugin actions before any input or physics start.
             from dexstation.backends.registry import get_backend
             from dexstation.runtime.controller import validate_initial_state, control_limits_status, require_control_limits
             if 'real_robot' in get_backend(options.backend).modes:
@@ -427,6 +440,8 @@ class SessionManager:
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
                                        motion_profile=options.motion_profile, retarget=options.retarget, clock=options.clock)
             self.pending_start = False
+            if rollout is not None:
+                self.active_options['rollout_id'] = rollout.id
             args = (options, self.controls, self.stop_event, self.statuses, self.services)
             self.worker = self.ctx.Process(target=run_managed, args=args)
             previous = {key:os.environ.get(key) for key in ('ROS_DOMAIN_ID','ROS_LOCALHOST_ONLY')}
@@ -462,7 +477,8 @@ class SessionManager:
     async def stop_worker(self, client):
         if getattr(self, "glove_recorder", None):
             await self.glove_recorder.cancel()
-        if self.worker and self.worker.is_alive() and self.refresh().get("recording_status",{}).get("state")=="recording":
+        if (self.worker and self.worker.is_alive() and not self.active_options.get("rollout_id")
+                and self.refresh().get("recording_status",{}).get("state")=="recording"):
             await self.command(dict(action="stop",client=client))
             deadline=time.monotonic()+30
             while self.refresh().get("recording_status",{}).get("state") in ("recording","saving","checking"):
@@ -530,10 +546,11 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=True, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes, rollouts
     from dexstation.server.modes import ModeRegistry, SimulationMode
     from aiohttp import web
     from dexstation.runtime.provenance import code_provenance
+    from dexstation.runtime.rollouts import RolloutStore
     services = services or (manager.services if manager is not None else configured_services())
     can_system = can_system or services.can_system
     startup_code = code_provenance(repository_root())
@@ -601,6 +618,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         managed=managed,
         frame_provider=frame_provider,
         modes=mode_registry,
+        rollouts=RolloutStore(manager.root),
         stop_control=StopControl(services.stop_control_socket()) if managed and services.stop_control_socket else None)
 
 
@@ -653,6 +671,12 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
     app.router.add_static('/tools',app_state.root.parents[1]/'web_tools')
     app.router.add_get(API_PREFIX + '/episodes/{id}/video/{camera}', recording.video)
+    app.router.add_post(API_PREFIX + '/rollouts/preflight', rollouts.preflight)
+    app.router.add_get(API_PREFIX + '/rollouts/preflight/{id}', rollouts.preflight_status)
+    app.router.add_post(API_PREFIX + '/rollouts/preview', rollouts.preview)
+    app.router.add_post(API_PREFIX + '/rollouts/execute', rollouts.execute)
+    app.router.add_get(API_PREFIX + '/real/arm-joints', rollouts.arm_joints)
+    app.router.add_post(API_PREFIX + '/real/arm-joints/acquire', rollouts.acquire_arm_joints)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
     for path,handler in [('retarget/switch',inputs.retarget_switch),('signal-source/switch',inputs.signal_source_switch),('session/start',session.start),('session/stop',session.stop),('real/halt',session.halt),('real/estop',session.estop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),

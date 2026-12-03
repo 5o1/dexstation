@@ -1,9 +1,10 @@
 from helpers import bench_data
-"""Moving the scene arm mounts to the measured real mounts must not move any teleop pose in the world.
+"""Local J1 clocking preserves teleop poses in the selected world calibration.
 
 The scene rotates each vendor mount about the arm's base z (J1) axis by arm_base_rotation_deg; teleop
 was calibrated on reference_base_orientation_wxyz. teleop_calibration.json shifts the mapped teleop J1
-by the difference, and the scene's home J1 absorbs it, so base * Rz(q1) is unchanged for every input.
+by the difference, and the scene's home J1 absorbs it. A world correction must
+left-multiply both the arm mount and its teleop reference.
 """
 import json
 from copy import deepcopy
@@ -96,13 +97,17 @@ def test_uncovered_arm_model_requires_recalibration(side):
 
 def test_new_base_with_offset_j1_reproduces_the_teleop_calibrated_base():
     offsets = load_teleop_calibration(CALIBRATION, SPEC)
+    real = json.loads(CALIBRATION.with_name('real_robot.json').read_text())
     for side in SIDES:
         # Keep the independent, unrounded historical world-pose reference.
         calibrated = rotation(rotate_about_base_z(BASELINE['arms'][side]['base_pose'][3:],
                                                  {'left': -90., 'right': 105.}[side]))
         scene = rotation(SCENE[f'{side}_arm']['base_pose'][3:])
+        nominal = np.asarray(real['nominal_base_orientation_wxyz'][side])
+        world_correction = scene @ rotation(nominal / np.linalg.norm(nominal)).T
         for q1 in np.radians([-150., -40., 0., 25., 160.]):
-            np.testing.assert_allclose(scene @ rz(q1 + np.radians(offsets[side][0])), calibrated @ rz(q1), atol=1e-12)
+            np.testing.assert_allclose(scene @ rz(q1 + np.radians(offsets[side][0])),
+                                       world_correction @ calibrated @ rz(q1), atol=1e-12)
 
 
 @pytest.mark.parametrize('station', [False, True])

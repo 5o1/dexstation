@@ -9,6 +9,451 @@
           "type": "object",
           "properties": {
             "method": {
+              "const": "POST"
+            },
+            "path": {
+              "const": "/api/v1/rollouts/preflight"
+            },
+            "query": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "object",
+              "properties": {
+                "rollout": {
+                  "type": "object"
+                },
+                "start_pose_rad": {
+                  "type": "object"
+                },
+                "task": {
+                  "type": "string"
+                },
+                "seed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "rollout",
+                "start_pose_rad"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "method",
+            "path",
+            "query",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": 202
+            },
+            "content_type": {
+              "const": "application/json"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "preflight_id",
+                "status",
+                "checked_ticks",
+                "total_ticks",
+                "state",
+                "safety"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "content_type",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "GET"
+            },
+            "path": {
+              "const": "/api/v1/rollouts/preflight/{id}"
+            },
+            "query": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "method",
+            "path",
+            "query",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": 200
+            },
+            "content_type": {
+              "const": "application/json"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "preflight_id",
+                "status",
+                "checked_ticks",
+                "total_ticks",
+                "state",
+                "safety"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "content_type",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "POST"
+            },
+            "path": {
+              "const": "/api/v1/rollouts/preview"
+            },
+            "query": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "object",
+              "properties": {
+                "certificate_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "certificate_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "method",
+            "path",
+            "query",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": 202
+            },
+            "content_type": {
+              "const": "application/json"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "session_id",
+                "certificate_id",
+                "status",
+                "state",
+                "safety"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "content_type",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "POST"
+            },
+            "path": {
+              "const": "/api/v1/rollouts/execute"
+            },
+            "query": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "object",
+              "properties": {
+                "certificate_id": {
+                  "type": "string"
+                },
+                "recording": {
+                  "type": "object",
+                  "properties": {
+                    "cameras": {
+                      "type": "array",
+                      "maxItems": 2,
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "camera_3",
+                          "cam_2_1"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "cameras"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "certificate_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "method",
+            "path",
+            "query",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": 202
+            },
+            "content_type": {
+              "const": "application/json"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "session_id",
+                "certificate_id",
+                "status",
+                "state",
+                "safety"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "content_type",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "GET"
+            },
+            "path": {
+              "const": "/api/v1/real/arm-joints"
+            },
+            "query": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "method",
+            "path",
+            "query",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": 200
+            },
+            "content_type": {
+              "const": "application/json"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "arms",
+                "clock_domain",
+                "state",
+                "safety"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "content_type",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "POST"
+            },
+            "path": {
+              "const": "/api/v1/real/arm-joints/acquire"
+            },
+            "query": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "method",
+            "path",
+            "query",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": 200
+            },
+            "content_type": {
+              "const": "application/json"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "arms",
+                "clock_domain",
+                "state",
+                "safety"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "content_type",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
               "const": "GET"
             },
             "path": {
@@ -209,6 +654,10 @@
                       "version": {
                         "type": "string",
                         "pattern": "^[0-9]+\\.[0-9]+$"
+                      },
+                      "session_options": {
+                        "type": "object",
+                        "description": "Option declarations from the selected task profile."
                       }
                     },
                     "required": [
@@ -1036,6 +1485,9 @@
                 "source": {
                   "type": "string",
                   "minLength": 1
+                },
+                "task_options": {
+                  "type": "object"
                 },
                 "backend": {
                   "type": "string",
@@ -2533,6 +2985,9 @@
             "null"
           ]
         },
+        "task_options": {
+          "type": "object"
+        },
         "motion_profile": {
           "type": [
             "string",
@@ -2570,6 +3025,7 @@
         "replay",
         "loop_replay",
         "autopilot_tasks",
+        "task_options",
         "motion_profile",
         "duration",
         "diagnostics",

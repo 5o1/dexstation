@@ -9,8 +9,22 @@
       "AR5_right_5_08R_W4C4A6_base"
     ]
   },
-  "note": "Real robot -> sim calibration stores measured physical base orientations and hand motor reversal rules. Runtime arm J1 offsets are derived from current scene geometry, independent of scene name; the measured-mount scene has zero offsets. Relative z-axis tilt above 0.01 deg requires recalibration. Teleop reference orientations live in teleop_calibration.json. Calibration covers only the explicitly listed arm_base_links (verified 08-family base conventions); other arm models require recalibration. Missing arms receive zero offsets.",
+  "note": "Measured base orientations are expressed in the 2026-12-03 camera_3 gauge. Nominal orientations record the 2026-11-12 station mounting convention used by vendor and historical scenes. Hand motor rules are independent of the world pose.",
   "measured_base_orientation_wxyz": {
+    "left": [
+      0.6971751156775214,
+      -0.7152652118833313,
+      0.02745747093926282,
+      0.039857521738656795
+    ],
+    "right": [
+      0.697043071031158,
+      0.7163124985892038,
+      0.02831756670235963,
+      -0.01501588853186279
+    ]
+  },
+  "nominal_base_orientation_wxyz": {
     "left": [
       0.706169740347,
       -0.706169743317,

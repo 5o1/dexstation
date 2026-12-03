@@ -21,12 +21,12 @@ from dexstation.backends.registry import backend_names, get_backend
 from dexstation.runtime.plugins import task_plugin, activate_task
 from dexstation.profiles.calibration import load_calibration, load_teleop_calibration
 from dexstation.contracts.validation import _validate
+from dexstation.contracts.session_options import validate_task_options
 from dexstation.contracts.versions import WORKBENCH_SCHEMA
 from dexstation.backends.object_types import object_type, object_types
 from dexstation.backends.channel_types import channel_type, channel_types
 from dexstation.contracts.profiles import CameraPair, ChannelSpec, EMPTY_TASK, ObjectSpec, RuntimeScene, camera_catalog
 from dexstation.config.paths import resolve_workspace_path, package_path
-from dexstation.model.mount_geometry import j1_offset_deg
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, SAPIEN_HAND_MIMIC
 from dexstation.examples.ar5_g20.fixture import fixture_version
 from dexstation.config.site import repository_root
@@ -210,6 +210,8 @@ def load_task(task_id_or_path: str | Path) -> dict:
     data = _read(path)
     activate_task(data['id'])
     _schema(data, 'task')
+    if 'session_options' in data:
+        validate_task_options(data['session_options'])
     fixtures = data['fixtures']
     reference_paths = (fixtures,) if isinstance(fixtures, str) else ()
     if isinstance(fixtures, str):
@@ -381,9 +383,7 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
     if set(initial_hands) - set(sides):
         raise ValueError('Initial hand state references a missing robot side')
     for side in sides:
-        phi = j1_offset_deg(data[f'{side}_arm']['base_pose'][3:],
-                            teleop_facts['reference_base_orientation_wxyz'][side])
-        data[f'{side}_arm']['home_q'][0] += math.radians(phi)
+        data[f'{side}_arm']['home_q'][0] += math.radians(teleop_offsets[side][0])
         if side in initial_hands:
             data[f'{side}_hand']['home_q'] = list(initial_hands[side])
     camera_names = [camera['name'] for camera in camera_catalog(workbench, task)]

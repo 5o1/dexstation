@@ -23,11 +23,15 @@ AUTOPILOT_CONTROLS_SCHEMA = "dexhand-autopilot-controls-v1"
 AUTOPILOT_FINGER_PADS_SCHEMA = "dexhand-autopilot-finger-pads-v1"
 AUTOPILOT_PLAY_POSES_SCHEMA = "dexhand-autopilot-play-poses-v2"
 FREE_POSTURES_SCHEMA = "xgp-free-postures-v1"
+FREE_PRIMITIVES_SCHEMA = "xgp-free-primitives-v1"
+FREE_PRIMITIVES_TIMING_SCHEMA = "xgp-free-primitives-v2"
 MASTER_RANGE_SCHEMA = "dexhand-master-range-reference-v1"
 REAL_ROBOT_CALIBRATION_SCHEMA = "dexhand-real-robot-calibration-v2"
 TELEOP_CALIBRATION_SCHEMA = "dexhand-teleop-calibration-v2"
 TAKEOVER_SCHEMA = "dexhand-takeover-v3"
 WORKSPACE_LIMITS_SCHEMA = "dexhand-workspace-limits-v1"
+ROLLOUT_SCHEMA = "dexstation-rollout-v1"
+ROLLOUT_CERTIFICATE_SCHEMA = "dexstation-rollout-certificate-v1"
 GAMEPAD_RECORDING_FORMAT = "xbox-gamepad-rec-v1"
 CUBE_RECORDING_FORMAT = "tabletop-cube-grasp-rec-v1"
 GLOVE_RECORDING_FORMAT = "manus-cdr-jsonl-v1"
@@ -147,11 +151,15 @@ VERSIONS = {
     "autopilot_finger_pads": AUTOPILOT_FINGER_PADS_SCHEMA,
     "autopilot_play_poses": AUTOPILOT_PLAY_POSES_SCHEMA,
     "free_postures": FREE_POSTURES_SCHEMA,
+    "free_primitives": FREE_PRIMITIVES_SCHEMA,
+    "free_primitives_timing": FREE_PRIMITIVES_TIMING_SCHEMA,
     "master_range": MASTER_RANGE_SCHEMA,
     "real_robot_calibration": REAL_ROBOT_CALIBRATION_SCHEMA,
     "teleop_calibration": TELEOP_CALIBRATION_SCHEMA,
     "takeover": TAKEOVER_SCHEMA,
     "workspace_limits": WORKSPACE_LIMITS_SCHEMA,
+    "rollout": ROLLOUT_SCHEMA,
+    "rollout_certificate": ROLLOUT_CERTIFICATE_SCHEMA,
     "gamepad_recording": GAMEPAD_RECORDING_FORMAT,
     "cube_recording": CUBE_RECORDING_FORMAT,
     "glove_recording": GLOVE_RECORDING_FORMAT,

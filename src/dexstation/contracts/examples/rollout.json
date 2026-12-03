@@ -1,0 +1,14 @@
+{
+  "schema": "dexstation-rollout-v1",
+  "time_base": "relative_ms",
+  "arm_units": "rad",
+  "duration_ms": 3000,
+  "segments": [
+    {
+      "start_ms": 0,
+      "left_arm": [0.02, 1.57, 0, 0, 0, 0, 0],
+      "right_arm": [0, 1.57, 0, 0, 0, 0, 0],
+      "label": "hold 1"
+    }
+  ]
+}

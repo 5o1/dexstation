@@ -251,12 +251,15 @@
         "clock": {
           "enum": ["lockstep", "realtime"]
         },
+        "task_options": {
+          "type": "object"
+        },
         "main_view_renderer": {
           "type": "object",
           "properties": {
             "renderer": {"enum": ["raster", "rt"]},
             "samples_per_pixel": {"type": "integer", "minimum": 1},
-            "denoiser": {"enum": ["none", "oidn"]},
+            "denoiser": {"enum": ["none", "oidn", "optix"]},
             "path_depth": {"type": "integer", "minimum": 1}
           },
           "required": ["renderer", "samples_per_pixel", "denoiser", "path_depth"],
@@ -329,7 +332,7 @@
             "properties": {
               "renderer": {"enum": ["rt", "raster"]},
               "samples_per_pixel": {"type": "integer", "minimum": 1},
-              "denoiser": {"enum": ["none", "oidn"]},
+              "denoiser": {"enum": ["none", "oidn", "optix"]},
               "path_depth": {"type": ["integer", "null"], "minimum": 1},
               "cap_letters": {"type": "boolean"}
             },

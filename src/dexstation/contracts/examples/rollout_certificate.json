@@ -1,0 +1,19 @@
+{
+  "schema": "dexstation-rollout-certificate-v1",
+  "certificate_id": "0123456789abcdef0123456789abcdef",
+  "created_wall_time_ns": 1796256000000000000,
+  "rollout_sha256": "cf063a401597a4a62882603b82289c2d31d4b93b88b13d3f03ca604eb2898864",
+  "workspace_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "motion_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "public_git_commit": "dddddddddddddddddddddddddddddddddddddddd",
+  "private_git_commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "start_pose_rad": {
+    "left_arm": [0, 1.57, 0, 0, 0, 0, 0],
+    "right_arm": [0, 1.57, 0, 0, 0, 0, 0]
+  },
+  "ticks": 3000,
+  "scope": "arm-path-spatial-and-joints-target-facing",
+  "segment_arrivals_ms": [
+    { "left_arm": 241, "right_arm": 0 }
+  ]
+}
