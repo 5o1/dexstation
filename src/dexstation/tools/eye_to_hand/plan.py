@@ -298,7 +298,8 @@ def plan(scene, *, side, cameras, gauge_camera, markers, arms, hands, obstacles,
             for _ in range(10):
                 selected = choose(candidates, arms[side], forbidden, count, secondary_cameras)
                 rollout = rollout_for(selected)
-                path = route_clearance(rollout, scene.spec, profile, collision, side, arms, hands)
+                path = route_clearance(rollout, scene.spec, profile, collision, side, arms, hands,
+                                       move_ms=MOVE_MS, band_deg=band_deg)
                 failure = path.get("failure")
                 if failure is None:
                     compiled = platform_check(rollout, start_pose, scene, limits, profile, settle_ms, band_deg, side)

@@ -225,21 +225,37 @@ def sweep(positions, reach, query, starts, *, capped=None):
                 minimum_distance_lower_bounds_m=lower)
 
 
-def route_clearance(rollout, spec, profile, collision, side, arms, hands):
+def route_clearance(rollout, spec, profile, collision, side, arms, hands, *, move_ms, band_deg):
     from dexstation.control.joint_motion import JointMotion
-    from dexstation.control.rollout_preflight import segment_commands
+    from dexstation.control.rollout_preflight import RolloutError, deadband_plan, segment_commands
 
     player = JointMotion(spec, profile)
-    player.reset({**{s + "_arm": q for s, q in arms.items()},
-                  **{s + "_hand": q for s, q in hands.items()}})
-    starts = [segment["start_ms"] for segment in rollout["segments"]]
-    for segment in rollout["segments"]:
-        for command in segment_commands(segment):
-            player.schedule(command, segment["start_ms"] / 1000)
+    start_pose = {s + "_arm": list(q) for s, q in arms.items()}
+    player.reset(dict(start_pose, **{s + "_hand": q for s, q in hands.items()}))
+    segments = rollout["segments"]
+    starts = [segment["start_ms"] for segment in segments]
+    ends = starts[1:] + [rollout["duration_ms"]]
+    try:
+        goals, _ = deadband_plan(rollout, start_pose, profile["arm"]["deadband_deg"],
+                                 band_deg)
+    except RolloutError as exc:
+        return dict(failure=dict(code=exc.code, message=str(exc), **exc.details))
+    moving = side + "_arm"
     positions = np.empty((rollout["duration_ms"] + 1, len(arms[side])))
     positions[0] = arms[side]
-    for tick in range(rollout["duration_ms"]):
-        player.advance_to(tick / 1000, return_commands=False)
-        positions[tick + 1] = player.filtered[side + "_arm"]
+    for index, (segment, end, effective) in enumerate(zip(segments, ends, goals, strict=True)):
+        start = segment["start_ms"]
+        for command in segment_commands(segment):
+            player.schedule(command, start / 1000)
+        arrival = None
+        for tick in range(start, end):
+            player.advance_to(tick / 1000, return_commands=False)
+            positions[tick + 1] = player.filtered[moving]
+            if arrival is None and np.array_equal(player.reference[moving], effective[moving]):
+                arrival = tick
+                if arrival > start + move_ms:
+                    break
+        if arrival is None or arrival > start + move_ms:
+            return dict(failure=dict(code="measurement_hold_timing", segment=index, arrival_ms=arrival))
     return sweep(positions, collision.reach, collision.distances, starts,
                  capped=lambda q, caps: collision.distances(q, caps=caps))

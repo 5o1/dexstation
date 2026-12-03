@@ -1,5 +1,6 @@
 """Contact, exact separation, and between-tick certification."""
 import numpy as np
+import pytest
 
 from dexstation.tools.eye_to_hand.clearance import sweep
 from dexstation.tools.eye_to_hand.collision_geometry import (
@@ -50,3 +51,28 @@ def test_sweep_certifies_positive_submillimeter_clearance_without_a_gate():
     assert np.isclose(result["minimum_distances_m"]["pair"], .00002)
     assert result["minimum_distance_lower_bounds_m"]["pair"] > 0.
     assert result["largest_between_tick_bound_m"] < .001
+
+
+def test_one_of_several_mesh_components_can_be_contained():
+    pytest.importorskip("trimesh")
+    pytest.importorskip("rtree")
+    cube = box_mesh(np.ones(3))
+    piece = box_mesh(np.full(3, .125)).pieces[0]
+    disconnected = Mesh([np.concatenate([piece + [3., 0., 0.], piece])])
+    assert mesh_distance(posed(cube), posed(disconnected), np.inf) == 0.
+
+
+def test_capped_distances_preserve_the_continuous_minimum_bracket():
+    def distance(q):
+        return {"close": .0001 + abs(q[0] - .003), "far": .08 + abs(q[0] - .001)}
+
+    def capped(q, caps):
+        actual = distance(q)
+        return {pair: min(cap, actual[pair]) for pair, cap in caps.items()}
+
+    result = sweep(np.array([[0.], [.002], [.004]]), np.array([1.]),
+                   distance, [0], capped=capped)
+    assert "failure" not in result
+    for pair, minimum in {"close": .0001, "far": .08}.items():
+        assert 0 < result["minimum_distance_lower_bounds_m"][pair] <= minimum
+        assert minimum <= result["minimum_distances_m"][pair] <= minimum + .0005

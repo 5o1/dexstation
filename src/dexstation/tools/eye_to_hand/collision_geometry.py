@@ -109,7 +109,6 @@ class Mesh:
             self.support = vertices[ConvexHull(vertices).vertices]
         except QhullError:
             self.support = vertices
-        self._components = None
 
     @cached_property
     def solid(self):
@@ -123,15 +122,13 @@ class Mesh:
             # not accept a closed mesh's topology.
             return None
 
-    @property
+    @cached_property
     def components(self):
-        if self._components is None:
-            self._components = []
-            for piece in self.pieces:
-                part = _InitialShape(piece)
-                components = (part.mesh,) if part.mesh.is_watertight else part.mesh.split(only_watertight=True)
-                self._components.extend(components)
-        return self._components
+        components = []
+        for piece in self.pieces:
+            part = _InitialShape(piece).mesh
+            components.extend(part.split(only_watertight=False, repair=False))
+        return components
 
 
 class PlacedMesh:
@@ -153,13 +150,12 @@ class PlacedMesh:
         return center - radius, center + radius
 
     def contains(self, other):
-        inverse = np.linalg.inv(self.pose)
-        for component in other.mesh.pieces:
-            point = apply(inverse @ other.pose, component[:1, 0])
-            for solid in self.mesh.components:
-                if _mesh_contains(solid, point).any():
-                    return True
-        return False
+        transform = np.linalg.inv(self.pose) @ other.pose
+        # With no surface intersection, one vertex per connected component
+        # distinguishes containment of any component from separation.
+        points = apply(transform, np.array([part.vertices[0] for part in other.mesh.components]))
+        return any(solid.is_watertight and _mesh_contains(solid, points).any()
+                   for solid in self.mesh.components)
 
 
 def separating_axis(a, b, vector, bound):

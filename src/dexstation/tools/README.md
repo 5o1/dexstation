@@ -29,3 +29,8 @@ for the corner visibility check, contact sheets, and validation overlays.
 from an episode directory. `eye_to_hand.solve.solve` fits the observations
 against the plan's base. `eye_to_hand.validate.validate` renders held-out
 observations using the camera-fixed fit.
+
+The planner uses the scene's collision geometry. Bounding boxes and
+separating planes prune mesh queries. A positive separation is eligible even
+below 1 mm. The route report brackets each continuous minimum with a
+conservative lower bound and a measured model distance.

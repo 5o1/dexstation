@@ -23,17 +23,17 @@ def marker_frames(scene, side, hand_q, markers):
     hand = getattr(spec, f"{side}_hand")
     prefix = "right_" if side == "right" else ""
     hand_links = {prefix + hand.root_link: np.eye(4)}
-    arm_links = {}
+    needed = {marker["link"] for marker in markers.values()}
+    arm_links = {arm.base_link: []} if arm.base_link in needed else {}
     _, palm = kinematics(spec, side)
     # The platform stores the underlying hand URDF with unprefixed link names.
     # Read its fixed measured articulation once, then reuse it across samples.
-    needed = {marker["link"] for marker in markers.values()}
-    for name in needed - hand_links.keys():
+    for name in needed - hand_links.keys() - arm_links.keys():
         local = name.removeprefix(prefix)
         try:
             chain = SerialChain(hand.urdf, local)
         except ValueError:
-            arm_links[name] = SerialChain(arm.urdf, name)
+            arm_links[name] = RobotGeometry._compile(SerialChain(arm.urdf, name))
             continue
         from dexstation.control.workspace_limits import G20_JOINT_NAMES
 
@@ -46,9 +46,11 @@ def marker_frames(scene, side, hand_q, markers):
         root = palm(q)[0]
         result = {name: root if name == prefix + hand.root_link else root @ local
                   for name, local in hand_links.items()}
-        for name, chain in arm_links.items():
+        if arm_links:
             positions = dict(zip(arm.joint_names, q, strict=True))
-            result[name] = chain.forward([positions[key] for key in chain.active])[0]
+            for name, chain in arm_links.items():
+                result[name] = RobotGeometry._evaluate(
+                    chain, positions, np.eye(4), {arm.base_link: np.eye(4)})[name]
         return result
 
     return frames
