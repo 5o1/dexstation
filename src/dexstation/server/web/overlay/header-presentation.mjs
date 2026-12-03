@@ -29,10 +29,21 @@ export function showSessionChip(element,state){
  element.dataset.state=state.error?'error':state.session_state||'idle';
 }
 
+// The field name comes from the enclosing <label> text, or the select's initial aria-label.
+function fieldName(select){
+ const data=select.dataset||(select.dataset={});
+ if(data.field!==undefined)return data.field;
+ const label=select.closest?.('label');
+ const text=label?[...label.childNodes].filter(node=>node.nodeType===3).map(node=>node.textContent).join('').trim():'';
+ return data.field=text||select.getAttribute?.('aria-label')||'';
+}
+
+// Accessible name = field name plus the complete selected value.
 export function selectTitles(root){
  for(const select of root.querySelectorAll('select')){
-  const option=select.selectedOptions[0],label=option?.textContent||select.value;
-  select.setAttribute('aria-label',label===select.value?label:`${label} (${select.value})`);
+  const option=select.selectedOptions[0],shown=option?.textContent||select.value;
+  const value=shown===select.value?shown:`${shown} (${select.value})`,field=fieldName(select);
+  select.setAttribute('aria-label',field?`${field}: ${value}`:value);
  }
 }
 

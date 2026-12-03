@@ -42,6 +42,21 @@ test('selected-value accessible names preserve complete labels and replay paths 
  selected.value='udp';selected.selectedOptions=[{textContent:'udp'}];selectTitles(root);assert.equal(selected['aria-label'],'udp');
 });
 
+test('select accessible names keep the field label ahead of the selected value',()=>{
+ const attrs={},label={childNodes:[{nodeType:3,textContent:'Controller'}]};
+ const select={value:'0',selectedOptions:[{textContent:'legacy'}],closest:()=>label,
+  setAttribute:(key,value)=>attrs[key]=value,getAttribute:key=>attrs[key]};
+ label.childNodes.push(select);
+ const root={querySelectorAll:()=>[select]};
+ selectTitles(root);selectTitles(root);
+ assert.equal(attrs['aria-label'],'Controller: legacy (0)');assert.equal(select.title,undefined);
+ const attrs2={'aria-label':'Retarget'};
+ const bare={value:'vector',selectedOptions:[{textContent:'vector · anatomical'}],
+  setAttribute:(key,value)=>attrs2[key]=value,getAttribute:key=>attrs2[key]};
+ selectTitles({querySelectorAll:()=>[bare]});selectTitles({querySelectorAll:()=>[bare]});
+ assert.equal(attrs2['aria-label'],'Retarget: vector · anatomical (vector)');
+});
+
 test('stream strip shows duplicated video status once and retains distinct auxiliary errors',()=>{
  const main=element(),auxiliary=element(),show=streamStatus(main,auxiliary);
  show('auxiliary','Video stopped');assert.equal(auxiliary.hidden,false);
