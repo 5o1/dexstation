@@ -52,3 +52,32 @@ def valid_bench_for_runtime_loads(monkeypatch, request):
         return original(path)
 
     monkeypatch.setattr(profiles, 'load_workbench', load)
+
+
+# Every process a test body starts is stopped after it, however the test ends;
+# anything the run left (fixtures, cleaned environments) is stopped at the end.
+import process_cleanup  # noqa: E402  (public tests/, also on the private suite's path)
+
+
+def pytest_configure(config):
+    process_cleanup.start_session()
+
+
+@pytest.fixture(autouse=True)
+def stop_test_processes(request):
+    before = process_cleanup.pids()
+    yield
+    session = os.environ.get(process_cleanup.SESSION_KEY) or process_cleanup.start_session()
+    process_cleanup.stop(process_cleanup.leftovers(
+        session, test=request.node.nodeid, candidates=process_cleanup.pids() - before))
+
+
+def pytest_sessionfinish(session):
+    marker = os.environ.get(process_cleanup.SESSION_KEY)
+    factory = getattr(session.config, '_tmp_path_factory', None)
+    try:
+        roots = (factory.getbasetemp(),) if factory is not None else ()
+    except (OSError, ValueError):
+        roots = ()
+    if marker or roots:
+        process_cleanup.stop(process_cleanup.leftovers(marker or '-', roots=roots))
