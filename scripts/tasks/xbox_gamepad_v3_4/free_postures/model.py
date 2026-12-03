@@ -7,6 +7,7 @@ import numpy as np
 
 
 MOTION = {"arm_speed_deg_s": 30, "settle_s": 0.4}
+ARM_TRANSIT_CLEARANCE_M = 0.0004  # Ruling 24, two native contact offsets.
 FAMILIES = {
     "left": {
         "dpad": ("dpad_up", "dpad_down", "dpad_left", "dpad_right"),

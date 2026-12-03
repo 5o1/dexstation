@@ -8,7 +8,7 @@ from scipy.optimize import linprog
 
 from solve_autopilot_poses import MIDLINE_M
 from verify_geometry import chain_sweep_radii, minimum_clearance
-from model import sweep_lower
+from model import ARM_TRANSIT_CLEARANCE_M, sweep_lower
 
 
 def convex_halfspaces(mesh):
@@ -156,6 +156,7 @@ class Sample:
     controls: dict
     hand: tuple
     environment: float
+    midline: float
     moving_target: float
     fixed_controls: float
     rest_controls: float
@@ -199,8 +200,11 @@ class PathVerifier:
                 for link, pieces in meshes.items()}
 
     def path(self, waypoints, target=None, finger=None, *, max_level=24, midline=True,
-             diagnostics=True, opposite=()):
+             diagnostics=True, opposite=(), arm_transit=False):
         """Certify a piecewise joint-linear path with the Ruling 3 fixtures."""
+        if arm_transit and target is not None:
+            raise ValueError("arm transit holds the hand at rest without a target control")
+        physical_minimum = ARM_TRANSIT_CLEARANCE_M if arm_transit else 0.0
         side, world = self.side, self.geometry
         operating = None if finger is None else f"{finger}_distal"
         target_link = None if target is None else self.controls.geometry[target]["link"]
@@ -212,7 +216,8 @@ class PathVerifier:
             if link not in ("controller_body", target_link) for mesh in meshes
         )
         rock = world.rest_controls["dpad"]
-        minimum = dict(environment=math.inf, target=math.inf, false_press=math.inf, rest_controls=math.inf,
+        minimum = dict(environment=math.inf, midline=math.inf, target=math.inf,
+                       false_press=math.inf, rest_controls=math.inf,
                        held=math.inf)
         per_segment = []
         deepest = 0
@@ -224,8 +229,10 @@ class PathVerifier:
             hand = world.hand(side, fingers, palm)
             arm = world.arm(side, q)
             physical = minimum_clearance(hand + arm, self.obstacles).distance
-            if midline:
-                physical = min(physical, world.midline(side, hand) - MIDLINE_M)
+            side_clearance = world.midline(side, hand) - MIDLINE_M if midline else math.inf
+            if not arm_transit:
+                physical = min(physical, side_clearance)
+                side_clearance = math.inf
             for shapes in opposite:
                 physical = min(physical, minimum_clearance(hand, shapes).distance)
             other_hand = tuple(m for m in hand if m.name.split(":")[0] != operating)
@@ -238,10 +245,11 @@ class PathVerifier:
             rocker_hand = other_hand if target_link == "dpad" else hand
             fixed_distance = min(minimum_clearance(hand, fixed_other).distance,
                                  minimum_clearance(rocker_hand, fixed_rocker).distance)
-            rest_distance = minimum_clearance(hand, self.rest_control_meshes).distance if target is None else math.inf
+            at_rest = hand + arm if arm_transit else hand
+            rest_distance = minimum_clearance(at_rest, self.rest_control_meshes).distance if target is None else math.inf
             rocker = target_geometry if target_link == "dpad" else rock
             rocker_separation = minimum_clearance(rocker_hand, rocker).distance
-            return Sample(q, fingers, control_coordinates, hand, physical, target_distance, fixed_distance,
+            return Sample(q, fingers, control_coordinates, hand, physical, side_clearance, target_distance, fixed_distance,
                           rest_distance, held_distance,
                           rocker_separation, minimum_clearance(rocker_hand, tuple(
                               m for group in pairs.values() for m in group
@@ -281,13 +289,16 @@ class PathVerifier:
                 values["rest_controls"] = sweep_lower(start.rest_controls, end.rest_controls, dp)
             else:
                 values["held"] = sweep_lower(start.held_clearance, end.held_clearance, dp + dt)
-            if min(values.values()) >= 0 and false_press > 0 and values.get("held", math.inf) > 0:
+            if arm_transit:
+                values["midline"] = sweep_lower(start.midline, end.midline, dp)
+            physical_ok = min(values["environment"], values.get("rest_controls", math.inf)) >= physical_minimum
+            if physical_ok and min(values.values()) >= 0 and false_press > 0 and values.get("held", math.inf) > 0:
                 for key, value in values.items():
                     minimum[key] = min(minimum[key], value)
                 return True
             failed = (
-                min(start.environment, end.environment, start.moving_target, end.moving_target) < 0
-                or min(start.rest_controls, end.rest_controls) < 0
+                min(start.environment, end.environment, start.rest_controls, end.rest_controls) < physical_minimum
+                or min(start.midline, end.midline, start.moving_target, end.moving_target) < 0
                 or min(start.held_clearance, end.held_clearance) <= 0
                 or min(start.fixed_controls, end.fixed_controls) <= 0
                 or rocker_contact and check_pairs and min(start.rocker_pairs, end.rocker_pairs) <= 0
@@ -325,7 +336,10 @@ class PathVerifier:
                 record["endpoint_static_margin_mm"] = [endpoint_margins[index], endpoint_margins[index + 1]]
             per_segment.append(record)
             valid &= record["certified"]
-        return dict(certified=valid, refinement_levels=deepest, rocker_pairs_checked=tested_pairs,
-                    rocker_non_target_contact_seen=rocker_contact,
-                    minimum_mm={k: 1000 * v for k, v in minimum.items() if np.isfinite(v)},
-                    segments=per_segment)
+        result = dict(certified=valid, refinement_levels=deepest, rocker_pairs_checked=tested_pairs,
+                      rocker_non_target_contact_seen=rocker_contact,
+                      minimum_mm={k: 1000 * v for k, v in minimum.items() if np.isfinite(v)},
+                      segments=per_segment)
+        if arm_transit:
+            result["required_arm_separation_mm"] = 1000 * physical_minimum
+        return result

@@ -16,8 +16,9 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_source import _arc_leng
 from handoff_check import COMMAND_HZ, HANDOFF_S
 from native_check import contact_context, motor_command, record_contacts
 from rest_signal import make_backend, manifest, pose_record
-from solve import save
+from solve import reach_setup, save
 from station_check import DT, digest, initialize_pose, revision, stamp
+from transitions import TransitionModel
 
 
 ARM_STEP_DEG = 1.0   # Ruling 24 explicitly sets the runtime's arm step.
@@ -26,22 +27,41 @@ ARM_STEP_DEG = 1.0   # Ruling 24 explicitly sets the runtime's arm step.
 def freeze(args):
     library = json.loads(args.library.read_text())
     trials = {}
+    selected_side = args.side
     for side, record in library["sides"].items():
-        if record.get("status") == "pending" or args.side is not None and side != args.side:
+        if record.get("status") == "pending" or selected_side is not None and side != selected_side:
             continue
         postures = {p["id"]: pose_record(side, p) for p in record["postures"]}
+        transitions = None
+        if not args.startup_only:
+            args.side = side
+            _, _, model = reach_setup(args)
+            peer = "left" if side == "right" else "right"
+            opposite = [model.geometry.hand(peer, p["approach"]["away_fingers"],
+                                            model.geometry.arms[peer].hand_pose(p["arm_q"]))
+                        for p in library["sides"][peer]["postures"]]
+            transitions = TransitionModel(model, opposite=opposite)
         for origin, routes in record["paths"].items():
             if args.startup_only and origin != "home":
                 continue
             for target, path in routes.items():
                 held = path.get("held_rest", origin)
-                if origin == "home" and (held != target or not path.get("fingers_first")):
-                    raise ValueError(f"{side}/{origin}->{target} lacks its neutral startup rest")
-                trials[f"{origin}-{target}"] = dict(
+                if held != (target if origin == "home" else origin):
+                    raise ValueError(f"{side}/{origin}->{target} has an incorrect held rest")
+                if origin == "home" and not path.get("fingers_first"):
+                    raise ValueError(f"{side}/{origin}->{target} lacks its fingers-first phase")
+                name = f"{origin}-{target}"
+                trials[name] = dict(
                     side=side, origin=postures.get(origin), target=postures[target],
                     held_rest=held, fingers=postures[held]["rest"], path=path,
                     predicted_foreign_contacts=[],
                 )
+                if transitions is not None:
+                    held_sets = (postures[held]["rest"], postures[target]["rest"])
+                    certified, reports = transitions.certify(path["waypoints"], held_sets, diagnostics=False)
+                    if not certified:
+                        raise ValueError(f"{name} failed the transit separation gate: {reports}")
+                    trials[name]["geometry"] = reports
     if not trials:
         raise ValueError("no arm paths matched the requested transit scope")
     frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
@@ -152,9 +172,31 @@ def run(args):
     print(args.trial, result["passed"], result, flush=True)
 
 
+def attach(args):
+    frozen, checksum = manifest(args.out)
+    if digest(args.library) != frozen["library_sha256"]:
+        raise ValueError("transit input differs from its preregistration")
+    library = json.loads(args.library.read_text())
+    for name, trial in frozen["trials"].items():
+        if "geometry" not in trial:
+            raise ValueError("transit attachment requires the arm separation certificate")
+        observed = json.loads((args.out / name / "result.json").read_text())
+        if (not observed["passed"] or observed["predictions_sha256"] != checksum
+                or observed["held_rest"] != trial["held_rest"]):
+            raise ValueError(f"{name} did not pass its preregistered native transit: {observed}")
+        side = library["sides"][trial["side"]]
+        origin = "home" if trial["origin"] is None else trial["origin"]["posture"]
+        target = trial["target"]["posture"]
+        side["paths"][origin][target]["held_rest"] = trial["held_rest"]
+        posture = next(p for p in side["postures"] if p["id"] == target)
+        posture["checks"].setdefault("arm_transits", {})[origin] = dict(geometry=trial["geometry"], native=observed)
+    library["source"]["args"].update(native_transit_directory=str(args.out), native_transit_sha256=checksum)
+    save(args.out / "free_postures.json", library)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("freeze", "run"))
+    parser.add_argument("mode", choices=("freeze", "run", "attach"))
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--library", type=Path)
     parser.add_argument("--trial")
@@ -162,10 +204,10 @@ def main():
     parser.add_argument("--startup-only", action="store_true")
     parser.add_argument("--resources", type=Path, default=os.environ.get("XBOX_GAMEPAD_PHYSICS_RESOURCES"))
     args = parser.parse_args()
-    if args.mode == "freeze" and args.library is None or args.mode == "run" and args.trial is None:
-        parser.error("freeze requires --library and run requires --trial")
+    if args.mode != "run" and args.library is None or args.mode == "run" and args.trial is None:
+        parser.error("freeze and attach require --library, and run requires --trial")
     args.out.mkdir(parents=True, exist_ok=True)
-    {"freeze": freeze, "run": run}[args.mode](args)
+    {"freeze": freeze, "run": run, "attach": attach}[args.mode](args)
 
 
 if __name__ == "__main__":

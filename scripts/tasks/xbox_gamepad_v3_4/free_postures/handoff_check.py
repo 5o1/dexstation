@@ -44,7 +44,8 @@ def freeze(args):
                                 model.geometry.arms[peer].hand_pose(p["arm_q"]))
             for p in library["sides"][peer]["postures"]
         ]
-        proof = model.verify.path([(q, hold, {}) for q in home["waypoints"]], diagnostics=False, opposite=other)
+        proof = model.verify.path([(q, hold, {}) for q in home["waypoints"]], diagnostics=False, opposite=other,
+                                  arm_transit=True)
         if not proof["certified"]:
             raise ValueError(f"{side} home-to-neutral motion fails with {neutral} away fingers held")
         startup[side] = dict(held_rest=neutral, proof=proof)

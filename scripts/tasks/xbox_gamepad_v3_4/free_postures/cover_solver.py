@@ -256,6 +256,12 @@ class JointCover:
                 values.extend(zip(stroke, physical_rows(reach.state.control), strict=True))
             return row, values
 
+        @lru_cache(maxsize=256)
+        def transit_margin(held, vector):
+            values = np.frombuffer(vector, dtype=float)
+            rest = self.blocks[held][0].rest(values[7:])
+            return 1000 * self.transitions.endpoint(values[:7], rest, transit=True).min()
+
         def decode(x, ceiling=None):
             rows, names = [], []
 
@@ -291,6 +297,11 @@ class JointCover:
                     for axis, delta in enumerate(start - end, 1):
                         add(t + delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} upper")
                         add(t - delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} lower")
+                    for held in (i, j):
+                        r = np.concatenate(list(vector[held][1].values()))
+                        for sample, at in (("start", start), ("middle", (start + end) / 2), ("end", end)):
+                            gap = transit_margin(held, np.r_[at, r].tobytes())
+                            add(gap, f"{ids[i]} to {ids[j]} segment {leg} {sample} holding {ids[held]}")
             if ceiling is not None:
                 add(ceiling - arc_seconds(x), "ordered target switch sum ceiling")
             return vector, np.array(rows), names

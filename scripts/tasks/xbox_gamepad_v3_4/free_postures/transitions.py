@@ -10,7 +10,7 @@ import numpy as np
 from scipy.optimize import linprog, minimize
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
-from model import MOTION, join_neutral_paths, path_duration, sweep_lower
+from model import ARM_TRANSIT_CLEARANCE_M, MOTION, join_neutral_paths, path_duration, sweep_lower
 from reach_solver import REST_BODY_MARGIN_M
 from solve_autopilot_poses import MIDLINE_M
 from verify_geometry import minimum_clearance
@@ -50,17 +50,21 @@ class TransitionModel:
     def rest(self, x):
         return dict(zip(self.fingers, np.split(x, np.cumsum(self.sizes)[:-1]), strict=True))
 
-    def endpoint(self, q, rest, neutral=False):
+    def endpoint(self, q, rest, neutral=False, transit=False):
         hand = self.geometry.hand(self.side, rest, self.arm.hand_pose(q))
         arm = self.geometry.arm(self.side, q)
         gap = minimum_clearance(hand + arm, self.verifier.obstacles).distance
+        for peer in self.opposite:
+            gap = min(gap, minimum_clearance(hand, peer).distance)
         midline = self.geometry.midline(self.side, hand) - MIDLINE_M
-        rest_gap = minimum_clearance(hand, self.verifier.rest_control_meshes).distance
+        moving = hand + arm if transit else hand
+        rest_gap = minimum_clearance(moving, self.verifier.rest_control_meshes).distance
+        transit_margin = ARM_TRANSIT_CLEARANCE_M if transit else 0.0
         if neutral:
             gap = min(gap, minimum_clearance(hand, self.verifier.rest_body_meshes).distance - REST_BODY_MARGIN_M)
         control_gap = (rest_gap - NEUTRAL_CONTROL_MARGIN if neutral else
-                       min(rest_gap, minimum_clearance(hand, self.fixed).distance))
-        return np.asarray([gap, midline, control_gap])
+                       min(rest_gap - transit_margin, minimum_clearance(hand, self.fixed).distance))
+        return np.asarray([gap - transit_margin, midline, control_gap])
 
     def handoff_margin(self, arm_q, first, second):
         """Search bound for the stationary arm and a joint-linear finger change."""
@@ -146,9 +150,9 @@ class TransitionModel:
         objective = np.r_[np.zeros(7 + n_rest), np.full(count, 1 / speed)]
 
         @lru_cache(maxsize=256)
-        def endpoint(q_bytes, r_bytes, neutral=False):
+        def endpoint(q_bytes, r_bytes, neutral=False, transit=False):
             return self.endpoint(np.frombuffer(q_bytes, dtype=float),
-                                 self.rest(np.frombuffer(r_bytes, dtype=float)), neutral=neutral)
+                                 self.rest(np.frombuffer(r_bytes, dtype=float)), neutral=neutral, transit=transit)
 
         def rows(x):
             q = x[:7]
@@ -164,9 +168,9 @@ class TransitionModel:
                 # certify() is the continuous acceptance test.
                 target_rest = np.concatenate([target.rest[f] for f in self.fingers]).tobytes()
                 for fingers in (rest, target_rest):
-                    result.extend(1000 * endpoint(q.tobytes(), fingers))
-                    result.extend(1000 * endpoint(((q + route[0]) / 2).tobytes(), fingers))
-                result.extend(1000 * endpoint(target.arm_q.tobytes(), rest))
+                    result.extend(1000 * endpoint(q.tobytes(), fingers, transit=True))
+                    result.extend(1000 * endpoint(((q + route[0]) / 2).tobytes(), fingers, transit=True))
+                result.extend(1000 * endpoint(target.arm_q.tobytes(), rest, transit=True))
                 candidate = self.rest(x[7:7+n_rest])
                 result.extend(1000 * self.handoff_margin(at, candidate, target.rest) for at in (q, target.arm_q))
             return np.asarray(result)
@@ -229,7 +233,7 @@ class TransitionModel:
                     candidate = self.rest(values)
                     return 1000 * np.concatenate((
                         self.endpoint(start, candidate, neutral=True),
-                        *(self.endpoint(p.arm_q, candidate) for p in targets),
+                        *(self.endpoint(p.arm_q, candidate, transit=True) for p in targets),
                         [self.handoff_margin(at, candidate, p.rest)
                          for p in targets for at in (start, p.arm_q)],
                     ))
@@ -397,7 +401,7 @@ class TransitionModel:
             if not any(all(np.array_equal(fingers[k], existing[k]) for k in fingers) for existing in distinct):
                 distinct.append(fingers)
         reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=diagnostics,
-                                      opposite=self.opposite) for f in distinct]
+                                      opposite=self.opposite, arm_transit=True) for f in distinct]
         return all(r["certified"] for r in reports), reports
 
     def via(self, start, end, finger_sets, initial, *, iterations=30):
@@ -410,7 +414,7 @@ class TransitionModel:
             # via-point and the middle of each new segment, then certify the
             # full path using the interval verifier.
             samples = (via, (start + via) / 2, (end + via) / 2)
-            geometry = [self.endpoint(q, fingers) for fingers in finger_sets for q in samples]
+            geometry = [self.endpoint(q, fingers, transit=True) for fingers in finger_sets for q in samples]
             d0, d1 = via - start, end - via
             return np.r_[x[-2] + d0, x[-2] - d0, x[-1] + d1, x[-1] - d1, 1000 * np.ravel(geometry)]
 
@@ -444,7 +448,7 @@ class TransitionModel:
 
         def objective(direction):
             stage = self.arm.solve(target(direction, 1), posture.arm_q)
-            elbow = -1000 * min(self.endpoint(stage.q, posture.rest))
+            elbow = -1000 * min(self.endpoint(stage.q, posture.rest, transit=True))
             return elbow + 1000 * stage.error_m + stage.angle_deg
 
         solved = minimize(objective, [0.0, 0.0, 1.0], method="SLSQP",
@@ -488,11 +492,11 @@ class TransitionModel:
             for fraction in (0.125, 0.25, 0.5, 0.75, 1.0):
                 ik = self.arm.solve(target(axis, fraction), q)
                 q = ik.q
-                clearance.extend(self.endpoint(q, posture.rest))
+                clearance.extend(self.endpoint(q, posture.rest, transit=True))
                 kinematics.extend((1 - 1000 * ik.error_m, 0.5 - ik.angle_deg))
             home = self.arm.home
             for fraction in (0.25, 0.5, 0.75):
-                clearance.extend(self.endpoint(home + fraction * (q - home), posture.rest))
+                clearance.extend(self.endpoint(home + fraction * (q - home), posture.rest, transit=True))
             return np.r_[1000 * np.asarray(clearance) - margin, kinematics]
 
         # A clear staging pose does not establish clearance along the lift.
@@ -516,7 +520,7 @@ class TransitionModel:
         valid, checks = self.certify(q, fingers)
         model = "direct-joint"
         if not valid:
-            limits = (self.endpoint(at, held) for at in q for held in fingers)
+            limits = (self.endpoint(at, held, transit=True) for at in q for held in fingers)
             if any(clearance < 0 or midline < 0 or control < 0 for clearance, midline, control in limits):
                 return None, checks
             solved = self.via(q[0], q[1], fingers, initial, iterations=via_iterations)

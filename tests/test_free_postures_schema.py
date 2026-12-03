@@ -53,6 +53,9 @@ class FreePostureSchemaTests(unittest.TestCase):
                     fields.update({"fingers_first", "held_rest"})
                     self.assertIs(entry.get("fingers_first"), True)
                     self.assertEqual(entry.get("held_rest"), neutral)
+                elif "held_rest" in entry:
+                    fields.add("held_rest")
+                    self.assertEqual(entry["held_rest"], start)
                 self.assertEqual(set(entry), fields)
                 handoff = entry["finger_handoff"]
                 self.assertEqual(set(handoff), {"model", "at", "certified", "minimum_mm"})
@@ -123,6 +126,30 @@ class FreePostureSchemaTests(unittest.TestCase):
                 startup = checks["startup_arm_proof"]
                 self.assertIs(startup["certified"], True)
                 self.check_handoff_minimum(startup["minimum_mm"])
+
+    def check_arm_transits(self, paths, postures, neutral):
+        for posture in postures:
+            id_ = posture["id"]
+            evidence = posture["checks"]["arm_transits"]
+            self.assertEqual(set(evidence), {start for start, ends in paths.items() if id_ in ends})
+            for origin, result in evidence.items():
+                held = neutral if origin == "home" else origin
+                self.assertEqual(paths[origin][id_]["held_rest"], held)
+                native = result["native"]
+                self.assertIs(native["passed"], True)
+                self.assertEqual(native["held_rest"], held)
+                self.assertEqual(native["contact_pairs"], {"before_arm": [], "transit": [], "settle": []})
+                self.assertRegex(native["predictions_sha256"], "^[0-9a-f]{64}$")
+                for key in ("command_tracking_max_deg", "drive_tracking_max_deg"):
+                    self.vector(native[key], 7)
+                    self.assertGreaterEqual(min(native[key]), 0)
+                self.assertTrue(result["geometry"])
+                for proof in result["geometry"]:
+                    self.assertIs(proof["certified"], True)
+                    self.assertEqual(proof["required_arm_separation_mm"], 1000 * MODEL.ARM_TRANSIT_CLEARANCE_M)
+                    self.check_handoff_minimum(proof["minimum_mm"])
+                    for key in ("environment", "rest_controls"):
+                        self.assertGreaterEqual(proof["minimum_mm"][key], proof["required_arm_separation_mm"])
 
     def check_reach(self, entry, arm_q, away):
         self.assertEqual(set(entry), {
@@ -330,6 +357,8 @@ class FreePostureSchemaTests(unittest.TestCase):
                 self.assertTrue(coverage.isdisjoint(uncovered))
                 self.check_paths(name, arms, neutral, side["switch_s"], side["paths"], home, document["motion"])
                 self.check_handoff_receipts(side["paths"], side["postures"], neutral)
+                if "native_transit_sha256" in source["args"] or any("arm_transits" in p["checks"] for p in side["postures"]):
+                    self.check_arm_transits(side["paths"], side["postures"], neutral)
                 self.check_solver(side)
 
     def test_committed_library(self):
