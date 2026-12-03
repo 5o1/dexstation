@@ -15,7 +15,8 @@ test('cell reads the observation the task declares as its gamepad channel', () =
 test('runtime-scene v2 status reaches the iframe renderer with its declaration', async t => {
   const posted = [];
   const frame = {style:{}, attributes:{}, setAttribute(name, value){this.attributes[name] = String(value);}, contentWindow:{postMessage:(data, origin) => posted.push({data, origin})}};
-  const root = {style:{}, append(){}, ownerDocument:{createElement:() => frame}};
+  const pane = {hidden:true};
+  const root = {style:{}, append(){}, ownerDocument:{createElement:() => frame}, getRootNode:() => ({host:pane})};
   let listener;
   const values = Array.from({length:32}, (_, i) => i === 0 ? 0.25 : Number(i === 6));
   const available_mask = Array.from({length:32}, (_, i) => i < 21);
@@ -24,6 +25,9 @@ test('runtime-scene v2 status reaches the iframe renderer with its declaration',
   mount(root, {status:() => status, subscribe:fn => {listener = fn;}});
   assert.equal(frame.attributes['aria-label'], 'Gamepad signals');
   assert.equal(Object.hasOwn(frame, 'title'), false);
+  listener(status.task);
+  assert.equal(posted.length, 0);
+  pane.hidden = false;
   listener(status.task);
   assert.equal(posted.length, 1);
   assert.deepEqual(posted[0].data, {type:'task-signals', ...channel, task_mask:Array(32).fill(false)});
