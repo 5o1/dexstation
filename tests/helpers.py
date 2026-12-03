@@ -274,7 +274,7 @@ def _minimal_validate(value, schema, *, root=None, path='$'):
     supported = {'$schema', '$id', '$defs', '$ref', 'title', 'description',
                  'type', 'const', 'enum', 'required', 'properties', 'additionalProperties',
                  'items', 'prefixItems', 'minItems', 'maxItems', 'uniqueItems',
-                 'minimum', 'maximum', 'exclusiveMinimum', 'minLength', 'pattern',
+                 'minimum', 'maximum', 'exclusiveMinimum', 'minLength', 'maxLength', 'pattern',
                  'anyOf', 'oneOf'}
     if unknown := schema.keys() - supported:
         raise RuntimeError(f'Unsupported schema keywords: {sorted(unknown)}')
@@ -336,6 +336,8 @@ def _minimal_validate(value, schema, *, root=None, path='$'):
     if isinstance(value, str):
         if len(value) < schema.get('minLength', 0):
             raise ContractValidationError(f'{path}: string too short')
+        if 'maxLength' in schema and len(value) > schema['maxLength']:
+            raise ContractValidationError(f'{path}: string too long')
         if 'pattern' in schema and not re.search(schema['pattern'], value):
             raise ContractValidationError(f'{path}: pattern mismatch')
     if isinstance(value, (int, float)) and not isinstance(value, bool):

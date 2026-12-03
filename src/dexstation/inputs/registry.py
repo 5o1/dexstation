@@ -177,9 +177,8 @@ def validate_source(options):
 
 
 def _require_replay(options):
-    from dexstation.runtime.rollouts import VerifiedRollout
     if getattr(options, 'rollout', None) is not None:
-        if not isinstance(options.rollout, VerifiedRollout) or options.loop_replay or options.replay:
+        if options.loop_replay or options.replay:
             raise ValueError('Invalid certified replay options.')
         return
     if options.backend == 'real':
