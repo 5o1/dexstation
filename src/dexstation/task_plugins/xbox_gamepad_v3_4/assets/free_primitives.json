@@ -1,11 +1,11 @@
 {
   "schema": "xgp-free-primitives-v2",
-  "library_sha256": "2802e489bd2101df32299d7d53819d90f32823235a79086078262e5eea903e6d",
+  "library_sha256": "99ee7e4ee302471d60d2849d0a78540db23a707d0b3446f836fa16feff7c0633",
   "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
   "parameter_sources": {
     "integration": "M5 mechanics.py, 1 ms backward Euler; M4 Ruling 5 moving contact and two rocker axes",
     "robot_inertia": "composed URDF, workbench hand mass normalization, native URDF mimic and motion-profile armature",
-    "robot_drives": "station motion profile and workbench arm stiffness / home critical damping derivation",
+    "robot_drives": "SAPIEN station JointMotion.drive_parameters; declared effort limits or the native float32 maximum",
     "robot_gravity": "sapien_physics.py applies gravity and Coriolis/centrifugal compensation each tick",
     "controller": "resources/robotwin/full_controls/manifest.json sha256 d749098ac8d3ea63b92982fb9e90ec5863463f1702504580cc9333e84e070eed",
     "trigger": "asset placeholder lower-stop preload, linear hinge spring and damping",
@@ -38,8 +38,8 @@
       "rises": [
         35
       ],
-      "peak_force_n": 44.048155586384055,
-      "approach_speed_m_s": 0.4886320387975714,
+      "peak_force_n": 44.04815562133919,
+      "approach_speed_m_s": 0.48863203879624467,
       "predicate_trace": [
         {
           "ramp_ticks": 200,
@@ -52,8 +52,8 @@
             557
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 35.62516152859995,
-          "approach_speed_m_s": 0.1433847700763268
+          "peak_force_n": 35.62516179532921,
+          "approach_speed_m_s": 0.14338477008180114
         },
         {
           "ramp_ticks": 1,
@@ -66,8 +66,8 @@
             270
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 44.048155586384055,
-          "approach_speed_m_s": 0.4886320387975714
+          "peak_force_n": 44.04815562133919,
+          "approach_speed_m_s": 0.48863203879624467
         }
       ],
       "opening_delay_s": 0.019,
@@ -321,8 +321,8 @@
       "rises": [
         27
       ],
-      "peak_force_n": 35.4780995859052,
-      "approach_speed_m_s": 0.19632551756356426,
+      "peak_force_n": 35.478099848954926,
+      "approach_speed_m_s": 0.19632551756546582,
       "predicate_trace": [
         {
           "ramp_ticks": 200,
@@ -335,8 +335,8 @@
             510
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 83.88832234473944,
-          "approach_speed_m_s": 0.08602482382376148
+          "peak_force_n": 83.88832381203629,
+          "approach_speed_m_s": 0.08602482381355864
         },
         {
           "ramp_ticks": 1,
@@ -349,8 +349,8 @@
             269
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 35.4780995859052,
-          "approach_speed_m_s": 0.19632551756356426
+          "peak_force_n": 35.478099848954926,
+          "approach_speed_m_s": 0.19632551756546582
         }
       ],
       "opening_delay_s": 0.018000000000000002,
@@ -561,8 +561,8 @@
       "rises": [
         58
       ],
-      "peak_force_n": 51.38054163188975,
-      "approach_speed_m_s": 0.1920999116307529,
+      "peak_force_n": 51.38054175733258,
+      "approach_speed_m_s": 0.1920999116224417,
       "predicate_trace": [
         {
           "ramp_ticks": 200,
@@ -575,8 +575,8 @@
             514
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 40.591785732065965,
-          "approach_speed_m_s": 0.0943004549115957
+          "peak_force_n": 40.59178585100799,
+          "approach_speed_m_s": 0.0943004549109198
         },
         {
           "ramp_ticks": 1,
@@ -591,8 +591,8 @@
             267
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 31.367641615054133,
-          "approach_speed_m_s": 0.22971764180109405
+          "peak_force_n": 31.367641655957872,
+          "approach_speed_m_s": 0.2297176417878154
         },
         {
           "ramp_ticks": 100,
@@ -605,8 +605,8 @@
             386
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 47.58939754218111,
-          "approach_speed_m_s": 0.11186098610021127
+          "peak_force_n": 47.589398040322436,
+          "approach_speed_m_s": 0.1118609860904927
         },
         {
           "ramp_ticks": 50,
@@ -621,8 +621,8 @@
             322
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 41.65593550892395,
-          "approach_speed_m_s": 0.20573877616621444
+          "peak_force_n": 41.655935607657156,
+          "approach_speed_m_s": 0.20573877615878144
         },
         {
           "ramp_ticks": 75,
@@ -635,8 +635,8 @@
             355
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 62.10154850820015,
-          "approach_speed_m_s": 0.18356188196273954
+          "peak_force_n": 62.10154865157845,
+          "approach_speed_m_s": 0.18356188195449105
         },
         {
           "ramp_ticks": 62,
@@ -649,8 +649,8 @@
             337
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 51.607519741233425,
-          "approach_speed_m_s": 0.16355356190203668
+          "peak_force_n": 51.60751986992028,
+          "approach_speed_m_s": 0.16355356189068598
         },
         {
           "ramp_ticks": 56,
@@ -665,8 +665,8 @@
             333
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 33.47934013770497,
-          "approach_speed_m_s": 0.18663739302762167
+          "peak_force_n": 33.47934028291804,
+          "approach_speed_m_s": 0.1866373930190204
         },
         {
           "ramp_ticks": 59,
@@ -679,8 +679,8 @@
             335
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 39.596675006312644,
-          "approach_speed_m_s": 0.18081640020919632
+          "peak_force_n": 39.59667516045567,
+          "approach_speed_m_s": 0.18081640020019593
         },
         {
           "ramp_ticks": 57,
@@ -693,8 +693,8 @@
             334
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 51.38054163188975,
-          "approach_speed_m_s": 0.1920999116307529
+          "peak_force_n": 51.38054175733258,
+          "approach_speed_m_s": 0.1920999116224417
         }
       ],
       "opening_delay_s": 0.027,
@@ -905,7 +905,7 @@
       "rises": [
         25
       ],
-      "peak_force_n": 68.99559275800424,
+      "peak_force_n": 68.99559340744958,
       "approach_speed_m_s": 0.07784106789887021,
       "predicate_trace": [
         {
@@ -919,8 +919,8 @@
             519
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 36.59985357811477,
-          "approach_speed_m_s": 0.08037568551064356
+          "peak_force_n": 36.59985418594936,
+          "approach_speed_m_s": 0.08037568550052455
         },
         {
           "ramp_ticks": 1,
@@ -933,7 +933,7 @@
             269
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 68.99559275800424,
+          "peak_force_n": 68.99559340744958,
           "approach_speed_m_s": 0.07784106789887021
         }
       ],
@@ -1188,8 +1188,8 @@
       "rises": [
         24
       ],
-      "peak_force_n": 28.85218991533461,
-      "approach_speed_m_s": 0.21891822166200953,
+      "peak_force_n": 28.85218993384016,
+      "approach_speed_m_s": 0.21891822166476857,
       "predicate_trace": [
         {
           "ramp_ticks": 200,
@@ -1202,8 +1202,8 @@
             515
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 64.24349814853238,
-          "approach_speed_m_s": 0.09381744087440377
+          "peak_force_n": 64.24349873358979,
+          "approach_speed_m_s": 0.09381744087272006
         },
         {
           "ramp_ticks": 1,
@@ -1216,8 +1216,8 @@
             269
           ],
           "peak_travel": 1.0,
-          "peak_force_n": 28.85218991533461,
-          "approach_speed_m_s": 0.21891822166200953
+          "peak_force_n": 28.85218993384016,
+          "approach_speed_m_s": 0.21891822166476857
         }
       ],
       "opening_delay_s": 0.018000000000000002,
