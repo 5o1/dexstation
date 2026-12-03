@@ -235,7 +235,17 @@ class ReachModel:
             q = np.clip(q + delta * gradient, chain.lower, chain.upper)
         return q
 
+    def rest_control_clearance(self, arm_q, rest):
+        palm = self.arm.hand_pose(arm_q)
+        return minimum_clearance(
+            self.geometry.hand(self.side, rest, palm), self.verify.rest_control_meshes
+        )
+
     def certify(self, arm_q, rest, reach, *, midline=True, opposite=(), control_point=None):
+        rest_clearance = self.rest_control_clearance(arm_q, rest)
+        if rest_clearance.distance < 0:
+            return None, dict(reason="rest touches a control", rest_control_separation_mm=1000*rest_clearance.distance,
+                              binding_geometry=[rest_clearance.first, rest_clearance.second])
         option, state = reach.option, reach.state
         finger = option.finger
         chain = self.hand.fingers[finger]

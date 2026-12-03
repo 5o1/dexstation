@@ -10,7 +10,7 @@ from scipy.optimize import lsq_linear, minimize
 from model import MOTION
 from posture_optimizer import PostureProblem, partitions, physical_rows, unpack_reach
 from reach_solver import Reach
-from transitions import Posture, TransitionModel
+from transitions import NEUTRAL_CONTROL_MARGIN, Posture, TransitionModel
 
 
 def partition_evidence(families, results):
@@ -268,6 +268,7 @@ class JointCover:
                 values = x[span]
                 q, r = values[:7], problem.rest(values[7:7+n_rest])
                 shared = values[:7+n_rest].tobytes()
+                add(problem.rest_control_margin_mm(shared), f"{ids[index]} rest control separation")
                 remaining, updated = values[7+n_rest:], []
                 for i, reach in enumerate(reaches):
                     v = remaining[:len(reach.variables)]
@@ -450,6 +451,10 @@ def certify_additional(model, postures, states, *, opposite=(), cross=False):
 
 
 def export_posture(model, posture, matrix):
+    closed = model.rest_control_clearance(posture.arm_q, posture.rest)
+    required = NEUTRAL_CONTROL_MARGIN if posture.id == model.side[0].upper() + "0" else 0.0
+    if closed.distance < required:
+        raise ValueError(f"Ruling 17: {posture.id} failed rest clearance at {closed.first} / {closed.second}")
     palm = model.arm.hand_pose(posture.arm_q)
     relative = model.geometry.inverse @ palm
     checked = model.arm.solve(model.geometry.pad @ relative, posture.arm_q)
@@ -457,6 +462,7 @@ def export_posture(model, posture, matrix):
         raise ValueError(f"G2: {posture.id} failed runtime wrist recovery")
     checks = dict(posture.checks, paths=matrix["reports"][posture.id],
                   wrist_ik_error_mm=1000 * checked.error_m, wrist_ik_error_deg=checked.angle_deg,
+                  rest_control_separation_mm=1000 * closed.distance,
                   verifier_version=2)
     if posture.id in matrix["reports"]["home"]:
         checks["from_home"] = matrix["reports"]["home"][posture.id]

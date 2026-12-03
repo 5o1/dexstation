@@ -53,12 +53,9 @@ class TransitionModel:
         arm = self.geometry.arm(self.side, q)
         gap = minimum_clearance(hand + arm, self.verifier.obstacles).distance
         midline = self.geometry.midline(self.side, hand) - MIDLINE_M
-        if neutral:
-            all_controls = tuple(mesh for link, meshes in self.geometry.rest_controls.items()
-                                 if link != "controller_body" for mesh in meshes)
-            control_gap = minimum_clearance(hand, all_controls).distance - NEUTRAL_CONTROL_MARGIN
-        else:
-            control_gap = minimum_clearance(hand, self.fixed).distance
+        rest_gap = minimum_clearance(hand, self.verifier.rest_control_meshes).distance
+        control_gap = (rest_gap - NEUTRAL_CONTROL_MARGIN if neutral else
+                       min(rest_gap, minimum_clearance(hand, self.fixed).distance))
         return np.asarray([gap, midline, control_gap])
 
     def neutral_lower_bound(self, targets):
@@ -474,7 +471,7 @@ class TransitionModel:
         model = "direct-joint"
         if not valid:
             limits = (self.endpoint(at, held) for at in q for held in fingers)
-            if any(clearance < 0 or midline < 0 or control <= 0 for clearance, midline, control in limits):
+            if any(clearance < 0 or midline < 0 or control < 0 for clearance, midline, control in limits):
                 return None, checks
             solved = self.via(q[0], q[1], fingers, initial, iterations=via_iterations)
             if solved is not None:

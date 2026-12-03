@@ -158,6 +158,7 @@ class Sample:
     environment: float
     moving_target: float
     fixed_controls: float
+    rest_controls: float
     rocker_separation: float
     rocker_pairs: float
 
@@ -169,6 +170,10 @@ class PathVerifier:
         self.side = side
         self.static = StaticFalsePress(geometry, controls)
         self.obstacles = geometry.shell + geometry.environment
+        self.rest_control_meshes = tuple(
+            mesh for link, meshes in geometry.rest_controls.items()
+            if link != "controller_body" for mesh in meshes
+        )
         self.fixed_checks = {}
         hand_meshes = geometry.hand_solids[side]
         arm_meshes = geometry.arm_solids[side]
@@ -201,7 +206,7 @@ class PathVerifier:
             self.fixed_checks[target] = self.controls.fixed_control_geometries(world, target)
         fixed, pairs = self.fixed_checks[target]
         rock = world.rest_controls["dpad"]
-        minimum = dict(environment=math.inf, target=math.inf, false_press=math.inf)
+        minimum = dict(environment=math.inf, target=math.inf, false_press=math.inf, rest_controls=math.inf)
         per_segment = []
         deepest = 0
         tested_pairs = False
@@ -224,9 +229,10 @@ class PathVerifier:
             rocker_hand = other_hand if target_link == "dpad" else hand
             fixed_distance = min(minimum_clearance(hand, fixed_other).distance,
                                  minimum_clearance(rocker_hand, fixed_rocker).distance)
+            rest_distance = minimum_clearance(hand, self.rest_control_meshes).distance if target is None else math.inf
             rocker = target_geometry if target_link == "dpad" else rock
             rocker_separation = minimum_clearance(rocker_hand, rocker).distance
-            return Sample(q, fingers, control_coordinates, hand, physical, target_distance, fixed_distance,
+            return Sample(q, fingers, control_coordinates, hand, physical, target_distance, fixed_distance, rest_distance,
                           rocker_separation, minimum_clearance(rocker_hand, tuple(
                               m for group in pairs.values() for m in group
                           )).distance)
@@ -261,12 +267,15 @@ class PathVerifier:
             values = dict(environment=sweep_lower(start.environment, end.environment, dp),
                           target=sweep_lower(start.moving_target, end.moving_target, dp + dt),
                           false_press=false_press)
-            if values["environment"] >= 0 and values["target"] >= 0 and false_press > 0:
+            if target is None:
+                values["rest_controls"] = sweep_lower(start.rest_controls, end.rest_controls, dp)
+            if min(values.values()) >= 0 and false_press > 0:
                 for key, value in values.items():
                     minimum[key] = min(minimum[key], value)
                 return True
             failed = (
                 min(start.environment, end.environment, start.moving_target, end.moving_target) < 0
+                or min(start.rest_controls, end.rest_controls) < 0
                 or min(start.fixed_controls, end.fixed_controls) <= 0
                 or rocker_contact and check_pairs and min(start.rocker_pairs, end.rocker_pairs) <= 0
             )
@@ -291,6 +300,8 @@ class PathVerifier:
                 record["endpoint_fixed_control_separation_mm"] = [1000 * x.fixed_controls for x in (a, b)]
                 if target_link is not None:
                     record["endpoint_target_clearance_mm"] = [1000 * x.moving_target for x in (a, b)]
+                else:
+                    record["endpoint_rest_control_separation_mm"] = [1000 * x.rest_controls for x in (a, b)]
                 for sample_index, point in ((index, a), (index + 1, b)):
                     if sample_index not in endpoint_margins:
                         endpoint_margins[sample_index] = {
