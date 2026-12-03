@@ -200,7 +200,7 @@ class PathVerifier:
                 for link, pieces in meshes.items()}
 
     def path(self, waypoints, target=None, finger=None, *, max_level=24, midline=True,
-             diagnostics=True, opposite=(), arm_transit=False, arm_tube_m=0.0):
+             diagnostics=True, opposite=(), arm_transit=False, arm_tube_m=0.0, segment_bounds=False):
         """Certify a piecewise joint-linear path with the Ruling 3 fixtures."""
         if arm_transit and target is not None:
             raise ValueError("arm transit holds the hand at rest without a target control")
@@ -221,6 +221,7 @@ class PathVerifier:
         minimum = dict(environment=math.inf, midline=math.inf, target=math.inf,
                        false_press=math.inf, rest_controls=math.inf,
                        held=math.inf)
+        path_minimum = minimum.copy()
         per_segment = []
         deepest = 0
         tested_pairs = False
@@ -323,7 +324,12 @@ class PathVerifier:
         valid = True
         endpoint_margins = {}
         for index, (a, b) in enumerate(zip(samples, samples[1:])):
+            minimum = dict.fromkeys(path_minimum, math.inf)
             record = {"certified": visit(a, b, 0)}
+            for key, value in minimum.items():
+                path_minimum[key] = min(path_minimum[key], value)
+            if segment_bounds:
+                record["minimum_mm"] = {k: 1000 * v for k, v in minimum.items() if np.isfinite(v)}
             if diagnostics:
                 record["endpoint_clearance_mm"] = [1000 * x.environment for x in (a, b)]
                 record["endpoint_fixed_control_separation_mm"] = [1000 * x.fixed_controls for x in (a, b)]
@@ -343,7 +349,7 @@ class PathVerifier:
             valid &= record["certified"]
         result = dict(certified=valid, refinement_levels=deepest, rocker_pairs_checked=tested_pairs,
                       rocker_non_target_contact_seen=rocker_contact,
-                      minimum_mm={k: 1000 * v for k, v in minimum.items() if np.isfinite(v)},
+                      minimum_mm={k: 1000 * v for k, v in path_minimum.items() if np.isfinite(v)},
                       segments=per_segment)
         if arm_transit:
             result["required_arm_separation_mm"] = 1000 * ARM_TRANSIT_CLEARANCE_M

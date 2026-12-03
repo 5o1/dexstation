@@ -198,11 +198,36 @@ def arm_path_proof(model, names, qpos, sigma_m):
         samples.append(np.concatenate([arm, *(fingers[f] for f in FINGER_JOINTS)]))
     radii = np.concatenate([model.verify.arm_radii, *(model.verify.finger_radii[f] for f in FINGER_JOINTS)])
     kept, chord = bounded_polyline(samples, radii, .00005)
-    path = []
-    for i in kept:
-        arm, fingers, _ = joints_and_frames(model, names, qpos[i])
-        path.append((arm, fingers, {}))
-    proof = model.verify.path(path, diagnostics=False, arm_transit=True, arm_tube_m=sigma_m + chord)
+
+    def verify(indices, tube):
+        path = []
+        for i in indices:
+            arm, fingers, _ = joints_and_frames(model, names, qpos[i])
+            path.append((arm, fingers, {}))
+        return model.verify.path(path, diagnostics=False, arm_transit=True, arm_tube_m=tube, segment_bounds=True)
+
+    proof = verify(kept, sigma_m + chord)
+    refined = []
+    segments = []
+    adjusted = {}
+    for i, segment in enumerate(proof["segments"]):
+        tube = sigma_m + chord
+        if not segment["certified"] and chord:
+            # Keep the empirical tube fixed and remove the chord allowance
+            # on rejected intervals by using all their original 1 kHz knots.
+            dense = verify(range(kept[i], kept[i + 1] + 1), sigma_m)
+            refined.append(i)
+            proof["refinement_levels"] = max(proof["refinement_levels"], dense["refinement_levels"])
+            proof["rocker_pairs_checked"] |= dense["rocker_pairs_checked"]
+            proof["rocker_non_target_contact_seen"] |= dense["rocker_non_target_contact_seen"]
+            segment = {"certified": dense["certified"], "minimum_mm": dense["minimum_mm"]}
+            tube = sigma_m
+        segments.append(dict(segment, inflation_tube_mm=1000 * tube))
+        for k, value in segment["minimum_mm"].items():
+            adjusted[k] = min(adjusted.get(k, math.inf), value - 1000 * tube)
+    proof["certified"] = all(segment["certified"] for segment in segments)
+    proof["minimum_mm"] = {k:min(s["minimum_mm"].get(k, math.inf) for s in segments) for k in adjusted}
+    proof.update(segments=segments, minimum_after_tube_mm=adjusted, refined_intervals=refined)
     proof.update(sigma_mm=1000*sigma_m, chord_bound_mm=1000*chord, modeled_waypoint_count=len(kept))
     return proof
 
