@@ -22,6 +22,14 @@ TRIGGER_PATH_ROW = "subthreshold finger path"
 TRIGGER_PATH_SAMPLES = np.linspace(0.0, 1.0, 9)
 
 
+def physical_rows(control):
+    labels = TRIGGER_STROKE_ROWS if control in ("lt", "rt") else ("unloaded switch",)
+    rows = [f"{probe} {constraint}" for probe in labels for constraint in ("IK", "cone")]
+    if control in ("lt", "rt"):
+        rows.append(TRIGGER_PATH_ROW)
+    return rows
+
+
 def family_states(profile, side, refinements=()):
     families = {}
     for family, controls in FAMILIES[side].items():
@@ -115,6 +123,8 @@ class PostureProblem:
         side = reach_model.side
         hand_clouds = {link: voxel(vertices, 0.003)
                        for link, vertices in self.geometry.hand_vertices[side].items()}
+        exact_hand = self.geometry.hand_vertices[side]
+        self.midline_probes = ProbeSet(tuple(exact_hand), tuple(exact_hand.values()), ())
         all_clouds = dict(hand_clouds)
         all_clouds.update({link: voxel(np.concatenate([m.vertices for m in pieces]), 0.003)
                            for link, pieces in self.geometry.arm_solids[side].items()})
@@ -213,24 +223,25 @@ class PostureProblem:
         loaded_finger = q - jacobians[3].T @ load / self.model.force.hand_k
         chain = self.model.hand.fingers[finger]
         trigger = reach.state.control in ("lt", "rt")
+        button_contact = reach.option.stick_style is None
         push = self.model.force.cone_push(reach.state, reach.option.stick_style)
         switch = solve_point(chain, loaded_finger, palm, reach.local,
-                             reach.normal if trigger else None, switch_point, push,
-                             iterations=12 if trigger else 5, normal_cone_deg=self.model.force.cone_limit_deg)
+                             reach.normal if button_contact else None, switch_point, push,
+                             iterations=12 if button_contact else 5, normal_cone_deg=self.model.force.cone_limit_deg)
         switch_finger = switch.q
         samples = [(loaded_arm, loaded_finger), (arm_q, rest[finger]),
                    (arm_q, (rest[finger] + switch_finger) / 2), (arm_q, switch_finger)]
         stroke = []
-        if trigger:
-            # Keep the physical stroke in the distance optimization. A
-            # phantom command can reach the requested depth while neither
-            # the loaded switch nor the loaded endpoint can touch the cap.
-            def contact_rows(solution, base):
-                _, frame, _ = chain.point(solution.q, base, reach.local)
-                cosine = float((frame[:3, :3] @ reach.normal) @ push)
-                return 0.5 - 1000 * solution.error_m, 10 * (cosine - self.model.force.cosine)
 
+        def contact_rows(solution, base):
+            _, frame, _ = chain.point(solution.q, base, reach.local)
+            cosine = float((frame[:3, :3] @ reach.normal) @ push)
+            return 0.5 - 1000 * solution.error_m, 10 * (cosine - self.model.force.cosine)
+
+        if button_contact:
             stroke.extend(contact_rows(switch, palm))
+        if trigger:
+            # A feasible command alone cannot establish a physical stroke.
             for index, at in enumerate((pressure.stop_coordinate, button.switch)):
                 point = self.model.force.world_point(self.model.controls.position(button, at, pressure.rest_point))
                 effort = pressure.effort(at) if index else float((reference[0] - point) @ reference[1]) / pressure.phi
@@ -256,12 +267,16 @@ class PostureProblem:
             frames.update(self.arm.chain.link_frames(arm, self.geometry.inverse @ self.arm.base))
             if active is None:
                 hand = controls.points(frames)
-                probe = self.cross_probes.minimum(hand) if crossing else controls.midline(hand, side)
+                probe = self.cross_probes.minimum(hand) if crossing else None
                 selected = environment.minimum(environment.points(frames)), controls.minimum(hand), probe
             else:
                 selected = active[index]
             fields.append(selected)
             evaluations.extend(probe.evaluate(frames) for probe in selected if probe is not None)
+            if not crossing:
+                points = self.midline_probes.points(frames)
+                midline = self.midline_probes.midline(points, side)
+                evaluations.append(midline.evaluate(frames))
         if trigger:
             stop_arm, stop_finger = samples[0]
             segments = (((arm_q, rest[finger]), (arm_q, switch_finger)),
@@ -434,10 +449,8 @@ class PostureProblem:
                 names.append(tag + " switch force")
             if np.isfinite(reach.trigger_inset):
                 names.append(tag + " trigger inset")
-            if reach.state.control in ("lt", "rt"):
-                names.extend(f"{tag} {probe} {constraint}"
-                             for probe in TRIGGER_STROKE_ROWS for constraint in ("IK", "cone"))
-                names.append(f"{tag} {TRIGGER_PATH_ROW}")
+            if reach.option.stick_style is None:
+                names.extend(f"{tag} {name}" for name in physical_rows(reach.state.control))
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
         if distance:
             names.extend(f"R1 J{j} distance {direction}" for direction in ("lower", "upper") for j in range(1, 8))
