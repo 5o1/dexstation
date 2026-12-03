@@ -350,6 +350,39 @@ def test_empty_mjcf_native_construction_and_validation(tmp_path):
     assert result['timestep_s'] == .001
 
 
+def test_mjcf_native_drive_declarations_match_legacy(tmp_path):
+    mj = pytest.importorskip('mujoco')
+    from dexstation.model.mechanics import load_legacy_drive_set
+
+    scene = scene_fixture(tmp_path/'input')
+    output = tmp_path/'bundle'
+    bundle = export.export_scene(scene, output, format='mjcf', control_hz=60)
+    legacy = load_legacy_drive_set()
+    assert bundle['drives']['name'] == legacy['name'] == 'legacy'
+    assert bundle['drives']['arm'] == legacy['arm']
+    hand = legacy['hand']
+    assert bundle['drives']['hand'] == dict(kp=hand['stiffness'], kv=hand['damping'],
+                                           force_limit=hand['force_limit'], armature=hand['armature'])
+    assert 'station motion profile' in bundle['drives']['reset_override']
+    model = mj.MjModel.from_xml_path(str(output/'scene.mjcf.xml'))
+    assert (model.nu, model.neq) == (46, 10)
+    for side in ('left', 'right'):
+        prefix = 'right_right_' if side == 'right' else 'left_'
+        for name in G20_JOINT_NAMES:
+            if name in G20_MIMIC_JOINTS[side]:
+                continue
+            actuator = model.actuator('drive_' + prefix + name)
+            assert actuator.gainprm[0] == hand['stiffness']
+            assert -actuator.biasprm[2] == hand['damping']
+            assert model.actuator_forcelimited[actuator.id]
+            np.testing.assert_array_equal(actuator.forcerange, [-hand['force_limit'], hand['force_limit']])
+        for name in getattr(scene.spec, side + '_arm').joint_names:
+            actuator = model.actuator(f'drive_{side}_{name}')
+            arm_cap = legacy['arm']['force_limit']
+            assert model.actuator_forcelimited[actuator.id]
+            np.testing.assert_array_equal(actuator.forcerange, [-arm_cap, arm_cap])
+
+
 def test_task_objects_native_mjcf_collision_flags_and_pose(tmp_path):
     mj = pytest.importorskip('mujoco')
     scene = scene_fixture(tmp_path/'input')

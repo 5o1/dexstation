@@ -130,6 +130,64 @@ def test_load_and_restore_task_objects(monkeypatch,tmp_path,kind):
     if kind=='xbox_gamepad_physics':assert calls[-1][1]['attach_visual'] is True
 
 
+@pytest.mark.parametrize('drive_set', ['station', 'legacy', None, 'twin'])
+def test_composed_robot_drive_declarations_match_native_readback(tmp_path, drive_set):
+    pytest.importorskip('sapien')
+    pytest.importorskip('xbox_gamepad_physics')
+    from helpers import bench_directory
+    from dexstation.backends.sapien_physics import CollectionSapienBackend
+    from dexstation.backends.sapien_render import SapienBackend
+    from dexstation.control.joint_motion import load_profile
+    from dexstation.model.mechanics import arm_drive, load_legacy_drive_set
+    from dexstation.profiles.compose import compose, load_task, load_workbench
+
+    scene = compose(load_workbench(bench_directory()), load_task('xbox_gamepad_v3_4'), 'sapien', seed=0)
+    if not Path(scene.spec.left_arm.urdf).is_file():
+        pytest.skip('station assets required for real SAPIEN acceptance')
+    legacy = load_legacy_drive_set()
+    station = load_profile('station') if drive_set == 'station' else None
+    if drive_set == 'twin':
+        backend = SapienBackend(scene, work_dir=tmp_path, render=True)
+        expected_name = 'pose-driven twin'
+    else:
+        backend = CollectionSapienBackend(scene, work_dir=tmp_path, motion_profile=drive_set)
+        expected_name = station['name'] if station else legacy['name']
+    try:
+        readback = backend.physics_readback()
+    finally:
+        if isinstance(backend, CollectionSapienBackend):
+            backend.close()
+
+    assert readback['drive_set'] == expected_name
+    hand = station['hand'] if station else legacy['hand']
+    hand_drive = ((hand['stiffness_nm_rad'], hand['damping_nm_s_rad'], hand['effort_limit_nm'])
+                  if station else (hand['stiffness'], hand['damping'], hand['force_limit']))
+    arm = station['arm'] if station else legacy['arm']
+    arm_cap = arm['effort_limit_nm'] if station else arm['force_limit']
+    for side in ('left', 'right'):
+        arm_names = getattr(scene.spec, side + '_arm').joint_names
+        if drive_set == 'twin':
+            arm_drives = dict.fromkeys(arm_names, (20000., 2000., arm_cap))
+        else:
+            gains = arm_drive(scene.spec, side, armature=arm['armature_kg_m2'] if station else arm['armature'])
+            arm_drives = {name: (k, d, arm_cap) for name, k, d in
+                          zip(arm_names, gains['stiffness']['values'], gains['damping']['values'])}
+        joints = [row for row in readback['articulations'][side]['joints'] if row['dof']]
+        assert len(joints) == 28
+        assert sum(row['role'] == 'passive_follower' for row in joints) == 5
+        for row in joints:
+            expected = arm_drives.get(row['name'], hand_drive)
+            if row['role'] == 'passive_follower':
+                expected = (0., 0., 0.)
+            assert (row['stiffness']['value'], row['damping']['value'], row['force_limit']) == tuple(
+                None if value is None else float(np.float32(value)) for value in expected)
+            assert row['force_limited'] is (expected[2] is not None)
+            if row['name'] not in arm_drives:
+                ceiling = row['physical_actuator_ceiling']
+                assert ceiling['label'] == 'unidentified' and ceiling['value'] is None
+                assert ceiling['status'] == 'unknown' and ceiling['source']
+
+
 @pytest.mark.parametrize('task',['empty','cube','gamepad'])
 def test_real_sapien_backend_constructs_steps_and_restores(tmp_path,task):
     pytest.importorskip('sapien')
@@ -166,7 +224,7 @@ def test_real_sapien_backend_constructs_steps_and_restores(tmp_path,task):
                 assert native['gear_ratio'] == pytest.approx(-urdf['multiplier'])
                 assert native['offset'] == pytest.approx(-urdf['offset'])
                 assert native['natural_frequency'] == native['damping_ratio'] == 0
-                assert row['stiffness']['value'] == row['damping']['value'] == row['force_limit']['value'] == 0
+                assert row['stiffness']['value'] == row['damping']['value'] == row['force_limit'] == 0
         if task == 'gamepad':
             from dexstation.contracts.versions import SDL3_LAYOUT_V2_ID
             from dexstation.recording.session import overlay_state

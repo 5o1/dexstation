@@ -770,13 +770,15 @@ def export_scene(scene: RuntimeScene, output, *, format, control_hz, resource_ro
         shutil.rmtree(output / 'build')
     else:
         inventory = sapien_inventory(description, output)
-    from dexstation.backends.mujoco_export import ARM_GAINS, HAND_GAINS
+    from dexstation.backends.mujoco_export import ARM_GAINS, HAND_GAINS, LEGACY_DRIVE_SET
     bundle = dict(format=SCENE_BUNDLE_FORMAT, export_format=format, identity=scene.identity,
         calibration=scene.calibration, calibration_files=calibration_files,
         robots=robots, limits=limits, objects=objects, control_hz=control_hz,
         physics=scene.workbench['physics'], fingertip_offsets=offsets, pose_convention=POSE_CONVENTION,
         drives=dict(arm=ARM_GAINS, hand=HAND_GAINS,
-            source='existing vendor simulation presets; not real robot K/D; SAPIEN hand rotor inertia 1e-4 adaptation'),
+            source='existing vendor simulation presets; not real robot K/D; SAPIEN hand rotor inertia 1e-4 adaptation',
+            name=LEGACY_DRIVE_SET['name'],
+            reset_override='A station motion profile applied at MuJoCo reset overrides the legacy drive set.'),
         equivalence='kinematics, installation, limits and object poses only; no dynamic equivalence',
         collision_pairs=sorted(map(list, allowed_collision_pairs(scene.objects, scene.spec.fixtures))),
         inventory=inventory, provenance=assets.records, spec=spec,
