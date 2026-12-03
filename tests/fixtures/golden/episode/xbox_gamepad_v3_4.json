@@ -545,6 +545,45 @@
             "values": [
               null
             ]
+          },
+          "qte_frozen_controller_revision": {
+            "default": null,
+            "label": null,
+            "modes": [
+              null
+            ],
+            "sources": [
+              null
+            ],
+            "type": null
+          },
+          "qte_split": {
+            "default": null,
+            "label": null,
+            "modes": [
+              null
+            ],
+            "sources": [
+              null
+            ],
+            "type": null,
+            "values": [
+              null
+            ]
+          },
+          "real_controller": {
+            "default": null,
+            "label": null,
+            "modes": [
+              null
+            ],
+            "sources": [
+              null
+            ],
+            "type": null,
+            "values": [
+              null
+            ]
           }
         },
         "sources": [

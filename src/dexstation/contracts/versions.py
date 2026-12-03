@@ -124,6 +124,7 @@ VERSIONS = {
     "benchmark_physical": BENCHMARK_PHYSICAL_FORMAT,
     "benchmark_self_distance": BENCHMARK_SELF_DISTANCE_FORMAT,
     "sdl3_layout_v2": SDL3_LAYOUT_V2_ID,
+    "xgp_physical_device": "xgp-physical-device-v1",
     "qte_dev_profile": QTE_DEV_PROFILE,
     "qte_profile": QTE_PROFILE,
     "qte_session_profile": QTE_SESSION_PROFILE,

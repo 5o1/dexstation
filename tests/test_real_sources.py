@@ -11,7 +11,7 @@ from dexstation.server import app as server
 from dexstation.server.modes import Mode
 
 
-REAL_SOURCES = ['ros2', 'replay', 'udp']
+REAL_SOURCES = ['ros2', 'replay', 'udp', 'qte']
 
 
 def test_real_catalog_uses_explicit_modes(monkeypatch):
@@ -22,7 +22,7 @@ def test_real_catalog_uses_explicit_modes(monkeypatch):
     assert 'sim_only' in sources.source_names(mode='simulation')
     assert 'ik_autopilot' not in sources.source_names(mode='real_robot')
     assert sources.get_source('ik_autopilot').modes == ('simulation',)
-    assert sources.get_source('qte').modes == ('simulation',)
+    assert sources.get_source('qte').modes == ('simulation', 'real_robot')
 
 
 def test_source_modes_are_required():
