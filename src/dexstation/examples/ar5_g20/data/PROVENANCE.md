@@ -13,7 +13,11 @@ The table records the original copy receipts. The current gamepad release pins a
 | `v3.4 fixture metadata and camera declarations` | `sources/base_scene.json` | `413af2c68a7abbe631411efc7e56cf549df14af08c87e762433bd604925af982` |
 | `references/external_resources.json` | `sources/external_resources.json` | `0cbae0409c4c3188dc942bc6a08e36cde44305cbce9ba8c9d8955586818f4c67` |
 
-Generation: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/vendor_bench_scene.py compose --workbench`.
+The original vendor composer is recorded in `geometry.generated_by`. The
+current vendor CLI refreshes only the baseline snapshot. The workbench's
+fixture geometry can be derived from `sources/base_scene.json` and the pinned
+inputs with `split_profiles` in `dexstation.examples.ar5_g20.compose`. After
+refreshing the geometry, run `PYTHONPATH=src python scripts/rehash_workbench.py src/dexstation/examples/ar5_g20/data`.
 Geometry comes from the pinned vendor baseline and recorded overrides; the workbench keeps 50 station fixtures. The 73 v3.4 task pieces are emitted as static task objects in `configs/tasks/xbox_gamepad_v3_4/fixtures.json`.
 Reviewer rulings 1-3 move the right-hand pregrasp to task initial_robot_state, separate collision_mesh from collision participants, and preserve the original 13 colliding proxies / 60 visual-only pieces. The v3.4 aluminum base, lower column, and base hardware follow upstream; actuator, mapping, placement, and collision-policy values are retained.
 The two legacy calibration files remain byte-identical compatibility copies for readers owned by other work packages. Update canonical facts here; coordinate those readers/copies during integration.
@@ -30,6 +34,13 @@ to +6.7 mm median if only X placement is in error). A 2026-12-03 re-solve
 (`references/calibration/2026-12-03-flat-board/`) differed by 7.8 mm and 0.66°,
 the size of a board re-placement. On the 12-03 photo the 11-29 pose scored
 1.3 px median and 1.7 px P95 against the front edge, so the declaration keeps it.
+
+The visual `camera_3_body` D435 shell uses the declared 2026-11-29 optical pose
+from the flat-board ChArUco solve in
+`references/calibration/2026-11-29-flat-board/result_camera_3.json`. The shell
+keeps its nominal optical-to-shell transform from the 2026-10-23 upright
+ChArUco calibration (`references/calibration/2026-10-23-ego-upright/result_2.json`).
+The shell remains `estimated` with `collision: false`.
 
 `cam_2_1` is a movable overview camera that lets agents see the whole workbench;
 its position is not kept fixed. Its declared pose comes from the 2026-12-03
