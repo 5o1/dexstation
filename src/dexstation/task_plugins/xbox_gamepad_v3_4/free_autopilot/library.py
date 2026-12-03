@@ -14,6 +14,7 @@ SIDES = ("left", "right")
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 CONTACTS = ("pad", "tip", "side")
 STICKS = ("ls", "rs")
+STICK_CONTROLS = (*STICKS, "l3", "r3")
 TRIGGERS = ("lt", "rt")
 DIRECTIONS_DEG = tuple(range(0, 360, 45))
 RADII = (0.5, 0.75, 1.0)
@@ -114,6 +115,7 @@ class Library:
     settle_s: float
     sides: dict
     pending_sides: list
+    primitives: object = None
 
 
 def _reach(record, label):
@@ -218,6 +220,8 @@ def parse_library(document, *, path=None, digest=None):
 
 
 def load_library(path):
+    if isinstance(path, Library):
+        return path
     path = Path(path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"free posture library is missing: {path}")

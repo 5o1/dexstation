@@ -6,6 +6,7 @@ import math
 from ..autopilot_tasks import Step
 from . import constants as c
 from .library import FINGERS, STICKS, TRIGGERS, cue_state
+from .primitives import NO_FEASIBLE_RAMP
 
 EXPIRED = "expired: window closed before the first step"
 
@@ -26,9 +27,20 @@ def ramp_duration(control):
 
 def step_ramps(step, following):
     """Use the full final return, and fit intermediate ramps in the available gap."""
-    ramp = ramp_duration(step.control)
+    ramp = step_ramp(step)
     gap = math.inf if following is None else following.start - step.end
     return min(ramp, step.end - step.start), min(ramp, gap)
+
+
+@dataclass(frozen=True)
+class ScheduledStep(Step):
+    ramp_s: float | None = None
+    closure_delay_s: float = 0.
+
+
+def step_ramp(step):
+    override = getattr(step, "ramp_s", None)
+    return ramp_duration(step.control) if override is None else override
 
 
 @dataclass(frozen=True)
@@ -42,6 +54,19 @@ class Timing:
         return self.steps[0].start if self.steps else None
 
     @property
+    def predicted_closure(self):
+        if not self.steps:
+            return None
+        step = self.steps[0]
+        if step.ramp_s is not None and (
+                step.start + max(step.ramp_s, step.closure_delay_s) > step.end + 1e-12):
+            # The per-entry trace certifies an isolated held press. It
+            # cannot certify a first-pulse edge after ramp-down has begun
+            # or when the scheduled pulse clips the certified ramp.
+            return None
+        return step.start + step.closure_delay_s
+
+    @property
     def release(self):
         return self.steps[-1].end if self.steps else None
 
@@ -50,7 +75,7 @@ class Timing:
         return max(self.finger_free.values(), default=self.materialized)
 
 
-def translate(cue, side, entries, ready, serial):
+def translate(cue, side, entries, ready, serial, primitives=None):
     close = close_time(cue)
     sticks = cue.control in STICKS
     first = max(cue.t_c, ready + c.TRANSIT_S + (c.LAND_S if sticks else 0.))
@@ -67,12 +92,18 @@ def translate(cue, side, entries, ready, serial):
     action = "tilt" if sticks else "press" if cue.kind == "press_n" else "hold"
     direction = (math.cos(cue.target_theta_rad), math.sin(cue.target_theta_rad)) if sticks else None
     amount = cue.target_r if sticks else 1.
-    steps = tuple(Step(serial, index, cue.control, side, entries[index % len(entries)].finger,
-                       action, start, end, direction, amount) for index, (start, end) in enumerate(pairs))
+    steps = []
+    for index, (start, end) in enumerate(pairs):
+        entry = entries[index % len(entries)]
+        primitive = primitives.get(entry) if primitives is not None else None
+        steps.append(ScheduledStep(serial, index, cue.control, side, entry.finger,
+                                   action, start, end, direction, amount,
+                                   primitive.ramp_s if primitive else None,
+                                   (primitive.closure_delay_s or 0.) if primitive else 0.))
     # Each finger's final step has the full outbound ramp, even if another finger presses next.
     free = {step.finger: step.end + step_ramps(step, None)[1] + (c.RAMP_S if sticks else 0.) + c.TRANSIT_S
             for step in steps}
-    return Timing(ready, steps, free)
+    return Timing(ready, tuple(steps), free)
 
 
 @dataclass
@@ -95,6 +126,7 @@ class Job:
     first_contact: float | None = None
     release: float | None = None
     final: bool = False
+    primitives: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -123,7 +155,7 @@ def project_cue(job, side_library, projection, now, settle_s):
         arm_move = True
     materialized = max(now, ready, *(free.get(entry.finger, now) for entry in job.entries))
     timing = job.timing if job.timing is not None else translate(job.cue, job.side, job.entries,
-                                                                 materialized, job.serial)
+                                                                 materialized, job.serial, job.primitives)
     return (Projection(job.posture, move_end, ready, max(projection.finish, timing.finish), arm_move,
                        {**free, **timing.finger_free}), timing)
 
@@ -150,7 +182,7 @@ def _predict(job, side_library, arm, queue, now, reverse):
                                      for e in job.entries))
     arrival = materialized + c.TRANSIT_S
     move = not same or projection.arm_move
-    timing = translate(job.cue, job.side, job.entries, materialized, job.serial)
+    timing = translate(job.cue, job.side, job.entries, materialized, job.serial, job.primitives)
     return arrival, move, ready, timing
 
 
@@ -167,19 +199,27 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
         return replace(job, decision="unreachable", reason=f"{cue.control}: target is outside the A7 stick grid")
 
     candidates = []
+    unavailable = False
     for side, side_library in library.sides.items():
         arm, queue = arms[side], queues[side]
         for posture in side_library.postures.values():
             matching = posture.matches(cue.control, state)
+            primitives = None
+            if library.primitives is not None:
+                primitives = {entry: library.primitives.get(side, posture.id, entry) for entry in matching}
+                usable = tuple(entry for entry in matching if primitives[entry].model != NO_FEASIBLE_RAMP)
+                unavailable |= len(usable) < len(matching)
+                matching = usable
             for entry in matching:
-                assigned = replace(job, side=side, posture=posture.id, entries=(entry,))
+                assigned = replace(job, side=side, posture=posture.id, entries=(entry,), primitives=primitives)
                 options = (False, True) if arm.state == "moving" and arm.returning and not queue else (False,)
                 arrival, reverse = min((_predict(assigned, side_library, arm, queue, now, r)[0], r)
                                        for r in options)
                 candidates.append((arrival, assigned, reverse, matching))
     if not candidates:
         pending = "; ".join(f"side {side} pending" for side in library.pending_sides)
-        reason = pending or f"no reach entry for {cue.control}/{':'.join(map(str, state))}"
+        reason = (f"{cue.control}: no feasible model-derived ramp" if unavailable else
+                  pending or f"no reach entry for {cue.control}/{':'.join(map(str, state))}")
         return replace(job, decision="unreachable", reason=reason)
 
     earliest = min(item[0] for item in candidates)
@@ -267,7 +307,7 @@ class QueueController:
                     break
                 if job.move_start == arm.move_start or arm.ready_at > job.delivered:
                     job.move_start, job.arm_ready = arm.move_start, arm.ready_at
-                timing = translate(job.cue, side, job.entries, now, job.serial)
+                timing = translate(job.cue, side, job.entries, now, job.serial, job.primitives)
                 if not timing.steps:
                     self._expire(job)
                     queue.remove(job)

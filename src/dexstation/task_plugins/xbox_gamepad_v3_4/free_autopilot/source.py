@@ -1,6 +1,6 @@
 """Execute the shared QTE plan with streamed arms and open-loop finger joints."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
 import time
@@ -13,13 +13,14 @@ from dexstation.examples.ar5_g20.mapping import (
     G20_JOINT_NAMES, apply_mimic_joint_positions, joint_positions_to_motor_positions,
 )
 
-from ..autopilot_ik import ArmModel, HandModel, solve_point
+from ..autopilot_ik import ArmModel, FINGER_JOINTS, HandModel, solve_point
 from ..autopilot_source import gamepad_signals
+from ..benchmark.qte.trials import PHYSICS_DT, PHYSICS_HZ
 from . import constants as c
 from .decisions import DecisionLog
 from .library import SIDES, STICKS
 from .motion import StreamingArm, prepare_play_pose, scene_geometry
-from .planner import QueueController, ramp_duration, step_ramps
+from .planner import QueueController, step_ramp, step_ramps
 
 SOURCE = "free_autopilot"
 
@@ -91,8 +92,51 @@ def finger_at(pose, steps, materialized, now):
             return (interpolate(pose.q_land, pose.q_hover, now - step.end - outbound, c.RAMP_S),
                     step, "lift")
     last = steps[-1]
-    tail = ramp_duration(last.control) + (c.RAMP_S if pose.q_land is not None else 0.)
+    tail = step_ramp(last) + (c.RAMP_S if pose.q_land is not None else 0.)
     return interpolate(pose.q_hover, pose.q_away, now - last.end - tail, c.TRANSIT_S), None, None
+
+
+def hand_command(side, now, targets):
+    """Encode the interpolated G20 joints as the runtime's whole-unit packet."""
+    joints = dict.fromkeys(G20_JOINT_NAMES, 0.)
+    for finger, names in FINGER_JOINTS.items():
+        joints.update(zip(names, targets[finger]))
+    values = apply_mimic_joint_positions(side, [joints[name] for name in G20_JOINT_NAMES])
+    motors = [float(round(value)) for value in joint_positions_to_motor_positions(side, values)]
+    return hand_command_from_packet(HandCommandPacket(side, "motor", [], motors, [], [], now))
+
+
+def finger_references(motion, side, finger, away, pose, steps, materialized, ticks, control_hz,
+                      *, origin_tick=0, quantized=True):
+    """Applied finger references for completed ticks 1..N on the runner poll grid."""
+    motion.reset()
+    names = FINGER_JOINTS[finger]
+    indices = [G20_JOINT_NAMES.index(name) for name in names]
+    refs = np.empty((ticks, len(names)))
+    channel = side + "_hand"
+    previous_poll = -1
+    for index in range(ticks):
+        absolute_tick = origin_tick + index
+        # runner.py polls at ceil(poll * PHYSICS_HZ / control_hz) and
+        # applies the command before the next completed physics tick.
+        poll = absolute_tick * control_hz // PHYSICS_HZ
+        if poll != previous_poll:
+            poll_tick = -(-poll * PHYSICS_HZ // control_hz)
+            now = poll_tick / PHYSICS_HZ
+            target, _, _ = finger_at(pose, steps, materialized, now)
+            targets = {**away, finger: target}
+            command = hand_command(side, now, targets)
+            if not quantized:
+                joints = {name: float(value) for digit, joint_names in FINGER_JOINTS.items()
+                          for name, value in zip(joint_names, targets[digit])}
+                values = apply_mimic_joint_positions(side, [joints.get(name, 0.) for name in G20_JOINT_NAMES],
+                                                    hand_model=motion.hand_model)
+                command = replace(command, joint_positions=dict(zip(G20_JOINT_NAMES, values)), motor_positions=None)
+            motion.accept([command])
+            previous_poll = poll
+        motion.advance_to(index * PHYSICS_DT, return_commands=False)
+        refs[index] = motion.filtered[channel][indices]
+    return refs
 
 
 class FreeAutopilotSource:
@@ -159,12 +203,7 @@ class FreeAutopilotSource:
         return targets, labels
 
     def _hand_command(self, side, now, targets):
-        joints = dict.fromkeys(G20_JOINT_NAMES, 0.)
-        for finger, chain in self.hands[side].fingers.items():
-            joints.update(zip(chain.active, targets[finger]))
-        values = apply_mimic_joint_positions(side, [joints[name] for name in G20_JOINT_NAMES])
-        motors = [float(round(value)) for value in joint_positions_to_motor_positions(side, values)]
-        return hand_command_from_packet(HandCommandPacket(side, "motor", [], motors, [], [], now))
+        return hand_command(side, now, targets)
 
     def poll(self, now):
         self.controller.tick(now, self.pending)

@@ -78,6 +78,9 @@ def run(args):
 
     legacy = args.controller == "legacy"
     free = args.controller == "free"
+    primitives_path = getattr(args, "primitives", None)
+    if primitives_path is not None and not free:
+        raise ValueError("--primitives requires --controller free")
     controller = None if legacy or free else make_controller(args.controller)
     if free:
         from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import DEFAULT_LIBRARY
@@ -85,6 +88,13 @@ def run(args):
         library_path = args.posture_library or DEFAULT_LIBRARY
         if not library_path.is_file():
             raise FileNotFoundError(f"free posture library is missing: {library_path}")
+        if primitives_path is not None:
+            from dataclasses import replace
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import load_library
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import load_primitives
+
+            library = load_library(library_path)
+            library_path = replace(library, primitives=load_primitives(primitives_path, library))
     identity = run_identity(args)
     declaration = None if args.platform_declaration is None else json.loads(args.platform_declaration.read_text())
     args.output.mkdir(parents=True, exist_ok=False)
@@ -119,6 +129,12 @@ def run(args):
             library = controller.source.library
             free_provenance = dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
                                    pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL)
+            if library.primitives is not None:
+                from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import MODEL
+
+                free_provenance.update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
+                                       primitives=str(library.primitives.path),
+                                       primitives_sha256=library.primitives.sha256)
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
         evidence = PhysicalEvidence(backend, args.output, qte=True)
@@ -215,6 +231,7 @@ def main():
                         help=f"Profile JSON path (default is {QTE_DEFAULT_PROFILE})")
     parser.add_argument("--controller", default="null", help="null, legacy, free, or module:factory")
     parser.add_argument("--posture-library", type=Path, help="Posture JSON for --controller free")
+    parser.add_argument("--primitives", type=Path, help="Model-derived ramp table for --controller free")
     parser.add_argument("--build-revision", help="Build revision for a source archive")
     parser.add_argument("--controller-revision", help="Revision of the selected controller")
     parser.add_argument("--provenance-file", type=Path,

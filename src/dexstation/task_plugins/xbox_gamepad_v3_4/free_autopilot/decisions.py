@@ -13,7 +13,7 @@ def decision_record(job, final):
                planned_arm_ready_s=job.planned_ready,
                first_contact_s=job.first_contact if final else None,
                release_s=job.release if final else None,
-               predicted_closure_s=job.predicted.first_start if job.predicted else None)
+               predicted_closure_s=job.predicted.predicted_closure if job.predicted else None)
     if len(job.entries) > 1:
         row["fingers"] = [entry.finger for entry in job.entries]
     return row

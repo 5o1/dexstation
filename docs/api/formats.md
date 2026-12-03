@@ -32,6 +32,7 @@ means the identifier exists in code/assets but has no separate schema file in
 | `AUTOPILOT_FINGER_PADS_SCHEMA` | `dexhand-autopilot-finger-pads-v1` | No dedicated JSON schema. Autopilot finger-pad data. |
 | `AUTOPILOT_PLAY_POSES_SCHEMA` | `dexhand-autopilot-play-poses-v2` | No dedicated JSON schema. Autopilot play-pose data. |
 | `FREE_POSTURES_SCHEMA` | `xgp-free-postures-v1` | No dedicated JSON schema. Free-assignment posture library. |
+| `FREE_PRIMITIVES_SCHEMA` | `xgp-free-primitives-v1` | No dedicated JSON schema. Model-derived press ramps and closure timing by reach entry. |
 | `MASTER_RANGE_SCHEMA` | `dexhand-master-range-reference-v1` | No dedicated JSON schema. Master range reference data. |
 | `REAL_ROBOT_CALIBRATION_SCHEMA` | `dexhand-real-robot-calibration-v2` | [calibration.schema.json](../../src/dexstation/contracts/schemas/calibration.schema.json): Real-robot calibration variant. |
 | `TELEOP_CALIBRATION_SCHEMA` | `dexhand-teleop-calibration-v2` | [calibration.schema.json](../../src/dexstation/contracts/schemas/calibration.schema.json): Teleoperation calibration variant. |

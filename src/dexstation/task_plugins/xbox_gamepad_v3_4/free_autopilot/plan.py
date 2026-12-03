@@ -1,7 +1,9 @@
 """Predict one development QTE session without instantiating a physics backend."""
 
 import argparse
+from dataclasses import replace
 from fractions import Fraction
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -11,25 +13,29 @@ from ..benchmark.qte.cues import QteRevelation
 from ..benchmark.qte.generator import generate, load_profile
 from ..benchmark.qte.trials import PHYSICS_HZ, seconds
 from .constants import CLOSURE_MODEL, PLANNER_CONSTANTS
-from .library import load_library
+from .library import STICK_CONTROLS, load_library
 from .planner import offline_plan
+from .primitives import MODEL, write_primitives
 
 TASK = Path(__file__).resolve().parents[1] / "data/task.json"
 
 
-def asset_channels(provenance):
+def asset_channels(provenance, declared=None):
     if provenance is not None:
         return json.loads(provenance.read_text())["asset_channels"]
     # The task uses RoboTwin's shared motion contract. Its controller declaration
     # is available without loading an articulation or creating a scene.
     try:
-        from xbox_gamepad_physics.motion import load_motion_contract
         from xbox_gamepad_physics.state import XBOX_ONE_S_CHANNELS
+        if declared is None:
+            from xbox_gamepad_physics.motion import load_motion_contract
+
+            task = json.loads(TASK.read_text())
+            gamepad = next(item for item in task["objects"] if item["type"] == "xbox_gamepad_physics")
+            declared = load_motion_contract(gamepad["geometry"]["profile"]).signal_controller.available_channels
     except ImportError as error:
         raise ValueError("asset motion declaration is unavailable; use --channels-from provenance.json") from error
-    task = json.loads(TASK.read_text())
-    gamepad = next(item for item in task["objects"] if item["type"] == "xbox_gamepad_physics")
-    available = set(load_motion_contract(gamepad["geometry"]["profile"]).signal_controller.available_channels)
+    available = set(declared)
     return [name for name in XBOX_ONE_S_CHANNELS if name in available]
 
 
@@ -78,13 +84,20 @@ def plan_record(schedule, library, home_durations):
             fingers=[entry.finger for entry in job.entries], contact=job.entries[0].contact if job.entries else None,
             arm_move=job.planned_move, predicted_arm_ready_s=job.planned_ready,
             predicted_first_contact_s=prediction.first_start if prediction else None,
-            predicted_closure_s=prediction.first_start if prediction else None,
+            predicted_closure_s=prediction.predicted_closure if prediction else None,
             predicted_release_s=prediction.release if prediction else None,
         ))
-    return dict(header=dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
+    record = dict(header=dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
                             profile_id=schedule.profile_id, seed=schedule.seed, constants=PLANNER_CONSTANTS,
                             motion=dict(arm_speed_deg_s=library.arm_speed_deg_s, settle_s=library.settle_s),
                             git_revision=git_revision(), closure_model=CLOSURE_MODEL), cues=rows)
+    if library.primitives is not None:
+        record["header"].update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
+                                primitives=str(library.primitives.path), primitives_sha256=library.primitives.sha256,
+                                closure_prediction_basis="nominal first-pulse rise if the tabulated ramp and delay fit")
+        for row in rows:
+            row["closure_model"] = CLOSURE_MODEL if row["control"] in STICK_CONTROLS else MODEL
+    return record
 
 
 def main():
@@ -94,17 +107,44 @@ def main():
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--channels-from", type=Path, help="Run provenance with the asset channel declaration")
-    parser.add_argument("--workbench", type=Path, help="Required if the library has missing home paths")
+    parser.add_argument("--workbench", type=Path, help="Required for primitive generation or missing home paths")
+    parser.add_argument("--resources", type=Path, help="Installed gamepad resources for primitive generation")
+    parser.add_argument("--primitives", type=Path, help="Generate this primitive table before writing the plan")
     args = parser.parse_args()
     library = load_library(args.library)
     try:
-        channels = asset_channels(args.channels_from)
+        declared = None
+        contact_scene = None
+        if args.primitives is not None:
+            if args.workbench is None:
+                raise ValueError("--workbench is required to generate --primitives")
+            paths = (args.primitives, args.out, args.out.with_suffix(".sha256"), args.library)
+            if len({path.resolve() for path in paths}) != len(paths):
+                raise ValueError("library, primitives, plan, and checksum require distinct paths")
+            from dexstation.profiles.compose import compose, load_task, load_workbench
+            from .contact_model import ContactScene
+
+            scene = compose(load_workbench(args.workbench), load_task(TASK), "sapien", seed=0)
+            asset_profile, = [item["geometry"]["profile"] for item in scene.task["objects"]
+                              if item["type"] == "xbox_gamepad_physics"]
+            contact_scene = ContactScene(scene.spec, asset_profile, resources=args.resources)
+            declared = contact_scene.signal_controller.available_channels
+        channels = asset_channels(args.channels_from, declared)
         durations = startup_durations(library, args.workbench)
+        schedule = generate(args.session_seed, load_profile(channels, args.profile), "development")
+        if contact_scene is not None:
+            table = write_primitives(args.primitives, contact_scene, library, control_hz=schedule.control_hz)
+            library = replace(library, primitives=table)
     except ValueError as error:
         parser.error(str(error))
-    schedule = generate(args.session_seed, load_profile(channels, args.profile), "development")
     record = plan_record(schedule, library, durations)
     args.out.write_text(json.dumps(record, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    if library.primitives is not None:
+        digest = sha256(args.out.read_bytes()).hexdigest()
+        args.out.with_suffix(".sha256").write_text(
+            f"{library.primitives.sha256}  {library.primitives.path}\n{digest}  {args.out.resolve()}\n",
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":
