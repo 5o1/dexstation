@@ -578,7 +578,7 @@
           "properties": {
             "renderer": {"enum": ["raster", "rt"], "default": "rt"},
             "samples_per_pixel": {"type": "integer", "minimum": 1, "default": 1},
-            "denoiser": {"enum": ["none", "oidn"], "default": "oidn"},
+            "denoiser": {"enum": ["none", "oidn", "optix"], "default": "optix"},
             "path_depth": {"type": "integer", "minimum": 1, "default": 8}
           },
           "additionalProperties": false

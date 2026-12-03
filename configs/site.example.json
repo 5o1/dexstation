@@ -30,7 +30,7 @@
     "main_view_renderer": {
       "renderer": "rt",
       "samples_per_pixel": 1,
-      "denoiser": "oidn",
+      "denoiser": "optix",
       "path_depth": 8
     },
     "browser_url": "http://127.0.0.1:8780/",

@@ -17,7 +17,7 @@ def test_main_view_loads_declared_site_defaults_and_overrides(tmp_path, monkeypa
     monkeypatch.setenv('DEXSTATION_SITE_CONFIG', str(path))
     path.write_text('{}')
     effective = operator_view.load_config(VIEW_CONFIG)['main_view_renderer']
-    assert effective == dict(renderer='rt', samples_per_pixel=1, denoiser='oidn', path_depth=8)
+    assert effective == dict(renderer='rt', samples_per_pixel=1, denoiser='optix', path_depth=8)
 
     from dexstation.config.site import reload_site
     path.write_text(json.dumps({'operator': {'main_view_renderer': {'renderer': 'raster', 'path_depth': 4}}}))
