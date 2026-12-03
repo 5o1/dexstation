@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 from dexstation.recording.episode import read_episode, _read_layers, _read_jsonl, _check_rows, _check_input_event, _store_json, _json
-from dexstation.recording.video import CODEC, FPS, aligned_video_prefix, probe_timeline, trim_video, video_path
+from dexstation.recording.video import CODEC, FPS, aligned_video_prefix, frame_count, frame_mapping, frame_step, video_fps, probe_timeline, trim_video, video_path
 from dexstation.contracts.versions import VIDEO_EPISODE_FORMATS
 
 
@@ -20,6 +20,8 @@ def check_integrity(path):
         if manifest.get('format') in (LEGACY_REAL_RECORDING_FORMAT, REAL_RECORDING_FORMAT):
             from dexstation.recording.real import check_real_integrity
             return check_real_integrity(path)
+        if 'task_streams' in manifest:
+            result['task_streams'] = manifest['task_streams']
         if manifest['status'] == 'failed' and manifest.get('recording_error'):
             raise ValueError(manifest['recording_error'])
         episode = read_episode(path)
@@ -144,13 +146,16 @@ def _recover_video_prefix(path, manifest, workbench, count):
         if not source.is_file() or not source.resolve().is_relative_to(path.resolve()):
             raise ValueError(f'No recoverable frames for episode camera {name}')
         stream, pts, _ = probe_timeline(source, recovering=True)
-        prefix = aligned_video_prefix(stream, pts)
+        fps = video_fps(descriptor)
+        prefix = aligned_video_prefix(stream, pts, fps)
         if stream['has_b_frames'] and prefix != len(pts):
             raise ValueError(f'Cannot recover reordered frames for episode camera {name}')
-        count = min(count, prefix)
+        count = min(count, frame_step(prefix, fps))
+        descriptor = {key: value for key, value in descriptor.items() if key != 'recording_fps'}
         cameras.append((dict(descriptor, file=source.relative_to(path).as_posix(),
-                             codec=descriptor.get('codec', CODEC), resolution=[stream['width'], stream['height']],
-                             mapping=dict(first_frame=0, first_step=0, step_stride=1)), len(pts),
+                             codec=descriptor.get('codec', dict(CODEC, fps=fps)),
+                             resolution=[stream['width'], stream['height']],
+                             mapping=frame_mapping(fps)), len(pts),
                         stream['has_b_frames']))
     return count, cameras
 
@@ -165,7 +170,8 @@ def recover_episode(path):
     for rows in zip(*(layer.rows for layer in layers)):
         candidates = [type(layer)(layer.format, [row]) for layer, row in zip(layers, rows)]
         try:
-            _check_rows(candidates, start_step=count, last=last)
+            _check_rows(candidates, start_step=count, last=last,
+                        clock_only=manifest.get('task_recording', {}).get('mode') == 'replace')
         except (ValueError, KeyError, TypeError):
             break
         count += 1
@@ -213,15 +219,16 @@ def recover_episode(path):
         replacements.append(Path('workbench/meta.json'))
         videos = []
         for camera, decoded, reordered in cameras:
+            retained = frame_count(count, video_fps(camera))
             relative = Path(camera['file'])
-            if reordered and count != decoded:
+            if reordered and retained != decoded:
                 raise ValueError(f'Cannot trim reordered frames for episode camera {camera["name"]}')
             if not reordered:
                 (stage/relative).unlink()
-                trim_video(path/relative, stage/relative, count)
+                trim_video(path/relative, stage/relative, retained)
                 replacements.append(relative)
-            recovery['videos'][camera['name']] = dict(decoded_frames=decoded, retained_frames=count)
-            videos.append(dict(camera, frame_count=count))
+            recovery['videos'][camera['name']] = dict(decoded_frames=decoded, retained_frames=retained)
+            videos.append(dict(camera, frame_count=retained))
         manifest.update(status='partial', rows=count, recovery=recovery, camera_videos=videos)
         _store_json(stage/'episode.json', manifest)
         episode = read_episode(stage)

@@ -4,6 +4,7 @@ from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, VIDEO_EPI
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field, replace
 import json
+from contextlib import suppress
 import copy
 import math
 from pathlib import Path
@@ -22,6 +23,8 @@ from dexstation.control.commands import ArmCommand, HandCommand, command_part
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, joint_positions_to_motor_positions
 import numpy as np
 from dexstation.recording.session import Session, create_backend as _legacy_create_backend
+from dexstation.recording.task_streams import EncoderRegistry
+from dexstation.topics import TopicBus
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import ControlTickError, StepObservation
 from dexstation.contracts.takeover import FakeTakeover
@@ -79,7 +82,8 @@ def compose_options(options, *, mode=None):
     from dexstation.profiles.compose import load_workbench, load_task, compose
     scene = compose(load_workbench(options.workbench), load_task(options.task), options.backend,
                     seed=options.seed, mode=mode)
-    if scene.task['id'] != 'empty' and not scene.task.get('recording', {}).get('format'):
+    declaration = scene.task.get('recording', {})
+    if scene.task['id'] != 'empty' and not (declaration.get('format') or declaration.get('mode')):
         raise ValueError(f"Task {scene.task['id']}: Non-empty task needs a recording format")
     return scene
 
@@ -144,6 +148,8 @@ def scene_from_episode(episode):
     if task is None:
         task = EMPTY_TASK
     task = copy.deepcopy(task)
+    if 'task_recording' in episode.meta and not task_meta:
+        task['recording'] = copy.deepcopy(episode.meta['task_recording'])
     workbench = json.loads(wb['workbench_profile_text'])
     cameras = [dict(camera) for camera in wb['cameras']]
     if episode.meta['format'] not in VIDEO_EPISODE_FORMATS:
@@ -183,10 +189,12 @@ def scene_from_episode(episode):
 
 class TaskRuntime:
     """Task callbacks run exclusively in the physics controller process."""
-    def __init__(self, scene, task_options=None):
+    def __init__(self, scene, task_options=None, *, topics=None, recording=None):
         from dexstation.runtime.plugins import task_plugin
         import numpy as np
         self.scene = scene
+        self.topics = topics if topics is not None else TopicBus()
+        self.recording = recording if recording is not None else EncoderRegistry()
         self.task_options = copy.deepcopy(task_options) if task_options is not None else {}
         self.backend = None
         self.generator = np.random.default_rng(scene.frozen.get('seed'))
@@ -207,6 +215,8 @@ class TaskRuntime:
         except Exception as exc:
             raise ValueError(f"Task {scene.task['id']} plugin load failed: {' '.join(str(exc).split())}") from exc
         self.cell_callback = getattr(self.module, 'cell_state', None)
+        self.observation_callback = getattr(self.module, 'observe', None)
+        self.configure_recording = getattr(self.module, 'configure_recording', None)
         self.replay_event = getattr(self.module, 'replay_event', None)
         self.replay_reset = getattr(self.module, 'replay_reset', None)
         self.on_plugin_error = None
@@ -219,6 +229,8 @@ class TaskRuntime:
 
     def observe(self, observation, episode):
         self.latest = observation.task
+        if self.observation_callback is not None:
+            self.observation_callback(self, observation)
         if self.online.get('kind') != 'object_lifted':
             return
         if episode != self.lift_episode:
@@ -970,6 +982,8 @@ class CollectionController:
         self.controls = controls if controls is not None else queue.Queue()
         self.stop = stop
         self.publish = publish or (lambda state: None)
+        self.topics = TopicBus()
+        self.recording = EncoderRegistry()
         self.session = self.source = self.backend = self.view = None
         self.last_row = {}
         self.state = 'starting'
@@ -1050,6 +1064,8 @@ class CollectionController:
             if main_view is not None:
                 result['main_view_renderer'] = main_view
         result['realtime_metrics'] = self.realtime_metrics()
+        if not include_inputs:
+            result['topics'] = self.topics.list()
         if self.clock_stats is not None:
             result['platform_validity'] = self.clock_stats.validity()
             result['time_scale'] = self.clock_stats.time_scale_status()
@@ -1074,7 +1090,10 @@ class CollectionController:
 
     def emit(self, force=False):
         if force or time.monotonic()-self.last_publish >= .1:
-            self.publish(self.status())
+            state = self.status()
+            self.publish(state)
+            if hasattr(self.view, 'publish_topic_catalog'):
+                self.view.publish_topic_catalog(state['topics'])
             if force and self.last_row:
                 self.publish_view()
             self.last_publish = time.monotonic()
@@ -1096,7 +1115,9 @@ class CollectionController:
             return
         from dexstation.render.episode_video import EpisodeVideoError
         try:
-            self.view.publish(self.status(include_inputs=True), **kwargs)
+            state = self.status(include_inputs=True)
+            # Keep the topic catalog off the per-tick render payload.
+            self.view.publish(state, **kwargs)
         except EpisodeVideoError as exc:
             self.fail_video(exc)
 
@@ -1205,6 +1226,18 @@ class CollectionController:
 
     def control(self, event):
         action = event.get('action')
+        if action == 'topic-latest':
+            from dexstation.recording.episode import _store_json
+
+            sample = self.topics.latest(event['name'])
+            value = dict(name=sample.topic, stamp=asdict(sample.stamp), value=sample.value) if sample else None
+            with suppress(FileNotFoundError):
+                reply = Path(event['reply'])
+                try:
+                    _store_json(reply, {'sample': value})
+                except (ValueError, TypeError) as exc:
+                    _store_json(reply, {'error': str(exc)})
+            return
         request_id = event.get('request_id')
         self.control_result = dict(request_id=request_id, accepted=True, changed_wall_time_ns=time.time_ns())
         if action == 'init':
@@ -1409,6 +1442,8 @@ class CollectionController:
             if (a.replay/'episode.json').is_file():
                 from dexstation.recording.episode import read_episode
                 replay_episode=read_episode(a.replay)
+                if replay_episode.meta.get('task_recording', {}).get('mode') == 'replace':
+                    raise ValueError('Replay requires the global robot and input recording.')
                 replay_meta=replay_episode[0]
         motion_option=a.motion_profile
         if replay_episode is not None and motion_option == 'auto':
@@ -1438,7 +1473,7 @@ class CollectionController:
                     if selected[0] == identifier:
                         lineage = selected
                 validate_source_workbench(entry, lineage)
-            self.task_runtime=TaskRuntime(self.scene, a.task_options)
+            self.task_runtime=TaskRuntime(self.scene, a.task_options, topics=self.topics, recording=self.recording)
             if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
                 raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")
             if capabilities.task_declared:
@@ -1475,7 +1510,8 @@ class CollectionController:
             self.hardware=HardwareLease()
             self.hardware.acquire(port=a.port,task=self.scene.task['id'] if self.scene else a.task)
         context = SourceContext(a, spec, mapper, self.scene, profile,
-            replay_episode, replay_meta, initial, self.services.geometry_provider)
+            replay_episode, replay_meta, initial, self.services.geometry_provider,
+            topics=self.topics, recording=self.recording)
         self.source = entry.factory(context)
         if capabilities.real_robot_mirror:
             self.source = self.services.wrap_source(self.source, context)
@@ -1507,7 +1543,7 @@ class CollectionController:
             self.backend.mj.mju_threadpool(self.backend.data, a.mujoco_workers)
         self.session = getattr(self.backend, 'session_factory', Session)(a.output, self.scene or spec, self.backend,
             input_source_meta(a.source, a.replay, a.loop_replay),
-            mapper=mapper, fps=a.rate_hz, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
+            mapper=mapper, fps=a.rate_hz, topics=self.topics, recording=self.recording, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
                 workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
                 task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
         self.session.meta['task_options'] = copy.deepcopy(a.task_options)
@@ -1523,6 +1559,9 @@ class CollectionController:
                 if rng_state:self.task_runtime.generator.bit_generator.state=rng_state
             self.session.meta['solver_record']={'robots':getattr(self.backend,'solver_record',{}).get('robots',{})}
             self.task_runtime.backend=self.backend
+            self.topics.set_sim_time(self.observation_time())
+            if self.task_runtime.configure_recording is not None:
+                self.task_runtime.configure_recording(self.task_runtime)
             self.task_runtime.on_plugin_error=self.record_plugin_error
             if capabilities.teleop_calibration:
                 self.gate = LiveControlGate(self.scene, self.backend, self.session, self.limits,
@@ -1870,6 +1909,18 @@ class CollectionController:
                     for name, pose in observation.object_poses.items():
                         if not np.isfinite(pose).all():
                             raise FloatingPointError(f'Non-finite physics observation: {name} pose')
+            self.topics.set_sim_time(robot.sim_time_s)
+            stamp = self.topics.stamp()
+            if isinstance(observation, StepObservation):
+                self.topics.publish('robot', vars(robot), stamp=stamp)
+                self.topics.publish('task', observation.task, stamp=stamp)
+                self.topics.publish('task/object_poses', observation.object_poses, stamp=stamp)
+                for name, value in observation.task.items():
+                    self.topics.publish(f'task/{name}', value, stamp=stamp)
+                if observation.control is not None:
+                    self.topics.publish('robot/control', observation.control, stamp=stamp)
+            else:
+                self.topics.publish('robot', vars(robot), stamp=stamp)
             if self.task_replay is not None:
                 self.task_replay.advance(robot.sim_time_s)
             if self.realtime_source is None or (tick != n and self.realtime_source.ready()):

@@ -23,6 +23,7 @@ means the identifier exists in code/assets but has no separate schema file in
 | `HAND_MOTOR_PHYSICAL` | `physical` | Physical G20 motor counts used by command rows and episode v2 and v3 journals. |
 | `HAND_MOTOR_HANDCORE_LEFT5` | `handcore_left5` | Legacy producer convention for left thumb-roll slot 5. |
 | `WORKBENCH_FORMAT` | `dexhand-workbench-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Workbench layer format, referenced by the episode layer descriptor. |
+| `TASK_RECORDING_FORMAT` | `dexhand-task-rec-v1` | Default task layer format for custom recordings that omit a format. See [task-declared recording](../usage/task-recording.md). |
 | `TASK_SCHEMA` | `dexhand-task-v1` | [task.schema.json](../../src/dexstation/contracts/schemas/task.schema.json): Task profile. |
 | `WORKBENCH_SCHEMA` | `dexhand-workbench-v1` | [workbench.schema.json](../../src/dexstation/contracts/schemas/workbench.schema.json): Workbench profile. |
 | `SCENE_FORMAT` | `dexhand-scene-v1` | No dedicated JSON schema. Composed scene serialization. |

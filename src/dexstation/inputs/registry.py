@@ -65,6 +65,8 @@ class SourceContext:
     replay_meta: object = None
     initial: object = None
     geometry_provider: object = None
+    topics: object = None
+    recording: object = None
     task_options: dict = field(init=False)
 
     def __post_init__(self):

@@ -406,6 +406,11 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         if side in initial_hands:
             data[f'{side}_hand']['home_q'] = list(initial_hands[side])
     camera_names = [camera['name'] for camera in camera_catalog(workbench, task)]
+    selected_cameras = [camera['name'] for camera in task.get('recording', {}).get('cameras', ())]
+    if len(set(selected_cameras)) != len(selected_cameras):
+        raise ValueError('Duplicate task recording camera name')
+    if unknown := set(selected_cameras) - set(camera_names):
+        raise ValueError(f'Task recording references unknown cameras: {", ".join(sorted(unknown))}')
     if len(set(camera_names)) != len(camera_names):
         raise ValueError('Duplicate scene camera name')
     cameras = tuple(CameraPair(**deepcopy(c)) for c in workbench['cameras'])

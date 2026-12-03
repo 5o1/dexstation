@@ -10,6 +10,7 @@ FIRST_VIDEO_EPISODE_FORMAT = "dexhand-episode-v3"
 EPISODE_FORMAT = "dexhand-episode-v4"
 VIDEO_EPISODE_FORMATS = (FIRST_VIDEO_EPISODE_FORMAT, EPISODE_FORMAT)
 WORKBENCH_FORMAT = "dexhand-workbench-rec-v1"
+TASK_RECORDING_FORMAT = "dexhand-task-rec-v1"
 LEGACY_REAL_RECORDING_FORMAT = "dexstation-real-v1"
 REAL_RECORDING_FORMAT = "dexstation-real-v2"
 HAND_MOTOR_PHYSICAL = "physical"
@@ -141,6 +142,7 @@ VERSIONS = {
     "png_episode": PNG_EPISODE_FORMAT,
     "legacy_episode": LEGACY_EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
+    "task_recording": TASK_RECORDING_FORMAT,
     "real_recording": REAL_RECORDING_FORMAT,
     "legacy_real_recording": LEGACY_REAL_RECORDING_FORMAT,
     "task": TASK_SCHEMA,

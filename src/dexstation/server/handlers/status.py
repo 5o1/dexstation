@@ -39,7 +39,13 @@ async def config(request):
     requirements = {entry.name: dict(workbench=entry.required_workbenches)
                     for entry in source_entries(api=True) if entry.required_workbenches}
     lineage = workbench_lineage(scene.identity['workbench']['name']) if requirements else None
-    from dexstation.contracts.profiles import recorded_cameras
+    from dexstation.contracts.task_recording import select_cameras
+    declaration = scene.task.get('recording', {})
+    real = app_state.modes.active.id == 'real_robot' and 'mode' in declaration
+    recording_cameras = [camera['name'] for camera in select_cameras(scene.camera_catalog, declaration, real=real)]
+    if real and declaration['mode'] == 'extend':
+        recording_cameras.extend(camera['name'] for camera in scene.camera_catalog
+                                 if camera['real'] and camera['record'] and camera['name'] not in recording_cameras)
     return app_state.response(dict(session_option_declarations=dict(clock=CLOCK_OPTION),
         source_defaults={entry.name: dict(clock=entry.capabilities.default_clock) for entry in source_entries(api=True)},
         managed=app_state.managed,defaults=default,replay_files=files,motion_profiles=profiles,
@@ -49,7 +55,7 @@ async def config(request):
         signal_sources=list(app_state.services.signal_sources),
         workbench=dict(scene.identity['workbench'], cameras=[row for row in scene.camera_catalog if row['owner'] == 'workbench']),
         cameras=list(scene.camera_catalog),
-        recording_cameras=[camera['name'] for camera in recorded_cameras(scene.camera_catalog)],
+        recording_cameras=recording_cameras,
         panes=camera_panes({}, scene.camera_catalog, app_state.pane_weights),
         pane_source_capabilities={name:dict(teleop_calibration=server.source_capabilities(name).teleop_calibration) for name in server.source_names(api=True)},
         tasks=server.task_catalog(),workbenches=workbench_catalog(),

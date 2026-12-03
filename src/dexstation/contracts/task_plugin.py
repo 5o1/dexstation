@@ -10,6 +10,7 @@ from collections.abc import Awaitable
 import numpy as np
 
 from dexstation.contracts.backend import StepObservation
+from dexstation.contracts.task_recording import TopicPublisher, RecordingRegistry
 
 from dexstation.contracts.versions import API_VERSION
 BUILTIN_CELLS = ("values", "lamps", "banner", "controls")
@@ -19,6 +20,8 @@ BUILTIN_ACTIONS = ("resample_objects", "restore_initial")
 @runtime_checkable
 class ActionContext(Protocol):
     task_options: dict
+    topics: TopicPublisher
+    recording: RecordingRegistry
 
     def set_object_state(self, name: str, pose, twist=None) -> None: ...
     def state(self) -> StepObservation: ...

@@ -1,5 +1,5 @@
 """Collection session lifecycle shared by CPU simulators and operator controls."""
-from dexstation.contracts.versions import SDL3_LAYOUT_ID
+from dexstation.contracts.versions import SDL3_LAYOUT_ID, TASK_RECORDING_FORMAT
 from concurrent.futures import ProcessPoolExecutor
 import multiprocessing as mp
 from dataclasses import asdict
@@ -18,6 +18,9 @@ from dexstation.contracts.session_clock import ClockStats
 from dexstation.recording.integrity import check_and_store, pending_integrity, read_integrity, store_integrity, episode_id
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.recording.episode import EpisodeWriter, FILES, SIDES, fingertip_offsets, _json
+from dexstation.recording.video import frame_count, frame_step, video_fps
+from dexstation.recording.task_streams import EncoderRegistry, TaskStreams
+from dexstation.topics import TopicBus
 from dexstation.contracts.backend import StepObservation
 from dexstation.contracts.profiles import RuntimeScene
 from dexstation.inputs.arm_mapping import VERSION as ARM_MAPPING_VERSION
@@ -63,9 +66,16 @@ class VideoFrameMismatch(AssertionError):
 
 class Session:
     def __init__(self, output, spec, backend, source, *, mapper=None, fps=30, task_format=None,
-                 workbench_meta=None, task_meta=None):
+                 workbench_meta=None, task_meta=None, topics=None, recording=None):
         self.runtime_scene = spec if isinstance(spec, RuntimeScene) else None
-        self.task_format = task_format
+        declaration = self.runtime_scene.task.get('recording', {}) if self.runtime_scene else {}
+        self.task_recording = declaration if 'mode' in declaration else None
+        self.topics = topics if topics is not None else TopicBus()
+        self.recording = recording if recording is not None else EncoderRegistry()
+        self.task_streams = None
+        self.task_format = task_format or declaration.get('format')
+        if self.task_recording and self.task_format is None:
+            self.task_format = TASK_RECORDING_FORMAT
         self.workbench_meta, self.task_meta = workbench_meta, task_meta
         self.gamepad_signals = getattr(backend, 'gamepad_signals', {})
         if self.gamepad_signals:
@@ -147,6 +157,17 @@ class Session:
         self.runtime_dropped_start = 0
         self.runtime_stale_start = 0
 
+    def start_task_streams(self):
+        if getattr(self, 'task_recording', None) is not None:
+            self.task_streams = TaskStreams(self.writer.path, self.task_recording, self.topics, self.recording)
+
+    def finish_task_streams(self, writer):
+        if getattr(self, 'task_streams', None) is not None:
+            writer.meta['task_streams'] = self.task_streams.close()
+            self.task_streams = None
+        if writer.meta.get('task_recording', {}).get('mode') == 'replace':
+            writer.meta.update(received_input_messages=0, receive_start_sequence=0, receive_end_sequence=0)
+
     def control(self, event):
         action = event["action"]
         self.control_log.write(json.dumps(dict(event, wall_time_ns=time.time_ns()), ensure_ascii=False) + "\n")
@@ -159,6 +180,10 @@ class Session:
                             motion_initial_state=initial, started_by=event.get('client', 'cli'),
                             stopped_by=None, forced=bool(event.get('force', False)),
                             recording_start_health=health)
+            if getattr(self, 'task_recording', None) is not None:
+                metadata['task_recording'] = self.task_recording
+                if self.task_recording['mode'] == 'replace':
+                    metadata['motion_initial_state'] = None
             if cameras := getattr(self, 'recording_cameras', []):
                 metadata.update(recording_cameras=cameras,
                                 recording_camera_settings=getattr(self, 'recording_camera_settings', []))
@@ -167,6 +192,7 @@ class Session:
                                         task_format=getattr(self, 'task_format', None),
                                         workbench_meta=getattr(self, 'workbench_meta', None),
                                         task_meta=getattr(self, 'task_meta', None))
+            self.start_task_streams()
             self.episode_index += 1
             self.runtime_metrics = self.clock_stats = None
             previous_metrics = getattr(self, 'latest_runtime_metrics', {})
@@ -236,7 +262,7 @@ class Session:
     def record_runtime_metrics(self, metrics):
         """Optional episode metadata; original observation/action schema is unchanged."""
         self.latest_runtime_metrics = metrics
-        if not self.writer:return
+        if not self.writer or self.writer.meta.get('task_recording', {}).get('mode') == 'replace':return
         if self.runtime_metrics is None:
             self.runtime_metrics = dict(samples=0, rtf={}, input_delay_s={},
                 dropped_inputs=0, dropped_start=self.runtime_dropped_start)
@@ -338,17 +364,22 @@ class Session:
             try:
                 writer.meta['camera_videos'] = finish_video()
                 rows = writer.meta['rows']
-                counts = {camera['name']: camera['frame_count'] for camera in writer.meta['camera_videos']}
-                expected = set(writer.meta.get('recording_cameras', counts))
-                missing = [camera for camera in sorted(expected | counts.keys())
-                           if counts.get(camera, 0) != rows]
-                if missing or (rows and expected != counts.keys()):
-                    changed = missing or sorted(expected ^ counts.keys())
-                    detail = ', '.join(f'{camera} has {counts.get(camera, 0)} frames for {rows} rows'
-                                       for camera in changed)
-                    first_missing_row = min(rows, *(counts.get(camera, 0) for camera in changed))
-                    raise VideoFrameMismatch(f'Episode video frame count differs from control rows: {detail}',
-                                             first_missing_row)
+                videos = {camera['name']: camera for camera in writer.meta['camera_videos']}
+                settings = {camera['name']: camera for camera in writer.meta.get('recording_camera_settings', [])}
+                expected = set(writer.meta.get('recording_cameras', videos))
+                mismatches = []
+                first_missing_row = rows
+                for camera in sorted(expected | videos.keys()):
+                    fps = video_fps(settings.get(camera, videos.get(camera, {})))
+                    count = videos.get(camera, {}).get('frame_count', 0)
+                    target = frame_count(rows, fps) if camera in expected else 0
+                    if count != target:
+                        detail = f'{camera} has {count} frames for {rows} rows'
+                        mismatches.append(f'{detail} (expected {target})' if target != rows else detail)
+                        first_missing_row = min(first_missing_row, frame_step(count, fps))
+                if mismatches:
+                    raise VideoFrameMismatch('Episode video frame count differs from control rows: ' +
+                                             ', '.join(mismatches), first_missing_row)
             except Exception as exc:
                 if isinstance(exc, VideoFrameMismatch):
                     self.record_frame_mismatch(writer, exc)
@@ -372,6 +403,7 @@ class Session:
             metrics['control_ticks'] = self.clock_stats.summary()
             if pipeline := self.clock_stats.recording_pipeline():
                 metrics['recording_pipeline'] = pipeline
+        self.finish_task_streams(writer)
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, episode_id=episode_id(writer.path), rows=writer.meta['rows'], notes=writer.meta.get('operator_notes',[]),
                                duration_s=writer.meta['recording_end_sim_time_s']-writer.meta['recording_start_sim_time_s'], integrity=self.current_integrity)
