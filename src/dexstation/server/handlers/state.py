@@ -46,6 +46,7 @@ class AppState:
     frame_provider: Callable | None
     modes: object
     stop_control: object = None
+    rollouts: object = None
 
     def current_scene(self, status):
         if self.manager.scene is not None and status.get('session_state') in ('starting', 'running', 'stopping'):

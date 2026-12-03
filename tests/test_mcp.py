@@ -60,6 +60,10 @@ class Platform:
         if request.method == 'GET':
             if path == '/status':
                 return web.json_response(self.state)
+            if path == '/rollouts/preflight/job':
+                return web.json_response(dict(status='certified', certificate=dict(certificate_id='cert')))
+            if path == '/real/arm-joints':
+                return web.json_response(dict(arms={}))
             if path == '/config':
                 return web.json_response(self.config)
             if path == '/cameras':
@@ -78,6 +82,10 @@ class Platform:
                     entries.append(self.job)
                 return web.json_response(entries)
         elif request.method == 'POST':
+            if path == '/rollouts/preflight':
+                return web.json_response(dict(preflight_id='job', status='queued'), status=202)
+            if path in ('/rollouts/preview', '/rollouts/execute'):
+                return web.json_response(dict(certificate_id=payload['certificate_id']), status=202)
             if path == '/action':
                 return web.json_response(dict(accepted=True, on=True, state='starting'))
             if path == '/camera/snapshot':
@@ -242,15 +250,16 @@ def test_registry_descriptions_and_capabilities():
             listed = (await session.list_tools()).tools
             declarations = value(await session.call_tool('list_capabilities', {}))
             assert declarations == [item.capability() for item in TOOLS]
-            assert len(listed) == len(TOOLS) == 13
+            assert len(listed) == len(TOOLS) == 18
             for tool, declaration in zip(listed, TOOLS):
                 assert tool.name == declaration.name
                 assert declaration.purpose in tool.description
                 assert f'Effect: {declaration.effect}' in tool.description
                 assert all(mode in tool.description for mode in declaration.modes)
-                assert declaration.modes == {
+                exceptions = {'rollout_preflight': BOTH, 'measured_arm_joints': ('real_robot',)}
+                assert declaration.modes == exceptions.get(declaration.name, {
                     'read': BOTH, 'sim_write': ('simulation',), 'hardware': ('real_robot',),
-                }[declaration.effect]
+                }[declaration.effect])
                 assert tool.annotations.readOnlyHint == (declaration.effect == 'read')
     asyncio.run(run())
 
@@ -406,3 +415,20 @@ from dexstation.mcp.server import Adapter, create_server
     process = subprocess.run([sys.executable, '-c', script], cwd=ROOT,
         env=dict(os.environ, PYTHONPATH=str(ROOT/'src')), capture_output=True, text=True, timeout=15)
     assert process.returncode == 0, process.stdout + process.stderr
+
+
+def test_rollout_tools_use_platform_http_over_stdio():
+    async def run():
+        async with connected(stdio=True) as (platform, session):
+            result = await session.call_tool('rollout_preflight', dict(rollout={}, start_pose_rad={}))
+            assert value(result)['certificate']['certificate_id'] == 'cert'
+            assert [(r['method'], r['path']) for r in platform.requests] == [
+                ('GET', '/status'), ('POST', '/rollouts/preflight'), ('GET', '/rollouts/preflight/job')]
+            assert value(await session.call_tool('rollout_preview', dict(certificate_id='cert'))) == dict(certificate_id='cert')
+            platform.state['mode'] = 'real_robot'
+            assert value(await session.call_tool('measured_arm_joints', {})) == dict(arms={})
+            assert value(await session.call_tool('rollout_execute', dict(certificate_id='cert'))) == dict(certificate_id='cert')
+            assert not (await session.call_tool('stop_real_session', {})).isError
+            assert platform.requests[-1]['path'] == '/session/stop'
+            assert all(entry['client'] == 'mcp' for entry in platform.requests)
+    asyncio.run(run())

@@ -126,3 +126,15 @@ PYTHONPATH=src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_mcp.
 
 The tests use an ephemeral local aiohttp server and the SDK's stdio and in-memory
 clients. They never connect to port 8780 or import a platform backend.
+
+Certified rollout tools use the same platform routes and authorization:
+
+| Tool | Modes | Effect |
+|---|---|---|
+| `rollout_preflight(rollout, start_pose_rad, task?, seed?)` | Both | `sim_write` |
+| `rollout_preview(certificate_id)` | Simulation | `sim_write` |
+| `rollout_execute(certificate_id, recording?)` | Real robot | `hardware` |
+| `measured_arm_joints()` | Real robot | `read` |
+| `stop_real_session()` | Real robot | `hardware` |
+
+Preflight submits once and polls the job for a certificate. A pending result after the poll limit includes the job ID. The measured-joint tool uses the cached read route. Use the platform's idle acquisition route for a fresh observe session.

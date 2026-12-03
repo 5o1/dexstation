@@ -35,6 +35,8 @@ async def recording_start(request):
 async def recording_stop(request):
     app_state = request.app[APP_STATE]
     async with app_state.recording_lock:
+        if app_state.manager.active_options.get('rollout_id') and app_state.manager.worker and app_state.manager.worker.is_alive():
+            raise server.ApiError(409, 'recording_active', 'Stop the certified session to finish recording.')
         s=app_state.manager.refresh()
         episode_id=app_state.snapshot()['episode_id']
         if app_state.manager.worker and app_state.manager.worker.is_alive() and s.get('recording_status',{}).get('state')=='recording':
