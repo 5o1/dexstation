@@ -304,7 +304,8 @@ def attach(args):
         best = receipt["highest_passing_by_read"].get(rate, 0)
         receipt["highest_passing_by_read"][rate] = max(best, result["count"] if result["passed"] else 0)
         receipt["highest_passing_count_in_2s"] = min(receipt["highest_passing_by_read"].values())
-    library["source"]["args"].update(native_train_directory=str(args.out), native_train_sha256=checksum)
+    library["source"]["args"].update(native_train_directory=str(args.out), native_train_sha256=checksum,
+                                       native_train_controls=sorted({trial["control"] for trial in frozen["trials"].values()}))
     save(args.out / "free_postures.json", library)
 
 

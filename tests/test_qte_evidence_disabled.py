@@ -122,7 +122,7 @@ def test_qte_cli_defaults_to_disabled_body_pose_and_opt_in_preserves_score(tmp_p
         return plant
 
     monkeypatch.setattr(sapien_physics, "CollectionSapienBackend", backend)
-    monkeypatch.setitem(namespace, "generate", lambda *_: qte_schedule)
+    monkeypatch.setitem(namespace, "generate", lambda *_, **__: qte_schedule)
     monkeypatch.setitem(namespace, "asset_declarations", lambda _: {
         "layout_id": SDL3_LAYOUT_V2_ID, "available_channels": CHANNELS, "channels": CHANNELS,
         "stick_neutral": {"left_x": .02, "right_x": .02}, "contact_thresholds": {},

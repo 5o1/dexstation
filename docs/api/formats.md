@@ -32,7 +32,7 @@ means the identifier exists in code/assets but has no separate schema file in
 | `AUTOPILOT_CONTROLS_SCHEMA` | `dexhand-autopilot-controls-v1` | No dedicated JSON schema. Autopilot control declarations. |
 | `AUTOPILOT_FINGER_PADS_SCHEMA` | `dexhand-autopilot-finger-pads-v1` | No dedicated JSON schema. Autopilot finger-pad data. |
 | `AUTOPILOT_PLAY_POSES_SCHEMA` | `dexhand-autopilot-play-poses-v2` | No dedicated JSON schema. Autopilot play-pose data. |
-| `FREE_POSTURES_SCHEMA` | `xgp-free-postures-v1` | No dedicated JSON schema. Free-assignment posture library. |
+| `FREE_POSTURES_SCHEMA` | `xgp-free-postures-v1` | No dedicated JSON schema. Free-assignment posture library. `switch_s` gives the cost to readiness and is null for an uncertified transition. Path `duration_s` gives the arm streaming time. Optional `switch_model` records the readiness rule and timing evidence. |
 | `FREE_PRIMITIVES_SCHEMA` | `xgp-free-primitives-v1` | No dedicated JSON schema. Model-derived press ramps and closure timing by reach entry. |
 | `FREE_PRIMITIVES_TIMING_SCHEMA` | `xgp-free-primitives-v2` | No dedicated JSON schema. Model-derived ramps, isolated edge delays, and press-train timing by reach entry and read period. |
 | `MASTER_RANGE_SCHEMA` | `dexhand-master-range-reference-v1` | No dedicated JSON schema. Master range reference data. |

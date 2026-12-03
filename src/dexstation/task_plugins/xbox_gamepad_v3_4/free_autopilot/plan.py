@@ -1,4 +1,4 @@
-"""Predict one development QTE session without instantiating a physics backend."""
+"""Predict a QTE session without instantiating a physics backend."""
 
 import argparse
 from dataclasses import replace
@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 from ..benchmark.qte.cues import QteRevelation
+from ..benchmark.qte.decode import asset_stick_neutral
 from ..benchmark.qte.generator import generate, load_profile
 from ..benchmark.qte.trials import PHYSICS_HZ, seconds
 from .constants import CLOSURE_MODEL, PLANNER_CONSTANTS
@@ -22,23 +23,24 @@ from .primitives import MODEL, load_primitives, primitive_basis, write_primitive
 TASK = Path(__file__).resolve().parents[1] / "data/task.json"
 
 
-def asset_channels(provenance, declared=None):
+def asset_signals(provenance, encoder=None):
     if provenance is not None:
-        return json.loads(provenance.read_text())["asset_channels"]
+        record = json.loads(provenance.read_text())
+        return record["asset_channels"], record.get("neutral_threshold")
     # The task uses RoboTwin's shared motion contract. Its controller declaration
     # is available without loading an articulation or creating a scene.
     try:
         from xbox_gamepad_physics.state import XBOX_ONE_S_CHANNELS
-        if declared is None:
+        if encoder is None:
             from xbox_gamepad_physics.motion import load_motion_contract
 
             task = json.loads(TASK.read_text())
             gamepad = next(item for item in task["objects"] if item["type"] == "xbox_gamepad_physics")
-            declared = load_motion_contract(gamepad["geometry"]["profile"]).signal_controller.available_channels
+            encoder = load_motion_contract(gamepad["geometry"]["profile"]).signal_controller
     except ImportError as error:
         raise ValueError("asset motion declaration is unavailable; use --channels-from provenance.json") from error
-    available = set(declared)
-    return [name for name in XBOX_ONE_S_CHANNELS if name in available]
+    available = set(encoder.available_channels)
+    return [name for name in XBOX_ONE_S_CHANNELS if name in available], asset_stick_neutral(encoder)
 
 
 def poll_grid(schedule, revelation):
@@ -73,9 +75,10 @@ def git_revision():
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def plan_record(schedule, library, home_durations):
+def plan_record(schedule, library, home_durations, *, stick_neutral=None):
     reveal = QteRevelation(schedule.trials)
-    jobs = offline_plan(library, schedule.control_hz, poll_grid(schedule, reveal), home_durations)
+    jobs = offline_plan(library, schedule.control_hz, poll_grid(schedule, reveal), home_durations,
+                        stick_neutral=stick_neutral)
     trials = sorted(schedule.trials, key=lambda trial: trial.reveal_time_exact)
     rows = []
     for trial, job in zip(trials, jobs, strict=True):
@@ -119,6 +122,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-seed", type=int, required=True)
     parser.add_argument("--profile", type=Path)
+    parser.add_argument("--split", choices=("development", "held_out"), default="development")
+    parser.add_argument("--frozen-controller-revision")
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--channels-from", type=Path, help="Run provenance with the asset channel declaration")
@@ -130,7 +135,7 @@ def main():
     args = parser.parse_args()
     library = load_library(args.library)
     try:
-        declared = None
+        encoder = None
         contact_scene = None
         if args.primitives is not None:
             if args.workbench is None:
@@ -145,12 +150,16 @@ def main():
             asset_profile, = [item["geometry"]["profile"] for item in scene.task["objects"]
                               if item["type"] == "xbox_gamepad_physics"]
             contact_scene = ContactScene(scene.spec, asset_profile, resources=args.resources)
-            declared = contact_scene.signal_controller.available_channels
-        channels = asset_channels(args.channels_from, declared)
+            encoder = contact_scene.signal_controller
+        channels, stick_neutral = asset_signals(args.channels_from, encoder)
         durations = startup_durations(library, args.workbench)
-        schedule = generate(args.session_seed, load_profile(channels, args.profile), "development")
+        profile = load_profile(channels, args.profile, frozen_controller_revision=args.frozen_controller_revision)
+        revision = git_revision() if args.split == "held_out" else None
+        schedule = generate(args.session_seed, profile, args.split,
+                            provenance={"revision": revision, "controller_revision": revision})
         if contact_scene is not None:
-            table = write_primitives(args.primitives, contact_scene, library, control_hz=schedule.control_hz)
+            table = write_primitives(args.primitives, contact_scene, library,
+                                     read_periods=profile.read_periods, control_hz=schedule.control_hz)
             library = replace(library, primitives=table)
         elif args.use_primitives is not None:
             if args.use_primitives.resolve() in (args.out.resolve(), args.out.with_suffix(".sha256").resolve()):
@@ -158,7 +167,8 @@ def main():
             library = replace(library, primitives=load_primitives(args.use_primitives, library))
     except ValueError as error:
         parser.error(str(error))
-    record = plan_record(schedule, library, durations)
+    record = plan_record(schedule, library, durations, stick_neutral=stick_neutral)
+    record["header"].update(split=schedule.split, frozen_controller_revision=schedule.frozen_controller_revision)
     args.out.write_text(json.dumps(record, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     if library.primitives is not None:
         digest = sha256(args.out.read_bytes()).hexdigest()

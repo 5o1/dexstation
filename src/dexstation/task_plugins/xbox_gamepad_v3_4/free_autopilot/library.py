@@ -11,7 +11,13 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
+
 from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
+from dexstation.control.joint_motion import load_profile
+
+from ..benchmark.qte.score import _stick_band
+from .constants import SETTLE_MOTION_DEG
 
 SCHEMA = FREE_POSTURES_SCHEMA
 DEFAULT_LIBRARY = Path(__file__).resolve().parents[1] / "assets/free_postures.json"
@@ -22,18 +28,16 @@ CONTACTS = ("pad", "tip", "side")
 STICKS = ("ls", "rs")
 STICK_CONTROLS = (*STICKS, "l3", "r3")
 TRIGGERS = ("lt", "rt")
-DIRECTIONS_DEG = tuple(range(0, 360, 45))
-RADII = (0.5, 0.75, 1.0)
 PATH_ENDPOINT_TOLERANCE_RAD = 1e-3
 
 
 def cue_state(cue):
-    """Return the exact A7 state, or None for a stick cue outside its grid."""
+    """Return the requested coordinates for diagnostics and older scaffolds."""
     if cue.control in STICKS:
-        if cue.target_theta_rad is None or cue.target_r not in RADII:
+        if cue.target_theta_rad is None or cue.target_r is None:
             return None
-        index = round(math.degrees(cue.target_theta_rad)) % 360
-        return ("tilt", index, cue.target_r) if index in DIRECTIONS_DEG else None
+        degrees = math.degrees(cue.target_theta_rad) % 360
+        return "tilt", degrees, cue.target_r
     return ("pull",) if cue.control in TRIGGERS else ("press",)
 
 
@@ -43,8 +47,8 @@ def parse_state(control, state):
         if kind == "tilt":
             try:
                 degrees, radius = (float(value) for value in coordinates.split(":"))
-                if degrees in DIRECTIONS_DEG and radius in RADII:
-                    return kind, int(degrees), radius
+                if 0. <= degrees < 360. and 0. < radius <= 1.:
+                    return kind, int(degrees) if degrees.is_integer() else degrees, radius
             except ValueError:
                 pass
     elif state == ("pull" if control in TRIGGERS else "press"):
@@ -99,6 +103,26 @@ class Reach:
     margin: float
     path: FingerPath | None = None
     stick_style: str | None = None
+    stick_equilibrium: tuple[float, float] | None = None
+
+    def matches_cue(self, cue, state, neutral):
+        if self.control != cue.control:
+            return False
+        if self.control not in STICKS:
+            return self.state == state
+        if state is None:
+            return False
+        if self.stick_equilibrium is None:
+            # Entries without a certified equilibrium keep their exact state
+            # lookup without expanding it to neighboring cue bands.
+            error = math.remainder(math.radians(self.state[1]) - cue.target_theta_rad, math.tau)
+            return abs(error) <= math.ulp(math.tau) and self.state[2] == cue.target_r
+        if cue.eps_theta_rad is None:
+            return False
+        radius, direction = self.stick_equilibrium
+        xy = radius * np.array([[math.cos(direction), math.sin(direction)]])
+        band, _, _ = _stick_band(cue, xy, np.array([radius]), neutral)
+        return bool(band[0])
 
 
 @dataclass(frozen=True)
@@ -114,12 +138,16 @@ class Posture:
     def matches(self, control, state):
         return tuple(entry for entry in self.reach if (entry.control, entry.state) == (control, state))
 
+    def matches_cue(self, cue, state, neutral=0.):
+        return tuple(entry for entry in self.reach if entry.matches_cue(cue, state, neutral))
+
 
 @dataclass(frozen=True)
 class PathRecord:
     waypoints: tuple
     duration_s: float
     fingers_first: bool = False
+    switch_model: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -128,9 +156,18 @@ class SideLibrary:
     postures: dict
     switch_s: dict
     paths: dict
+    arm_speed_deg_s: float
 
     def travel(self, origin, destination):
-        return 0.0 if origin == destination else self.switch_s[origin][destination]
+        return 0.0 if origin == destination else self.switch_s.get(origin, {}).get(destination)
+
+    def stream_duration(self, origin, destination):
+        path = self.paths.get((origin, destination))
+        if path is not None:
+            return path.duration_s
+        # Older scaffolds can provide costs without storing the arm waypoints.
+        points = self.postures[origin].arm_q, self.postures[destination].arm_q
+        return arc_degrees(points) / self.arm_speed_deg_s
 
 
 @dataclass(frozen=True)
@@ -184,6 +221,18 @@ def _finger_path(record, label, n, arm_q, away_q):
     return FingerPath(tuple(waypoints), minimum)
 
 
+def _stick_equilibrium(force_note, label):
+    if isinstance(force_note, dict) and {"equilibrium_radius", "equilibrium_direction_deg"} <= force_note.keys():
+        radius = number(force_note["equilibrium_radius"], f"{label}.equilibrium_radius")
+        direction = number(force_note["equilibrium_direction_deg"], f"{label}.equilibrium_direction_deg")
+        if not 0. <= radius <= 1.:
+            raise ValueError(f"{label}: expected a normalized equilibrium radius")
+        return radius, math.radians(direction)
+    # Band matching uses only the library's certified equilibrium. Deriving
+    # one from waypoint joints would need a second tilt-limit declaration.
+    return None
+
+
 def _reach(record, label, arm_q, away):
     finger, contact = record["finger"], record["contact"]
     if finger not in FINGERS or contact not in CONTACTS:
@@ -200,10 +249,12 @@ def _reach(record, label, arm_q, away):
     path = _finger_path(record["path"], label, n, arm_q, away[finger]) if "path" in record else None
     force_note = record.get("force_note")
     style = force_note.get("style") if path is not None and isinstance(force_note, dict) else None
-    return Reach(record["control"], parse_state(record["control"], record["state"]), finger, contact,
+    control = record["control"]
+    equilibrium = _stick_equilibrium(force_note, label) if control in STICKS else None
+    return Reach(control, parse_state(control, record["state"]), finger, contact,
                  vector(record["finger_q"], n, f"{label}.finger_q"),
                  vector(record["contact_point"], 3, f"{label}.contact_point"), normal,
-                 min(margins, default=-math.inf), path, "rim" if style == "rim" else None)
+                 min(margins, default=-math.inf), path, "rim" if style == "rim" else None, equilibrium)
 
 
 def _posture(record, side):
@@ -228,7 +279,26 @@ def _posture(record, side):
                          for entry in record["reach"]))
 
 
-def _path(record, label, start, end, speed, *, from_home):
+def _switch_model(record, label, settle_s):
+    if "switch_model" not in record:
+        return None
+    model = record["switch_model"]
+    if not isinstance(model, dict) or model.get("model") != "declared-drive-readiness":
+        raise ValueError(f"{label}: invalid switch_model")
+    expected = dict(deadband_deg=load_profile("station")["arm"]["deadband_deg"],
+                    motion_tolerance_deg=SETTLE_MOTION_DEG, dwell_s=settle_s)
+    for key, value in expected.items():
+        if number(model.get(key), f"{label} switch_model.{key}") != value:
+            raise ValueError(f"{label}: switch_model.{key} must match {value}")
+    if number(model.get("command_hz"), f"{label} switch_model.command_hz") <= 0:
+        raise ValueError(f"{label}: switch_model.command_hz must be positive")
+    for key, value in (("require_target_deadband", False), ("skip_writer_held", True)):
+        if model.get(key) is not value:
+            raise ValueError(f"{label}: switch_model.{key} must match {str(value).lower()}")
+    return dict(model)
+
+
+def _path(record, label, start, end, speed, settle_s, *, from_home):
     fingers_first = record.get("fingers_first", False)
     if not isinstance(fingers_first, bool):
         raise ValueError(f"{label}: fingers_first must be a boolean")
@@ -245,7 +315,7 @@ def _path(record, label, start, end, speed, *, from_home):
     duration = number(record["duration_s"], f"{label}.duration_s")
     if not math.isclose(duration, arc_degrees(points) / speed, abs_tol=1e-6):
         raise ValueError(f"{label}: duration_s does not match arc at arm_speed_deg_s")
-    return PathRecord(points, duration, fingers_first)
+    return PathRecord(points, duration, fingers_first, _switch_model(record, label, settle_s))
 
 
 def parse_library(document, *, path=None, digest=None):
@@ -268,37 +338,46 @@ def parse_library(document, *, path=None, digest=None):
         if neutral not in postures:
             raise ValueError(f"{side}: neutral {neutral!r} is not a posture")
         switches = {}
-        for origin in postures:
+        raw_switches = record["switch_s"]
+        origins = [*postures]
+        if "home" in raw_switches:
+            origins.append("home")
+        for origin in origins:
             switches[origin] = {}
-            for destination in postures.keys() - {origin}:
-                value = record["switch_s"].get(origin, {}).get(destination)
+            values = raw_switches.get(origin, {})
+            destinations = {neutral} if origin == "home" else postures.keys() - {origin}
+            if origin in values and origin in postures:
+                destinations.add(origin)
+            for destination in destinations:
                 label = f"{side} switch_s {origin}->{destination}"
-                if value is None:
+                if destination not in values:
                     raise ValueError(f"missing {label}")
-                switches[origin][destination] = number(value, label)
-                if switches[origin][destination] < settle:
-                    raise ValueError(f"{label}: shorter than settle_s")
+                value = values[destination]
+                cost = None if value is None else number(value, label)
+                if cost is not None and cost < 0.:
+                    raise ValueError(f"{label}: ready cost must be nonnegative")
+                switches[origin][destination] = cost
         paths = {}
         for origin, destinations in record.get("paths", {}).items():
             for destination, spec in destinations.items():
                 label = f"{side} path {origin}->{destination}"
                 if destination == origin and origin in postures:
-                    # A zero-length self path (FREE-POSTURES lists every ordered pair) is checked and not stored.
-                    item = _path(spec, label, postures[origin].arm_q, postures[origin].arm_q, speed, from_home=False)
+                    # Keep readiness evidence on the diagonal when declared.
+                    item = _path(spec, label, postures[origin].arm_q, postures[origin].arm_q,
+                                 speed, settle, from_home=False)
                     if item.duration_s > 1e-9:
                         raise ValueError(f"{label}: a self path must have zero duration")
+                    if item.switch_model is not None:
+                        paths[origin, destination] = item
                     continue
                 if (destination not in postures or origin not in postures.keys() | {"home"}
                         or (origin == "home" and destination != neutral)):
                     raise ValueError(f"{label}: invalid endpoints")
                 start = None if origin == "home" else postures[origin].arm_q
-                item = _path(spec, label, start, postures[destination].arm_q, speed,
+                item = _path(spec, label, start, postures[destination].arm_q, speed, settle,
                              from_home=origin == "home")
-                if origin != "home" and not math.isclose(
-                        switches[origin][destination], item.duration_s + settle, abs_tol=1e-6):
-                    raise ValueError(f"{label}: switch_s must equal duration_s + settle_s")
                 paths[origin, destination] = item
-        sides[side] = SideLibrary(neutral, postures, switches, paths)
+        sides[side] = SideLibrary(neutral, postures, switches, paths, speed)
     return Library(path, digest, document["gamepad_root_pose"], speed, settle, sides, pending)
 
 

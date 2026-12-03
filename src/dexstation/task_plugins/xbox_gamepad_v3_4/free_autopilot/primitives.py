@@ -8,7 +8,7 @@ from pathlib import Path
 
 from dexstation.contracts.versions import FREE_PRIMITIVES_SCHEMA, FREE_PRIMITIVES_TIMING_SCHEMA
 
-from ..benchmark.qte.trials import PHYSICS_DT, PHYSICS_HZ, READ_PERIODS
+from ..benchmark.qte.trials import PHYSICS_DT, PHYSICS_HZ, read_period
 from .library import STICK_CONTROLS, number
 
 MIN_RAMP_TICKS = 1
@@ -321,13 +321,15 @@ def solve_press_train(model, pose, row, samples, *, motion, side, entry, away, c
                 trace=records)
 
 
-def write_primitives(path, contact_scene, library, *, control_hz):
+def write_primitives(path, contact_scene, library, *, read_periods, control_hz):
     from ..autopilot_ik import ArmModel, HandModel
     from .motion import prepare_play_pose, scene_geometry
     from .source import FingerIKError, prepare_finger
 
     spec = contact_scene.spec
     geometry = scene_geometry(spec, library)
+    read_samples = tuple(dict.fromkeys(math.ceil(read_period(period) * PHYSICS_HZ)
+                                       for period in read_periods))
     entries = {}
     for side, record in library.sides.items():
         arm, hand = ArmModel(spec, side), HandModel(spec, side)
@@ -359,7 +361,7 @@ def write_primitives(path, contact_scene, library, *, control_hz):
                         row["opening_delay_s"] = row["fall_delay_s"]
                         row["press_trains"] = {
                             str(samples): solve_press_train(model, pose, row, samples, **options)
-                            for samples in (math.ceil(period * PHYSICS_HZ) for period in READ_PERIODS)
+                            for samples in read_samples
                         }
                     elif row["status"] == "feasible":
                         row.update(status=NO_VALIDATED_OPENING, reason="opening was not observed")

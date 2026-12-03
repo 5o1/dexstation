@@ -173,3 +173,10 @@ def stick_neutral_thresholds(value):
     ):
         raise ValueError("asset must declare neutral thresholds for both sticks")
     return thresholds
+
+
+def asset_stick_neutral(controller):
+    """Index the encoder's radial neutral thresholds by QTE control."""
+    by_channel = {group.channels[0]: group.neutral_epsilon for group in controller.radial_groups}
+    return {stick: by_channel[CHANNELS[INDICES[stick][0]]] for stick in STICKS
+            if CHANNELS[INDICES[stick][0]] in by_channel}

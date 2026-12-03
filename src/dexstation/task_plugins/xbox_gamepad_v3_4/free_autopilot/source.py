@@ -213,7 +213,8 @@ def finger_references(motion, side, finger, away, pose, steps, materialized, tic
 
 
 class FreeAutopilotSource:
-    def __init__(self, spec, library, *, scene, decisions_path=None, control_hz, feedback=None):
+    def __init__(self, spec, library, *, scene, decisions_path=None, control_hz, feedback=None,
+                 stick_neutral=None):
         self.library = library
         self.feedback, self.signals = feedback, None
         self.task_definition = getattr(scene, "task", None)
@@ -226,7 +227,8 @@ class FreeAutopilotSource:
             arm = ArmModel(spec, side)
             hand = self.hands[side] = HandModel(spec, side)
             poses = {name: prepare_play_pose(arm, geometry, posture) for name, posture in data.postures.items()}
-            self.arms[side] = StreamingArm(arm, data, poses, library.arm_speed_deg_s, library.settle_s)
+            self.arms[side] = StreamingArm(arm, data, poses, library.arm_speed_deg_s, library.settle_s,
+                                           control_hz=control_hz)
             if self.arms[side].staging_fingers:
                 home = dict(zip(G20_JOINT_NAMES, getattr(spec, side + "_hand").home_q, strict=True))
                 self.startup_home_fingers[side] = {
@@ -239,7 +241,8 @@ class FreeAutopilotSource:
                 or library.primitives.get(side, name, entry).model != NO_EXECUTABLE_SCAFFOLD
             }
         self.log = DecisionLog(decisions_path)
-        self.controller = QueueController(library, self.arms, control_hz, self.log.write, feedback=feedback)
+        self.controller = QueueController(library, self.arms, control_hz, self.log.write, feedback=feedback,
+                                          stick_neutral=stick_neutral)
         self.pending = []
         self.events, self.sequence = [], 0
 
