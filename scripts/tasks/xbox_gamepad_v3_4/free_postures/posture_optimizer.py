@@ -1,6 +1,7 @@
 """Block-alternating nonlinear posture solves."""
 
 from dataclasses import asdict
+from functools import lru_cache
 from itertools import combinations
 import math
 
@@ -198,27 +199,39 @@ class PostureProblem:
         upper = np.concatenate((self.arm.upper, self.rest_upper, *(hi for _, hi in limits), [np.inf]))
         cache_x = cache_result = None
 
+        @lru_cache(maxsize=512)
+        def entry_rows(i, shared_key, finger_key):
+            shared = np.frombuffer(shared_key, dtype=np.float64)
+            q = shared[:7]
+            r = self.rest(shared[7:])
+            palm = self.arm.hand_pose(q)
+            v = np.frombuffer(finger_key, dtype=np.float64)
+            entry = reaches[i]
+            delta, cosine, inset, local, normal, j, ref = self.model.observe(
+                q, entry.state, entry.option, v, palm, facet=facets[i]
+            )
+            error = float(np.linalg.norm(delta))
+            updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
+            margin, _ = self.surrogate(q, r, updated, active[i])
+            hard = [0.5 - 1000 * error, -10 * cosine]
+            if entry.option.stick_style is None:
+                hard.append(1000 * self.model.force.button_barrier(entry.state, j[0], ref)[0])
+            if np.isfinite(inset):
+                hard.append(1000 * inset)
+            return hard, 1000 * margin, updated
+
         def evaluate(x):
             nonlocal cache_x, cache_result
             if cache_x is not None and np.array_equal(x, cache_x):
                 return cache_result
-            q = x[:7]
-            r = self.rest(x[7:self.offset])
-            palm = self.arm.hand_pose(q)
+            shared = x[:self.offset].tobytes()
             entries = []
             hard = []
             geometry = []
-            for i, (entry, v) in enumerate(zip(reaches, np.split(x[self.offset:-1], split - self.offset), strict=True)):
-                delta, cosine, inset, local, normal, j, ref = self.model.observe(q, entry.state, entry.option, v, palm, facet=facets[i])
-                error = float(np.linalg.norm(delta))
-                updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
-                margin, _ = self.surrogate(q, r, updated, active[i])
-                hard.extend((0.5 - 1000 * error, -10 * cosine))
-                if entry.option.stick_style is None:
-                    hard.append(1000 * self.model.force.button_barrier(entry.state, j[0], ref)[0])
-                geometry.append(1000 * margin)
-                if np.isfinite(inset):
-                    hard.append(1000 * inset)
+            for i, v in enumerate(np.split(x[self.offset:-1], split - self.offset)):
+                constraints, margin, updated = entry_rows(i, shared, v.tobytes())
+                hard.extend(constraints)
+                geometry.append(margin)
                 entries.append(updated)
             cache_x, cache_result = x.copy(), (np.asarray(hard), np.asarray(geometry), entries)
             return cache_result
