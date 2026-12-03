@@ -369,7 +369,7 @@ class TransitionModel:
         paths[neutral_id][neutral_id] = dict(model="direct-joint", waypoints=[arm_q.tolist()] * 2,
                                              duration_s=0.0, finger_handoff=handoff)
         _, reports[neutral_id][neutral_id] = self.certify([arm_q, arm_q], (target.rest,))
-        paths["home"] = {neutral_id: dict(home_path, fingers_first=True,
+        paths["home"] = {neutral_id: dict(home_path, fingers_first=True, held_rest=neutral_id,
                                           finger_handoff=self.finger_handoff(self.home_hand, target.rest,
                                                                             (self.arm.home,), at="home arm_q"))}
         reports["home"] = {neutral_id: dict(finger_phase=finger_phase, arm_phase=home_checks)}
@@ -607,7 +607,8 @@ class TransitionModel:
                                    {**retreats, "home": [park.arm_q]}, via_iterations=via_iterations)
         if result is None:
             return None, dict(reason="home to neutral path", segments=checks)
-        paths["home"] = {neutral.id: dict(result, fingers_first=True, finger_handoff=fingers_first)}
+        paths["home"] = {neutral.id: dict(result, fingers_first=True, held_rest=neutral.id,
+                                         finger_handoff=fingers_first)}
         reports["home"] = {neutral.id: dict(finger_phase=fingers_first, arm_phase=checks)}
         return self._path_matrix(paths, reports, approaches, retreats), None
 

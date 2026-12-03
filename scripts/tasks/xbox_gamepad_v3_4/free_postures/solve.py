@@ -710,7 +710,11 @@ def recertify_handoffs(args):
     from transitions import Posture, TransitionModel
 
     document = json.loads(args.recertify_handoffs.read_text())
+    selected_side = args.side
+    seed = None if args.neutral_rest_seed is None else json.loads(args.neutral_rest_seed.read_text())["rest"]
     for which, peer in (("right", "left"), ("left", "right")):
+        if selected_side is not None and which != selected_side:
+            continue
         args.side = which
         legacy, _, model = reach_setup(args)
         if any(document[key] != legacy[key] for key in ("scene", "gamepad_root_pose")):
@@ -739,7 +743,7 @@ def recertify_handoffs(args):
         if target_matrix is None:
             raise ValueError(f"{which} target approach or handoff failed: {failure}")
         result, evidence = transition.solve_neutral(targets, target_matrix, iterations=args.iterations,
-                                                     rest_seed=targets[0].rest)
+                                                     rest_seed=targets[0].rest if seed is None else seed)
         if result is None:
             raise ValueError(f"{which} has no verified neutral handoff: {evidence}")
         postures, matrix = result
@@ -756,10 +760,15 @@ def recertify_handoffs(args):
             side["solver"]["status"] = "witness"
         side["solver"]["home_finger_phase"] = matrix["reports"]["home"][parked["id"]]["finger_phase"]
         print(which, "handoffs certified", evidence["neutral_sum_s"], evidence["gap_s"], flush=True)
+    if selected_side is not None:
+        for which in SIDES:
+            if which != selected_side:
+                document["sides"][which] = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     document["source"] = dict(
         solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
-        args=dict(previous_library=str(args.recertify_handoffs), iterations=args.iterations),
+        args=dict(previous_library=str(args.recertify_handoffs), iterations=args.iterations, side=selected_side,
+                  neutral_rest_seed=None if args.neutral_rest_seed is None else str(args.neutral_rest_seed)),
     )
     save(args.out / "free_postures.json", document)
 

@@ -161,6 +161,8 @@ def attach(args):
                     and result["pose_sha256"] == trial["pose_sha256"]):
                 receipts[trial["pose_sha256"]] = result
     for side, data in library["sides"].items():
+        if args.side is not None and side != args.side:
+            continue
         for p in data["postures"]:
             result = receipts.get(pose_hash(pose_record(side, p)))
             if result is None:

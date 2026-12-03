@@ -67,6 +67,29 @@ def set_control_coordinates(pad, coordinates):
     articulation.set_qvel(np.zeros_like(positions))
 
 
+def motor_command(side, fingers, seconds):
+    """FREE-CTRL source.hand_command's whole-unit motor conversion."""
+    motors = [float(round(value)) for value in joint_positions_to_motor_positions(side, full_hand(side, fingers))]
+    return hand_command_from_packet(HandCommandPacket(side, "motor", [], motors, [], [], seconds))
+
+
+def contact_context(backend, side):
+    return ({link.entity: f"{side}:{name}" for name, link in backend.links[side].items()},
+            {link.entity: "gamepad:" + link.name for link in backend.gamepad.articulation.get_links()})
+
+
+def record_contacts(backend, selected, pad_entities, pairs, tick, intended=None):
+    for contact in backend.scene.get_contacts():
+        a, b = (body.entity for body in contact.bodies)
+        if a not in selected and b not in selected:
+            continue
+        pair = tuple(sorted(selected.get(entity, pad_entities.get(entity, entity.name)) for entity in (a, b)))
+        counts = pairs.setdefault(pair, dict(rows=0, positive_impulse_rows=0, first_tick=tick + 1,
+                                             intended=frozenset(pair) == intended))
+        counts["rows"] += len(contact.points)
+        counts["positive_impulse_rows"] += sum(bool(np.linalg.norm(p.impulse)) for p in contact.points)
+
+
 def run(args):
     frozen, checksum = manifest(args.out)
     if frozen["revision"] != revision():
@@ -95,11 +118,8 @@ def run(args):
         fingers[trial["finger"]] = trial["drive_finger_q"]
     # FREE-CTRL free_autopilot/source.py hand_command: reproduce its
     # whole-unit motor packet. JointMotion decodes the active hand model.
-    motors = [float(round(value)) for value in joint_positions_to_motor_positions(side, full_hand(side, fingers))]
-    command = hand_command_from_packet(HandCommandPacket(side, "motor", [], motors, [], [], 0.0))
-    backend.apply([command])
-    selected = {link.entity: f"{side}:{name}" for name, link in backend.links[side].items()}
-    pad_entities = {link.entity: "gamepad:" + link.name for link in backend.gamepad.articulation.get_links()}
+    backend.apply([motor_command(side, fingers, 0.0)])
+    selected, pad_entities = contact_context(backend, side)
     intended = None
     if initial is not None:
         target = load_asset("xbox_one_s_controls.json")["controls"][trial["control"]]["link"]
@@ -115,15 +135,7 @@ def run(args):
         backend.step(DT)
         deflections.append(np.degrees(robot.get_qpos()[arm_indices] - nominal))
         signals.append(np.asarray(backend.gamepad.gamepad_state().values, float).copy())
-        for contact in backend.scene.get_contacts():
-            a, b = (body.entity for body in contact.bodies)
-            if a not in selected and b not in selected:
-                continue
-            pair = tuple(sorted(selected.get(entity, pad_entities.get(entity, entity.name)) for entity in (a, b)))
-            counts = pairs.setdefault(pair, dict(rows=0, positive_impulse_rows=0, first_tick=tick + 1,
-                                                 intended=frozenset(pair) == intended))
-            counts["rows"] += len(contact.points)
-            counts["positive_impulse_rows"] += sum(bool(np.linalg.norm(p.impulse)) for p in contact.points)
+        record_contacts(backend, selected, pad_entities, pairs, tick, intended)
     motion = np.asarray(deflections)
     values = np.asarray(signals)
     state = backend.gamepad.gamepad_state()
