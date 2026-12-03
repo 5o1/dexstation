@@ -1,0 +1,1440 @@
+{
+  "schema": "xgp-free-primitives-v2",
+  "library_sha256": "2802e489bd2101df32299d7d53819d90f32823235a79086078262e5eea903e6d",
+  "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
+  "parameter_sources": {
+    "integration": "M5 mechanics.py, 1 ms backward Euler; M4 Ruling 5 moving contact and two rocker axes",
+    "robot_inertia": "composed URDF, workbench hand mass normalization, native URDF mimic and motion-profile armature",
+    "robot_drives": "station motion profile and workbench arm stiffness / home critical damping derivation",
+    "robot_gravity": "sapien_physics.py applies gravity and Coriolis/centrifugal compensation each tick",
+    "controller": "resources/robotwin/full_controls/manifest.json sha256 d749098ac8d3ea63b92982fb9e90ec5863463f1702504580cc9333e84e070eed",
+    "trigger": "asset placeholder lower-stop preload, linear hinge spring and damping",
+    "contact": "workbench mechanics.simulation.contact; one zero-rest-gap material witness",
+    "bounce_threshold": "effective SAPIEN scene configuration",
+    "friction": [
+      0.8,
+      0.6
+    ],
+    "bounce_threshold_m_s": 2.0,
+    "gravity_m_s2": [
+      0.0,
+      0.0,
+      -9.8100004196167
+    ]
+  },
+  "certification_hold_s": 0.25,
+  "control_hz": 60,
+  "command_model": "poll-grid whole-SDK-unit G20 command, JointMotion decoding, modeled away transit",
+  "entries": {
+    "[\"right\",\"R1\",\"rt\",\"pull\",\"index\",\"side\"]": {
+      "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
+      "status": "feasible",
+      "reason": "feasible at the lower bound",
+      "ramp_s": 0.001,
+      "minimality": "certified",
+      "largest_failing_ramp_s": null,
+      "closure_delay_s": 0.035,
+      "fall_delay_s": 0.019,
+      "rises": [
+        35
+      ],
+      "peak_force_n": 44.048155586384055,
+      "approach_speed_m_s": 0.4886320387975714,
+      "predicate_trace": [
+        {
+          "ramp_ticks": 200,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            121
+          ],
+          "falls": [
+            557
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 35.62516152859995,
+          "approach_speed_m_s": 0.1433847700763268
+        },
+        {
+          "ramp_ticks": 1,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            35
+          ],
+          "falls": [
+            270
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 44.048155586384055,
+          "approach_speed_m_s": 0.4886320387975714
+        }
+      ],
+      "opening_delay_s": 0.019,
+      "press_trains": {
+        "34": {
+          "status": "verified",
+          "closure_delay_s": 0.04,
+          "opening_delay_s": 0.024,
+          "first_opening_delay_s": 0.019,
+          "cycle_min_s": 0.132,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                242,
+                364,
+                486,
+                608,
+                730,
+                852,
+                974
+              ],
+              "release_commands": [
+                189,
+                311,
+                433,
+                555,
+                677,
+                799,
+                921,
+                1043
+              ],
+              "rises": [
+                155,
+                280,
+                386,
+                523,
+                635,
+                758,
+                885,
+                1008
+              ],
+              "falls": [
+                207,
+                323,
+                442,
+                576,
+                692,
+                808,
+                942,
+                1058
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                242,
+                369,
+                496,
+                623,
+                750,
+                877,
+                1004
+              ],
+              "release_commands": [
+                189,
+                314,
+                441,
+                568,
+                695,
+                822,
+                949,
+                1076
+              ],
+              "rises": [
+                155,
+                280,
+                403,
+                524,
+                653,
+                790,
+                902,
+                1041
+              ],
+              "falls": [
+                207,
+                323,
+                458,
+                592,
+                708,
+                843,
+                958,
+                1093
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                242,
+                374,
+                506,
+                638,
+                770,
+                902,
+                1034
+              ],
+              "release_commands": [
+                189,
+                316,
+                448,
+                580,
+                712,
+                844,
+                976,
+                1108
+              ],
+              "rises": [
+                155,
+                280,
+                403,
+                541,
+                668,
+                808,
+                935,
+                1074
+              ],
+              "falls": [
+                207,
+                323,
+                458,
+                592,
+                725,
+                858,
+                992,
+                1125
+              ]
+            }
+          ]
+        },
+        "17": {
+          "status": "verified",
+          "closure_delay_s": 0.036000000000000004,
+          "opening_delay_s": 0.025,
+          "first_opening_delay_s": 0.02,
+          "cycle_min_s": 0.095,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                208,
+                296,
+                384,
+                472,
+                560,
+                648,
+                736
+              ],
+              "release_commands": [
+                172,
+                260,
+                348,
+                436,
+                524,
+                612,
+                700,
+                788
+              ],
+              "rises": [
+                155,
+                244,
+                322,
+                417,
+                506,
+                586,
+                666,
+                771
+              ],
+              "falls": [
+                192,
+                271,
+                357,
+                458,
+                540,
+                625,
+                725,
+                806
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                209,
+                304,
+                399,
+                494,
+                589,
+                684,
+                779
+              ],
+              "release_commands": [
+                172,
+                262,
+                357,
+                452,
+                547,
+                642,
+                737,
+                832
+              ],
+              "rises": [
+                155,
+                244,
+                339,
+                415,
+                522,
+                620,
+                716,
+                806
+              ],
+              "falls": [
+                192,
+                271,
+                375,
+                475,
+                556,
+                659,
+                758,
+                840
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "[\"right\",\"R1\",\"a\",\"press\",\"thumb\",\"tip\"]": {
+      "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
+      "status": "feasible",
+      "reason": "feasible at the lower bound",
+      "ramp_s": 0.001,
+      "minimality": "certified",
+      "largest_failing_ramp_s": null,
+      "closure_delay_s": 0.027,
+      "fall_delay_s": 0.018000000000000002,
+      "rises": [
+        27
+      ],
+      "peak_force_n": 35.4780995859052,
+      "approach_speed_m_s": 0.19632551756356426,
+      "predicate_trace": [
+        {
+          "ramp_ticks": 200,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            157
+          ],
+          "falls": [
+            510
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 83.88832234473944,
+          "approach_speed_m_s": 0.08602482382376148
+        },
+        {
+          "ramp_ticks": 1,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            27
+          ],
+          "falls": [
+            269
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 35.4780995859052,
+          "approach_speed_m_s": 0.19632551756356426
+        }
+      ],
+      "opening_delay_s": 0.018000000000000002,
+      "press_trains": {
+        "34": {
+          "status": "verified",
+          "closure_delay_s": 0.045,
+          "opening_delay_s": 0.019,
+          "first_opening_delay_s": 0.018000000000000002,
+          "cycle_min_s": 0.132,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                233,
+                346,
+                459,
+                572,
+                685,
+                798,
+                911
+              ],
+              "release_commands": [
+                181,
+                294,
+                407,
+                520,
+                633,
+                746,
+                859,
+                972
+              ],
+              "rises": [
+                147,
+                271,
+                378,
+                498,
+                615,
+                730,
+                832,
+                946
+              ],
+              "falls": [
+                188,
+                305,
+                422,
+                539,
+                639,
+                755,
+                872,
+                989
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                233,
+                365,
+                497,
+                629,
+                761,
+                893,
+                1025
+              ],
+              "release_commands": [
+                181,
+                312,
+                444,
+                576,
+                708,
+                840,
+                972,
+                1104
+              ],
+              "rises": [
+                147,
+                271,
+                396,
+                529,
+                663,
+                796,
+                929,
+                1063
+              ],
+              "falls": [
+                188,
+                322,
+                455,
+                589,
+                722,
+                855,
+                989,
+                1122
+              ]
+            }
+          ]
+        },
+        "17": {
+          "status": "verified",
+          "closure_delay_s": 0.043000000000000003,
+          "opening_delay_s": 0.022,
+          "first_opening_delay_s": 0.018000000000000002,
+          "cycle_min_s": 0.099,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                199,
+                278,
+                357,
+                436,
+                515,
+                594,
+                673
+              ],
+              "release_commands": [
+                164,
+                243,
+                322,
+                401,
+                480,
+                559,
+                638,
+                717
+              ],
+              "rises": [
+                147,
+                241,
+                307,
+                400,
+                471,
+                545,
+                631,
+                711
+              ],
+              "falls": [
+                172,
+                253,
+                339,
+                423,
+                489,
+                572,
+                655,
+                739
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                199,
+                298,
+                397,
+                496,
+                595,
+                694,
+                793
+              ],
+              "release_commands": [
+                164,
+                259,
+                358,
+                457,
+                556,
+                655,
+                754,
+                853
+              ],
+              "rises": [
+                147,
+                241,
+                324,
+                431,
+                530,
+                630,
+                730,
+                830
+              ],
+              "falls": [
+                172,
+                272,
+                372,
+                472,
+                572,
+                672,
+                772,
+                872
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "[\"right\",\"R1\",\"b\",\"press\",\"thumb\",\"tip\"]": {
+      "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
+      "status": "feasible",
+      "reason": "smallest evaluated passing ramp",
+      "ramp_s": 0.057,
+      "minimality": "uncertified",
+      "largest_failing_ramp_s": 0.056,
+      "closure_delay_s": 0.058,
+      "fall_delay_s": 0.027,
+      "rises": [
+        58
+      ],
+      "peak_force_n": 51.38054163188975,
+      "approach_speed_m_s": 0.1920999116307529,
+      "predicate_trace": [
+        {
+          "ramp_ticks": 200,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            158
+          ],
+          "falls": [
+            514
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 40.591785732065965,
+          "approach_speed_m_s": 0.0943004549115957
+        },
+        {
+          "ramp_ticks": 1,
+          "predicate": false,
+          "held": false,
+          "rises": [
+            31,
+            194
+          ],
+          "falls": [
+            80,
+            267
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 31.367641615054133,
+          "approach_speed_m_s": 0.22971764180109405
+        },
+        {
+          "ramp_ticks": 100,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            89
+          ],
+          "falls": [
+            386
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 47.58939754218111,
+          "approach_speed_m_s": 0.11186098610021127
+        },
+        {
+          "ramp_ticks": 50,
+          "predicate": false,
+          "held": false,
+          "rises": [
+            56,
+            144
+          ],
+          "falls": [
+            120,
+            322
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 41.65593550892395,
+          "approach_speed_m_s": 0.20573877616621444
+        },
+        {
+          "ramp_ticks": 75,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            72
+          ],
+          "falls": [
+            355
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 62.10154850820015,
+          "approach_speed_m_s": 0.18356188196273954
+        },
+        {
+          "ramp_ticks": 62,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            65
+          ],
+          "falls": [
+            337
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 51.607519741233425,
+          "approach_speed_m_s": 0.16355356190203668
+        },
+        {
+          "ramp_ticks": 56,
+          "predicate": false,
+          "held": false,
+          "rises": [
+            59,
+            143
+          ],
+          "falls": [
+            128,
+            333
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 33.47934013770497,
+          "approach_speed_m_s": 0.18663739302762167
+        },
+        {
+          "ramp_ticks": 59,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            61
+          ],
+          "falls": [
+            335
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 39.596675006312644,
+          "approach_speed_m_s": 0.18081640020919632
+        },
+        {
+          "ramp_ticks": 57,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            58
+          ],
+          "falls": [
+            334
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 51.38054163188975,
+          "approach_speed_m_s": 0.1920999116307529
+        }
+      ],
+      "opening_delay_s": 0.027,
+      "press_trains": {
+        "34": {
+          "status": "verified",
+          "closure_delay_s": 0.076,
+          "opening_delay_s": 0.027,
+          "first_opening_delay_s": 0.027,
+          "cycle_min_s": 0.171,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                273,
+                426,
+                579,
+                732,
+                885,
+                1038,
+                1191
+              ],
+              "release_commands": [
+                212,
+                365,
+                518,
+                671,
+                824,
+                977,
+                1130,
+                1283
+              ],
+              "rises": [
+                178,
+                349,
+                501,
+                653,
+                806,
+                960,
+                1112,
+                1264
+              ],
+              "falls": [
+                233,
+                390,
+                542,
+                695,
+                851,
+                1003,
+                1154,
+                1307
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                273,
+                444,
+                615,
+                786,
+                957,
+                1128,
+                1299
+              ],
+              "release_commands": [
+                212,
+                383,
+                554,
+                725,
+                896,
+                1067,
+                1238,
+                1409
+              ],
+              "rises": [
+                178,
+                349,
+                515,
+                687,
+                858,
+                1028,
+                1199,
+                1372
+              ],
+              "falls": [
+                233,
+                406,
+                576,
+                751,
+                920,
+                1090,
+                1261,
+                1436
+              ]
+            }
+          ]
+        },
+        "17": {
+          "status": "verified",
+          "closure_delay_s": 0.081,
+          "opening_delay_s": 0.033,
+          "first_opening_delay_s": 0.027,
+          "cycle_min_s": 0.155,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                252,
+                384,
+                516,
+                648,
+                780,
+                912,
+                1044
+              ],
+              "release_commands": [
+                195,
+                327,
+                459,
+                591,
+                723,
+                855,
+                987,
+                1119
+              ],
+              "rises": [
+                178,
+                333,
+                449,
+                595,
+                713,
+                860,
+                977,
+                1122
+              ],
+              "falls": [
+                219,
+                358,
+                486,
+                623,
+                750,
+                888,
+                1011,
+                1152
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                252,
+                407,
+                562,
+                717,
+                872,
+                1027,
+                1182
+              ],
+              "release_commands": [
+                195,
+                350,
+                505,
+                660,
+                815,
+                970,
+                1125,
+                1280
+              ],
+              "rises": [
+                178,
+                333,
+                480,
+                635,
+                790,
+                946,
+                1101,
+                1256
+              ],
+              "falls": [
+                219,
+                375,
+                530,
+                687,
+                840,
+                993,
+                1151,
+                1304
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "[\"right\",\"R1\",\"x\",\"press\",\"thumb\",\"tip\"]": {
+      "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
+      "status": "feasible",
+      "reason": "feasible at the lower bound",
+      "ramp_s": 0.001,
+      "minimality": "certified",
+      "largest_failing_ramp_s": null,
+      "closure_delay_s": 0.025,
+      "fall_delay_s": 0.018000000000000002,
+      "rises": [
+        25
+      ],
+      "peak_force_n": 68.99559275800424,
+      "approach_speed_m_s": 0.07784106789887021,
+      "predicate_trace": [
+        {
+          "ramp_ticks": 200,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            152
+          ],
+          "falls": [
+            519
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 36.59985357811477,
+          "approach_speed_m_s": 0.08037568551064356
+        },
+        {
+          "ramp_ticks": 1,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            25
+          ],
+          "falls": [
+            269
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 68.99559275800424,
+          "approach_speed_m_s": 0.07784106789887021
+        }
+      ],
+      "opening_delay_s": 0.018000000000000002,
+      "press_trains": {
+        "34": {
+          "status": "verified",
+          "closure_delay_s": 0.041,
+          "opening_delay_s": 0.021,
+          "first_opening_delay_s": 0.018000000000000002,
+          "cycle_min_s": 0.13,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                231,
+                342,
+                453,
+                564,
+                675,
+                786,
+                897
+              ],
+              "release_commands": [
+                179,
+                290,
+                401,
+                512,
+                623,
+                734,
+                845,
+                956
+              ],
+              "rises": [
+                145,
+                262,
+                376,
+                494,
+                595,
+                711,
+                827,
+                927
+              ],
+              "falls": [
+                190,
+                305,
+                422,
+                523,
+                639,
+                755,
+                856,
+                972
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                231,
+                361,
+                491,
+                621,
+                751,
+                881,
+                1011
+              ],
+              "release_commands": [
+                179,
+                306,
+                436,
+                566,
+                696,
+                826,
+                956,
+                1086
+              ],
+              "rises": [
+                145,
+                262,
+                393,
+                527,
+                659,
+                792,
+                911,
+                1044
+              ],
+              "falls": [
+                190,
+                322,
+                455,
+                572,
+                705,
+                839,
+                972,
+                1105
+              ]
+            }
+          ]
+        },
+        "17": {
+          "status": "verified",
+          "closure_delay_s": 0.044,
+          "opening_delay_s": 0.022,
+          "first_opening_delay_s": 0.018000000000000002,
+          "cycle_min_s": 0.1,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                197,
+                274,
+                351,
+                428,
+                505,
+                582,
+                659
+              ],
+              "release_commands": [
+                162,
+                239,
+                316,
+                393,
+                470,
+                547,
+                624,
+                701
+              ],
+              "rises": [
+                145,
+                230,
+                311,
+                385,
+                462,
+                544,
+                602,
+                695
+              ],
+              "falls": [
+                173,
+                256,
+                322,
+                406,
+                490,
+                555,
+                640,
+                723
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                197,
+                292,
+                387,
+                482,
+                577,
+                672,
+                767
+              ],
+              "release_commands": [
+                162,
+                253,
+                348,
+                443,
+                538,
+                633,
+                728,
+                823
+              ],
+              "rises": [
+                145,
+                230,
+                327,
+                427,
+                512,
+                611,
+                711,
+                811
+              ],
+              "falls": [
+                173,
+                272,
+                356,
+                456,
+                555,
+                640,
+                740,
+                840
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                197,
+                297,
+                397,
+                497,
+                597,
+                697,
+                797
+              ],
+              "release_commands": [
+                162,
+                258,
+                358,
+                458,
+                558,
+                658,
+                758,
+                858
+              ],
+              "rises": [
+                145,
+                230,
+                327,
+                427,
+                527,
+                627,
+                727,
+                827
+              ],
+              "falls": [
+                173,
+                272,
+                372,
+                472,
+                572,
+                672,
+                772,
+                872
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "[\"right\",\"R1\",\"y\",\"press\",\"thumb\",\"tip\"]": {
+      "model": "M5 backward Euler with M2 arm compliance and M4 moving witnesses",
+      "status": "feasible",
+      "reason": "feasible at the lower bound",
+      "ramp_s": 0.001,
+      "minimality": "certified",
+      "largest_failing_ramp_s": null,
+      "closure_delay_s": 0.024,
+      "fall_delay_s": 0.018000000000000002,
+      "rises": [
+        24
+      ],
+      "peak_force_n": 28.85218991533461,
+      "approach_speed_m_s": 0.21891822166200953,
+      "predicate_trace": [
+        {
+          "ramp_ticks": 200,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            164
+          ],
+          "falls": [
+            515
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 64.24349814853238,
+          "approach_speed_m_s": 0.09381744087440377
+        },
+        {
+          "ramp_ticks": 1,
+          "predicate": true,
+          "held": true,
+          "rises": [
+            24
+          ],
+          "falls": [
+            269
+          ],
+          "peak_travel": 1.0,
+          "peak_force_n": 28.85218991533461,
+          "approach_speed_m_s": 0.21891822166200953
+        }
+      ],
+      "opening_delay_s": 0.018000000000000002,
+      "press_trains": {
+        "34": {
+          "status": "verified",
+          "closure_delay_s": 0.041,
+          "opening_delay_s": 0.021,
+          "first_opening_delay_s": 0.018000000000000002,
+          "cycle_min_s": 0.13,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                230,
+                340,
+                450,
+                560,
+                670,
+                780,
+                890
+              ],
+              "release_commands": [
+                178,
+                288,
+                398,
+                508,
+                618,
+                728,
+                838,
+                948
+              ],
+              "rises": [
+                144,
+                268,
+                374,
+                491,
+                593,
+                709,
+                810,
+                925
+              ],
+              "falls": [
+                187,
+                305,
+                405,
+                522,
+                639,
+                739,
+                855,
+                955
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                230,
+                360,
+                490,
+                620,
+                750,
+                880,
+                1010
+              ],
+              "release_commands": [
+                178,
+                305,
+                435,
+                565,
+                695,
+                825,
+                955,
+                1085
+              ],
+              "rises": [
+                144,
+                268,
+                391,
+                524,
+                657,
+                791,
+                909,
+                1041
+              ],
+              "falls": [
+                187,
+                322,
+                455,
+                572,
+                705,
+                839,
+                972,
+                1105
+              ]
+            }
+          ]
+        },
+        "17": {
+          "status": "verified",
+          "closure_delay_s": 0.042,
+          "opening_delay_s": 0.022,
+          "first_opening_delay_s": 0.018000000000000002,
+          "cycle_min_s": 0.098,
+          "phase_ticks": 1,
+          "trace": [
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                196,
+                272,
+                348,
+                424,
+                500,
+                576,
+                652
+              ],
+              "release_commands": [
+                161,
+                237,
+                313,
+                389,
+                465,
+                541,
+                617,
+                693
+              ],
+              "rises": [
+                144,
+                238,
+                306,
+                366,
+                463,
+                536,
+                609,
+                692
+              ],
+              "falls": [
+                171,
+                253,
+                322,
+                404,
+                469,
+                555,
+                639,
+                704
+              ]
+            },
+            {
+              "phase_ticks": 1,
+              "starts": [
+                120,
+                196,
+                294,
+                392,
+                490,
+                588,
+                686,
+                784
+              ],
+              "release_commands": [
+                161,
+                255,
+                353,
+                451,
+                549,
+                647,
+                745,
+                843
+              ],
+              "rises": [
+                144,
+                238,
+                322,
+                426,
+                525,
+                625,
+                726,
+                825
+              ],
+              "falls": [
+                171,
+                272,
+                372,
+                472,
+                555,
+                655,
+                755,
+                855
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "[\"right\",\"R1\",\"rs\",\"tilt:135:0.5\",\"thumb\",\"tip\"]": {
+      "model": "none (scaffold)",
+      "minimality": null,
+      "largest_failing_ramp_s": null
+    },
+    "[\"right\",\"R1\",\"rs\",\"tilt:135:0.75\",\"thumb\",\"tip\"]": {
+      "model": "none (scaffold)",
+      "minimality": null,
+      "largest_failing_ramp_s": null
+    },
+    "[\"right\",\"R1\",\"rs\",\"tilt:180:0.5\",\"thumb\",\"side\"]": {
+      "model": "none (scaffold)",
+      "minimality": null,
+      "largest_failing_ramp_s": null
+    },
+    "[\"right\",\"R1\",\"rs\",\"tilt:180:0.75\",\"thumb\",\"side\"]": {
+      "model": "none (scaffold)",
+      "minimality": null,
+      "largest_failing_ramp_s": null
+    }
+  }
+}

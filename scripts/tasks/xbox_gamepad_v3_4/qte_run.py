@@ -122,19 +122,23 @@ def run(args):
             from dexstation.runtime.controller import flatten_observation
             from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.free import make_free_controller
             from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.constants import CLOSURE_MODEL
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import primitive_basis
 
             controller = make_free_controller(scene, backend, end_s=schedule.end_s, flatten=flatten_observation,
                                               library_path=library_path, control_hz=schedule.control_hz,
-                                              decisions_path=args.output / "controller-decisions.jsonl")
+                                              decisions_path=args.output / "controller-decisions.jsonl",
+                                              trigger_press_point=profile.record["trigger_press_point"]["value"])
             library = controller.source.library
             free_provenance = dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
-                                   pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL)
+                                   pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL,
+                                   primitive_basis=primitive_basis(library))
             if library.primitives is not None:
                 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import MODEL
 
                 free_provenance.update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
                                        primitives=str(library.primitives.path),
-                                       primitives_sha256=library.primitives.sha256)
+                                       primitives_sha256=library.primitives.sha256,
+                                       excluded_entries=library.primitives.excluded_entries)
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
         evidence = PhysicalEvidence(backend, args.output, qte=True,

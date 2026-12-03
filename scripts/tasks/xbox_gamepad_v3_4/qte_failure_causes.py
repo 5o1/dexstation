@@ -46,6 +46,9 @@ FAILURE_RULES = (
         e["actuation"]["status"] == "not_actuated" if e["run_kind"] == "legacy"
         else e["decision"] is None or e["decision"]["decision"] != "assigned"
     )),
+    ("arm_deflected", lambda e, close: (
+        e["run_kind"] == "free" and (e["decision"] or {}).get("arm_deflected") is True
+    )),
     ("arrived_late", lambda e, close: (
         e["arrival_s"] is None or seconds(e["arrival_s"]) > close or free_finger_late(e, close)
     )),
@@ -315,6 +318,8 @@ def classify_run(run_dir, workbench):
         evidence.update(controller, run_kind=run_kind, arrival_s=arrival, arrival_source=source, **arm)
         evidence.update(target_evidence(signals[start:stop + 1, 1:], condition, score))
         row["cause"] = next(cause for cause, matches in FAILURE_RULES if matches(evidence, close))
+        if row["cause"] == "arm_deflected":
+            evidence["arm_deflection_deg"] = controller["decision"].get("arm_deflection_deg")
         evidence["still_at_delivery_then_moved"] = (
             None if run_kind != "legacy" or side is None else
             row["cause"] != "not_actuated" and ready_tick == tick and arm["arm_moves_after_ready"] is True
@@ -346,12 +351,13 @@ def summary(runs, rows):
                      f"{counts['satisfied']} satisfied, {counts['void']} void, {counts['failed']} failed")
     statuses = Counter(row["status"] for row in rows)
     counts = Counter(row["cause"] for row in rows)
-    failure_causes = tuple(cause for cause, _ in FAILURE_RULES)
+    has_free = any(kind == "free" for _, _, kind, _ in runs)
+    failure_causes = tuple(cause for cause, _ in FAILURE_RULES if has_free or cause != "arm_deflected")
     failed_sum = sum(counts[cause] for cause in failure_causes)
     lines.extend([
         "", "## Totals", "", f"- Trials: {len(rows)}", f"- Satisfied: {statuses['satisfied']}",
         f"- Void: {statuses['void']}", f"- Failed: {statuses['failed']}",
-        f"- Sum of the seven failure causes: {failed_sum}",
+        f"- Sum of the {'eight' if has_free else 'seven'} failure causes: {failed_sum}",
         f"- Sum equals failed: {'true' if failed_sum == statuses['failed'] else 'false'}",
     ])
     causes = (*failure_causes, "satisfied", "void")

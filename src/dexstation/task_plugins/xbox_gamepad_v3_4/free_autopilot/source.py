@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass, replace
 import json
+import math
 from pathlib import Path
 import time
 
@@ -19,10 +20,15 @@ from ..benchmark.qte.trials import PHYSICS_DT, PHYSICS_HZ
 from . import constants as c
 from .decisions import DecisionLog
 from .library import SIDES, STICKS
-from .motion import StreamingArm, prepare_play_pose, scene_geometry
+from .motion import RESTING_STATES, StreamingArm, prepare_play_pose, scene_geometry
 from .planner import QueueController, step_ramp, step_ramps
+from .primitives import NO_EXECUTABLE_SCAFFOLD
 
 SOURCE = "free_autopilot"
+
+
+class FingerIKError(ValueError):
+    """Both seeds missed a required hover or land target."""
 
 
 @dataclass(frozen=True)
@@ -33,9 +39,52 @@ class FingerPose:
     q_cmd: np.ndarray
     hover_seed: str
     land_seed: str | None
+    q_switch: np.ndarray | None = None
+
+
+def _path_pose(geometry, hand, palm, entry):
+    path = entry.path
+    rest = np.asarray(path.waypoints[0].finger_q)
+    land = None if path.landing is None else np.asarray(path.landing.finger_q)
+    switch = np.asarray(path.waypoints[-2].finger_q)
+    approach_end = switch if land is None else land
+    if entry.stick_style == "rim":
+        angle = math.radians(entry.state[1])
+        axis_values = {"x": math.cos(angle), "y": math.sin(angle)}
+        axes = geometry.data["signal_axes"][entry.control]
+        direction = [axis_values[channel[-1]] * sign for channel, sign in (axes["x"], axes["y"])]
+        target, push = geometry.rim_target(entry.control, direction)
+    else:
+        target, push = geometry.target(entry.control)
+    chain = hand.fingers[entry.finger]
+    local = np.asarray(entry.contact_point)
+    clearance = -c.hover_depth(entry.finger)
+
+    def remaining(q):
+        point, _, _ = chain.point(q, palm, local)
+        return (target - point) @ push
+
+    if remaining(rest) <= clearance:
+        hover = rest
+    elif remaining(approach_end) >= clearance:
+        hover = approach_end
+    else:
+        lo, hi = 0., 1.
+        delta = approach_end - rest
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if remaining(rest + mid * delta) > clearance:
+                lo = mid
+            else:
+                hi = mid
+        hover = rest + hi * delta
+    return FingerPose(rest, hover, land, np.asarray(entry.finger_q), "certified-path",
+                      "certified-path" if land is not None else None, switch)
 
 
 def prepare_finger(geometry, hand, palm, posture, entry):
+    if entry.path is not None:
+        return _path_pose(geometry, hand, palm, entry)
     away = np.asarray(posture.away[entry.finger])
 
     def solve(depth, phase):
@@ -48,8 +97,8 @@ def prepare_finger(geometry, hand, palm, posture, entry):
             if result.error_m <= c.FINGER_POSITION_TOLERANCE_M:
                 return result.q, name
             misses.append(f"{name} {result.error_m * 1e3:.3f} mm")
-        raise ValueError(f"{hand.side}/{posture.id}/{entry.control}/{entry.state}/{entry.finger}/"
-                         f"{entry.contact}: {phase} IK missed ({', '.join(misses)})")
+        raise FingerIKError(f"{hand.side}/{posture.id}/{entry.control}/{entry.state}/{entry.finger}/"
+                            f"{entry.contact}: {phase} IK missed ({', '.join(misses)})")
 
     hover, hover_seed = solve(c.hover_depth(entry.finger), "hover")
     land, land_seed = solve(c.DISH_TILT_M, "land") if entry.control in STICKS else (None, None)
@@ -64,14 +113,34 @@ def interpolate(origin, destination, elapsed, duration):
     return origin + (destination - origin) * c.smooth(elapsed / duration)
 
 
+def press_along_path(pose, base, elapsed, duration, *, via_land=False):
+    switch = pose.q_switch
+    if switch is None:
+        return interpolate(base, pose.q_cmd, elapsed, duration)
+    if elapsed <= 0.:
+        return base
+    if elapsed >= duration:
+        return pose.q_cmd
+    points = (base, pose.q_land, switch, pose.q_cmd) if via_land else (base, switch, pose.q_cmd)
+    segments = [(a, b - a, np.linalg.norm(b - a)) for a, b in zip(points, points[1:])]
+    distance = c.smooth(elapsed / duration) * sum(length for _, _, length in segments)
+    for origin, delta, length in segments:
+        if distance < length:
+            return origin + delta * (distance / length)
+        distance -= length
+    return pose.q_cmd
+
+
 def finger_at(pose, steps, materialized, now):
     """Return the exact scheduled joints and the contact phase, if any."""
     if now < materialized + c.TRANSIT_S:
         return interpolate(pose.q_away, pose.q_hover, now - materialized, c.TRANSIT_S), None, None
+    separate_land = pose.q_land is not None and (pose.q_switch is None or steps[0].control in STICKS)
+    via_land = pose.q_land is not None and not separate_land
     for index, step in enumerate(steps):
         following = steps[index + 1] if index + 1 < len(steps) else None
         inbound, outbound = step_ramps(step, following)
-        if pose.q_land is not None:
+        if separate_land:
             land_start = step.start - c.LAND_S
             if now < land_start:
                 return pose.q_hover, None, None
@@ -83,16 +152,18 @@ def finger_at(pose, steps, materialized, now):
                 return pose.q_hover, None, None
             base = pose.q_hover
         if now < step.end:
-            return interpolate(base, pose.q_cmd, now - step.start, inbound), step, (
-                "tilt" if pose.q_land is not None else "press")
+            return press_along_path(pose, base, now - step.start, inbound, via_land=via_land), step, (
+                "tilt" if separate_land else "press")
         if now < step.end + outbound:
-            return interpolate(pose.q_cmd, base, now - step.end, outbound), step, (
-                "return" if pose.q_land is not None else "release")
-        if pose.q_land is not None and now < step.end + outbound + c.RAMP_S:
+            joints = (interpolate(pose.q_cmd, base, now - step.end, outbound) if pose.q_switch is None
+                      else press_along_path(pose, base, step.end + outbound - now, outbound, via_land=via_land))
+            return joints, step, (
+                "return" if separate_land else "release")
+        if separate_land and now < step.end + outbound + c.RAMP_S:
             return (interpolate(pose.q_land, pose.q_hover, now - step.end - outbound, c.RAMP_S),
                     step, "lift")
     last = steps[-1]
-    tail = step_ramp(last) + (c.RAMP_S if pose.q_land is not None else 0.)
+    tail = step_ramp(last) + (c.RAMP_S if separate_land else 0.)
     return interpolate(pose.q_hover, pose.q_away, now - last.end - tail, c.TRANSIT_S), None, None
 
 
@@ -164,9 +235,11 @@ class FreeAutopilotSource:
             self.finger_poses[side] = {
                 (name, entry): prepare_finger(geometry, hand, arm.hand_pose(poses[name].q), posture, entry)
                 for name, posture in data.postures.items() for entry in posture.reach
+                if library.primitives is None
+                or library.primitives.get(side, name, entry).model != NO_EXECUTABLE_SCAFFOLD
             }
         self.log = DecisionLog(decisions_path)
-        self.controller = QueueController(library, self.arms, control_hz, self.log.write)
+        self.controller = QueueController(library, self.arms, control_hz, self.log.write, feedback=feedback)
         self.pending = []
         self.events, self.sequence = [], 0
 
@@ -189,27 +262,28 @@ class FreeAutopilotSource:
         if arm.staging_fingers:
             return {finger: interpolate(q, np.asarray(targets[finger]), now, arm.startup_finger_s)
                     for finger, q in self.startup_home_fingers[side].items()}, labels
-        if arm.state != "ready":
+        if arm.state not in RESTING_STATES:
             return targets, labels
+        adjust = getattr(self.feedback, "adjust", None)
         for job in self.controller.queues[side]:
-            if job.timing is None:
+            if job.timing is None or not job.timing.steps:
                 continue
             timing = job.timing
             if now >= timing.first_start and job.first_contact is None:
                 job.first_contact = timing.first_start
-            if now >= timing.release:
+            if job.release_state is None and now >= timing.release:
                 job.release = timing.release
             for entry in job.entries:
                 finger = entry.finger
-                if now >= timing.finger_free[finger]:
+                if now >= timing.finger_free.get(finger, now):
                     continue
                 steps = [step for step in timing.steps if step.finger == finger]
                 pose = self.finger_poses[side][job.posture, entry]
                 q, step, phase = finger_at(pose, steps, timing.materialized, now)
                 if step is not None:
                     labels.append(f"{step.key}:{step.control}:{phase}")
-                    if self.feedback is not None:
-                        q = self.feedback.adjust(side, finger, step, phase, now, q.copy(), self.signals)
+                    if adjust is not None:
+                        q = adjust(side, finger, step, phase, now, q.copy(), self.signals)
                 targets[finger] = q
         return targets, labels
 
@@ -217,7 +291,7 @@ class FreeAutopilotSource:
         return hand_command(side, now, targets)
 
     def poll(self, now):
-        self.controller.tick(now, self.pending)
+        self.controller.tick(now, self.pending, signals=self.signals)
         self.pending.clear()
         commands = []
         for side, arm in self.arms.items():

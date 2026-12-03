@@ -18,6 +18,7 @@ MODEL = "M5 backward Euler with M2 arm compliance and M4 moving witnesses"
 SCAFFOLD = "none (scaffold)"
 NO_FEASIBLE_RAMP = "no_feasible_ramp"
 NO_VALIDATED_OPENING = "no_validated_opening"
+NO_EXECUTABLE_SCAFFOLD = "no_executable_scaffold"
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,13 @@ class Primitive:
     fall_delay_s: float | None
     model: str
     trains: dict | None = None
+    reason: str | None = None
+
+    @property
+    def exclusion_reason(self):
+        if self.model in (NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING, NO_EXECUTABLE_SCAFFOLD):
+            return self.reason or self.model
+        return None
 
 
 @dataclass(frozen=True)
@@ -57,6 +65,11 @@ class PrimitiveTable:
     def get(self, side, posture, entry):
         return self.entries[entry_key(side, posture, entry)]
 
+    @property
+    def excluded_entries(self):
+        return {key: reason for key, entry in self.entries.items()
+                if (reason := entry.exclusion_reason) is not None}
+
 
 def entry_key(side, posture, entry):
     # IDs may contain punctuation, so use a JSON-encoded tuple as the key.
@@ -69,6 +82,11 @@ def reach_entries(library):
         for posture in record.postures.values():
             for entry in posture.reach:
                 yield side, posture, entry
+
+
+def primitive_basis(library):
+    return {entry_key(side, posture.id, entry): "certified-path" if entry.path is not None else "scaffold"
+            for side, posture, entry in reach_entries(library)}
 
 
 def load_primitives(path, library):
@@ -86,12 +104,20 @@ def load_primitives(path, library):
         row = record["entries"].get(key)
         if row is None:
             raise ValueError(f"primitive table is missing entry {key}")
-        if entry.control in STICK_CONTROLS:
+        if row.get("status") == NO_EXECUTABLE_SCAFFOLD:
+            if entry.path is not None:
+                raise ValueError(f"{key}: certified path cannot be excluded as a scaffold IK miss")
+            expected = SCAFFOLD if entry.control in STICK_CONTROLS else MODEL
+            reason = row.get("reason")
+            if row["model"] != expected or not isinstance(reason, str) or not reason:
+                raise ValueError(f"{key}: excluded scaffold entry requires its model and IK failure reason")
+            entries[key] = Primitive(None, None, None, NO_EXECUTABLE_SCAFFOLD, reason=reason)
+        elif entry.control in STICK_CONTROLS:
             if row["model"] != SCAFFOLD:
                 raise ValueError(f"{key}: expected a stick scaffold")
             entries[key] = Primitive(None, None, None, SCAFFOLD)
         elif row["model"] == MODEL and row.get("status") in (NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING):
-            entries[key] = Primitive(None, None, None, row["status"])
+            entries[key] = Primitive(None, None, None, row["status"], reason=row.get("reason"))
         elif row["model"] == MODEL and row.get("status") == "feasible":
             try:
                 ramp = number(row["ramp_s"], f"{key} ramp_s")
@@ -298,7 +324,7 @@ def solve_press_train(model, pose, row, samples, *, motion, side, entry, away, c
 def write_primitives(path, contact_scene, library, *, control_hz):
     from ..autopilot_ik import ArmModel, HandModel
     from .motion import prepare_play_pose, scene_geometry
-    from .source import prepare_finger
+    from .source import FingerIKError, prepare_finger
 
     spec = contact_scene.spec
     geometry = scene_geometry(spec, library)
@@ -306,18 +332,25 @@ def write_primitives(path, contact_scene, library, *, control_hz):
     for side, record in library.sides.items():
         arm, hand = ArmModel(spec, side), HandModel(spec, side)
         for posture in record.postures.values():
-            playable = [entry for entry in posture.reach if entry.control not in STICK_CONTROLS]
-            if playable:
-                play_q = prepare_play_pose(arm, geometry, posture).q
+            if not posture.reach:
+                continue
+            play_q = prepare_play_pose(arm, geometry, posture).q
+            palm = arm.hand_pose(play_q)
             for entry in posture.reach:
                 key = entry_key(side, posture.id, entry)
                 if key in entries:
                     raise ValueError(f"duplicate primitive key {key}")
-                if entry.control in STICK_CONTROLS:
+                stick = entry.control in STICK_CONTROLS
+                try:
+                    pose = prepare_finger(geometry, hand, palm, posture, entry)
+                except FingerIKError as error:
+                    entries[key] = dict(model=SCAFFOLD if stick else MODEL,
+                                        status=NO_EXECUTABLE_SCAFFOLD, reason=str(error))
+                    continue
+                if stick:
                     entries[key] = dict(model=SCAFFOLD, minimality=None, largest_failing_ramp_s=None)
                     continue
                 try:
-                    pose = prepare_finger(geometry, hand, arm.hand_pose(play_q), posture, entry)
                     model = contact_scene.predictor(side, play_q, entry, pose.q_hover, posture.away)
                     options = dict(motion=contact_scene.motion, side=side, entry=entry,
                                    away=posture.away, control_hz=control_hz)

@@ -189,6 +189,7 @@
     "dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.plan": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.planner": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives": "tasks",
+    "dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.release": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.source": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.gamepad_types": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.operations": "tasks",

@@ -8,8 +8,8 @@ from ..autopilot_tasks import Step
 from ..benchmark.qte.trials import PHYSICS_HZ, read_period, seconds
 from . import constants as c
 from .library import FINGERS, STICKS, TRIGGERS, cue_state
-from .motion import startup_finger_duration
-from .primitives import NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING, press_duration, release_duration
+from .motion import RESTING_STATES, startup_finger_duration
+from .primitives import entry_key, press_duration, release_duration
 
 EXPIRED = "expired: window closed before the first step"
 
@@ -39,6 +39,7 @@ def step_ramps(step, following):
 class ScheduledStep(Step):
     ramp_s: float | None = None
     closure_delay_s: float = 0.
+    opening_delay_s: float = 0.
 
 
 def step_ramp(step):
@@ -158,7 +159,7 @@ def modeled_timing(cue, side, entries, ready, serial, primitives):
         end = start + press_duration(ramp, onset - start, high)
         steps.append(ScheduledStep(serial, index, cue.control, side, entry.finger, "hold" if hold else "press",
                                    start / hz, end / hz, ramp_s=ramp / hz,
-                                   closure_delay_s=(onset - start) / hz))
+                                   closure_delay_s=(onset - start) / hz, opening_delay_s=opening / hz))
         onsets.append(onset)
         opens.append(end + opening)
         previous[entry] = (start, end, opening)
@@ -222,6 +223,8 @@ class Job:
     timing: Timing | None = None
     move_start: float | None = None
     arm_ready: float | None = None
+    arm_deflected: bool = False
+    arm_deflection_deg: tuple | None = None
     first_contact: float | None = None
     release: float | None = None
     final: bool = False
@@ -229,6 +232,7 @@ class Job:
     runner_up: dict | None = None
     model_plan: bool = False
     minimum_predicted_fingers: int | None = None
+    release_state: object = None
 
 
 @dataclass(frozen=True)
@@ -267,7 +271,7 @@ def side_projection(arm, now, *, reverse=False):
         end = now + arm.travel_elapsed
         return Projection(arm.origin, end, end + arm.settle_s, now, True)
     return Projection(arm.posture, min(now, arm.move_end) if arm.state != "moving" else arm.move_end,
-                      arm.predicted_ready(now), now, arm.state != "ready")
+                      arm.predicted_ready(now), now, arm.state not in RESTING_STATES)
 
 
 def _predict(job, side_library, arm, queue, now, reverse):
@@ -333,7 +337,7 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
         return replace(job, decision="unreachable", reason=f"{cue.control}: target is outside the A7 stick grid")
 
     candidates, model_candidates = [], []
-    unavailable = False
+    excluded = []
     for side, side_library in library.sides.items():
         arm, queue = arms[side], queues[side]
         for posture in side_library.postures.values():
@@ -341,10 +345,13 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
             primitives = None
             if library.primitives is not None:
                 primitives = {entry: library.primitives.get(side, posture.id, entry) for entry in matching}
-                usable = tuple(entry for entry in matching if primitives[entry].model not in
-                               (NO_FEASIBLE_RAMP, NO_VALIDATED_OPENING))
-                unavailable |= len(usable) < len(matching)
-                matching = usable
+                usable = []
+                for entry, primitive in primitives.items():
+                    if (reason := primitive.exclusion_reason) is None:
+                        usable.append(entry)
+                    else:
+                        excluded.append(f"{entry_key(side, posture.id, entry)}: {reason}")
+                matching = tuple(usable)
             options = (False, True) if arm.state == "moving" and arm.returning and not queue else (False,)
             if matching and primitives and primitives[matching[0]].trains is not None:
                 seed = replace(job, side=side, posture=posture.id, primitives=primitives)
@@ -372,7 +379,7 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
         return winner
     if not candidates:
         pending = "; ".join(f"side {side} pending" for side in library.pending_sides)
-        reason = (f"{cue.control}: no feasible model-derived ramp or validated opening" if unavailable else
+        reason = (f"{cue.control}: excluded reach entries ({', '.join(excluded)})" if excluded else
                   pending or f"no reach entry for {cue.control}/{':'.join(map(str, state))}")
         return replace(job, decision="unreachable", reason=reason)
 
@@ -397,13 +404,14 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
 class QueueController:
     """Drive arm and cue state using the same policy with real or predicted arms."""
 
-    def __init__(self, library, arms, control_hz, on_record=None):
+    def __init__(self, library, arms, control_hz, on_record=None, *, feedback=None):
         table_hz = getattr(library.primitives, "control_hz", None)
         if getattr(library.primitives, "timed", False) and table_hz is not None and table_hz != control_hz:
             raise ValueError("primitive table poll rate differs from the QTE control rate")
         self.library, self.arms, self.control_hz, self.on_record = library, arms, control_hz, on_record
         self.queues = {side: [] for side in arms}
         self.jobs = {}
+        self.update_timing = getattr(feedback, "update_timing", None)
 
     def _record(self, job, final):
         job.final = final
@@ -414,14 +422,22 @@ class QueueController:
         job.reason = EXPIRED
         self._record(job, True)
 
-    def tick(self, now, cues):
+    def _record_arm_rest(self, job, arm):
+        job.arm_deflected = arm.state == "deflected"
+        if job.move_start is not None:
+            job.arm_ready = arm.ready_at
+            job.arm_deflection_deg = getattr(arm, "deflection_deg", None)
+
+    def tick(self, now, cues, *, signals=None):
         for side, arm in self.arms.items():
             arm.advance(now)
             queue = self.queues[side]
             for job in queue[:]:
+                if self.update_timing is not None and job.timing is not None and arm.state in RESTING_STATES:
+                    self.update_timing(job, now, signals)
                 if job.timing is None and now >= close_time(job.cue):
-                    if job.move_start == arm.move_start and arm.state == "ready":
-                        job.arm_ready = arm.ready_at
+                    if job.move_start == arm.move_start and arm.state in RESTING_STATES:
+                        self._record_arm_rest(job, arm)
                     self._expire(job)
                 elif job.timing is not None and now >= job.timing.finish:
                     self._record(job, True)
@@ -444,34 +460,37 @@ class QueueController:
                 self.arms[job.side].reverse(now)
             queue = self.queues[job.side]
             arm = self.arms[job.side]
-            if arm.posture == job.posture and arm.state != "ready":
+            if arm.posture == job.posture and arm.state not in RESTING_STATES:
                 job.move_start = arm.move_start
             queue.append(job)
             queue.sort(key=lambda item: cue_order(item.cue))
         for side, arm in self.arms.items():
-            self._drive(side, arm, now)
+            self._drive(side, arm, now, signals)
 
-    def _drive(self, side, arm, now):
+    def _drive(self, side, arm, now, signals):
         queue = self.queues[side]
         if arm.state == "moving":
             return
         active = [job for job in queue if job.timing is not None]
         waiting = [job for job in queue if job.timing is None]
-        if arm.state == "ready":
+        if arm.state in RESTING_STATES:
             busy = {finger for job in active for finger, end in job.timing.finger_free.items() if now < end}
             for job in waiting:
                 if job.posture != arm.posture or any(entry.finger in busy for entry in job.entries):
                     break
                 if job.move_start == arm.move_start or arm.ready_at > job.delivered:
-                    job.move_start, job.arm_ready = arm.move_start, arm.ready_at
+                    job.move_start = arm.move_start
+                self._record_arm_rest(job, arm)
                 timing = translate(job.cue, side, job.entries, now, job.serial, job.primitives)
                 if not timing.steps:
                     self._expire(job)
                     queue.remove(job)
                     continue
                 job.timing = timing
+                if self.update_timing is not None:
+                    self.update_timing(job, now, signals)
                 active.append(job)
-                busy.update(timing.finger_free)
+                busy.update(job.timing.finger_free)
         if active:
             return
         if queue and queue[0].posture != arm.posture:

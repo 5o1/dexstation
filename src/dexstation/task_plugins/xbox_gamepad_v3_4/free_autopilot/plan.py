@@ -17,7 +17,7 @@ from .decisions import final_prediction_fields, prediction_fields
 from .library import STICK_CONTROLS, load_library
 from .motion import startup_finger_duration
 from .planner import EXPIRED, offline_plan
-from .primitives import MODEL, load_primitives, write_primitives
+from .primitives import MODEL, load_primitives, primitive_basis, write_primitives
 
 TASK = Path(__file__).resolve().parents[1] / "data/task.json"
 
@@ -84,6 +84,7 @@ def plan_record(schedule, library, home_durations):
         rows.append(dict(
             cue_id=job.cue.id, trial_id=trial.id, control=job.cue.control, kind=job.cue.kind,
             delivered_s=job.delivered, decision=job.decision, side=job.side, posture=job.posture,
+            reason=job.reason,
             fingers=[entry.finger for entry in job.entries], contact=job.entries[0].contact if job.entries else None,
             arm_move=job.planned_move, predicted_arm_ready_s=job.planned_ready,
             predicted_first_contact_s=prediction.first_start if prediction else None,
@@ -102,10 +103,12 @@ def plan_record(schedule, library, home_durations):
                             fingers_first={side: bool(startup_finger_duration(item))
                                            for side, item in library.sides.items()},
                             prediction_fields_stage="decision_time",
+                            primitive_basis=primitive_basis(library),
                             git_revision=git_revision(), closure_model=CLOSURE_MODEL), cues=rows)
     if library.primitives is not None:
         record["header"].update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
                                 primitives=str(library.primitives.path), primitives_sha256=library.primitives.sha256,
+                                excluded_entries=library.primitives.excluded_entries,
                                 closure_prediction_basis="entry-model rise and opening delays, including verified press trains when available")
         for row in rows:
             row["closure_model"] = CLOSURE_MODEL if row["control"] in STICK_CONTROLS else MODEL

@@ -20,6 +20,10 @@ def prediction_fields(job):
 
 def final_prediction_fields(job):
     """Report the allocator's outcome for the materialized schedule."""
+    if job.arm_deflected:
+        return dict(final_predicted_satisfied=False,
+                    final_predicted_shortfall=dict(missing_edges=job.cue.n or 1, lateness_s=None,
+                                                   reason="arm_deflected"))
     timing = job.timing
     outcome = timing.outcome if timing is not None else None
     modeled = ((job.predicted is not None and job.predicted.outcome is not None)
@@ -44,7 +48,10 @@ def decision_record(job, final):
     if job.model_plan or (job.predicted is not None and job.predicted.outcome is not None):
         row.update(prediction_fields(job))
     if final:
-        row.update(final_prediction_fields(job))
+        row.update(arm_deflected=job.arm_deflected, arm_deflection_deg=job.arm_deflection_deg,
+                   **final_prediction_fields(job))
+        if job.release_state is not None:
+            row.update(job.release_state.record())
     if len(job.entries) > 1:
         row["fingers"] = [entry.finger for entry in job.entries]
     return row
