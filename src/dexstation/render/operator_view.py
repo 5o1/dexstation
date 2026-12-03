@@ -800,7 +800,8 @@ def render(run):
                     color = active_camera.get_picture('Color')
                 downloaded_ns = time.monotonic_ns()
                 if tick and main_timing:
-                    main_timing.write(MAIN_TIMING.pack(start, downloaded_ns, slot_due, downloaded_ns - updated_ns))
+                    # Readback has returned, so main's GPU work for this tick is done.
+                    main_timing.write(MAIN_TIMING.pack(start, downloaded_ns, slot_due, 0))
                 turn.release()
                 rgb = render_target_rgb8(color) if tick or live_color is not None else color_to_rgb8(color)
                 main_ns = time.monotonic_ns()
