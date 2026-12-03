@@ -35,18 +35,19 @@ STUB = Path(__file__).parent / "fixtures/free_postures_stub.json"
 def test_task_declares_simulation_qte_controller_option():
     task = load_task(TASK)
     declarations = task["session_options"]
-    assert declarations == {"controller": {
+    assert declarations["controller"] == {
         "type": "enum", "values": ["legacy", "free"], "default": "legacy",
         "label": "Controller", "sources": ["qte"], "modes": ["simulation"],
-    }}
+    }
     validate_task_options(declarations, sources={row["id"] for row in task["sources"]})
     assert validate(TASK) == {"valid": True, "errors": []}
 
     def resolve(values):
         return resolve_task_options(declarations, values, source="qte", mode="simulation")
 
-    assert resolve({}) == {"controller": "legacy"}
-    assert resolve({"controller": "free"}) == {"controller": "free"}
+    defaults = {"qte_split": "development", "qte_frozen_controller_revision": ""}
+    assert resolve({}) == dict(defaults, controller="legacy")
+    assert resolve({"controller": "free"}) == dict(defaults, controller="free")
     with pytest.raises(ValueError, match="task_options.controller: invalid choice"):
         resolve({"controller": "unknown"})
 
@@ -135,7 +136,7 @@ def test_free_page_builds_controller_and_finalizes_decision_log(free_assets, tmp
     trial = QteTrial("test", "a", "press_n", .1, .05, n=1, lead_L=.05, stratum=("easy",))
     schedule = QteSchedule((trial,), .184, 60, "composed_scene_home", 1,
                            "test", "development", tuple(CHANNELS), 1, None)
-    monkeypatch.setattr(qte_source, "generate", lambda *_: schedule)
+    monkeypatch.setattr(qte_source, "generate", lambda *_, **__: schedule)
     monkeypatch.setattr(qte_source, "asset_declarations", lambda _: {
         "layout_id": SDL3_LAYOUT_ID, "channels": CHANNELS, "available_channels": CHANNELS,
         "stick_neutral": {"left_x": .1, "right_x": .1},
