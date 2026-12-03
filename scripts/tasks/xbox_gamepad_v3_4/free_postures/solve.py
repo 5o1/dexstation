@@ -466,6 +466,33 @@ def assemble(args):
     ))
 
 
+def combine_covers(args):
+    from model import FAMILIES
+
+    sources = [json.loads(path.read_text()) for path in args.combine_covers]
+    for key in ("schema", "scene", "gamepad_root_pose", "motion"):
+        if sources[0][key] != sources[1][key]:
+            raise ValueError(f"the two verified covers disagree on {key}")
+    sides = {side: library["sides"][side] for side, library in zip(SIDES, sources, strict=True)}
+    for side, record in sides.items():
+        if record.get("status") == "pending":
+            raise ValueError(f"{side} cover is pending")
+        own = {c for family in FAMILIES[side].values() for c in family} | {side[0] + "3"}
+        if any(entry["control"] not in own for p in record["postures"] for entry in p["reach"]):
+            raise ValueError(f"{side} cross-hand contact depends on the opposite posture set")
+    document = dict(sources[0], sides=sides)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    document["source"] = dict(
+        solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
+        args=dict(combined_sources={
+            side: dict(file=str(path), commit=library["source"]["commit"])
+            for side, path, library in zip(SIDES, args.combine_covers, sources, strict=True)
+        }),
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    save(args.out / "free_postures.json", document)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -480,6 +507,7 @@ def main():
     mode.add_argument("--select-partition", action="store_true")
     mode.add_argument("--cross-control")
     mode.add_argument("--assemble", action="store_true")
+    mode.add_argument("--combine-covers", nargs=2, type=Path, metavar=("LEFT", "RIGHT"))
     mode.add_argument("--interim-right", action="store_true")
     mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
@@ -513,6 +541,8 @@ def main():
     args = parser.parse_args()
     if args.legacy_rest:
         legacy_rest(args.out, args.resources)
+    elif args.combine_covers:
+        combine_covers(args)
     elif args.interim_right or args.interim_left:
         from interim import build_interim
 
