@@ -29,13 +29,16 @@ from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import BUTTO
 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import SIDES
 from dexstation.task_plugins.xbox_gamepad_v3_4.qte_source import _load_free_library, validate_options
 from dexstation.task_plugins.xbox_gamepad_v3_4.real_gamepad import EV_SYN, SYN_REPORT, GamepadReader, ScriptedDevice
-from dexstation.task_plugins.xbox_gamepad_v3_4.real_qte import NS_PER_S, RealQteDriver
+from dexstation.task_plugins.xbox_gamepad_v3_4.real_qte import (
+    NS_PER_S, RealQteDriver, threaded_verdict_executor,
+)
 from dexstation.task_plugins.xbox_gamepad_v3_4.start_path import StartPathPlanner
 
 
 T_BASE = NS_PER_S
 OFFSET_DEG = np.array([15., 0., 0., -15., 0., 10., 0.])
 TIMING_SECONDS = 60
+POLL_LIMIT_NS = 16_700_000
 
 
 def save(path, record):
@@ -44,6 +47,12 @@ def save(path, record):
 
 def grid_tick(index, hz):
     return (1000 * index + hz - 1) // hz
+
+
+def timing_summary(samples_ns):
+    samples_ms = np.asarray(samples_ns) / TICK_NS
+    p50, p99 = np.percentile(samples_ms, [50, 99])
+    return dict(samples=len(samples_ms), p50_ms=float(p50), p99_ms=float(p99), max_ms=float(samples_ms.max()))
 
 
 class CaptureSink:
@@ -285,9 +294,11 @@ def exercise(args, options, scene, backend, session, library, planner, profile):
     asset = asset_declarations(backend.gamepad)
     neutral = {'ls': asset['stick_neutral']['left_x'], 'rs': asset['stick_neutral']['right_x']}
     pad = LoopbackPad(clock, output / 'raw-evdev.jsonl')
+    executor = threaded_verdict_executor() if args.threaded_timing else None
     driver = RealQteDriver(options, scene, library=library, clock_ns=clock,
                            lookup_device=lambda *_: dict(stick_neutral=neutral, source='SAPIEN gamepad asset'),
-                           plan_path=lambda _, sides, arms, hands: planner.plan(arms, hands))
+                           plan_path=lambda _, sides, arms, hands: planner.plan(arms, hands),
+                           executor=executor)
     driver.attach_session(session)
     measured = Measurements()
     placements, observations, polls, timing, native_rows, native_clock = [], [], [], [], [], []
@@ -317,7 +328,7 @@ def exercise(args, options, scene, backend, session, library, planner, profile):
                 if driver.t0_ns is not None:
                     qte_ns = clock() - driver.t0_ns
                     polls.append(qte_ns)
-                    if args.timing and qte_ns <= TIMING_SECONDS * NS_PER_S:
+                    if args.threaded_timing or (args.timing and qte_ns <= TIMING_SECONDS * NS_PER_S):
                         timing.append((qte_ns, compute_ns))
                 if commands and phase == 'to_start':
                     placements.append(dict(tick=tick, commands=[asdict(command) for command in commands]))
@@ -352,12 +363,19 @@ def exercise(args, options, scene, backend, session, library, planner, profile):
     elif args.timing:
         samples = np.asarray(timing, dtype=np.int64)
         np.save(output / 'timing-ns.npy', samples)
-        p50, p99 = np.percentile(samples[:, 1] / TICK_NS, [50, 99])
-        result = dict(samples=len(samples), p50_ms=p50, p99_ms=p99,
-                      max_ms=float(samples[:, 1].max() / TICK_NS))
+        result = timing_summary(samples[:, 1])
     else:
         result = evaluate(driver, np.asarray(native_rows), np.asarray(native_clock), polls,
                           session.writer, profile, args.sim_regression)
+        if args.threaded_timing:
+            samples = np.asarray(timing, dtype=np.int64)
+            latencies = [verdict['latency_ns'] for verdict in driver.verdict_timing]
+            np.save(output / 'timing-ns.npy', samples)
+            save(output / 'verdict-timing.json', driver.verdict_timing)
+            slow = samples[samples[:, 1] >= POLL_LIMIT_NS]
+            result['gates']['G8b'] = not len(slow) and len(latencies) == len(driver.schedule.trials)
+            result.update(poll_timing=timing_summary(samples[:, 1]), verdict_latency=timing_summary(latencies),
+                          polls_at_or_over_period=slow.tolist())
     save(output / 'loopback.json', result)
     return result
 
@@ -367,7 +385,9 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--start', choices=('home', 'offset'), default='home')
     parser.add_argument('--sim-regression', type=Path, help='Simulation regression session directory')
-    parser.add_argument('--timing', action='store_true', help='Time the first 60 QTE seconds of the home run')
+    timing = parser.add_mutually_exclusive_group()
+    timing.add_argument('--timing', action='store_true', help='Time the first 60 QTE seconds of the home run')
+    timing.add_argument('--threaded-timing', action='store_true', help='Time every poll of the threaded QTE session')
     args = parser.parse_args()
     if args.timing and args.start != 'home':
         parser.error('--timing requires --start home')

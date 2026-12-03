@@ -58,6 +58,26 @@ def test_missing_tail_requires_a_new_full_snapshot(tmp_path):
     ]
 
 
+def test_frozen_grid_isolated_from_later_edges_growth_and_gap_closure():
+    ledger = GamepadLedger()
+    ms = TICK_NS
+    gap = dict(from_ns=2 * ms, to_ns=None, reason='syn_dropped')
+    ledger.ingest(snapshot([(1, 0, 0, .25), (2, ms, 0, .5), (3, 4 * ms, 0, .75)], 4 * ms, [gap]))
+    old = ledger.freeze(0, 3)
+
+    # Delayed tail delivery and a gap closure would change the old grid if it
+    # shared writable data or coverage with the control thread.
+    events = [(4, 2 * ms, 0, 1.)] + [(i, i * ms, 0, .1) for i in range(5, 100)]
+    ledger.ingest(snapshot(events, 100 * ms, [dict(gap, to_ns=2 * ms)]))
+    signals, valid = old.grid(0, 3)
+    assert signals[:, 0].tolist() == [.25, .5, .5, .5]
+    assert valid.tolist() == [True, True, False, False]
+    assert ledger.grid(0, 3)[0][:, 0].tolist() == [.25, .5, 1., 1.]
+    assert ledger.grid(0, 3)[1].tolist() == [True, True, False, True]
+    assert not old.channels[0][0].flags.writeable
+    assert not old.channels[0][1].flags.writeable
+
+
 def traces():
     ticks = np.arange(801)
     times = ticks / 1000

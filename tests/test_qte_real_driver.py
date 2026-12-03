@@ -1,5 +1,7 @@
 import errno
 import json
+from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace as NS
 
 import numpy as np
@@ -319,6 +321,97 @@ def test_platform_intervals_convert_and_filter_at_verdict_and_finish(run, tmp_pa
     assert 'press2' in {row['condition']['id'] for row in data['trials']}
 
 
+def test_threaded_and_synchronous_verdicts_share_the_due_evidence(run, tmp_path, monkeypatch):
+    entered, release = Event(), Event()
+    original = real_qte._verdict
+
+    def delayed(trial, *args):
+        if trial.id == 'press1':
+            entered.set()
+            assert release.wait(timeout=5)
+        return original(trial, *args)
+
+    threaded = real_qte.RealQteDriver(replace(run.setup, output=tmp_path / 'threaded'), run.scene,
+        library=run.driver.library, clock_ns=run.driver.clock_ns, plan_path=lambda *_: run.plan,
+        executor=real_qte.threaded_verdict_executor())
+    for driver in (run.driver, threaded):
+        driver.attach_session(NS(writer=None, meta={'monotonic_origin_ns': 1000 * MS}))
+
+    def poll_both(stamp):
+        sync_commands = run.tick(stamp)
+        threaded.observe(run.obs)
+        return sync_commands, threaded.poll(-1.)
+
+    try:
+        for stamp in (1001, 4001, 4018, 4418):
+            poll_both(stamp)
+        t0 = 4418
+        run.device.push(frame((t0 + 115) * MS, (report.EV_KEY, report.BTN_SOUTH, 1)))
+        run.device.push(frame((t0 + 158) * MS, (report.EV_KEY, report.BTN_SOUTH, 0)))
+        poll_both(t0 + 167)
+        # The synchronous execution runs first. Only the threaded verdict stalls.
+        run.tick(t0 + 185)
+        monkeypatch.setattr(real_qte, '_verdict', delayed)
+        threaded.observe(run.obs)
+        assert threaded.poll(-1.) == ('commands',)
+        assert entered.wait(timeout=5)
+        assert not threaded.state.verdicts
+        monkeypatch.setattr(real_qte, '_verdict', original)
+
+        # A later snapshot adds a gap over the first decision and changes the
+        # values. The queued verdict must retain its earlier evidence.
+        for stamp in (450, 500, 650):
+            assert poll_both(t0 + stamp) == (('commands',), ('commands',))
+            if stamp == 450:
+                gap = dict(from_ns=(t0 + 125) * MS, to_ns=(t0 + 127) * MS, reason='syn_dropped')
+                threaded.ledger.ingest(dict(events=[], valid=True, values=[0.] * 32,
+                                            gaps=[gap], synced_through_ns=(t0 + stamp) * MS))
+        assert not threaded.state.verdicts
+        release.set()
+        threaded._pending_verdicts[-1][1].result(timeout=5)
+        poll_both(t0 + 800)
+        threaded.close()
+        ignored = {'sim_time_s', 'monotonic_ns'}
+        payloads = lambda driver: [{k: v for k, v in p.items() if k not in ignored}
+                                   for p in driver.state.verdicts.values()]
+        assert payloads(threaded) == payloads(run.driver)
+        assert [(p['trial_id'], p['status']) for p in payloads(threaded)] == [
+            ('press1', 'satisfied'), ('press2', 'failed')]
+        assert len(threaded.verdict_timing) == 2
+    finally:
+        release.set()
+        threaded.close()
+
+
+def test_verdict_worker_failure_aborts_and_records_the_exception(run, tmp_path, monkeypatch):
+    release = Event()
+
+    def fail(*args):
+        assert release.wait(timeout=5)
+        raise ValueError('invalid verdict input')
+
+    run.driver.executor = real_qte.threaded_verdict_executor()
+    monkeypatch.setattr(real_qte, '_verdict', fail)
+    t0 = run.start()
+    try:
+        assert run.tick(t0 + 200) == ('commands',)
+    finally:
+        release.set()
+    with pytest.raises(ValueError, match='invalid verdict input'):
+        run.driver._pending_verdicts[0][1].result(timeout=5)
+    assert run.tick(t0 + 217) == ()
+    assert run.driver.phase == 'aborted'
+    assert run.tick(t0 + 234) == ()
+    run.driver.close()
+    assert run.driver.complete
+    score = json.loads((tmp_path / 'score.json').read_text())
+    assert score['aborted_reason'] == 'session_failure'
+    [interval] = score['platform_validity']['invalid_intervals']
+    assert interval['detail'] == 'Verdict worker failed for press1: ValueError: invalid verdict input'
+    assert score['void_trials'][0]['id'] == 'press2'
+    assert 'session_failure' in score['void_trials'][0]['reasons']
+
+
 def test_real_registry_and_option_resolution(monkeypatch, run):
     backend = backends.BackendEntry('qte_test_backend', lambda *_: None, modes=('real_robot',))
     monkeypatch.setitem(backends._ENTRIES, backend.name, backend)
@@ -329,8 +422,10 @@ def test_real_registry_and_option_resolution(monkeypatch, run):
     selection = options(backend=backend.name, clock=None, rate_hz=2)
     qte_source.validate_options(selection)
     assert selection.rate_hz == 60 and selection.seed == 1 and selection.duration is None
-    assert isinstance(qte_source.make_source(SourceContext(selection, None, None, run.scene, None)),
-                      real_qte.RealQteDriver)
+    driver = qte_source.make_source(SourceContext(selection, None, None, run.scene, None))
+    with driver.executor:
+        assert isinstance(driver, real_qte.RealQteDriver)
+        assert isinstance(driver.executor, real_qte.ThreadPoolExecutor)
     declarations = run.scene.task['session_options']
     real = resolve_task_options(declarations, {}, source='qte', mode='real_robot')
     assert real == dict(real_controller='free', qte_split='development', qte_frozen_controller_revision='')

@@ -103,9 +103,10 @@ def make_source(context):
         add_tick_listener(source.observe_tick)
         return source
     if 'real_robot' in modes:
-        from .real_qte import RealQteDriver
+        from .real_qte import RealQteDriver, threaded_verdict_executor
         _real_controller_choice(task_options)
-        return RealQteDriver(context.options, context.scene, task_options=task_options)
+        return RealQteDriver(context.options, context.scene, task_options=task_options,
+                             executor=threaded_verdict_executor())
     raise ValueError('QTE requires a simulation or real-robot backend')
 
 

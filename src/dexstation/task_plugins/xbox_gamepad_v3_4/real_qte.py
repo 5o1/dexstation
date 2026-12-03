@@ -1,6 +1,9 @@
 """Drive a QTE session from measured robot state and monotonic input evidence."""
 
 from bisect import bisect_right
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import asdict
 from fractions import Fraction
 import math
@@ -43,12 +46,47 @@ def _measured(observation, kind):
     return dict(zip(SIDES, (None, None) if joints is None else joints, strict=True))
 
 
+class SynchronousVerdictExecutor:
+    """Run jobs inline with the same result interface as the threaded executor."""
+
+    def submit(self, work, *args):
+        future = Future()
+        try:
+            future.set_result(work(*args))
+        except Exception as error:
+            future.set_exception(error)
+        return future
+
+    def shutdown(self, wait=True):
+        pass
+
+
+def threaded_verdict_executor():
+    return ThreadPoolExecutor(max_workers=1, thread_name_prefix='qte-verdict')
+
+
+def _score_grid(trials, tick, signals, valid, neutral, options):
+    return score_trials(None, signals, SDL3_LAYOUT_V2_ID, trials, neutral,
+        recording_end=tick / PHYSICS_HZ, os_stream=dict(valid=valid, observer='os_input_stream'),
+        **options)
+
+
+def _verdict(trial, tick, origin_ns, evidence, neutral, options, enqueued_ns):
+    started_ns = time.perf_counter_ns()
+    signals, valid = evidence.grid(origin_ns, tick)
+    report = _score_grid((trial,), tick, signals, valid, neutral, options)
+    payload = dict(verdict_payload(trial, report), decision_s=trial.decision_point)
+    finished_ns = time.perf_counter_ns()
+    return payload, dict(trial_id=trial.id, decision_s=trial.decision_point,
+                         latency_ns=finished_ns - enqueued_ns, compute_ns=finished_ns - started_ns)
+
+
 class RealQteDriver:
     decode_errors = 0
     controller_choice = 'free'
 
     def __init__(self, options, scene, *, task_options=None, clock_ns=time.monotonic_ns,
-                 lookup_device=device_declaration, library=None, plan_path=None):
+                 lookup_device=device_declaration, library=None, plan_path=None, executor=None):
         self.options, self.scene = options, scene
         self.output = Path(options.output)
         self.clock_ns = clock_ns
@@ -74,6 +112,12 @@ class RealQteDriver:
         self.t0_ns = self.ended_ns = self.device = self.start = None
         self.device_declaration = self.aborted_reason = self.abort_interval = None
         self.complete = False
+        self.executor = SynchronousVerdictExecutor() if executor is None else executor
+        self.verdict_timing = []
+        self._pending_verdicts = deque()
+        self._verdict_failed = False
+        self._final_score = None
+        self._final_inputs = None
         self._plan = self._planner = None
         self._set_phase('waiting', self._waiting_reasons())
         owner = ref(self)
@@ -93,6 +137,8 @@ class RealQteDriver:
         return (stamp - self.t0_ns) / NS_PER_S
 
     def observe(self, observation):
+        if self.ended_ns is not None:
+            return
         self.observation = observation
         self.pad = getattr(observation, self.pad_channel, None)
         if self.pad is not None:
@@ -266,6 +312,10 @@ class RealQteDriver:
         return ()
 
     def _run_poll(self, stamp):
+        self._drain_verdicts(stamp)
+        if self._verdict_failed:
+            self._finish(stamp)
+            return ()
         elapsed = stamp - self.t0_ns
         now = Fraction(elapsed, NS_PER_S)
         seen = len(self.deliveries)
@@ -289,11 +339,15 @@ class RealQteDriver:
             cover = self.ledger.synced_through_ns
             if now < trial.decision_time_exact or cover is None or cover < self.t0_ns + tick * TICK_NS:
                 break
-            signals, valid = self.ledger.grid(self.t0_ns, tick)
-            report = self._score((trial,), tick, signals, valid)
-            self._emit('qte_verdict', stamp, **verdict_payload(trial, report))
+            evidence = self.ledger.freeze(self.t0_ns, tick)
+            neutral, options = self._score_inputs()
+            future = self.executor.submit(
+                _verdict, trial, tick, self.t0_ns, evidence, neutral, options, time.perf_counter_ns(),
+            )
+            self._pending_verdicts.append((trial.id, future))
             self.verdict_count += 1
-        if elapsed >= self.final_tick * TICK_NS and self.verdict_count == len(self.decisions):
+        self._drain_verdicts(stamp)
+        if self._verdict_failed or (elapsed >= self.final_tick * TICK_NS and self.verdict_count == len(self.decisions)):
             self._finish(stamp)
             return ()
         self.controller.observe(self.observation)
@@ -307,6 +361,9 @@ class RealQteDriver:
         if self.phase == 'waiting' and self._plan is not None and self._plan.block is not None:
             return ()
         stamp = self.clock_ns()
+        if self.ended_ns is not None:
+            self._finish(stamp)
+            return ()
         if self.phase != 'waiting':
             if cause := self._terminal_cause():
                 self._abort(stamp, *cause)
@@ -356,42 +413,87 @@ class RealQteDriver:
                                  start=self.start, aborted_reason=self.aborted_reason)}
 
     def _abort(self, stamp, reason, detail):
+        self._mark_abort(stamp, reason, detail)
+        self._finish(stamp)
+
+    def _mark_abort(self, stamp, reason, detail):
         aborted_s = 0.0 if self.t0_ns is None else (stamp - self.t0_ns) / NS_PER_S
         self.aborted_reason = reason
         self.abort_interval = dict(start_sim_time_s=aborted_s, end_sim_time_s=None, reason=reason, detail=detail)
         self._set_phase('aborted', [reason])
-        self._finish(stamp)
+
+    def _drain_verdicts(self, stamp, *, wait=False):
+        while self._pending_verdicts:
+            trial_id, future = self._pending_verdicts[0]
+            if not wait and not future.done():
+                return
+            self._pending_verdicts.popleft()
+            try:
+                payload, timing = future.result()
+            except Exception as error:
+                if not self._verdict_failed:
+                    detail = f'Verdict worker failed for {trial_id}: {type(error).__name__}: {error}'
+                    self._mark_abort(stamp, 'session_failure', detail)
+                self._verdict_failed = True
+            else:
+                self.verdict_timing.append(timing)
+                if not self._verdict_failed:
+                    self._emit('qte_verdict', stamp, **payload)
 
     def _platform_validity(self):
         stats = getattr(self.session, 'session_clock_stats', None)
         validity = stats.validity() if stats is not None else None
         offset = self._session_clock_offset()
-        if self.abort_interval is None and (validity is None or offset is None):
+        if validity is None or offset is None:
             return None
         intervals = []
-        if validity is not None and offset is not None:
-            for interval in validity['invalid_intervals']:
-                if interval.get('channel') not in (None, *self.parts):
-                    continue
-                end = seconds(interval['end_sim_time_s']) - offset
-                if end >= 0:
-                    start = max(0, seconds(interval['start_sim_time_s']) - offset)
-                    intervals.append(dict(interval, start_sim_time_s=float(start), end_sim_time_s=float(end)))
-        if self.abort_interval is not None:
-            intervals.append(self.abort_interval)
+        for interval in validity['invalid_intervals']:
+            if interval.get('channel') not in (None, *self.parts):
+                continue
+            end = seconds(interval['end_sim_time_s']) - offset
+            if end >= 0:
+                start = max(0, seconds(interval['start_sim_time_s']) - offset)
+                intervals.append(dict(interval, start_sim_time_s=float(start), end_sim_time_s=float(end)))
         status = 'invalid' if intervals else 'valid' if validity['status'] != 'unavailable' else 'unavailable'
-        return dict(validity or {}, run_id=self.output.name, status=status, invalid_intervals=intervals)
+        return dict(validity, run_id=self.output.name, status=status, invalid_intervals=intervals)
 
-    def _score(self, trials, tick, signals, valid):
+    def _score_inputs(self):
         neutral = None if self.device_declaration is None else self.device_declaration.get('stick_neutral')
-        return score_trials(None, signals, SDL3_LAYOUT_V2_ID, trials, neutral,
-            inventory=self.profile.available_channels, recording_end=tick / PHYSICS_HZ,
-            run_id=self.output.name, platform_declaration=self._platform_validity(), deliveries=self.deliveries,
-            misoperation_exclusions=self.profile.misoperation_exclusions,
-            os_stream=dict(valid=valid, observer='os_input_stream'))
+        return deepcopy(neutral), dict(inventory=self.profile.available_channels, run_id=self.output.name,
+            platform_declaration=self._platform_validity(), deliveries=deepcopy(self.deliveries),
+            misoperation_exclusions=self.profile.misoperation_exclusions)
 
-    def _finish(self, stamp):
-        self.ended_ns = stamp
+    def _finish(self, stamp, *, wait=False):
+        if self.ended_ns is None:
+            self.ended_ns = stamp
+            self._final_inputs = self._score_inputs()
+        self._drain_verdicts(stamp, wait=wait)
+        if self._pending_verdicts:
+            return
+        if self._final_score is None:
+            # Observe stops ingesting at ended_ns, so this job owns a frozen ledger.
+            neutral, options = self._final_inputs
+            if self.abort_interval is not None:
+                validity = options['platform_declaration'] or {}
+                intervals = [*validity.get('invalid_intervals', ()), self.abort_interval]
+                options['platform_declaration'] = dict(
+                    validity, run_id=self.output.name, status='invalid', invalid_intervals=intervals,
+                )
+            self._final_score = self.executor.submit(self._write_score, neutral, options)
+        if not wait and not self._final_score.done():
+            return
+        try:
+            self._final_score.result()
+        except Exception as error:
+            detail = f'Final score worker failed: {type(error).__name__}: {error}'
+            self._mark_abort(stamp, 'session_failure', detail)
+            raise RuntimeError(detail) from error
+        if self.phase != 'aborted':
+            self._set_phase('complete')
+        self.complete = True
+        self._emit('qte_complete', stamp)
+
+    def _write_score(self, neutral, options):
         if self.controller is not None:
             self.controller.finish(self._now_s())
         if self.t0_ns is None:
@@ -399,7 +501,7 @@ class RealQteDriver:
             valid = np.zeros(self.final_tick + 1, dtype=bool)
         else:
             signals, valid = self.ledger.grid(self.t0_ns, self.final_tick)
-        report = self._score(self.schedule.trials, self.final_tick, signals, valid)
+        report = _score_grid(self.schedule.trials, self.final_tick, signals, valid, neutral, options)
         report.update(self.identity, identity=identity_label(self.identity), specification_version=QTE_SPEC_VERSION,
                       controller='free', device=self.device, device_declaration=self.device_declaration,
                       start=self.start, aborted_reason=self.aborted_reason)
@@ -420,11 +522,13 @@ class RealQteDriver:
             clock['t0_reason'] = 'Session ended before the start pose settled'
         _save(self.output / 'os_clock.json', clock)
         _save(self.output / 'score.json', report)
-        if self.phase != 'aborted':
-            self._set_phase('complete')
-        self.complete = True
-        self._emit('qte_complete', stamp)
 
     def close(self):
-        if not self.complete and self.schedule is not None:
-            self._abort(self.clock_ns(), 'session_failure', 'Session ended before QTE completed')
+        try:
+            if not self.complete and self.schedule is not None:
+                stamp = self.clock_ns()
+                if self.ended_ns is None:
+                    self._mark_abort(stamp, 'session_failure', 'Session ended before QTE completed')
+                self._finish(stamp, wait=True)
+        finally:
+            self.executor.shutdown(wait=True)
