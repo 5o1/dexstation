@@ -6,6 +6,7 @@ import time
 
 from dexstation.recording.session import Session
 from dexstation.recording.camera_frames import check_images, store_images
+from dexstation.contracts.session_clock import ClockStats
 from dexstation.contracts.versions import LEGACY_REAL_RECORDING_FORMAT, REAL_RECORDING_FORMAT
 from dexstation.control.protocol import PHYSICAL
 
@@ -87,7 +88,13 @@ class RealRecordingSession(Session):
         super().__init__(output, spec, backend, source, **kwargs)
         self.backend = backend
         backend.attach_session(self.output)
-        self.meta.update(format=FORMAT, real_robot_stage=backend.stage)
+        metadata = backend.session_metadata()
+        (self.output/'session.json').write_text(json.dumps(metadata, allow_nan=False, indent=2)+'\n')
+        self.meta.update(format=FORMAT, real_robot_stage=backend.stage, session_metadata='../session.json',
+                         monotonic_origin_ns=metadata['monotonic_origin_ns'],
+                         task_readers={name: dict(ledger_path='../' + entry['ledger_path'])
+                                       for name, entry in metadata['task_readers'].items()})
+        self.session_clock_stats = ClockStats(self.output.name, self.meta['fps'])
 
     def control(self, event):
         action = event['action']
@@ -98,6 +105,7 @@ class RealRecordingSession(Session):
                      started_by=event.get('client', 'cli')),
                 [camera for camera in self.runtime_scene.camera_catalog if camera['owner'] == 'task']
                 if self.runtime_scene else [])
+            self.clock_stats = None
             self.episode_index += 1
             self.recording_state = 'recording'
             for note in self.pending_notes:
@@ -117,10 +125,18 @@ class RealRecordingSession(Session):
         self.last_sim_time_s = observation.robot.sim_time_s
         self.commands.update({c.side+('_arm' if hasattr(c, 'positions') else '_hand'): asdict(c) for c in commands})
         row = dict(sim_time_s=self.last_sim_time_s, wall_time_ns=observation.robot.wall_time_ns,
-                   tick_monotonic_ns=time.monotonic_ns(),
+                   tick_monotonic_ns=self.meta['monotonic_origin_ns'] + round(self.last_sim_time_s * 1e9),
                    **self.backend.recording_state(), input_sequences=kwargs.get('input_sequences') or {})
         events = self.backend.drain_recording_events()
+        control = observation.control
+        if control is not None:
+            row['control'] = control
+        breaks = _platform_breaks(control, events, self.backend.stop_level)
+        tick = self.session_clock_stats.last_tick + 1
+        elapsed = self.last_sim_time_s
+        self.session_clock_stats.add_validity_tick(tick, elapsed, elapsed, breaks)
         if self.writer:
+            self.episode_clock_stats().add_validity_tick(tick, elapsed, elapsed, breaks)
             for event in events:
                 self.writer.event('real_backend', event['kind'], event)
             self.writer.append(row, self.backend.camera_captures)
@@ -134,6 +150,8 @@ class RealRecordingSession(Session):
     def finish(self, status='complete'):
         writer, self.writer = self.writer, None
         writer.meta['recording_end_sim_time_s'] = self.last_sim_time_s
+        if self.clock_stats is not None:
+            writer.meta['platform_validity'] = self.clock_stats.validity()
         writer.close(status)
         self.last_saved = dict(episode=writer.path.name, rows=writer.meta['rows'],
                               duration_s=self.last_sim_time_s-writer.meta['recording_start_sim_time_s'],
@@ -143,6 +161,20 @@ class RealRecordingSession(Session):
         store_integrity(writer.path, self.current_integrity)
         self.last_saved['integrity'] = self.current_integrity
         self.recording_state = 'saved' if self.current_integrity['passed'] else 'failed'
+
+
+def _platform_breaks(control, events, stop_level):
+    breaks = []
+    for part, item in (control or {}).items():
+        if item['state'] in ('halted', 'disconnected'):
+            breaks.append(('part_halted', part))
+        elif item['state'] == 'error':
+            breaks.append(('part_error', part))
+        elif item['reason'] == 'measured_stale':
+            breaks.append(('measured_stale', part))
+    if stop_level is not None or any(event['kind'] == 'watchdog_stop' for event in events):
+        breaks.append(('watchdog_stop', None))
+    return breaks
 
 
 def check_real_integrity(path):

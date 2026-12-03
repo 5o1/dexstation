@@ -541,6 +541,7 @@
         "twin_objects": {
           "enum": [
             "nominal",
+            "measured",
             "hidden",
             "none"
           ]

@@ -14,12 +14,20 @@ from dexstation.server.modes import Mode
 REAL_SOURCES = ['ros2', 'replay', 'udp']
 
 
-def test_real_catalog_is_explicit_and_defaults_to_simulation(monkeypatch):
+def test_real_catalog_uses_explicit_modes(monkeypatch):
     sources.source_entries()
-    monkeypatch.setitem(sources._ENTRIES, 'undeclared', sources.SourceEntry('undeclared', lambda ctx: None))
+    entry = sources.SourceEntry('sim_only', lambda ctx: None, modes=('simulation',))
+    monkeypatch.setitem(sources._ENTRIES, entry.name, entry)
     assert list(sources.source_names(api=True, mode='real_robot')) == REAL_SOURCES
-    assert 'undeclared' in sources.source_names(mode='simulation')
+    assert 'sim_only' in sources.source_names(mode='simulation')
     assert 'ik_autopilot' not in sources.source_names(mode='real_robot')
+    assert sources.get_source('ik_autopilot').modes == ('simulation',)
+    assert sources.get_source('qte').modes == ('simulation',)
+
+
+def test_source_modes_are_required():
+    with pytest.raises(TypeError, match='modes'):
+        sources.SourceEntry('example', lambda ctx: None)
 
 
 def real_app(tmp_path, monkeypatch):
@@ -85,7 +93,7 @@ def test_controller_refuses_source_before_construction(tmp_path, monkeypatch):
 
 
 def test_invalid_source_mode_declarations_are_rejected():
-    entry = sources.SourceEntry('example', lambda ctx: None)
+    entry = sources.SourceEntry('example', lambda ctx: None, modes=('simulation',))
     for modes in (None, (), 'real_robot', ('',), (1,)):
         with pytest.raises(ValueError, match='source modes'):
             sources.validate_source_entry(replace(entry, modes=modes))

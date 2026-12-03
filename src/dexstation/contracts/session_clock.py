@@ -34,10 +34,8 @@ class ClockStats:
                     min=min(stat['min'], value), max=max(stat['max'], value))
 
     def add(self, sample):
-        self.ticks += 1
-        self.last_tick = sample['tick']
-        if self.first_tick is None:
-            self.first_tick = self.last_tick
+        self.add_validity_tick(sample['tick'], sample['start_sim_time_s'],
+                               sample['end_sim_time_s'], sample.get('input_breaks', ()))
         self._measure('tick_compute_s', sample['tick_compute_s'])
         self._measure('command_age_s', max(sample['command_age_s'].values(), default=None))
         wall, sim = sample['wall_duration_s'], sample['sim_duration_s']
@@ -48,9 +46,13 @@ class ClockStats:
         if len(self.pending_scale) == self.interval_ticks:
             self.time_scale_intervals.append(self._time_scale_interval())
             self.pending_scale.clear()
-        for reason, channel in sample.get('input_breaks', ()):
-            self.add_break(reason, sample['tick'], sample['start_sim_time_s'],
-                           sample['end_sim_time_s'], channel=channel)
+    def add_validity_tick(self, tick, start_s, end_s, breaks):
+        self.ticks += 1
+        self.last_tick = tick
+        if self.first_tick is None:
+            self.first_tick = tick
+        for reason, channel in breaks:
+            self.add_break(reason, tick, start_s, end_s, channel=channel)
 
     def add_break(self, reason, tick, start_sim_time_s, end_sim_time_s, *, channel=None, detail=None, last_tick=None):
         key = reason, channel

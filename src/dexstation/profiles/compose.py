@@ -30,6 +30,7 @@ from dexstation.config.paths import resolve_workspace_path, package_path
 from dexstation.examples.ar5_g20.model import LEGACY_G20_HAND_MODEL, SAPIEN_HAND_MIMIC
 from dexstation.examples.ar5_g20.fixture import fixture_version
 from dexstation.config.site import repository_root
+from dexstation.config import site
 from dexstation.model.spec import compose as compose_pose, pose_to_matrix, spec_from_dict
 
 ROOT = repository_root()
@@ -323,7 +324,24 @@ def _code_identity():
     return dict(git_commit=commit.stdout.strip(), dirty=bool(status))
 
 
-def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = None) -> RuntimeScene:
+def _measured_object(task, name, entry):
+    key = f'real_robot.task_objects.{task}.{name}'
+    if entry is None:
+        raise ValueError(f'{key}: missing pose record')
+    try:
+        if isinstance(entry, str) and entry:
+            path = site.site_config_path().parent / Path(entry).expanduser()
+            entry = _read(path)
+        _schema(entry, 'task-object-measurement')
+        _json_text(entry)
+        pose_to_matrix(entry['pose_world'])
+    except (OSError, ValueError, OverflowError, RuntimeError) as exc:
+        raise ValueError(f'{key}: {exc}') from exc
+    return entry
+
+
+def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = None,
+            mode: str | None = None) -> RuntimeScene:
     """Compose profiles without starting plugins, physics or hardware.
 
     Backend self-checks and initial/random-corner collision, home and keep-out
@@ -343,7 +361,8 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         raise ValueError(f'Task {task["id"]} does not support workbench {name}')
     if backend not in backend_names(online=True):
         raise ValueError(f'Unsupported online backend: {backend}')
-    profile_backend = get_backend(backend).profile_backend or backend
+    backend_entry = get_backend(backend)
+    profile_backend = backend_entry.profile_backend or backend
     if profile_backend not in workbench['physics'] or profile_backend not in task['backends']:
         raise ValueError(f'Unsupported online backend: {backend}')
     workbench_base, task_base = _base(workbench, 'workbenches'), _base(task, 'tasks')
@@ -398,7 +417,10 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
                 serial=camera['name'], model=(camera['real'] or {}).get('model', 'virtual')))
     data['appearance'] = task.get('appearance', workbench['appearance'])
     frames = _frames(workbench)
-    randomized = any(o.get('randomize') for o in task['objects'])
+    real_mode = mode == 'real_robot' if mode is not None else 'real_robot' in backend_entry.modes
+    measured = real_mode and task['real_robot']['twin_objects'] == 'measured'
+    measurements = site.site_value(f'real_robot.task_objects.{task["id"]}', {}) if measured else {}
+    randomized = not measured and any(o.get('randomize') for o in task['objects'])
     actual_seed = int(np.random.SeedSequence().entropy) if seed is None and randomized else seed
     rng = np.random.default_rng(actual_seed)
     objects = []
@@ -409,12 +431,18 @@ def compose(workbench: dict, task: dict, backend: str, *, seed: int | None = Non
         if obj['name'] in names:
             raise ValueError(f'Duplicate scene object name: {obj["name"]}')
         names.add(obj['name'])
-        pose = _sample_pose(obj, frames, rng)
         geometry = deepcopy(obj['geometry'])
         extra = {k: deepcopy(v) for k, v in obj.items() if k not in {
             'name', 'type', 'geometry', 'inertial', 'material', 'initial_pose', 'randomize', 'collision'}}
+        if measured:
+            entry = _measured_object(task['id'], obj['name'], measurements.get(obj['name']))
+            pose = tuple(entry['pose_world'])
+            extra['measured_pose'] = entry
+        else:
+            pose = _sample_pose(obj, frames, rng)
         objects.append(ObjectSpec(obj['name'], obj['type'], geometry, deepcopy(obj.get('inertial', {})),
-            deepcopy(obj.get('material', {})), pose, deepcopy(obj.get('randomize')), deepcopy(obj['collision']), extra))
+            deepcopy(obj.get('material', {})), pose, None if measured else deepcopy(obj.get('randomize')),
+            deepcopy(obj['collision']), extra))
         object_type(obj['type']).invoke('compose', globals(), obj, pose, data)
     object_names = {o.name for o in objects}
     for channel in task['observations']:

@@ -109,7 +109,7 @@ def resolve_rollout_inputs(services, code, task, seed):
     if services.rollout_writer_settings is None:
         raise RolloutError('rollout_hardware_unqualified', 'The station writer settings are unavailable.')
     scene = compose_options(CollectionOptions('sapien', 'replay', Path('.'), None, task=task, seed=seed,
-        workbench=site_value('real_robot.workbench', DEFAULT_WORKBENCH)))
+        workbench=site_value('real_robot.workbench', DEFAULT_WORKBENCH)), mode='real_robot')
     if scene.task['id'] != task:
         raise ValueError('Select a declared task.')
     if any(offset != 0 for angles in scene.calibration['real_robot']['arm'].values() for offset in angles):
