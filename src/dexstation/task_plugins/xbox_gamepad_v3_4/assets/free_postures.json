@@ -2620,6 +2620,50 @@
                 "reference_tilt_lead_rad": 0.10415303701605128,
                 "palm_deflection_mm": 2.1885577050218643
               }
+            },
+            {
+              "control": "rs",
+              "state": "tilt:180:0.75",
+              "finger": "thumb",
+              "contact": "side",
+              "contact_point": [
+                -0.01086962595703125,
+                -0.00134831096484375,
+                0.0301833041015625
+              ],
+              "contact_normal": [
+                -0.7749525405993991,
+                -0.19704024613279508,
+                0.6005195260959166
+              ],
+              "finger_q": [
+                1.3881939515009505,
+                0.5583022122961128,
+                4.8458883144718254e-05,
+                0.18672099381567747
+              ],
+              "ik_error_mm": 0.3044260874847122,
+              "clearance_mm": 6.472788292661613,
+              "false_press_margin_mm": 7.797267504830367,
+              "force_ok": true,
+              "force_note": {
+                "style": "rim",
+                "equilibrium_radius": 0.732262401189258,
+                "equilibrium_direction_deg": 180,
+                "equilibrium_axial_force_n": 0.0,
+                "click_preload_n": 7.4,
+                "friction_reserve_n": 0.0,
+                "lever_m": 0.018391821352993255,
+                "compliance_m_per_n": 0.004747208034755319,
+                "required_switch_force_n": 0.5547531268221689,
+                "target_radius": 0.75,
+                "reachable_radius": 1.0,
+                "target_required_lateral_n": 0.5672027692677024,
+                "target_available_lateral_n": 0.5271430888116184,
+                "equilibrium_required_axial_n": 0.0,
+                "reference_tilt_lead_rad": 0.14614867140783713,
+                "palm_deflection_mm": 3.122438445338002
+              }
             }
           ],
           "checks": {
@@ -4966,7 +5010,310 @@
             "wrist_ik_error_mm": 0.0,
             "wrist_ik_error_deg": 0.0,
             "verifier_version": 2,
-            "alternative_entries": [],
+            "alternative_entries": [
+              {
+                "control": "rs",
+                "state": "tilt:180:0.75",
+                "samples": {
+                  "loaded": {
+                    "arm_q": [
+                      0.1200802051003776,
+                      1.2134618843676817,
+                      -0.17247688164493205,
+                      1.0487196466401592,
+                      1.2830984988106353,
+                      -0.8155927509806792,
+                      0.22372857633141188
+                    ],
+                    "finger_q": [
+                      1.3884190898549198,
+                      0.5583673364979309,
+                      0.00033281127612804406,
+                      0.186923831307397
+                    ],
+                    "control_coordinates": {
+                      "right_stick_x": -0.2939489674541805,
+                      "right_stick_y": 3.599836621054316e-17
+                    },
+                    "clearance_mm": 6.639729989000667,
+                    "false_press_mm": {
+                      "a": 7.889071416414846,
+                      "b": 13.762393630106336,
+                      "x": 13.4578430195823,
+                      "y": 18.369207961026905,
+                      "lb": 61.72783097447138,
+                      "rb": 27.337605708287516,
+                      "dpad_up": 37.208623861049915,
+                      "dpad_down": 37.20850080003991,
+                      "dpad_left": 37.192925530350806,
+                      "dpad_right": 37.19391367763301,
+                      "lt": 78.08730147208672,
+                      "rt": 30.69400790573153,
+                      "view": 40.41190652368455,
+                      "guide": 39.97312667412857,
+                      "menu": 22.77086908120385
+                    },
+                    "environment_pair": [
+                      "thumb_distal:c2/b_contact/right/thumb_distal/002.obj",
+                      "controller_body:shell_0"
+                    ],
+                    "target_pair": [
+                      "thumb_proximal:c2/b_contact/right/thumb_proximal/004.obj",
+                      "right_stick:right_stick_1"
+                    ]
+                  },
+                  "unloaded": {
+                    "arm_q": [
+                      0.1200802050919533,
+                      1.2148924929573484,
+                      -0.17180936541912895,
+                      1.0493892342702285,
+                      1.286404838038308,
+                      -0.8125609714862723,
+                      0.22614339874728248
+                    ],
+                    "finger_q": [
+                      1.3706366442324163,
+                      0.5643031991701375,
+                      0.04076476840058997,
+                      0.18120261359810652
+                    ],
+                    "control_coordinates": {
+                      "right_stick_x": -0.3010692959690219,
+                      "right_stick_y": 3.6870354963000975e-17
+                    },
+                    "clearance_mm": 6.472788292661613,
+                    "false_press_mm": {
+                      "a": 7.797267504830367,
+                      "b": 13.800435779757386,
+                      "x": 13.364725245511996,
+                      "y": 18.329621864811237,
+                      "lb": 61.61643137497544,
+                      "rb": 25.914554701165027,
+                      "dpad_up": 36.997996258567284,
+                      "dpad_down": 36.997873197557276,
+                      "dpad_left": 36.982297927868174,
+                      "dpad_right": 36.98328607515038,
+                      "lt": 77.93335002417366,
+                      "rt": 29.518798616195816,
+                      "view": 40.270224041170394,
+                      "guide": 39.86815695921003,
+                      "menu": 22.651939224290622
+                    },
+                    "environment_pair": [
+                      "thumb_distal:c2/b_contact/right/thumb_distal/002.obj",
+                      "controller_body:shell_0"
+                    ],
+                    "target_pair": [
+                      "thumb_proximal:c2/b_contact/right/thumb_proximal/004.obj",
+                      "right_stick:right_stick_1"
+                    ]
+                  }
+                },
+                "finger_path": {
+                  "certified": true,
+                  "refinement_levels": 7,
+                  "rocker_pairs_checked": true,
+                  "rocker_non_target_contact_seen": false,
+                  "minimum_mm": {
+                    "environment": 0.055233254745743615,
+                    "target": 23.621148195877534,
+                    "false_press": 0.005670309150781518
+                  },
+                  "segments": [
+                    {
+                      "certified": true,
+                      "endpoint_clearance_mm": [
+                        1.4196125986468298,
+                        5.933175815672678
+                      ],
+                      "endpoint_fixed_control_separation_mm": [
+                        2.855812313906081,
+                        6.467217888045168
+                      ],
+                      "endpoint_target_clearance_mm": [
+                        32.80673898891781,
+                        29.386713394186845
+                      ],
+                      "endpoint_static_margin_mm": [
+                        {
+                          "a": 3.655779252765769,
+                          "b": 4.119783309918516,
+                          "x": 3.048783824131121,
+                          "y": 3.2466772539541955,
+                          "lb": 60.60146316918595,
+                          "rb": 12.689331907952806,
+                          "dpad_up": 51.37748677422804,
+                          "dpad_down": 51.37736371321803,
+                          "dpad_left": 51.36178844352893,
+                          "dpad_right": 51.36277659081114,
+                          "lt": 78.60906702121115,
+                          "rt": 24.50282835368129,
+                          "view": 43.93272571480972,
+                          "guide": 33.23494724412563,
+                          "menu": 21.583775470066747
+                        },
+                        {
+                          "a": 6.486016948934126,
+                          "b": 12.121629717982373,
+                          "x": 13.152263309643674,
+                          "y": 17.410343082723635,
+                          "lb": 64.77409187365663,
+                          "rb": 25.914554701165027,
+                          "dpad_up": 41.224544292953595,
+                          "dpad_down": 41.22442123194359,
+                          "dpad_left": 41.208845962254486,
+                          "dpad_right": 41.20983410953669,
+                          "lt": 81.10093376373129,
+                          "rt": 29.518798616195816,
+                          "view": 43.79642120325295,
+                          "guide": 41.83765370218546,
+                          "menu": 24.768946861869747
+                        }
+                      ]
+                    },
+                    {
+                      "certified": true,
+                      "endpoint_clearance_mm": [
+                        5.933175815672678,
+                        6.472788292661613
+                      ],
+                      "endpoint_fixed_control_separation_mm": [
+                        6.467217888045168,
+                        7.778282834755902
+                      ],
+                      "endpoint_target_clearance_mm": [
+                        29.386713394186845,
+                        29.903794735644
+                      ],
+                      "endpoint_static_margin_mm": [
+                        {
+                          "a": 6.486016948934126,
+                          "b": 12.121629717982373,
+                          "x": 13.152263309643674,
+                          "y": 17.410343082723635,
+                          "lb": 64.77409187365663,
+                          "rb": 25.914554701165027,
+                          "dpad_up": 41.224544292953595,
+                          "dpad_down": 41.22442123194359,
+                          "dpad_left": 41.208845962254486,
+                          "dpad_right": 41.20983410953669,
+                          "lt": 81.10093376373129,
+                          "rt": 29.518798616195816,
+                          "view": 43.79642120325295,
+                          "guide": 41.83765370218546,
+                          "menu": 24.768946861869747
+                        },
+                        {
+                          "a": 7.797267504830367,
+                          "b": 13.800435779757386,
+                          "x": 13.364725245511996,
+                          "y": 18.329621864811237,
+                          "lb": 61.61643137497544,
+                          "rb": 25.914554701165027,
+                          "dpad_up": 36.997996258567284,
+                          "dpad_down": 36.997873197557276,
+                          "dpad_left": 36.982297927868174,
+                          "dpad_right": 36.98328607515038,
+                          "lt": 77.93335002417366,
+                          "rt": 29.518798616195816,
+                          "view": 40.270224041170394,
+                          "guide": 39.86815695921003,
+                          "menu": 22.651939224290622
+                        }
+                      ]
+                    },
+                    {
+                      "certified": true,
+                      "endpoint_clearance_mm": [
+                        6.472788292661613,
+                        6.639729989000667
+                      ],
+                      "endpoint_fixed_control_separation_mm": [
+                        7.778282834755902,
+                        7.872089849167788
+                      ],
+                      "endpoint_target_clearance_mm": [
+                        29.903794735644,
+                        30.188771526816854
+                      ],
+                      "endpoint_static_margin_mm": [
+                        {
+                          "a": 7.797267504830367,
+                          "b": 13.800435779757386,
+                          "x": 13.364725245511996,
+                          "y": 18.329621864811237,
+                          "lb": 61.61643137497544,
+                          "rb": 25.914554701165027,
+                          "dpad_up": 36.997996258567284,
+                          "dpad_down": 36.997873197557276,
+                          "dpad_left": 36.982297927868174,
+                          "dpad_right": 36.98328607515038,
+                          "lt": 77.93335002417366,
+                          "rt": 29.518798616195816,
+                          "view": 40.270224041170394,
+                          "guide": 39.86815695921003,
+                          "menu": 22.651939224290622
+                        },
+                        {
+                          "a": 7.889071416414846,
+                          "b": 13.762393630106336,
+                          "x": 13.4578430195823,
+                          "y": 18.369207961026905,
+                          "lb": 61.72783097447138,
+                          "rb": 27.337605708287516,
+                          "dpad_up": 37.208623861049915,
+                          "dpad_down": 37.20850080003991,
+                          "dpad_left": 37.192925530350806,
+                          "dpad_right": 37.19391367763301,
+                          "lt": 78.08730147208672,
+                          "rt": 30.69400790573153,
+                          "view": 40.41190652368455,
+                          "guide": 39.97312667412857,
+                          "menu": 22.77086908120385
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "contact_cone": {
+                  "angles_deg": {
+                    "command": 11.042531866937853,
+                    "switch": 11.416597111669207,
+                    "loaded": 10.92195375412317
+                  },
+                  "maximum_deg": 11.416597111669207,
+                  "limit_deg": 38.6098082540901
+                },
+                "loaded_palm": [
+                  [
+                    -0.7422194638298654,
+                    0.4471669586952298,
+                    0.4991512582007245,
+                    0.6545417369295412
+                  ],
+                  [
+                    0.6340919881958152,
+                    0.7096460312964508,
+                    0.3071316668321183,
+                    0.4548911238429537
+                  ],
+                  [
+                    -0.21688157602245917,
+                    0.544466914804248,
+                    -0.8102580827523774,
+                    1.16070393282031
+                  ],
+                  [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                ],
+                "control_contact_m": null
+              }
+            ],
             "rest_control_separation_mm": 2.3777838241311207,
             "rest_signal_max": {
               "left_x": 0.0,
@@ -5176,11 +5523,6 @@
         {
           "control": "rs",
           "state": "tilt:135:1.0",
-          "reason": "No completed station verification for this state was available at the interim cutoff."
-        },
-        {
-          "control": "rs",
-          "state": "tilt:180:0.75",
           "reason": "No completed station verification for this state was available at the interim cutoff."
         },
         {
@@ -5640,16 +5982,16 @@
   },
   "source": {
     "solver": "scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py",
-    "commit": "89b63680ed6dd2fbe5ba158bbfdb3fa3b4678828",
+    "commit": "81c7a1c8e332c3b5520873836140c25fe5d11334",
     "args": {
-      "previous_library": "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/inputs/r17-delivered.json",
-      "reach_records": [
-        "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/r17-left-release/group.json",
-        "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/inputs/rs-at-face-evidence.json"
-      ],
-      "rest_signal_receipts": [
-        "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/r18-right-fixed",
-        "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/r18-left"
+      "previous_library": "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/right-r1-more-clone/src/dexstation/task_plugins/xbox_gamepad_v3_4/assets/free_postures.json",
+      "previous_commit": "89b63680ed6dd2fbe5ba158bbfdb3fa3b4678828",
+      "certified_group": "/pfs/pfs-oHNwH0/lyy/concon-rl/freepose/r18-right-r1-more/group.json",
+      "added_states": [
+        [
+          "rs",
+          "tilt:180:0.75"
+        ]
       ]
     }
   }
