@@ -204,9 +204,10 @@ def test_free_causes_and_cue_join(make_run, tmp_path):
     scored[0], scored[1] = scored[1], scored[0]
     write_json(run.path / "score.json", run.score)
     rows, summary = run_cli(tmp_path / "out", run.path)
+    # A9: a first contact exactly at the window close counts as late for free runs.
     assert [row["cause"] for row in rows] == [
         "not_actuated", "arrived_late", "arrived_late", "arrived_late",
-        "no_response", "not_actuated", "not_actuated",
+        "arrived_late", "not_actuated", "not_actuated",
     ]
     assert all(row["evidence"]["arm_ready_basis"] == "decision_log" for row in rows)
     assert all(row["evidence"]["still_at_delivery_then_moved"] is None for row in rows)
@@ -412,3 +413,31 @@ def test_output_files_are_not_overwritten(make_run, tmp_path, file):
         CLI["main"]([str(run.path), "--out", str(out)])
     assert saved.read_text() == "existing"
     assert list(out.iterdir()) == [saved]
+
+
+def test_free_finger_late_rules_a9(make_run, tmp_path):
+    """A9 (lead, 2026-12-03): the arm is ready inside every window here; each case is late only by its finger.
+    Trial k opens at k * 0.8 + 0.1 s and closes at k * 0.8 + 0.3 s."""
+    def ready(k, **record):
+        return {"decision": {"decision": "assigned", "side": "right", "arm_move": True,
+                             "arm_ready_s": round(k * 0.8 + 0.15, 3), **record}}
+    run = make_run({
+        "expired": ready(0, reason="expired: window closed before the first step", first_contact_s=0.2),
+        "contact_at_close": ready(1, first_contact_s=1.1),
+        "contact_after_close": ready(2, first_contact_s=1.95),
+        "contact_missing": ready(3),
+        "contact_in_window": ready(4, first_contact_s=3.45),
+    }, kind="free")
+    rows, _ = run_cli(tmp_path / "out", run.path)
+    assert [row["cause"] for row in rows] == [
+        "arrived_late", "arrived_late", "arrived_late", "arrived_late", "no_response",
+    ]
+    assert all(row["evidence"]["arrival_s"] < row["evidence"]["window_s"][1] for row in rows)
+
+
+def test_free_finger_late_rules_do_not_touch_legacy(make_run, tmp_path):
+    """A legacy cue whose arm is ready inside its window keeps its non-arrival cause."""
+    run = make_run({"ready": {}, "late": {"late": True}})
+    rows, _ = run_cli(tmp_path / "out", run.path)
+    assert [row["cause"] for row in rows] == ["no_response", "arrived_late"]
+    assert all(CLI["free_finger_late"](row["evidence"], 0) is False for row in rows)

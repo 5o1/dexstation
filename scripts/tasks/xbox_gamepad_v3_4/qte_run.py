@@ -38,7 +38,7 @@ def make_controller(selector):
         return NullController()
     module, sep, name = selector.partition(":")
     if not sep or not module or not name:
-        raise ValueError("controller must be null, legacy, or module:factory")
+        raise ValueError("controller must be null, legacy, free, or module:factory")
     return getattr(importlib.import_module(module), name)()
 
 
@@ -59,7 +59,7 @@ def run_identity(args):
             pass
     controller_revision = (args.controller_revision if args.controller_revision is not None
                            else supplied.get("controller_revision"))
-    if controller_revision is None and args.controller in ("null", "legacy"):
+    if controller_revision is None and args.controller in ("null", "legacy", "free"):
         controller_revision = revision
     identity = {
         "revision": revision.strip() if known_revision(revision) else None,
@@ -77,7 +77,24 @@ def run(args):
     from dexstation.runtime.controller import ControlGate
 
     legacy = args.controller == "legacy"
-    controller = None if legacy else make_controller(args.controller)
+    free = args.controller == "free"
+    primitives_path = getattr(args, "primitives", None)
+    if primitives_path is not None and not free:
+        raise ValueError("--primitives requires --controller free")
+    controller = None if legacy or free else make_controller(args.controller)
+    if free:
+        from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import DEFAULT_LIBRARY
+
+        library_path = args.posture_library or DEFAULT_LIBRARY
+        if not library_path.is_file():
+            raise FileNotFoundError(f"free posture library is missing: {library_path}")
+        if primitives_path is not None:
+            from dataclasses import replace
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import load_library
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import load_primitives
+
+            library = load_library(library_path)
+            library_path = replace(library, primitives=load_primitives(primitives_path, library))
     identity = run_identity(args)
     declaration = None if args.platform_declaration is None else json.loads(args.platform_declaration.read_text())
     args.output.mkdir(parents=True, exist_ok=False)
@@ -100,9 +117,28 @@ def run(args):
 
             controller = make_legacy_controller(scene, backend, end_s=schedule.end_s,
                                                 flatten=flatten_observation)
+        free_provenance = {}
+        if free:
+            from dexstation.runtime.controller import flatten_observation
+            from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.free import make_free_controller
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.constants import CLOSURE_MODEL
+
+            controller = make_free_controller(scene, backend, end_s=schedule.end_s, flatten=flatten_observation,
+                                              library_path=library_path, control_hz=schedule.control_hz,
+                                              decisions_path=args.output / "controller-decisions.jsonl")
+            library = controller.source.library
+            free_provenance = dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
+                                   pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL)
+            if library.primitives is not None:
+                from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import MODEL
+
+                free_provenance.update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
+                                       primitives=str(library.primitives.path),
+                                       primitives_sha256=library.primitives.sha256)
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
-        evidence = PhysicalEvidence(backend, args.output, qte=True)
+        evidence = PhysicalEvidence(backend, args.output, qte=True,
+                                    disabled=() if args.record_body_pose else {"body_pose"})
         if not np.array_equal(evidence.available, [name in channels for name in signal["channels"]]):
             raise ValueError("physical signal availability changed")
         save(args.output / "profile.json", profile.record)
@@ -128,13 +164,17 @@ def run(args):
             "contact_thresholds": signal["contact_thresholds"],
             "workbench": str(args.workbench.resolve()),
             "resources": str(args.resources.resolve()),
+            "disabled_diagnostics": evidence.diagnostics_coverage["disabled"],
             "scene_seed": 0,
+            **free_provenance,
         })
         with (args.output / "admission.jsonl").open("w") as decisions:
             session = SimpleNamespace(control_log=decisions, writer=None, last_sim_time_s=0.0)
             gate = ControlGate(scene, backend, session, limits, FakeTakeover())
             backend.motion.admission = gate.admit_targets
             execution = run_qte_session(schedule, backend, controller, evidence)
+        if free:
+            controller.finish(execution["simulated_s"])
         if legacy:
             evidence.diagnostic(("legacy_actuation",), "write",
                                 lambda: save(args.output / "legacy-actuation.json",
@@ -152,7 +192,7 @@ def run(args):
         report.update(identity)
         report["specification_version"] = QTE_SPEC_VERSION
         if evidence.diagnostics_coverage["missing"]:
-            report["diagnostics_coverage"] = evidence.diagnostics_coverage
+            report["diagnostics_coverage"] = {"missing": evidence.diagnostics_coverage["missing"]}
         if not report["void"]:
             report["split"] = schedule.split
             report["profile_id"] = schedule.profile_id
@@ -191,7 +231,11 @@ def main():
                         help="Seed for the full QTE schedule")
     parser.add_argument("--profile", type=Path,
                         help=f"Profile JSON path (default is {QTE_DEFAULT_PROFILE})")
-    parser.add_argument("--controller", default="null", help="null, legacy, or module:factory")
+    parser.add_argument("--controller", default="null", help="null, legacy, free, or module:factory")
+    parser.add_argument("--posture-library", type=Path, help="Posture JSON for --controller free")
+    parser.add_argument("--primitives", type=Path, help="Model-derived ramp table for --controller free")
+    parser.add_argument("--record-body-pose", action="store_true",
+                        help="Save per-tick body poses for diagnostics")
     parser.add_argument("--build-revision", help="Build revision for a source archive")
     parser.add_argument("--controller-revision", help="Revision of the selected controller")
     parser.add_argument("--provenance-file", type=Path,

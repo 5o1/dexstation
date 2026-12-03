@@ -1,0 +1,2684 @@
+{
+  "schema": "xgp-free-postures-v1",
+  "source": {
+    "solver": "make_stub.py",
+    "commit": "39429e04f1ef19edc6ffaeef34867005664ba5f3",
+    "stub": true,
+    "args": {
+      "workbench": "src/dexstation/examples/ar5_g20/data"
+    },
+    "note": "Derived from legacy play_poses.json coverage; scaffold fixture, not a free-posture solution."
+  },
+  "scene": "ar5_08_g20_bench_bimanual/xbox_gamepad_v3_4",
+  "gamepad_root_pose": [
+    0.6661289489051073,
+    0.6252000000000001,
+    0.988827591538227,
+    0.6532814824381883,
+    0.27059805007309856,
+    -0.27059805007309856,
+    -0.6532814824381883
+  ],
+  "motion": {
+    "arm_speed_deg_s": 30.0,
+    "settle_s": 0.4
+  },
+  "sides": {
+    "left": {
+      "neutral": "L-neutral",
+      "postures": [
+        {
+          "id": "L-dpad",
+          "arm_q": [
+            0.09647968626719072,
+            0.9989184524990833,
+            0.1570271466594758,
+            1.470446535680078,
+            -1.187425080424418,
+            -0.3650610686592805,
+            0.18784929389683147
+          ],
+          "hand_in_gamepad": [
+            [
+              0.6291558503424114,
+              -0.6067997406818434,
+              0.48575404340917744,
+              -0.17745805608161913
+            ],
+            [
+              -0.7318781579025766,
+              -0.6729316247599629,
+              0.1073191053962334,
+              0.00204773283698767
+            ],
+            [
+              0.26175805234041727,
+              -0.42303321749759115,
+              -0.8674823450241433,
+              0.11524620912933409
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "lift_m": 0.12,
+            "away_fingers": {
+              "index": [
+                0.028879388666197575,
+                0.0750083622303083,
+                0.010541207903949785
+              ],
+              "middle": [
+                0.16975000123134323,
+                0.023258503886688115,
+                0.0
+              ],
+              "ring": [
+                -0.23,
+                0.5908447609753695,
+                0.0
+              ],
+              "pinky": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "thumb": [
+                0.6031152880465072,
+                0.40803193392901704,
+                0.05489106527637336,
+                0.7652311860375444
+              ]
+            },
+            "path_clearance_mm": 2.96,
+            "home_clearance_mm": 6.54
+          },
+          "reach": [
+            {
+              "control": "dpad_up",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.7117729749086512,
+                0.3309677699386874,
+                0.22555353096770003,
+                0.6748307944727111
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.002574619743323153,
+              "clearance_mm": 2.34,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "dpad_down",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.7835376631563415,
+                0.49922057446683077,
+                0.1079970465597344,
+                0.7533919787074794
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.028513342460267925,
+              "clearance_mm": 2.34,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "dpad_left",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.7322722499755054,
+                0.4404604069494646,
+                0.14532825971310856,
+                0.8250286025083133
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.03084968131515564,
+              "clearance_mm": 2.34,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "dpad_right",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.7798207032439554,
+                0.37994962982049146,
+                0.193302746355173,
+                0.5884044851105926
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.022731461924734277,
+              "clearance_mm": 2.34,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            }
+          ],
+          "checks": {
+            "clearance_mm": "legacy checks.dense_rest_clearance_mm copied to each entry",
+            "finger_q": "legacy target depth in place of a compliance model; stick cap 0.95"
+          }
+        },
+        {
+          "id": "L-stick",
+          "arm_q": [
+            -0.18563616532317492,
+            1.7678915145216496,
+            -1.088335275585277,
+            -0.6982610795257782,
+            0.53413535175442,
+            0.3885856448605345,
+            -0.6881707351846911
+          ],
+          "hand_in_gamepad": [
+            [
+              0.27007124588429243,
+              -0.8411454779561117,
+              0.4685464833508946,
+              -0.19133377947396846
+            ],
+            [
+              -0.9013626510619013,
+              -0.39197169700012197,
+              -0.18412919383276977,
+              0.06439864297088138
+            ],
+            [
+              0.3385363989546279,
+              -0.372602299596807,
+              -0.8640374024994542,
+              0.05660157085969647
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              0,
+              1,
+              1
+            ],
+            "lift_m": 0.12,
+            "away_fingers": {
+              "index": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "middle": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "ring": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "pinky": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "thumb": [
+                0.0,
+                0.35190942665262104,
+                0.0,
+                0.8359833321360209
+              ]
+            },
+            "path_clearance_mm": 6.01,
+            "home_clearance_mm": 15.79
+          },
+          "reach": [
+            {
+              "control": "ls",
+              "state": "tilt:90:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.028326002369470256,
+                0.3230303167892218,
+                0.09262530135939936,
+                0.9621440053978965
+              ],
+              "contact_point": [
+                -0.00773,
+                -0.00252,
+                0.03029
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0004176238989589972,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:90:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.0069160110984177675,
+                0.32344817783895624,
+                0.12474854495466685,
+                0.9501424001085234
+              ],
+              "contact_point": [
+                -0.00773,
+                -0.00252,
+                0.03029
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:90:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.0,
+                0.22186182007898128,
+                0.19551951826478356,
+                0.880022591289543
+              ],
+              "contact_point": [
+                -0.00505,
+                -0.00548,
+                0.02795
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.04963721950648509,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:270:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.061270442803130466,
+                0.41820862015598387,
+                0.03464668789908264,
+                0.9808462943754978
+              ],
+              "contact_point": [
+                -0.00773,
+                -0.00252,
+                0.03029
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.009775823525853156,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:270:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.07046033880813338,
+                0.49606062489320657,
+                0.0,
+                1.0260122215716803
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.04928878873990433,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:270:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.0697519674789562,
+                0.5266586753544347,
+                0.0,
+                1.024621044400112
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.04649979491608927,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:180:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.08371765284023747,
+                0.3007016739749466,
+                0.0,
+                1.0728511368594098
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 1.2668193034738962,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:180:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.08982427436913731,
+                0.29311009406563016,
+                0.0,
+                1.0953083480923957
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 2.310310184293828,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:180:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.08456323114521452,
+                0.30231768133980924,
+                0.0,
+                1.1079362170744143
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 1.8886151017251969,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:0:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.059831467081351876,
+                0.3474198685545729,
+                0.08373604265605158,
+                0.9089372110101078
+              ],
+              "contact_point": [
+                -0.00708,
+                -0.00254,
+                0.03014
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.006798637916056253,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:0:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.08408080001737986,
+                0.2818878597772974,
+                0.14906338602822963,
+                0.7776043356929199
+              ],
+              "contact_point": [
+                -0.00236,
+                -0.00395,
+                0.02757
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.021481923890554835,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:0:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.2851500403026402,
+                0.11261342398237553,
+                0.02490860339819995,
+                0.6922530518224206
+              ],
+              "contact_point": [
+                0.00256,
+                -0.00218,
+                0.02342
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0004003394064732817,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:135:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.07663358329666219,
+                0.25798050568353015,
+                0.008831085714150033,
+                1.0535636537849724
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:135:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.12471128660516619,
+                0.17129051130134315,
+                0.0,
+                1.083895733977555
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 4.25992996181211,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:135:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.14171937202020474,
+                0.13262542233222127,
+                0.0,
+                1.0999009065162115
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 5.941463145873079,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:45:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.04357408148081487,
+                0.32109325228452656,
+                0.10005480736443692,
+                0.917184073548302
+              ],
+              "contact_point": [
+                -0.00708,
+                -0.00254,
+                0.03014
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0005094967643644772,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:45:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.00716232303568696,
+                0.30325400142573555,
+                0.2239907010397193,
+                0.779148026683097
+              ],
+              "contact_point": [
+                -0.00287,
+                -0.00476,
+                0.02755
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0008231224219704338,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:45:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.046446011325666094,
+                0.21047583505784073,
+                0.2548170363732678,
+                0.686724233158936
+              ],
+              "contact_point": [
+                4e-05,
+                -0.0052,
+                0.02535
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.002288934458592193,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:225:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.03788739453173768,
+                0.42836286860982153,
+                0.027185338450234214,
+                1.047136616414971
+              ],
+              "contact_point": [
+                -0.01005,
+                -0.00298,
+                0.03001
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.0004885770089118642,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:225:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.06179921752063121,
+                0.486988847332617,
+                0.0,
+                1.0759400423306682
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 1.227029079535314,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:225:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.061667802474974776,
+                0.5119434481446391,
+                0.0,
+                1.0872187201925798
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 1.6724757623103141,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:315:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.0696992081686817,
+                0.3818832291883156,
+                0.056855070928533515,
+                0.93155023875735
+              ],
+              "contact_point": [
+                -0.00708,
+                -0.00254,
+                0.03014
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.006476790611776505,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:315:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.08872957134475803,
+                0.3912121410548924,
+                0.05497904015443532,
+                0.9046727280774735
+              ],
+              "contact_point": [
+                -0.0064,
+                -0.00189,
+                0.03005
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.010659931904004393,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "ls",
+              "state": "tilt:315:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.10419824724269243,
+                0.3930362037467822,
+                0.06543172566354585,
+                0.8668975636933424
+              ],
+              "contact_point": [
+                -0.00514,
+                -0.00163,
+                0.02956
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.03383992706541274,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "l3",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.060733781516150456,
+                0.36330547682812325,
+                0.07576120020014758,
+                0.9655280433033628
+              ],
+              "contact_point": [
+                -0.00773,
+                -0.00252,
+                0.03029
+              ],
+              "contact_normal": [
+                0.26578085718659983,
+                0.00021085197372453963,
+                0.9640334493650111
+              ],
+              "ik_error_mm": 0.000531560723865101,
+              "clearance_mm": 4.43,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            }
+          ],
+          "checks": {
+            "clearance_mm": "legacy checks.dense_rest_clearance_mm copied to each entry",
+            "finger_q": "legacy target depth in place of a compliance model; stick cap 0.95"
+          }
+        },
+        {
+          "id": "L-shoulder",
+          "arm_q": [
+            0.41212670830773007,
+            0.9955044452760554,
+            -0.007351209182003354,
+            1.010243229343368,
+            -0.01533756634360375,
+            0.5884997018282859,
+            0.4208820299783945
+          ],
+          "hand_in_gamepad": [
+            [
+              0.3671449804890586,
+              -0.5202567523214138,
+              0.7710625622902875,
+              -0.24731017445958225
+            ],
+            [
+              -0.8169909260082058,
+              0.21591928562100207,
+              0.5347005600494268,
+              -0.024091331698149476
+            ],
+            [
+              -0.4446688544545746,
+              -0.8262637434626375,
+              -0.3457713639345592,
+              0.06377079862274743
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "lift_m": 0.12,
+            "away_fingers": {
+              "thumb": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "middle": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "ring": [
+                0.0,
+                1.2,
+                1.6
+              ],
+              "pinky": [
+                0.0,
+                1.2,
+                1.6
+              ],
+              "index": [
+                0.13799625821623926,
+                0.10572729792384487,
+                0.5551615933264566
+              ]
+            },
+            "path_clearance_mm": 4.74,
+            "home_clearance_mm": 30.96
+          },
+          "reach": [
+            {
+              "control": "lt",
+              "state": "pull",
+              "finger": "index",
+              "contact": "pad",
+              "finger_q": [
+                0.21697730949397637,
+                0.623056860943612,
+                0.14308969183095865
+              ],
+              "contact_point": [
+                -0.004499530419707298,
+                1.3074476555630099e-05,
+                0.016740640625357628
+              ],
+              "contact_normal": [
+                0.9345456153658166,
+                -3.405122141817731e-05,
+                0.3558433526722701
+              ],
+              "ik_error_mm": 0.03026389045931637,
+              "clearance_mm": 5.12,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "lb",
+              "state": "press",
+              "finger": "index",
+              "contact": "pad",
+              "finger_q": [
+                -0.23,
+                0.17252930233286506,
+                0.579477716707313
+              ],
+              "contact_point": [
+                -0.004499530419707298,
+                1.3074476555630099e-05,
+                0.016740640625357628
+              ],
+              "contact_normal": [
+                0.9345456153658166,
+                -3.405122141817731e-05,
+                0.3558433526722701
+              ],
+              "ik_error_mm": 0.4646372647746182,
+              "clearance_mm": 5.12,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            }
+          ],
+          "checks": {
+            "clearance_mm": "legacy checks.dense_rest_clearance_mm copied to each entry",
+            "finger_q": "legacy target depth in place of a compliance model; stick cap 0.95"
+          }
+        },
+        {
+          "id": "L-neutral",
+          "arm_q": [
+            0.22287744526380016,
+            1.1836465867856505,
+            -0.04676011744818723,
+            0.6113726623107302,
+            -0.23162207116536213,
+            0.7686436941818682,
+            0.12796181912904178
+          ],
+          "hand_in_gamepad": [
+            [
+              0.3671449804890586,
+              -0.5202567523214138,
+              0.7710625622902875,
+              -0.24731017445958225
+            ],
+            [
+              -0.8169909260082058,
+              0.21591928562100207,
+              0.5347005600494268,
+              0.09590866830185052
+            ],
+            [
+              -0.4446688544545746,
+              -0.8262637434626375,
+              -0.3457713639345592,
+              0.06377079862274743
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "lift_m": 0.0,
+            "away_fingers": {
+              "thumb": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "middle": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "ring": [
+                0.0,
+                1.2,
+                1.6
+              ],
+              "pinky": [
+                0.0,
+                1.2,
+                1.6
+              ],
+              "index": [
+                0.13799625821623926,
+                0.10572729792384487,
+                0.5551615933264566
+              ]
+            },
+            "path_clearance_mm": 4.74,
+            "home_clearance_mm": 30.96
+          },
+          "reach": [],
+          "checks": {
+            "staging_of": "L-shoulder"
+          }
+        }
+      ],
+      "switch_s": {
+        "L-dpad": {
+          "L-stick": 5.259960624790068,
+          "L-shoulder": 4.1565057604120765,
+          "L-neutral": 3.3911466683257943
+        },
+        "L-stick": {
+          "L-dpad": 5.259960624790069,
+          "L-shoulder": 4.384609475742359,
+          "L-neutral": 3.6192503836560763
+        },
+        "L-shoulder": {
+          "L-dpad": 4.1565057604120765,
+          "L-stick": 4.38460947574236,
+          "L-neutral": 1.165359092086283
+        },
+        "L-neutral": {
+          "L-dpad": 3.391146668325794,
+          "L-stick": 3.6192503836560768,
+          "L-shoulder": 1.165359092086283
+        }
+      },
+      "uncovered": [],
+      "solver": {
+        "stub": true
+      },
+      "paths": {
+        "home": {
+          "L-neutral": {
+            "model": "legacy-home-descent",
+            "waypoints": [
+              [
+                -0.10297442586781486,
+                1.5707963267948966,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ],
+              [
+                0.22287744526380016,
+                1.1836465867856505,
+                -0.04676011744818723,
+                0.6113726623107302,
+                -0.23162207116536213,
+                0.7686436941818682,
+                0.12796181912904178
+              ]
+            ],
+            "duration_s": 1.4680013208655134
+          }
+        }
+      }
+    },
+    "right": {
+      "neutral": "R-neutral",
+      "postures": [
+        {
+          "id": "R-face",
+          "arm_q": [
+            -0.01220168436912703,
+            1.1838714677238114,
+            -0.010427684571332889,
+            0.9891133486429626,
+            1.0182000448632156,
+            -0.5864752261874376,
+            0.47799124938483206
+          ],
+          "hand_in_gamepad": [
+            [
+              -0.5135050225705559,
+              -0.68058507340136,
+              -0.5226055392531526,
+              0.17269858618372613
+            ],
+            [
+              -0.7210216946167686,
+              0.672429049500754,
+              -0.1672330388394479,
+              0.10270710325709875
+            ],
+            [
+              0.4652314560375045,
+              0.29093492614462513,
+              -0.8360122971957081,
+              0.1110196241067592
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              0,
+              1,
+              1
+            ],
+            "lift_m": 0.12,
+            "away_fingers": {
+              "index": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "middle": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "ring": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "pinky": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "thumb": [
+                0.7315616040998316,
+                1.2607233523529418,
+                0.0,
+                0.8746236419865498
+              ]
+            },
+            "path_clearance_mm": 5.41,
+            "home_clearance_mm": 20.08
+          },
+          "reach": [
+            {
+              "control": "a",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.772274194214928,
+                1.3009815744192734,
+                0.17039198857148766,
+                0.7284336325568614
+              ],
+              "contact_point": [
+                -0.01002,
+                0.00247,
+                0.03024
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.046551304056898,
+              "clearance_mm": 4.29,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "b",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.9203538633011482,
+                0.9618912430382685,
+                0.13344892138453066,
+                0.8961189695674538
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.20824692117827817,
+              "clearance_mm": 4.29,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "x",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.6583209415170347,
+                1.2929102142589104,
+                0.24583144020940378,
+                0.6522411730715877
+              ],
+              "contact_point": [
+                -0.01002,
+                0.00247,
+                0.03024
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.0049484871470526805,
+              "clearance_mm": 4.29,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "y",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.8347159915078817,
+                0.851556648842169,
+                0.16873914787311523,
+                0.859472543277866
+              ],
+              "contact_point": [
+                -0.01031,
+                -2e-05,
+                0.03062
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.11262953987603508,
+              "clearance_mm": 4.29,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            }
+          ],
+          "checks": {
+            "clearance_mm": "legacy checks.dense_rest_clearance_mm copied to each entry",
+            "finger_q": "legacy target depth in place of a compliance model; stick cap 0.95"
+          }
+        },
+        {
+          "id": "R-stick",
+          "arm_q": [
+            -0.5624971981892776,
+            1.1141031948987774,
+            0.2910823877104894,
+            1.1513756592768296,
+            0.8669464995820232,
+            -0.14592320421106983,
+            0.05286194876039362
+          ],
+          "hand_in_gamepad": [
+            [
+              -0.7101948607198348,
+              -0.37584503820871984,
+              -0.5952846101328508,
+              0.17483185449797123
+            ],
+            [
+              -0.5996697325370254,
+              0.7659277429895318,
+              0.23184241285393517,
+              -0.052193783260262805
+            ],
+            [
+              0.36880817735796895,
+              0.5216274530475252,
+              -0.7693408402918988,
+              0.03663480154046722
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              1,
+              0,
+              1
+            ],
+            "lift_m": 0.12,
+            "away_fingers": {
+              "index": [
+                0.000583540278463808,
+                0.04628825213556326,
+                0.028905049895748002
+              ],
+              "middle": [
+                -0.024859921844805205,
+                0.0736730074947422,
+                0.045739663095779044
+              ],
+              "ring": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "pinky": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "thumb": [
+                0.02166848738043286,
+                0.5144855444499314,
+                0.0,
+                0.7970099224464221
+              ]
+            },
+            "path_clearance_mm": 1.27,
+            "home_clearance_mm": 8.08
+          },
+          "reach": [
+            {
+              "control": "rs",
+              "state": "tilt:90:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.08479374385558071,
+                0.4894732154490011,
+                0.142658411366317,
+                0.8635681291333565
+              ],
+              "contact_point": [
+                -0.00331,
+                0.00506,
+                0.02759
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 3.3306690738754696e-13,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:90:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.15649812880221167,
+                0.3398709760579127,
+                0.15857370432323378,
+                0.7725857676398976
+              ],
+              "contact_point": [
+                0.00037,
+                0.00511,
+                0.0251
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 2.482534153247273e-13,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:90:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.20626723561244895,
+                0.25330035163838716,
+                0.12458437255282116,
+                0.7748480557669185
+              ],
+              "contact_point": [
+                0.00037,
+                0.00511,
+                0.0251
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 2.220446049250313e-13,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:270:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.06797203064710539,
+                0.6651210349600803,
+                0.014629858219785472,
+                1.0455192017878425
+              ],
+              "contact_point": [
+                -0.00917,
+                0.00387,
+                0.02967
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.025115009219356173,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:270:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.04962136188341541,
+                0.7585895364130749,
+                0.0,
+                1.0719852092871613
+              ],
+              "contact_point": [
+                -0.01005,
+                0.00293,
+                0.03002
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.049304855441504564,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:270:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.052537217721156285,
+                0.7891096230246438,
+                0.0,
+                1.0837584845839872
+              ],
+              "contact_point": [
+                -0.01002,
+                0.00247,
+                0.03024
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 1.4712627994096998,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:180:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.07748965872809274,
+                0.5994193078625927,
+                0.1878925240630767,
+                0.7561004149476677
+              ],
+              "contact_point": [
+                0.00037,
+                0.00511,
+                0.0251
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.008532195114006432,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:180:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.11072860114647158,
+                0.5568626140722516,
+                0.17864984287316332,
+                0.7355575905070769
+              ],
+              "contact_point": [
+                0.00037,
+                0.00511,
+                0.0251
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.003988271178447727,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:180:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.33027018806502945,
+                0.3428129604459383,
+                0.024975520496598694,
+                0.7284466420564204
+              ],
+              "contact_point": [
+                0.00259,
+                0.00074,
+                0.02343
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.01581916998373699,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:0:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.1750331104633023,
+                0.40054945795785274,
+                0.0,
+                1.0973809009271305
+              ],
+              "contact_point": [
+                -0.01005,
+                0.00293,
+                0.03002
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 6.20599935224869,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:0:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.23999041307548075,
+                0.29679281076232483,
+                0.0,
+                1.1426589284969242
+              ],
+              "contact_point": [
+                -0.01005,
+                0.00293,
+                0.03002
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 12.82269556520085,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:0:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.2701948982201531,
+                0.24942315951282412,
+                0.0,
+                1.1703137471134015
+              ],
+              "contact_point": [
+                -0.01005,
+                0.00293,
+                0.03002
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 15.860269724170598,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:135:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.10452440112340682,
+                0.49671359737488757,
+                0.1888705280040612,
+                0.7491485744451489
+              ],
+              "contact_point": [
+                0.00037,
+                0.00511,
+                0.0251
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 1.570092458683775e-13,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:135:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.26396775737424866,
+                0.26647379108040875,
+                0.11265948265879792,
+                0.6914410956435479
+              ],
+              "contact_point": [
+                0.00288,
+                0.00499,
+                0.02264
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.0,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:135:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.38542630910033676,
+                0.1543025801521271,
+                0.0,
+                0.7187352523126546
+              ],
+              "contact_point": [
+                0.00288,
+                0.00499,
+                0.02264
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.5897373005419474,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:45:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.12501949540463092,
+                0.44575388037993446,
+                0.02507288219185176,
+                1.010548792651423
+              ],
+              "contact_point": [
+                -0.00781,
+                0.00325,
+                0.03004
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.0,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:45:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.17312170349152248,
+                0.32401109543688406,
+                0.0,
+                1.0474792120561538
+              ],
+              "contact_point": [
+                -0.00917,
+                0.00387,
+                0.02967
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 1.6413993509349005,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:45:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.21208722551483422,
+                0.2484429003470747,
+                0.0,
+                1.0624993092936568
+              ],
+              "contact_point": [
+                -0.00917,
+                0.00387,
+                0.02967
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 4.970090356237896,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:225:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.113042326972971,
+                0.5992442928686322,
+                0.010836795949506458,
+                0.993352032961505
+              ],
+              "contact_point": [
+                -0.00781,
+                0.00325,
+                0.03004
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.002126665871471988,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:225:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.12720900454501152,
+                0.6132608873184401,
+                0.003878403848874919,
+                0.9801580261673557
+              ],
+              "contact_point": [
+                -0.00713,
+                0.00295,
+                0.03002
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.007878758849061081,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:225:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.139882897413879,
+                0.6360692555839298,
+                0.0,
+                0.9663756754477125
+              ],
+              "contact_point": [
+                -0.00641,
+                0.00203,
+                0.03003
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.04974915458062687,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:315:0.5",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.1443967318559678,
+                0.5103659824170579,
+                0.0,
+                1.0983497196025553
+              ],
+              "contact_point": [
+                -0.01002,
+                0.00247,
+                0.03024
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 5.320478037330434,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:315:0.75",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.19806846452418725,
+                0.4350051285154196,
+                0.0,
+                1.1401694439806245
+              ],
+              "contact_point": [
+                -0.01002,
+                0.00247,
+                0.03024
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 10.80814204709609,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rs",
+              "state": "tilt:315:1.0",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.20874473148981668,
+                0.42734825950255706,
+                0.0,
+                1.1603628099990049
+              ],
+              "contact_point": [
+                -0.01002,
+                0.00247,
+                0.03024
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 12.053089591283284,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "r3",
+              "state": "press",
+              "finger": "thumb",
+              "contact": "tip",
+              "finger_q": [
+                0.10903593507623603,
+                0.5694721972138532,
+                0.04906959397453066,
+                0.9934855086810022
+              ],
+              "contact_point": [
+                -0.00781,
+                0.00325,
+                0.03004
+              ],
+              "contact_normal": [
+                0.2637542578263498,
+                -0.00018413350490053038,
+                0.9645898908724494
+              ],
+              "ik_error_mm": 0.002248196347165217,
+              "clearance_mm": 0.96,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            }
+          ],
+          "checks": {
+            "clearance_mm": "legacy checks.dense_rest_clearance_mm copied to each entry",
+            "finger_q": "legacy target depth in place of a compliance model; stick cap 0.95"
+          }
+        },
+        {
+          "id": "R-shoulder",
+          "arm_q": [
+            -0.48925566577337454,
+            1.0719172929372796,
+            0.19791355971455832,
+            0.7820387442123548,
+            -0.1890212520442146,
+            0.8157231655192113,
+            -0.36648598454443976
+          ],
+          "hand_in_gamepad": [
+            [
+              -0.30910996752446845,
+              -0.4657164895827287,
+              -0.8291918832862282,
+              0.25751842228506616
+            ],
+            [
+              -0.8123689240865434,
+              -0.32403063540613186,
+              0.48483077305052596,
+              -0.012315320194558499
+            ],
+            [
+              -0.4944772584816155,
+              0.8234757425990389,
+              -0.27817250438436053,
+              0.050124701195409516
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              0,
+              2,
+              1
+            ],
+            "lift_m": 0.12,
+            "away_fingers": {
+              "thumb": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "middle": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "ring": [
+                0.0,
+                1.22,
+                1.74
+              ],
+              "pinky": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "index": [
+                0.13929698710739205,
+                0.10543225819105037,
+                0.5213231745802589
+              ]
+            },
+            "path_clearance_mm": 5.58,
+            "home_clearance_mm": 19.14
+          },
+          "reach": [
+            {
+              "control": "rt",
+              "state": "pull",
+              "finger": "index",
+              "contact": "pad",
+              "finger_q": [
+                0.1871529010832639,
+                0.6824080267836978,
+                0.026313871564331792
+              ],
+              "contact_point": [
+                -0.004345168825238943,
+                -1.3148982361599337e-05,
+                0.016586212441325188
+              ],
+              "contact_normal": [
+                0.9514116617604763,
+                0.0002579025664346135,
+                0.3079217162728791
+              ],
+              "ik_error_mm": 0.14098376416677488,
+              "clearance_mm": 6.57,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            },
+            {
+              "control": "rb",
+              "state": "press",
+              "finger": "index",
+              "contact": "pad",
+              "finger_q": [
+                -0.22876527073916822,
+                0.1885411181606534,
+                0.46767572705314586
+              ],
+              "contact_point": [
+                -0.004345168825238943,
+                -1.3148982361599337e-05,
+                0.016586212441325188
+              ],
+              "contact_normal": [
+                0.9514116617604763,
+                0.0002579025664346135,
+                0.3079217162728791
+              ],
+              "ik_error_mm": 0.00763327650102228,
+              "clearance_mm": 6.57,
+              "false_press_margin_mm": null,
+              "force_ok": true,
+              "force_note": "stub: legacy coverage, not checked"
+            }
+          ],
+          "checks": {
+            "clearance_mm": "legacy checks.dense_rest_clearance_mm copied to each entry",
+            "finger_q": "legacy target depth in place of a compliance model; stick cap 0.95"
+          }
+        },
+        {
+          "id": "R-neutral",
+          "arm_q": [
+            -0.5901286628550737,
+            0.7582659305029273,
+            0.3513911032786607,
+            1.5743908176022707,
+            0.9514497168542992,
+            -0.24184512279781833,
+            0.0283688933632315
+          ],
+          "hand_in_gamepad": [
+            [
+              -0.7101948607198348,
+              -0.37584503820871984,
+              -0.5952846101328508,
+              0.2596846682403569
+            ],
+            [
+              -0.5996697325370254,
+              0.7659277429895318,
+              0.23184241285393517,
+              -0.052193783260262805
+            ],
+            [
+              0.36880817735796895,
+              0.5216274530475252,
+              -0.7693408402918988,
+              0.12148761528285291
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "approach": {
+            "direction": [
+              1,
+              0,
+              1
+            ],
+            "lift_m": 0.0,
+            "away_fingers": {
+              "index": [
+                0.000583540278463808,
+                0.04628825213556326,
+                0.028905049895748002
+              ],
+              "middle": [
+                -0.024859921844805205,
+                0.0736730074947422,
+                0.045739663095779044
+              ],
+              "ring": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "pinky": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "thumb": [
+                0.02166848738043286,
+                0.5144855444499314,
+                0.0,
+                0.7970099224464221
+              ]
+            },
+            "path_clearance_mm": 1.27,
+            "home_clearance_mm": 8.08
+          },
+          "reach": [],
+          "checks": {
+            "staging_of": "R-stick"
+          }
+        }
+      ],
+      "switch_s": {
+        "R-face": {
+          "R-stick": 3.127629411370221,
+          "R-shoulder": 4.237043494078409,
+          "R-neutral": 2.318055201114364
+        },
+        "R-stick": {
+          "R-face": 3.1276294113702225,
+          "R-shoulder": 3.6823545616581574,
+          "R-neutral": 1.2095742102558573
+        },
+        "R-shoulder": {
+          "R-face": 4.23704349407841,
+          "R-stick": 3.682354561658157,
+          "R-neutral": 2.8727803514023
+        },
+        "R-neutral": {
+          "R-face": 2.318055201114364,
+          "R-stick": 1.2095742102558573,
+          "R-shoulder": 2.8727803514023
+        }
+      },
+      "uncovered": [],
+      "solver": {
+        "stub": true
+      },
+      "paths": {
+        "home": {
+          "R-neutral": {
+            "model": "legacy-home-descent",
+            "waypoints": [
+              [
+                0.07243116395804261,
+                1.5707963267948966,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ],
+              [
+                -0.5901286628550737,
+                0.7582659305029273,
+                0.3513911032786607,
+                1.5743908176022707,
+                0.9514497168542992,
+                -0.24184512279781833,
+                0.0283688933632315
+              ]
+            ],
+            "duration_s": 3.0068649717587035
+          }
+        }
+      }
+    }
+  }
+}
