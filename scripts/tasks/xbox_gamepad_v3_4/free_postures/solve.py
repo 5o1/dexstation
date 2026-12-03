@@ -355,8 +355,8 @@ def select_partition(args):
 
 def run_cross(args):
     from cover_solver import JointCover, certify_additional, export_posture, optimization_summary, target_switch_sum
-    from model import control_states
-    from posture_optimizer import PostureProblem, family_states
+    from model import State, control_states
+    from posture_optimizer import PostureProblem, family_states, partitions
 
     _, profile, model = reach_setup(args)
     side = json.loads(args.candidate.read_text())
@@ -369,55 +369,76 @@ def run_cross(args):
     crossing = control_states(args.cross_control, profile)
     opposite = [model.geometry.hand(peer, p["approach"]["away_fingers"],
                                    model.geometry.arms[peer].hand_pose(p["arm_q"])) for p in other["postures"]]
+    baseline = {p["id"]: p for p in side["postures"] if p["id"] != side["neutral"]}
+    baseline_count = len(baseline)
     baseline_sum = target_switch_sum(side)
-    baseline_count = len(side["postures"]) - 1
     families = family_states(profile, args.side, args.split)
     trace = []
-    initial = []
-    for p in side["postures"]:
-        if p["id"] == side["neutral"]:
-            continue
-        group = p["checks"]["initial_group"]
-        states = [s for key in group for s in families[key]]
-        initial.append((p, group, states))
     best = None
+    best_cost = baseline_count, baseline_sum
     with (args.out / "cross-hand.jsonl").open("a") as stream:
         def log(event):
             stream.write(json.dumps(event, allow_nan=False) + "\n")
             stream.flush()
 
-        for selected in range(len(initial)):
-            blocks = []
-            for k, (posture, group, states) in enumerate(initial):
-                extra = crossing if k == selected else ()
-                problem = PostureProblem(model, [*states, *extra], cross_states=extra, opposite=opposite)
-                q = np.asarray(posture["arm_q"])
-                rest = posture["approach"]["away_fingers"]
-                solved = problem.run(q, rest, log=log, iterations=args.iterations, rounds=args.rounds,
-                                     option_evaluations=args.option_evaluations)
-                blocks.append(dict(group=group, initializer=f"cross {args.cross_control} from {posture['id']}", **solved))
-                if not solved["certified"]:
-                    break
-            if not all(block["certified"] for block in blocks) or len(blocks) != len(initial):
-                trace.append(dict(group=initial[selected][1], feasible=False, blocks=blocks))
-                continue
-            reassign, report = JointCover(model, blocks, cross_states=crossing, opposite=opposite).solve(
-                iterations=args.iterations
-            )
-            if reassign is None:
-                trace.append(dict(group=initial[selected][1], feasible=False, reason=report))
-                continue
-            postures, paths = reassign
-            duration = target_switch_sum(paths)
-            trace.append(dict(group=initial[selected][1], feasible=True, count=len(postures)-1,
-                              target_switch_sum_s=duration, report=report))
-            if duration < baseline_sum and (best is None or duration < target_switch_sum(best)):
-                alternatives = certify_additional(model, postures[1:], [s for v in families.values() for s in v])
-                save(args.out / "cross-alternate-services.json", alternatives)
-                best = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
-                            switch_s=paths["switch_s"], paths=paths["paths"], uncovered=side["uncovered"],
-                            solver=dict(side["solver"], **optimization_summary(
-                                postures, paths, report, side["uncovered"])))
+        for count in range(1, baseline_count + 1):
+            for plan in partitions(baseline, count):
+                for selected in range(count):
+                    blocks = []
+                    for i, cluster in enumerate(plan):
+                        members = [baseline[key] for key in cluster]
+                        group = list(dict.fromkeys(g for p in members for g in p["checks"]["initial_group"]))
+                        states = list(dict.fromkeys(State(e["control"], e["state"])
+                                                    for p in members for e in p["reach"]))
+                        if i == selected:
+                            states = list(dict.fromkeys([*states, *crossing]))
+                        crossed = [s for s in states if s.control in peer_controls]
+                        problem = PostureProblem(model, states, cross_states=crossed, opposite=opposite)
+                        q = np.mean([p["arm_q"] for p in members], axis=0)
+                        rest = {f: np.mean([p["approach"]["away_fingers"][f] for p in members], axis=0)
+                                for f in problem.fingers}
+                        initializer = f"cross {args.cross_control} from {' and '.join(cluster)}"
+                        log(dict(event="cross_initializer", plan=plan, selected=selected, cluster=cluster,
+                                 initial_arm_q=q.tolist()))
+                        solved = problem.run(q, rest, log=log, iterations=args.iterations, rounds=args.rounds,
+                                             option_evaluations=args.option_evaluations)
+                        blocks.append(dict(group=group, initializer=initializer, **solved))
+                        if not solved["certified"]:
+                            break
+                    case = dict(plan=plan, selected=plan[selected])
+                    if not all(block["certified"] for block in blocks):
+                        trace.append(dict(case, feasible=False, blocks=blocks))
+                        continue
+                    crossed = {
+                        State(row["state"]["control"], row["state"]["label"])
+                        for block in blocks for row in block["reaches"]
+                        if row["state"]["control"] in peer_controls
+                    }
+                    reassign, evidence = JointCover(model, blocks, cross_states=crossed, opposite=opposite).solve(
+                        iterations=args.iterations
+                    )
+                    if reassign is None:
+                        trace.append(dict(case, feasible=False, reason=evidence))
+                        continue
+                    postures, paths = reassign
+                    duration = target_switch_sum(paths)
+                    trace.append(dict(case, feasible=True, count=count, target_switch_sum_s=duration,
+                                      report=evidence))
+                    if (count, duration) < best_cost:
+                        alternatives = certify_additional(model, postures[1:], [s for v in families.values() for s in v])
+                        save(args.out / "cross-alternate-services.json", alternatives)
+                        covered = {(e["control"], e["state"]) for p in postures for e in p.reach}
+                        uncovered = [r for r in side["uncovered"] if (r["control"], r["state"]) not in covered]
+                        evidence_summary = optimization_summary(postures, paths, evidence, uncovered)
+                        solver = dict(side["solver"], **evidence_summary)
+                        if not uncovered:
+                            solver.pop("coverage", None)
+                        best = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
+                                    switch_s=paths["switch_s"], paths=paths["paths"], uncovered=uncovered,
+                                    solver=solver)
+                        best_cost = count, duration
+            if best is not None:
+                break
     save(args.out / "cross-result.json", dict(control=args.cross_control, baseline_count=baseline_count,
                                              baseline_target_switch_sum_s=baseline_sum,
                                              trace=trace, improved_side=best))
