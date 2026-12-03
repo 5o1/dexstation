@@ -50,12 +50,19 @@ class QtePaneState:
             level = levels.setdefault(verdict['level'], {'passed': 0, 'judged': 0})
             level['judged'] += 1
             level['passed'] += verdict['status'] == 'satisfied'
+        # Verdict events may include the scorer's diagnostics. Older journals
+        # carry a reason alone and have no edge times to draw.
+        false_presses = [
+            edge
+            for verdict in self.verdicts.values()
+            for edge in verdict.get('diagnostics', {}).get('wrong_control_edges', ())
+        ]
         return dict(self.session, active=True, replay=self.replay, now_s=now,
                     episode=self.episode, complete=self.complete, current=current,
                     window_open=current is not None and current['trial_id'] in self.open,
                     upcoming=[cue for cue in ordered if cue['t_c'] > now],
                     reveals=list(self.cues.values()), verdicts=list(self.verdicts.values()),
-                    levels=levels)
+                    levels=levels, false_presses=false_presses)
 
 
 def publish_projection(backend, state, *, clock_offset_s=0.0):
