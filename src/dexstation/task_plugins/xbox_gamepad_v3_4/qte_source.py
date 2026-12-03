@@ -1,6 +1,6 @@
 """Run the frozen QTE schedule on the station's native lockstep clock."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from fractions import Fraction
 import json
 import math
@@ -23,6 +23,30 @@ from .gamepad_types import add_tick_listener, remove_tick_listener
 from .qte_state import QtePaneState, publish_projection
 
 
+def _controller_choice(task_options):
+    if not isinstance(task_options, dict):
+        raise ValueError('task_options must be an object')
+    choice = task_options.get('controller', 'legacy')
+    if choice not in ('legacy', 'free'):
+        raise ValueError("QTE controller must be 'legacy' or 'free'")
+    return choice
+
+
+def _load_free_library():
+    from .free_autopilot import library
+    from .free_autopilot.primitives import load_primitives
+
+    if not library.DEFAULT_LIBRARY.is_file():
+        raise ValueError('free controller needs a committed posture library')
+    if not library.DEFAULT_PRIMITIVES.is_file():
+        raise ValueError('free controller needs committed primitives for the posture library')
+    postures = library.load_library(library.DEFAULT_LIBRARY)
+    primitives = load_primitives(library.DEFAULT_PRIMITIVES, postures)
+    if not primitives.timed:
+        raise ValueError('free controller needs v2 primitives with model timing')
+    return replace(postures, primitives=primitives)
+
+
 def validate_options(options):
     if options.backend != 'sapien' or options.scene_variant != 'full':
         raise ValueError('QTE requires full SAPIEN simulation')
@@ -41,10 +65,13 @@ def validate_options(options):
         raise ValueError('QTE session seed must be a nonnegative integer')
     if options.duration is not None:
         raise ValueError('The QTE profile sets the session duration')
+    if _controller_choice(options.task_options) == 'free':
+        _load_free_library()
 
 
 def make_source(context):
-    source = QteSource(context.options, context.scene)
+    task_options = getattr(context, 'task_options', getattr(context.options, 'task_options', {}))
+    source = QteSource(context.options, context.scene, controller_choice=_controller_choice(task_options))
     add_tick_listener(source.observe_tick)
     return source
 
@@ -56,9 +83,10 @@ def _save(path, record):
 class QteSource:
     decode_errors = 0
 
-    def __init__(self, options, scene):
+    def __init__(self, options, scene, *, controller_choice='legacy'):
         self.options = options
         self.scene = scene
+        self.controller_choice = controller_choice
         self.state = QtePaneState()
         self.health = InputHealth()
         self.latest_events = {}
@@ -93,7 +121,6 @@ class QteSource:
 
     def attach(self, backend, session):
         from dexstation.runtime.controller import flatten_observation
-        from .benchmark.qte.legacy import make_legacy_controller
 
         signal = asset_declarations(backend.gamepad)
         self.channels = signal['available_channels']
@@ -107,8 +134,17 @@ class QteSource:
             raise ValueError('QTE requires the composed scene home pose at tick zero')
         self.final_tick = round(self.schedule.end_s * PHYSICS_HZ)
         self.options.duration = math.ceil(self.final_tick * self.options.rate_hz / PHYSICS_HZ) / self.options.rate_hz
-        self.controller = make_legacy_controller(backend.runtime_scene, backend,
-            end_s=self.schedule.end_s, flatten=flatten_observation)
+        if self.controller_choice == 'free':
+            from .benchmark.qte.free import make_free_controller
+
+            self.controller = make_free_controller(backend.runtime_scene, backend,
+                end_s=self.schedule.end_s, flatten=flatten_observation, library_path=_load_free_library(),
+                decisions_path=session.output / 'controller-decisions.jsonl', control_hz=self.schedule.control_hz)
+        else:
+            from .benchmark.qte.legacy import make_legacy_controller
+
+            self.controller = make_legacy_controller(backend.runtime_scene, backend,
+                end_s=self.schedule.end_s, flatten=flatten_observation)
         self.revelation = QteRevelation(self.schedule.trials)
         self.reveal_order = sorted(self.schedule.trials, key=lambda trial: trial.reveal_time_exact)
         self.transitions = self._transitions()
@@ -248,12 +284,16 @@ class QteSource:
                   status=status, reason=reason, diagnostics=dict(wrong_control_edges=wrong))
 
     def save_score(self):
+        if self.controller_choice == 'free':
+            self.controller.finish((self.count - 1) / PHYSICS_HZ)
         self.signals.flush()
         self.clock.flush()
         report = self.score(self.schedule.trials, self.schedule.end_s)
         revision = (self.backend.runtime_scene.identity.get('code') or {}).get('git_commit')
         identity = dict(revision=revision, controller_revision=revision)
         report.update(identity, identity=identity_label(identity), specification_version=QTE_SPEC_VERSION)
+        if self.controller_choice == 'free':
+            report['controller'] = self.controller_choice
         if not report['void']:
             report.update(split=self.schedule.split, profile_id=self.schedule.profile_id)
             for outcome in report['trials'] + report['condition_counts']:
@@ -268,3 +308,5 @@ class QteSource:
             self.backend.step = self.native_step
             if self.count and not self.finished:
                 self.save_score()
+            elif self.controller_choice == 'free' and not self.finished:
+                self.controller.finish(0.)

@@ -1,4 +1,9 @@
-"""Load and match the declared free-assignment posture library."""
+"""Load and match the declared free-assignment posture library.
+
+For the page's free controller, commit DEFAULT_LIBRARY and its matching
+DEFAULT_PRIMITIVES together. Generate the timing table from that exact
+library with the free_autopilot.plan --primitives option.
+"""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -10,6 +15,7 @@ from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
 
 SCHEMA = FREE_POSTURES_SCHEMA
 DEFAULT_LIBRARY = Path(__file__).resolve().parents[1] / "assets/free_postures.json"
+DEFAULT_PRIMITIVES = DEFAULT_LIBRARY.with_name("free_primitives.json")
 SIDES = ("left", "right")
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 CONTACTS = ("pad", "tip", "side")
