@@ -5,7 +5,7 @@ import json
 import subprocess
 
 from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
-from cover_solver import JointCover, export_posture, measured_margin, target_switch_sum
+from cover_solver import JointCover, export_posture, measured_margin, optimization_summary
 from model import MOTION
 from posture_optimizer import family_states, groups
 
@@ -134,15 +134,10 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
             neutral=postures[0].id, postures=[export_posture(model, p, matrix) for p in postures],
             switch_s=matrix["switch_s"], paths=matrix["paths"],
             uncovered=uncovered,
-            solver=dict(status="optimized" if evidence.get("converged", False) else "witness",
-                        target_count=k, target_switch_sum_s=target_switch_sum(matrix),
-                        neutral=evidence["neutral"],
-                        target_optimization=evidence, pending_groups=pending_evidence(profile, attempts, which),
-                        home_finger_phase=matrix["reports"]["home"][postures[0].id]["finger_phase"],
+            solver=dict(**optimization_summary(postures, matrix, evidence, uncovered),
+                        pending_groups=pending_evidence(profile, attempts, which),
                         partition_log=str(directory / "interim-partitions.json"), cross_hand="pending"),
         )
-        if uncovered:
-            side["solver"]["coverage"] = "partial"
         other = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
         if previous is not None:
             for key in ("scene", "gamepad_root_pose"):

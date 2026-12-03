@@ -63,6 +63,21 @@ def target_switch_sum(matrix):
     return sum(matrix["switch_s"][a][b] for a in sorted(targets) for b in sorted(targets) if a != b)
 
 
+def optimization_summary(postures, matrix, evidence, uncovered=()):
+    neutral = postures[0].id
+    summary = dict(
+        status="optimized" if evidence.get("converged", False) else "witness",
+        target_count=len(postures) - 1,
+        target_switch_sum_s=target_switch_sum(matrix),
+        target_optimization=evidence,
+        neutral=evidence["neutral"],
+        home_finger_phase=matrix["reports"]["home"][neutral]["finger_phase"],
+    )
+    if uncovered:
+        summary["coverage"] = "partial"
+    return summary
+
+
 class JointCover:
     """Keep the group reach variables in both epigraph optimizations."""
 

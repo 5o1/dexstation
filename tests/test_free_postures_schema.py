@@ -140,6 +140,30 @@ class FreePostureSchemaTests(unittest.TestCase):
                     self.assertLessEqual(angle, cone["limit_deg"])
         return reached
 
+    def check_solver(self, side):
+        solver = side["solver"]
+        self.assertIn(solver["status"], {"interim", "witness", "optimized"})
+        # The historical interim predates the A8 delivery labels.
+        if solver["status"] == "interim":
+            return
+        self.assertEqual(solver.get("coverage"), "partial" if side["uncovered"] else None)
+        neutral = solver["neutral"]
+        for key in ("neutral_sum_s", "lower_bound_s", "gap_s", "relative_gap"):
+            self.number(neutral[key])
+        self.assertAlmostEqual(neutral["gap_s"], neutral["neutral_sum_s"] - neutral["lower_bound_s"])
+        self.assertAlmostEqual(neutral["relative_gap"], neutral["gap_s"] / neutral["lower_bound_s"])
+        costs = [cost for target, cost in side["switch_s"][side["neutral"]].items()
+                 if target != side["neutral"]]
+        self.assertAlmostEqual(neutral["neutral_sum_s"], sum(costs))
+        self.assertAlmostEqual(neutral["max_neutral_to_target_s"], max(costs))
+        if solver["status"] == "optimized":
+            self.assertIs(solver["target_optimization"]["converged"], True)
+            self.assertIs(neutral["converged"], True)
+            stage = solver["target_optimization"]["stages"][0]
+            self.assertIs(stage["converged"], True)
+            self.number(stage["kkt_residual_inf"])
+            self.assertIsInstance(stage["active_constraints"], list)
+
     def check_library(self, document):
         self.assertEqual(set(document), {"schema", "source", "scene", "gamepad_root_pose", "motion", "sides"})
         self.assertEqual(document["schema"], "xgp-free-postures-v1")
@@ -194,6 +218,7 @@ class FreePostureSchemaTests(unittest.TestCase):
                 self.assertTrue(required <= coverage | uncovered, sorted(required - coverage - uncovered))
                 self.assertTrue(coverage.isdisjoint(uncovered))
                 self.check_paths(name, arms, neutral, side["switch_s"], side["paths"], home, document["motion"])
+                self.check_solver(side)
 
     def test_committed_library(self):
         def reject_constant(token):

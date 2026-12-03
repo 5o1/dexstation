@@ -271,7 +271,7 @@ def run_anchor(args):
 
 
 def run_partition(args):
-    from cover_solver import JointCover, certify_additional, export_posture, partition_evidence
+    from cover_solver import JointCover, certify_additional, export_posture, optimization_summary, partition_evidence
     from posture_optimizer import family_states
 
     _, profile, model = reach_setup(args)
@@ -297,9 +297,9 @@ def run_partition(args):
     save(args.out / "alternate-services.json", alternatives)
     side = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
                 switch_s=paths["switch_s"], paths=paths["paths"], uncovered=[],
-                solver=dict(evidence_file=str(args.out / "partition-evidence.json"),
-                            switch_file=str(args.out / "switch-optimization.json"),
-                            home_finger_phase=paths["reports"]["home"][postures[0].id]["finger_phase"]))
+                solver=dict(**optimization_summary(postures, paths, report),
+                            evidence_file=str(args.out / "partition-evidence.json"),
+                            switch_file=str(args.out / "switch-optimization.json")))
     save(args.out / "side-candidate.json", side)
 
 
@@ -345,7 +345,7 @@ def select_partition(args):
 
 
 def run_cross(args):
-    from cover_solver import JointCover, certify_additional, export_posture, target_switch_sum
+    from cover_solver import JointCover, certify_additional, export_posture, optimization_summary, target_switch_sum
     from model import control_states
     from posture_optimizer import PostureProblem, family_states
 
@@ -407,8 +407,8 @@ def run_cross(args):
                 save(args.out / "cross-alternate-services.json", alternatives)
                 best = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
                             switch_s=paths["switch_s"], paths=paths["paths"], uncovered=side["uncovered"],
-                            solver=dict(side["solver"],
-                                        home_finger_phase=paths["reports"]["home"][postures[0].id]["finger_phase"]))
+                            solver=dict(side["solver"], **optimization_summary(
+                                postures, paths, report, side["uncovered"])))
     save(args.out / "cross-result.json", dict(control=args.cross_control, baseline_count=baseline_count,
                                              baseline_target_switch_sum_s=baseline_sum,
                                              trace=trace, improved_side=best))
