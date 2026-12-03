@@ -93,10 +93,14 @@ class Outcome:
     def satisfied(self):
         return self.missing_edges == 0
 
+    @property
+    def shortfall(self):
+        return dict(missing_edges=self.missing_edges, lateness_s=self.lateness_s)
+
     def record(self):
         return dict(predicted_onset_s=self.onsets[0] if self.onsets else None,
                     predicted_satisfied=self.satisfied,
-                    predicted_shortfall=dict(missing_edges=self.missing_edges, lateness_s=self.lateness_s),
+                    predicted_shortfall=self.shortfall,
                     press_on_s=list(self.press_on_s), press_off_s=list(self.press_off_s),
                     predicted_infeasible_cadence=not self.satisfied and bool(self.onsets),
                     predicted_infeasible_late=not self.satisfied and not self.onsets)

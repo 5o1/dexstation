@@ -143,6 +143,6 @@ def test_offline_and_runtime_decisions_match_through_synthetic_press_sequence(mo
         log = decision_record(live, True)
         for key in ("decision", "side", "posture", "predicted_closure_s", "predicted_onset_s",
                     "predicted_satisfied", "predicted_shortfall", "press_on_s", "press_off_s", "runner_up",
-                    "minimum_predicted_fingers"):
+                    "minimum_predicted_fingers", "final_predicted_satisfied", "final_predicted_shortfall"):
             assert log[key] == row[key], (row["cue_id"], key)
         assert [reach.finger for reach in live.entries] == row["fingers"]

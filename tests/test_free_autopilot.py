@@ -367,14 +367,20 @@ def test_decision_log_two_rows_with_authoritative_expiry_and_finish(tmp_path):
               "finger", "contact", "arm_move", "arm_move_start_s", "arm_ready_s", "planned_arm_ready_s",
               "first_contact_s", "release_s", "predicted_closure_s"}
     assert len(rows) == 6
-    assert all(set(row) == fields for row in rows)
+    first = {row["cue_id"]: row for row in reversed(rows)}
     last = {row["cue_id"]: row for row in rows}
+    assert all(set(row) == fields for row in first.values())
+    assert all(set(row) == fields | {"final_predicted_satisfied", "final_predicted_shortfall"}
+               for row in last.values())
     assert last["executed"]["first_contact_s"] == .2
     assert last["executed"]["release_s"] == .4
     assert last["expired"]["decision"] == "assigned" and last["expired"]["reason"] == EXPIRED
     assert last["expired"]["arm_move_start_s"] == .6
     assert last["expired"]["planned_arm_ready_s"] == 2.6
     assert last["expired"]["first_contact_s"] is None
+    assert last["expired"]["final_predicted_satisfied"] is False
+    assert last["expired"]["final_predicted_shortfall"] == {"missing_edges": 1, "lateness_s": None}
+    assert last["executed"]["final_predicted_satisfied"] is None  # Unmodeled scaffold.
     assert last["unfinished"]["first_contact_s"] is None
 
 

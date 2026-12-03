@@ -3,6 +3,7 @@
 import json
 
 from .library import STICK_CONTROLS
+from .planner import EXPIRED, Outcome
 
 
 def prediction_fields(job):
@@ -15,6 +16,18 @@ def prediction_fields(job):
                 predicted_shortfall=dict(missing_edges=job.cue.n or 1, lateness_s=None) if unavailable else None,
                 predicted_infeasible_late=False, predicted_infeasible_cadence=False,
                 press_on_s=[], press_off_s=[], runner_up=None, minimum_predicted_fingers=None)
+
+
+def final_prediction_fields(job):
+    """Report the allocator's outcome for the materialized schedule."""
+    timing = job.timing
+    outcome = timing.outcome if timing is not None else None
+    modeled = ((job.predicted is not None and job.predicted.outcome is not None)
+               or (job.model_plan and job.cue.control not in STICK_CONTROLS))
+    if job.reason == EXPIRED or (timing is None and modeled):
+        outcome = Outcome((), job.cue.n or 1, None, (), ())
+    return dict(final_predicted_satisfied=outcome.satisfied if outcome is not None else None,
+                final_predicted_shortfall=outcome.shortfall if outcome is not None else None)
 
 
 def decision_record(job, final):
@@ -30,6 +43,8 @@ def decision_record(job, final):
                predicted_closure_s=job.predicted.predicted_closure if job.predicted else None)
     if job.model_plan or (job.predicted is not None and job.predicted.outcome is not None):
         row.update(prediction_fields(job))
+    if final:
+        row.update(final_prediction_fields(job))
     if len(job.entries) > 1:
         row["fingers"] = [entry.finger for entry in job.entries]
     return row

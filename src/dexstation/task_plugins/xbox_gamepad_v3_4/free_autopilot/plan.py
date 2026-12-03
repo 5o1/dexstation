@@ -13,10 +13,10 @@ from ..benchmark.qte.cues import QteRevelation
 from ..benchmark.qte.generator import generate, load_profile
 from ..benchmark.qte.trials import PHYSICS_HZ, seconds
 from .constants import CLOSURE_MODEL, PLANNER_CONSTANTS
-from .decisions import prediction_fields
+from .decisions import final_prediction_fields, prediction_fields
 from .library import STICK_CONTROLS, load_library
 from .motion import startup_finger_duration
-from .planner import offline_plan
+from .planner import EXPIRED, offline_plan
 from .primitives import MODEL, load_primitives, write_primitives
 
 TASK = Path(__file__).resolve().parents[1] / "data/task.json"
@@ -80,6 +80,7 @@ def plan_record(schedule, library, home_durations):
     rows = []
     for trial, job in zip(trials, jobs, strict=True):
         prediction = job.predicted
+        timing = job.timing
         rows.append(dict(
             cue_id=job.cue.id, trial_id=trial.id, control=job.cue.control, kind=job.cue.kind,
             delivered_s=job.delivered, decision=job.decision, side=job.side, posture=job.posture,
@@ -88,13 +89,19 @@ def plan_record(schedule, library, home_durations):
             predicted_first_contact_s=prediction.first_start if prediction else None,
             predicted_closure_s=prediction.predicted_closure if prediction else None,
             predicted_release_s=prediction.release if prediction else None,
+            simulated_expired=job.reason == EXPIRED,
+            simulated_first_contact_s=timing.first_start if timing is not None else None,
+            simulated_release_s=timing.release if timing is not None else None,
+            simulated_closure_s=timing.predicted_closure if timing is not None else None,
             **prediction_fields(job),
+            **final_prediction_fields(job),
         ))
     record = dict(header=dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
                             profile_id=schedule.profile_id, seed=schedule.seed, constants=PLANNER_CONSTANTS,
                             motion=dict(arm_speed_deg_s=library.arm_speed_deg_s, settle_s=library.settle_s),
                             fingers_first={side: bool(startup_finger_duration(item))
                                            for side, item in library.sides.items()},
+                            prediction_fields_stage="decision_time",
                             git_revision=git_revision(), closure_model=CLOSURE_MODEL), cues=rows)
     if library.primitives is not None:
         record["header"].update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,
