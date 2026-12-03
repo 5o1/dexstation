@@ -253,8 +253,9 @@ function showInputLamps(state){
  const root=$('inputChain'),chain=state.input_chain||{};
  const real=state.capabilities?.['input.feedback']===true,busy=['recording','saving','checking'].includes(state.recording_status?.state);
  if($('signalSource')){
-  $('signalSource').disabled=true;
-  if(document.activeElement!==$('signalSource'))$('signalSource').value=state.signal_source||'teleop';
+  const signal=$('signalSource'),next=state.signal_source||'teleop';
+  if(!signal.disabled)signal.disabled=true;
+  if(document.activeElement!==signal&&signal.value!==next)signal.value=next;
  }
  const record=$('startRecord');if(record)record.disabled=state.capabilities?.recording===false||state.session_state!=='running'||state.recording_status?.state==='recording';
  const mode=state.capabilities?.['parts.sync']?'parts':!['ros2','udp'].includes(state.source)?'none':real?'real':'teleop';
@@ -292,7 +293,7 @@ function showSessionSettings(state){
   clock.replaceChildren();options('clock',clockChoices,binding.values.clock);
  }
  writeSessionControl(clock,clockChoices.length?binding.values.clock:undefined);
- clock.disabled=binding.disabled||!clockChoices.length;
+ const clockOff=binding.disabled||!clockChoices.length;if(clock.disabled!==clockOff)clock.disabled=clockOff;
  if([...$('source').options].map(option=>option.value).join('\n')!==binding.sources.join('\n')){
   $('source').replaceChildren();options('source',binding.sources,binding.values.source);
  }
@@ -306,8 +307,8 @@ function showSessionSettings(state){
    option.value=entry[id];option.textContent=entry.title??entry[id];control.append(option);
   }
  }
- for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);control.disabled=binding.disabled;}
- $('taskStartSettings').disabled=binding.disabled;
+ for(const [key,control] of Object.entries(sessionFields)){writeSessionControl(control,binding.values[key]);if(control.disabled!==binding.disabled)control.disabled=binding.disabled;}
+ if($('taskStartSettings').disabled!==binding.disabled)$('taskStartSettings').disabled=binding.disabled;
  $('replayLabel').hidden=binding.values.source!=='replay';settingsBound=binding.active;
  return binding;
 }

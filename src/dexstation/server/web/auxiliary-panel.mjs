@@ -159,12 +159,15 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   function update(){
     const names=[];
     for(const pane of panes.values()){
-      pane.element.hidden=(pane.toggle?.getAttribute('aria-pressed')==='false')||!paneVisible(pane.definition,state);
+      const paneHidden=(pane.toggle?.getAttribute('aria-pressed')==='false')||!paneVisible(pane.definition,state);
+      if(pane.element.hidden!==paneHidden)pane.element.hidden=paneHidden;
       if(pane.toggle){
-        pane.toggle.hidden=!paneVisible(pane.definition,state);
+        const toggleHidden=!paneVisible(pane.definition,state);
+        if(pane.toggle.hidden!==toggleHidden)pane.toggle.hidden=toggleHidden;
         const {camera,title,owner,fps}=pane.definition,rate=state.auxiliary_stream?.views?.[camera];
         const rateLabel=rate?`${rate.fps.toFixed(1)} / ${fps} fps`:fps&&`${fps} fps`;
-        pane.toggle.dataset.tooltip=[title+' view',owner,rateLabel].filter(Boolean).join(' · ');
+        const tooltip=[title+' view',owner,rateLabel].filter(Boolean).join(' · ');
+        if(pane.toggle.dataset.tooltip!==tooltip)pane.toggle.dataset.tooltip=tooltip;
       }
       if(!pane.element.hidden&&pane.canvas)names.push(pane.definition.camera);
       if(pane.element.hidden){

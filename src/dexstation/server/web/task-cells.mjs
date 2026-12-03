@@ -123,9 +123,9 @@ function taskOptionControl(document, option) {
    return input[field];
   },
   update(active, accepted) {
-   if (active) input[field] = raw(accepted);
-   else if (input.disabled) input[field] = draft;
-   input.disabled = active;
+   const next = active ? raw(accepted) : input.disabled ? draft : input[field];
+   if (input[field] !== next) input[field] = next;
+   if (input.disabled !== active) input.disabled = active;
   }
  };
 }

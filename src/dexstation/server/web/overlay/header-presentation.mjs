@@ -43,7 +43,9 @@ export function selectTitles(root){
  for(const select of root.querySelectorAll('select')){
   const option=select.selectedOptions[0],shown=option?.textContent||select.value;
   const value=shown===select.value?shown:`${shown} (${select.value})`,field=fieldName(select);
-  select.setAttribute('aria-label',field?`${field}: ${value}`:value);
+  const name=field?`${field}: ${value}`:value;
+  // Status updates call this ~20 times a second; an unchanged write still redraws an open dropdown.
+  if(select.getAttribute?.('aria-label')!==name)select.setAttribute('aria-label',name);
  }
 }
 
