@@ -19,12 +19,12 @@
       "overrides": {
         "name": "sources/overrides.json",
         "variant": "composition-input",
-        "sha256": "c7e23e90712531929cbb3a99b14cfb8d60c7fe51b6e39217c885a1aa539c19c7"
+        "sha256": "e8dea5c643c3719bd9d1a6031fadae6e2f88808c0f0def84580930cd8902baed"
       },
       "base_scene": {
         "name": "sources/base_scene.json",
         "variant": "composition-input",
-        "sha256": "d728c48b41523cc07b8c1c56708ce55e0d85d9e8819068544630e9d023db3b7f"
+        "sha256": "709cdec097d9518db9588609ed4b1d34737b9a8b2b195d757e0ce8b74cfaf5b8"
       },
       "external_resources": {
         "name": "sources/external_resources.json",
@@ -32,7 +32,7 @@
         "sha256": "a86146e5382ba2cb2162c6e6b29c8dde6da570d249663862103e909ec2453789"
       }
     },
-    "sha256": "01f2c7632455bf458de527a42f57c34afc072ffd51391de62842bd54c23c5924"
+    "sha256": "2a189c74a5ee8019536c631c5bdcf2c777d0d7c6944da299b561c70e2076a59e"
   },
   "world_frame": "world",
   "geometry": {
@@ -543,13 +543,13 @@
         "name": "station_column_mount_right",
         "type": "mesh",
         "pose": [
-          0.0,
-          0.0,
-          0.0,
-          1.0,
-          0.0,
-          0.0,
-          0.0
+          0.02529277583825206,
+          0.03018085319354069,
+          -0.008842898572046565,
+          0.9998474456690415,
+          0.013957165137256072,
+          -0.00556441097710624,
+          0.008906192278540047
         ],
         "collision": true,
         "status": "design",
@@ -560,13 +560,13 @@
         "name": "station_column_mount_left",
         "type": "mesh",
         "pose": [
-          0.0,
-          0.0,
-          0.0,
-          1.0,
-          0.0,
-          0.0,
-          0.0
+          0.02358449599594041,
+          -0.03703901055049741,
+          0.02111208326480174,
+          0.9998722729367541,
+          -0.012323427872093305,
+          -0.003864127196262577,
+          0.009414853094002336
         ],
         "collision": true,
         "status": "design",
@@ -955,18 +955,18 @@
         "type": "mesh",
         "parent": "world",
         "pose": [
-          0.321860546,
-          0.619791644,
-          1.454657384,
-          0.269642534,
-          0.64928106,
-          0.649380498,
-          0.289882696
+          0.20686315729868907,
+          0.6240410893674502,
+          1.3326127066068039,
+          0.21553561997526846,
+          0.6662655999235498,
+          0.6742446629226342,
+          0.23458192897308305
         ],
         "collision": false,
         "status": "estimated",
         "mesh": "workspace://external/online_20261015/realsense_d435_d455/realsense2_description/meshes/d435.dae",
-        "source": "2026-10-23 ego optical pose with the existing nominal optical-to-D435-shell transform preserved; visual only."
+        "source": "2026-11-29 flat-board ChArUco calibration (references/calibration/2026-11-29-flat-board/result_camera_3.json), as adopted in the workbench camera_3 optical pose. Preserves the nominal optical-to-D435-shell transform. Visual only."
       },
       {
         "name": "station_backdrop_green",
@@ -1053,9 +1053,9 @@
       ],
       "model": "AR5-5_0.8L",
       "base_position": [
-        0.0637,
-        0.719,
-        1.267
+        0.0637184974936991,
+        0.7139518973431548,
+        1.2703957212689363
       ],
       "base_orientation": "calibration/real_robot.json"
     },
@@ -1090,9 +1090,9 @@
       ],
       "model": "AR5-5_0.8R",
       "base_position": [
-        0.0637,
-        0.536,
-        1.267
+        0.06556641200631164,
+        0.5315239348746889,
+        1.2732163195143305
       ],
       "base_orientation": "calibration/real_robot.json"
     },

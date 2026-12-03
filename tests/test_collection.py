@@ -244,3 +244,23 @@ def test_missing_glove_interface_fails_before_ros_context_or_node(monkeypatch):
     monkeypatch.setattr(module.importlib,'import_module',import_module)
     with pytest.raises(RuntimeError,match='manus_ros2_msgs.*independently installed ROS and Manus message packages'):
         module.Ros2Source(None)
+
+
+def test_replay_segment_index_is_a_python_int_in_middle_segments(tmp_path):
+    # A middle segment's index came back as np.int64 and broke the real recorder's
+    # JSON events (the last segment hid it: min() returns the Python bound on ties).
+    commands = {}
+    for side in ("left", "right"):
+        commands[side+"_hand"] = asdict(HandCommand(side, dict.fromkeys(G20_JOINT_NAMES, .1), 1., (127.,)*20))
+        commands[side+"_arm"] = asdict(ArmCommand(side, (.2,)*7, 1.))
+    path = tmp_path / "three"
+    writer = gamepad_writer(path, {"scene_spec_text": "{}", "fps": 50})
+    for t in (.02, .04, .06):
+        writer.append(observation(t), commands, {})
+    writer.close()
+    source = CollectionReplay(path)
+    source.poll(10.)
+    source.poll(10.025)
+    assert source.last_index[1] == 1
+    assert type(source.last_index[1]) is int
+    json.dumps({"ordinal": source.last_index[1]}, allow_nan=False)

@@ -1633,7 +1633,7 @@ class CollectionController:
                 commands = self.source.poll(now) if self.backend.rollout_ready else []
                 if commands:
                     from dexstation.control.rollout_preflight import segment_commands
-                    segment = self.source.last_index[1]
+                    segment = int(self.source.last_index[1])
                     planned = a.rollout.rollout['segments']
                     started = planned[segment]['start_ms']
                     ended = planned[segment + 1]['start_ms'] if segment + 1 < len(planned) else a.rollout.rollout['duration_ms']
