@@ -30,20 +30,25 @@ def pose_hash(record):
     return hashlib.sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def make_backend(scene_name, output, resources):
+def make_backend(scene_name, expected_root, output, resources):
     workbench, task = scene_name.split("/")
     scene = compose(load_workbench(workbench), load_task(task), "sapien", seed=0)
+    # The native backend may choose the opposite representative of the
+    # same unit quaternion. G0 compares the composed input pose.
+    if list(scene.spec.gamepad.root_pose) != expected_root:
+        raise ValueError("rest trial requires the certified composed gamepad root pose")
     return CollectionSapienBackend(scene, work_dir=output, render=False,
                                    resource_root=resources, motion_profile=load_profile("station"))
 
 
 def freeze(args):
     library = json.loads(args.library.read_text())
-    backend = make_backend(library["scene"], args.out / "freeze-scene", args.resources)
+    backend = make_backend(library["scene"], library["gamepad_root_pose"],
+                           args.out / "freeze-scene", args.resources)
     declarations = asset_declarations(backend.gamepad)
     names = declarations["channels"]
-    if len(names) != 32 or list(backend.spec.gamepad.root_pose) != library["gamepad_root_pose"]:
-        raise ValueError("rest trial scene or channel layout differs from the certified library")
+    if len(names) != 32:
+        raise ValueError("rest trial requires the 32-channel gamepad layout")
     radial_groups = [
         dict(channels=list(group.channels), neutral_threshold=float(group.neutral_epsilon))
         for group in backend.gamepad._signal_controller.radial_groups
@@ -89,10 +94,9 @@ def run(args):
     side = record["side"]
     out = args.out / args.posture
     out.mkdir(exist_ok=False)
-    backend = make_backend(frozen["scene"], out / "scene", args.resources)
+    backend = make_backend(frozen["scene"], frozen["gamepad_root_pose"], out / "scene", args.resources)
     declarations = asset_declarations(backend.gamepad)
-    if (declarations["layout_id"] != frozen["layout_id"] or declarations["channels"] != frozen["channels"]
-            or list(backend.spec.gamepad.root_pose) != frozen["gamepad_root_pose"]):
+    if declarations["layout_id"] != frozen["layout_id"] or declarations["channels"] != frozen["channels"]:
         raise ValueError("rest runner does not have the frozen scene and signal layout")
     arm = ArmModel(backend.spec, side)
     goal = pose_to_matrix(backend.spec.gamepad.root_pose) @ np.asarray(record["hand_in_gamepad"])

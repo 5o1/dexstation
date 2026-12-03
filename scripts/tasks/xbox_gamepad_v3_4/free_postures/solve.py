@@ -563,6 +563,72 @@ def extend_single_target(args):
     save(args.out / "free_postures.json", document)
 
 
+def recertify_rest(args):
+    """Rebuild exact certificates at the existing single-target wrist commands."""
+    from cover_solver import export_posture
+    from model import MOTION
+    from posture_optimizer import unpack_reach
+    from transitions import Posture, TransitionModel
+
+    document = json.loads(args.recertify_rest.read_text())
+    groups = [json.loads(path.read_text()) for path in args.interim_result]
+    for which in SIDES:
+        args.side = which
+        legacy, _, model = reach_setup(args)
+        if (document["schema"] != FREE_POSTURES_SCHEMA or document["motion"] != MOTION
+                or any(document[key] != legacy[key] for key in ("scene", "gamepad_root_pose"))):
+            raise ValueError("rest recertification requires the recorded scene, schema, and motion")
+        current = document["sides"][which]
+        neutral, = [p for p in current["postures"] if p["id"] == current["neutral"]]
+        target, = [p for p in current["postures"] if p["id"] != current["neutral"]]
+        if neutral["arm_q"] != target["arm_q"]:
+            raise ValueError(f"{which} neutral and target must retain their shared wrist")
+        matching = [g for g in groups if g["side"] == which and g["arm_q"] == target["arm_q"]]
+        if not matching or any(g["fingers"] != matching[0]["fingers"] for g in matching):
+            raise ValueError(f"{which} requires reach records with one common away configuration")
+        rest = {f: np.asarray(v) for f, v in matching[0]["fingers"].items()}
+        q = np.asarray(target["arm_q"])
+        available = {}
+        for group in matching:
+            for raw in group["reaches"]:
+                reach = unpack_reach(raw)
+                available[reach.state.control, reach.state.label] = reach
+        entries, proofs = [], []
+        for previous in target["reach"]:
+            key = previous["control"], previous["state"]
+            entry, proof = model.certify(q, rest, available[key])
+            if entry is None:
+                raise ValueError(f"{which} {key} failed repeat certification: {proof}")
+            entries.append(entry)
+            proofs.append(proof)
+        moving_checks = dict(target["checks"], entries=proofs, alternative_entries=[])
+        moving = Posture(target["id"], q, rest, entries, moving_checks)
+        parked = Posture(neutral["id"], q, {f: np.asarray(v) for f, v in neutral["approach"]["away_fingers"].items()},
+                         [], dict(neutral["checks"]))
+        transition = TransitionModel(model)
+        target_paths, failure = transition.target_matrix([moving])
+        if target_paths is None:
+            raise ValueError(f"{which} target approach failed repeat certification: {failure}")
+        print(which, "target approach verified", flush=True)
+        matrix, failure = transition.matrix([parked, moving], target_paths)
+        if matrix is None:
+            raise ValueError(f"{which} arm paths failed repeat certification: {failure}")
+        if matrix["switch_s"][parked.id][moving.id] != MOTION["settle_s"]:
+            raise ValueError(f"{which} no longer attains its neutral lower bound")
+        current["postures"] = [export_posture(model, p, matrix) for p in (parked, moving)]
+        current["paths"] = matrix["paths"]
+        current["switch_s"] = matrix["switch_s"]
+        current["solver"]["home_finger_phase"] = matrix["reports"]["home"][parked.id]["finger_phase"]
+        print(which, "geometric rest and arm paths verified", flush=True)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    document["source"] = dict(
+        solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
+        args=dict(previous_library=str(args.recertify_rest),
+                  reach_records=[str(path) for path in args.interim_result]),
+    )
+    save(args.out / "free_postures.json", document)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -579,6 +645,7 @@ def main():
     mode.add_argument("--assemble", action="store_true")
     mode.add_argument("--combine-covers", nargs=2, type=Path, metavar=("LEFT", "RIGHT"))
     mode.add_argument("--extend-reach", type=Path, help="verify extra services at an optimized single target")
+    mode.add_argument("--recertify-rest", type=Path, help="reverify the shared wrists and replacement away fingers")
     mode.add_argument("--interim-right", action="store_true")
     mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
@@ -618,6 +685,10 @@ def main():
         if args.prior_library is None:
             parser.error("--extend-reach requires --prior-library")
         extend_single_target(args)
+    elif args.recertify_rest:
+        if not args.interim_result:
+            parser.error("--recertify-rest requires --interim-result reach records")
+        recertify_rest(args)
     elif args.interim_right or args.interim_left:
         from interim import build_interim
 
