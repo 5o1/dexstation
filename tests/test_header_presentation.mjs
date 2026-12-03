@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {numericText,showRecording,showSessionChip,selectTitles,streamStatus} from '../src/dexstation/server/web/overlay/header-presentation.mjs';
+import {numericText,showRecording,showSessionChip,selectTitles,streamStatus,writeSessionControl} from '../src/dexstation/server/web/overlay/header-presentation.mjs';
 
 function element(){
  const classes=new Set(),attrs={};let content='';
@@ -66,4 +66,14 @@ test('auxiliary icon toggle has a name and pressed state, and reports every chan
  assert.equal(table.children[0].getAttribute('aria-hidden'),'true');
  table.onclick();assert.equal(table.getAttribute('aria-pressed'),'false');table.onclick();assert.equal(table.getAttribute('aria-pressed'),'true');assert.deepEqual(changes,[false,true]);
  const face=paneToggle({id:'face',title:'Face'},false,()=>{},doc);assert.notEqual(table.children[0].innerHTML,face.children[0].innerHTML);
+});
+
+test('session controls are written only when the value changes so an open dropdown keeps its hover highlight',()=>{
+ let value='a',writes=0;
+ const select={tagName:'SELECT',ownerDocument:doc,options:[{value:'a'},{value:'b'}],append(option){this.options.push(option);},
+  get value(){return value;},set value(next){writes++;value=next;}};
+ for(let i=0;i<5;i++)writeSessionControl(select,'a');
+ assert.equal(writes,0);
+ writeSessionControl(select,'b');assert.equal(writes,1);assert.equal(select.value,'b');
+ writeSessionControl(select,'b');assert.equal(writes,1);
 });

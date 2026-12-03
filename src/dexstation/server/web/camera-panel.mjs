@@ -19,7 +19,7 @@ export function installCameraPanel(doc = document, fetcher = fetch) {
   let mode = 'idle', busy = false, imageURL = null, count = 0, begin = performance.now(), signature = '';
   let displayedFPS = 0;
   let deviceModes = ['idle'];
-  let selectedCamera = null, cameraStatus = {}, available = true;
+  let selectedCamera = null, cameraStatus = {}, available = true, selectorSignature = '';
   const metrics = {frames: 0, fps: 0, age_s: null};
   const selector = doc.createElement('select'), selectorLabel = doc.createElement('label');
   selector.id = 'cameraPreviewTarget';
@@ -73,22 +73,28 @@ export function installCameraPanel(doc = document, fetcher = fetch) {
   }
   async function refresh() {
     const s = await api(target('/api/v1/camera/status'));
-    selector.replaceChildren();
-    const automatic = doc.createElement('option');
-    automatic.value = ''; automatic.textContent = 'First started camera'; selector.append(automatic);
     const devices = new Map((s.cameras || []).map(camera => [camera.name, camera]));
     const declarations = new Map((s.declared || []).map(camera => [camera.name, camera]));
+    const entries = [{value:'', text:'First started camera', disabled:false}];
     for (const name of new Set([...declarations.keys(), ...devices.keys()])) {
       const camera = devices.get(name), declaration = declarations.get(name);
       const owner = declaration?.owner || camera?.owner;
-      const option = doc.createElement('option');
-      option.value = name;
-      option.textContent = [name, owner, camera?.mode || (declaration?.auxiliary ? 'Simulation view' : 'Unavailable')].filter(Boolean).join(' · ');
-      option.disabled = !camera;
-      if (owner) option.dataset.owner = owner;
-      selector.append(option);
+      entries.push({value:name, owner, disabled:!camera,
+        text:[name, owner, camera?.mode || (declaration?.auxiliary ? 'Simulation view' : 'Unavailable')].filter(Boolean).join(' · ')});
     }
-    selector.value = selectedCamera || '';
+    // Rebuilding on every 500 ms poll would reset an open dropdown.
+    const optionSignature = JSON.stringify(entries);
+    if (optionSignature !== selectorSignature) {
+      selectorSignature = optionSignature;
+      selector.replaceChildren();
+      for (const entry of entries) {
+        const option = doc.createElement('option');
+        option.value = entry.value; option.textContent = entry.text; option.disabled = entry.disabled;
+        if (entry.owner) option.dataset.owner = entry.owner;
+        selector.append(option);
+      }
+    }
+    if (selector.value !== (selectedCamera || '')) selector.value = selectedCamera || '';
     mode = s.mode;
     cameraStatus = s;
     available = s.available !== false && mode !== 'unavailable';

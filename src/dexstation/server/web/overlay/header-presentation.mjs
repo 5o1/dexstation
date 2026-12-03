@@ -4,7 +4,8 @@ export function writeSessionControl(control, value) {
  if (control.tagName === 'SELECT' && text !== '' && ![...control.options || control.children].some(option => option.value === text)) {
   const option = control.ownerDocument.createElement('option');option.value = text;option.textContent = text;control.append(option);
  }
- control.value = text;
+ // Chromium re-highlights the selected entry of an open dropdown on every value write.
+ if (control.value !== text) control.value = text;
 }
 
 export function numericText(element,value){
