@@ -9,6 +9,7 @@ import subprocess
 import numpy as np
 
 from dexstation.recording.episode import read_episode, SIDES
+from dexstation.recording.video import video_fps
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from dexstation.contracts.profiles import EMPTY_TASK
 
@@ -17,6 +18,8 @@ def export_episode(source, destination, *, video=None):
     import pyarrow as pa
     import pyarrow.parquet as pq
     episode = read_episode(source)
+    if episode.meta.get("task_recording", {}).get("mode") == "replace":
+        raise ValueError("LeRobot export requires the global robot observations.")
     meta, rows = episode.meta, episode.workbench.rows
     if meta['status'] not in ('complete', 'partial'):
         raise ValueError('cannot export an incomplete episode')
@@ -132,8 +135,9 @@ def export_episode(source, destination, *, video=None):
         path = root / f"videos/{key}/chunk-000/file-000.mp4"
         path.parent.mkdir(parents=True)
         shutil.copyfile(video_path, path)
+        camera_fps = video_fps(episode.camera_videos[name]) if name in episode.camera_videos else fps
         features[key] = dict(dtype="video", shape=[probe["height"], probe["width"], 3], names=["height", "width", "channels"],
-                             info={"video.height": probe["height"], "video.width": probe["width"], "video.fps": fps,
+                             info={"video.height": probe["height"], "video.width": probe["width"], "video.fps": camera_fps,
                                    "video.codec": probe["codec_name"], "video.pix_fmt": probe["pix_fmt"],
                                    "video.is_depth_map": False, "has_audio": False, "video.channels": 3})
         for k, v in {"chunk_index": 0, "file_index": 0, "from_timestamp": trimmed / fps, "to_timestamp": source_rows / fps}.items():

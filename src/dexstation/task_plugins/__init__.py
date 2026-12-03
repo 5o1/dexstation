@@ -20,4 +20,7 @@ def builtin_tasks():
                     task_declared=True, task_set_option='autopilot_tasks', flattened_observation=True),
                 validate=lazy_factory(package + '.qte_source', 'validate_options'), api_order=4, modes=('simulation', 'real_robot'),
                 requires={'workbench': ['ar5_08_g20_bench_bimanual']})),
-        activate=lazy_factory(package + '.gamepad_types', 'register_types')),)
+        activate=lazy_factory(package + '.gamepad_types', 'register_types')),
+        TaskPlugin('tabletop_cube_grasp', __name__ + '.tabletop_cube_grasp',
+                   Path(__file__).parent / 'tabletop_cube_grasp/data',
+                   Path(__file__).parent / 'tabletop_cube_grasp/web'))

@@ -315,7 +315,7 @@
               "color_primaries": {"type": "string"},
               "color_transfer": {"type": "string"},
               "profile": {"type": "string"},
-              "fps": {"const": 60},
+              "fps": {"type": "integer", "minimum": 1, "maximum": 60},
               "timescale": {"const": 60000}
             },
             "required": ["encoder", "preset", "rate_control", "qp", "b_frames", "gop", "pixel_format",
@@ -341,13 +341,25 @@
           },
           "frame_count": {"type": "integer", "minimum": 1},
           "mapping": {
-            "const": {"first_frame": 0, "first_step": 0, "step_stride": 1}
+            "type": "object",
+            "properties": {
+              "first_frame": {"const": 0},
+              "first_step": {"const": 0},
+              "step_stride": {"type": "integer", "minimum": 1},
+              "control_hz": {"const": 60},
+              "frame_hz": {"type": "integer", "minimum": 1, "maximum": 60}
+            },
+            "required": ["first_frame", "first_step"],
+            "oneOf": [{"required": ["step_stride"]}, {"required": ["control_hz", "frame_hz"]}],
+            "additionalProperties": false
           }
         },
         "required": ["name", "file", "codec", "resolution", "frame_count", "mapping"],
         "additionalProperties": false
       }
     },
+    "task_recording": {"type": "object"},
+    "task_streams": {"type": "object"},
     "recording_error": {"type": "string", "minLength": 1},
     "hand_joint_clips": {
       "type": "object",

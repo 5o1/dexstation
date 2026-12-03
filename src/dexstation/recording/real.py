@@ -7,6 +7,7 @@ import time
 from dexstation.recording.session import Session
 from dexstation.recording.camera_frames import check_images, store_images
 from dexstation.contracts.session_clock import ClockStats
+from dexstation.contracts.task_recording import select_cameras
 from dexstation.contracts.versions import LEGACY_REAL_RECORDING_FORMAT, REAL_RECORDING_FORMAT
 from dexstation.control.protocol import PHYSICAL
 
@@ -28,6 +29,7 @@ class RealEpisodeWriter:
         (self.path/'workbench').mkdir(parents=True)
         self.meta = dict(meta, format=FORMAT, hand_motor_convention=PHYSICAL,
                          rows=0, status='recording', created_wall_time_ns=time.time_ns())
+        self.clock_only = self.meta.get('task_recording', {}).get('mode') == 'replace'
         self.steps = (self.path/'workbench'/'steps.jsonl').open('w')
         self.inputs = (self.path/'inputs.jsonl').open('w')
         self.events = (self.path/'events.jsonl').open('w')
@@ -49,6 +51,12 @@ class RealEpisodeWriter:
         (self.path/'workbench'/'meta.json').write_text(text)
 
     def append(self, row, cameras, virtual_frames=None):
+        if self.clock_only:
+            clock = {key: row[key] for key in ('sim_time_s', 'wall_time_ns', 'tick_monotonic_ns')}
+            self.steps.write(json.dumps(dict(clock, step=self.meta['rows']), allow_nan=False)+'\n')
+            self.steps.flush()
+            self.meta['rows'] += 1
+            return
         frames = dict(virtual_frames or {})
         frames.update({name: capture() for name, capture in cameras.items()})
         step = self.meta['rows']
@@ -64,11 +72,14 @@ class RealEpisodeWriter:
         self.meta['rows'] += 1
 
     def append_inputs(self, events):
+        if self.clock_only:
+            return
         for event in events:
             self.inputs.write(json.dumps(event, allow_nan=False)+'\n')
 
     def event(self, layer, kind, payload):
-        self.events.write(json.dumps(dict(layer=layer, kind=kind, payload=payload), allow_nan=False)+'\n')
+        if not self.clock_only:
+            self.events.write(json.dumps(dict(layer=layer, kind=kind, payload=payload), allow_nan=False)+'\n')
 
     def note(self, text):
         self.meta.setdefault('operator_notes', []).append(dict(text=text, wall_time_ns=time.time_ns()))
@@ -96,15 +107,29 @@ class RealRecordingSession(Session):
                                        for name, entry in metadata['task_readers'].items()})
         self.session_clock_stats = ClockStats(self.output.name, self.meta['fps'])
 
+    def start_camera_archives(self):
+        return {camera['name']: dict(error='No real camera archive provider') for camera in self.archive_cameras}
+
+    def finish_camera_archives(self):
+        return {}
+
     def control(self, event):
         action = event['action']
         self.control_log.write(json.dumps(dict(event, wall_time_ns=time.time_ns()))+'\n')
         if action == 'start' and self.writer is None:
-            self.writer = RealEpisodeWriter(self.output/f'episode-{self.episode_index:06d}',
-                dict(self.meta, recording_start_sim_time_s=self.last_sim_time_s,
-                     started_by=event.get('client', 'cli')),
-                [camera for camera in self.runtime_scene.camera_catalog if camera['owner'] == 'task']
-                if self.runtime_scene else [])
+            metadata = dict(self.meta, recording_start_sim_time_s=self.last_sim_time_s,
+                            started_by=event.get('client', 'cli'))
+            task_cameras = [camera for camera in self.runtime_scene.camera_catalog if camera['owner'] == 'task'] if self.runtime_scene else []
+            if self.task_recording is not None:
+                metadata['task_recording'] = self.task_recording
+                self.archive_cameras = select_cameras(self.runtime_scene.camera_catalog, self.task_recording, real=True)
+                names = {camera['name'] for camera in self.archive_cameras}
+                task_cameras = [] if self.task_recording['mode'] == 'replace' else [
+                    camera for camera in task_cameras if camera['name'] not in names]
+            self.writer = RealEpisodeWriter(self.output/f'episode-{self.episode_index:06d}', metadata, task_cameras)
+            self.start_task_streams()
+            if self.task_recording is not None and self.archive_cameras:
+                self.writer.meta['camera_archives'] = self.start_camera_archives()
             self.clock_stats = None
             self.episode_index += 1
             self.recording_state = 'recording'
@@ -143,16 +168,34 @@ class RealRecordingSession(Session):
             self.episode_clock_stats().add_validity_tick(tick, elapsed, elapsed, breaks)
             for event in events:
                 self.writer.event('real_backend', event['kind'], event)
-            self.writer.append(row, self.backend.camera_captures)
+            self.writer.append(row, self.episode_camera_captures())
         return dict(row, robot=asdict(observation.robot), commands=dict(self.commands),
                     applied_monotonic_ns=kwargs.get('applied_monotonic_ns'),
                     recording=self.writer is not None, recording_status=self.status())
 
-    def status(self):
-        return dict(super().status(), cameras=list(self.backend.camera_captures) if self.writer else [])
+    def episode_camera_captures(self):
+        if self.task_recording is None:
+            return self.backend.camera_captures
+        if self.writer.clock_only:
+            return {}
+        return {name: capture for name, capture in self.backend.camera_captures.items()
+                if name not in self.writer.meta.get('camera_archives', {})}
 
-    def finish(self, status='complete'):
-        writer, self.writer = self.writer, None
+    def status(self):
+        cameras = []
+        if self.writer:
+            cameras = [*self.episode_camera_captures(), *self.writer.meta.get('camera_archives', {})]
+        return dict(super().status(), cameras=cameras)
+
+    def finish(self, status='complete', *, error=None):
+        writer = self.writer
+        if 'camera_archives' in writer.meta:
+            writer.meta['camera_archives'].update(self.finish_camera_archives())
+        self.finish_task_streams(writer)
+        self.writer = None
+        if error:
+            writer.meta['recording_error'] = str(error)
+            status = 'failed'
         writer.meta['recording_end_sim_time_s'] = self.last_sim_time_s
         if self.clock_stats is not None:
             writer.meta['platform_validity'] = self.clock_stats.validity()
@@ -190,6 +233,9 @@ def check_real_integrity(path):
         meta = json.loads((path/'episode.json').read_text())
         rows = [json.loads(line) for line in (path/'workbench/steps.jsonl').read_text().splitlines()]
         inputs = [json.loads(line) for line in (path/'inputs.jsonl').read_text().splitlines()]
+        if 'task_streams' in meta:
+            result['task_streams'] = meta['task_streams']
+        clock_only = meta.get('task_recording', {}).get('mode') == 'replace'
         if meta['format'] not in (LEGACY_REAL_RECORDING_FORMAT, FORMAT) or meta['status'] != 'complete' or not rows or len(rows) != meta['rows']:
             raise ValueError('real episode is incomplete or row count differs')
         if meta['format'] == FORMAT and meta.get('hand_motor_convention') != PHYSICAL:
@@ -199,6 +245,10 @@ def check_real_integrity(path):
             if row['step'] != index or row['sim_time_s'] <= previous:
                 raise ValueError('real row sequence or clock differs')
             previous = row['sim_time_s']
+            if clock_only:
+                if set(row) != {'step', 'sim_time_s', 'wall_time_ns', 'tick_monotonic_ns'}:
+                    raise ValueError('invalid real clock-only row')
+                continue
             for part, measured in row['measured'].items():
                 if row['command_minus_measured'][part] != difference(row['command'].get(part), measured):
                     raise ValueError('real command minus measured differs')
@@ -219,8 +269,18 @@ def check_real_integrity(path):
         sequences = [event['sequence'] for event in inputs]
         if sequences and sequences != list(range(meta['receive_start_sequence'], meta['receive_end_sequence'])):
             raise ValueError('real input sequences differ from receiver boundaries')
-        result.update(state='passed', passed=True, rows=len(rows),
-                      checks=dict(real_rows=True, nullable_errors=True, camera_files=True, receiver_count_and_sequences=True))
+        checks = dict(real_rows=True, camera_files=True, receiver_count_and_sequences=True)
+        if not clock_only:
+            checks = dict(real_rows=True, nullable_errors=True, camera_files=True, receiver_count_and_sequences=True)
+        if 'camera_archives' in meta:
+            result['camera_archives'] = meta['camera_archives']
+            for name, archive in meta['camera_archives'].items():
+                if archive.get('error'):
+                    raise ValueError(f"{name}: {archive['error']}")
+                if not all((path / archive[key]).is_file() for key in ('video', 'frames', 'summary')):
+                    raise ValueError(f'Missing camera archive files for {name}')
+            checks['camera_archives'] = True
+        result.update(state='passed', passed=True, rows=len(rows), checks=checks)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         result['errors'].append(str(exc))
     return result

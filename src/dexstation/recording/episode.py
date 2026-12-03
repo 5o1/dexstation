@@ -211,6 +211,7 @@ class EpisodeWriter:
                  workbench_meta=None, task_meta=None):
         self.path = Path(path)
         self.meta = copy.deepcopy(meta)
+        self.clock_only = self.meta.get("task_recording", {}).get("mode") == "replace"
         self.workbench_meta = copy.deepcopy(workbench_meta or {})
         self.task_meta = copy.deepcopy(task_meta or {})
         if scene is not None:
@@ -295,7 +296,7 @@ class EpisodeWriter:
             session=session, operator_notes=self.meta["operator_notes"],
             realtime_metrics=self.meta.get("realtime_metrics", {}),
             camera_videos=self.meta.get("camera_videos", []))
-        for key in ("platform_validity", "time_scale", "recording_error", "hand_joint_clips"):
+        for key in ("platform_validity", "time_scale", "recording_error", "hand_joint_clips", "task_recording", "task_streams"):
             if key in self.meta:
                 manifest[key] = self.meta[key]
         # Keep legacy controller metadata in the workbench journal, not in the
@@ -327,20 +328,25 @@ class EpisodeWriter:
         if self.closed:
             raise ValueError("Episode writer is closed")
         obs = as_step_observation(obs, include_task=self.task_id != "empty")
-        if self.task_id == "empty" and obs.task:
-            raise ValueError("Empty task cannot record task channels")
-        if {"step", "sim_time_s", "wall_time_ns"}.intersection(obs.task):
-            raise ValueError("Task channels cannot replace recording clock fields")
-        row = dict(step=self.meta["rows"], **asdict(obs.robot), commands=command_state,
-            applied_monotonic_ns=applied_monotonic_ns, input_sequences=dict(input_sequences or {}),
-            arm_clamps=arm_clamps if arm_clamps is not None else dict.fromkeys(SIDES),
-            motion_reference=motion_reference)
-        norm_error = _validate_robot(row, normalize=True)
         if obs.robot.sim_time_s <= self.last_sim_time:
             raise ValueError("simulation timestamps must increase")
-        # Encode all layers before writing any bytes: invalid task values must
-        # never create a half-written snapshot.
-        task = dict(step=row["step"], sim_time_s=row["sim_time_s"], **obs.task)
+        clock = dict(step=self.meta["rows"], sim_time_s=obs.robot.sim_time_s)
+        if self.clock_only:
+            row = dict(clock, wall_time_ns=obs.robot.wall_time_ns)
+            task = clock
+            norm_error = 0.
+        else:
+            if self.task_id == "empty" and obs.task:
+                raise ValueError("Empty task cannot record task channels")
+            if {"step", "sim_time_s", "wall_time_ns"}.intersection(obs.task):
+                raise ValueError("Task channels cannot replace recording clock fields")
+            row = dict(step=clock["step"], **asdict(obs.robot), commands=command_state,
+                applied_monotonic_ns=applied_monotonic_ns, input_sequences=dict(input_sequences or {}),
+                arm_clamps=arm_clamps if arm_clamps is not None else dict.fromkeys(SIDES),
+                motion_reference=motion_reference)
+            norm_error = _validate_robot(row, normalize=True)
+            task = dict(clock, **obs.task)
+        # Encode both layers before writing so an invalid value cannot split a step.
         encoded = {"workbench": _json(row)}
         if self.task_id != "empty":
             encoded["task"] = _json(task)
@@ -353,6 +359,8 @@ class EpisodeWriter:
     def append_inputs(self, events):
         if self.closed:
             raise ValueError("Episode writer is closed")
+        if self.clock_only:
+            return
         for event in events:
             if event["sequence"] <= self._last_input_sequence or event["received_monotonic_ns"] < self._last_receive_ns:
                 raise ValueError("input events must preserve receive order")
@@ -365,7 +373,8 @@ class EpisodeWriter:
             raise ValueError("Episode writer is closed")
         if layer not in self.event_streams:
             raise ValueError("Unknown or absent recording layer")
-        self.event_streams[layer].write(_json(dict(kind=kind, payload=payload)) + "\n")
+        if not self.clock_only or kind in ("note", "recording_failed"):
+            self.event_streams[layer].write(_json(dict(kind=kind, payload=payload)) + "\n")
 
     def note(self, text):
         if self.closed:
@@ -458,7 +467,7 @@ def _read_layers(path, *, prefix=False):
     return manifest, result
 
 
-def _check_rows(layers, *, start_step=0, last=-1.):
+def _check_rows(layers, *, start_step=0, last=-1., clock_only=False):
     if len({len(layer.rows) for layer in layers}) != 1:
         raise ValueError("episode layers have different row counts")
     for step, rows in enumerate(zip(*(layer.rows for layer in layers)), start=start_step):
@@ -467,9 +476,15 @@ def _check_rows(layers, *, start_step=0, last=-1.):
             raise ValueError("episode layers have different clocks or non-continuous steps")
         if not math.isfinite(time_s) or time_s <= last:
             raise ValueError("simulation timestamps must increase")
-        if set(rows[0]) != set(WORKBENCH_ROW_KEYS):
-            raise ValueError("invalid workbench row keys")
-        _validate_robot(rows[0])
+        if clock_only:
+            if (set(rows[0]) != {"step", "sim_time_s", "wall_time_ns"} or
+                    type(rows[0]["wall_time_ns"]) is not int or rows[0]["wall_time_ns"] < 0 or
+                    len(rows) > 1 and set(rows[1]) != {"step", "sim_time_s"}):
+                raise ValueError("invalid clock-only episode rows")
+        else:
+            if set(rows[0]) != set(WORKBENCH_ROW_KEYS):
+                raise ValueError("invalid workbench row keys")
+            _validate_robot(rows[0])
         if len(rows) > 1 and "wall_time_ns" in rows[1]:
             raise ValueError("wall_time_ns belongs only to workbench")
         last = time_s
@@ -479,7 +494,7 @@ def read_episode(path):
     """Strict, read-only reader. Interrupted journals require explicit recovery."""
     path = Path(path)
     manifest, layers = _read_layers(path)
-    _check_rows(layers)
+    _check_rows(layers, clock_only=manifest.get("task_recording", {}).get("mode") == "replace")
     if manifest["status"] == "recording" or manifest["rows"] != len(layers[0].rows):
         raise ValueError("episode length/status indicates an interrupted recording")
     if manifest['status'] == 'partial' and manifest.get('recovery', {}).get('recovered_rows') != manifest['rows']:

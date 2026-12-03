@@ -76,6 +76,9 @@ TOOLS = (
                     dict(certificate_id=dict(type='string'), recording=dict(type='object')), ('certificate_id',)),
     ToolDeclaration('measured_arm_joints', REAL_ROBOT, 'read', 'Read cached measured arm joints.', {}),
     ToolDeclaration('stop_real_session', REAL_ROBOT, 'hardware', 'Stop the current real session.', {}),
+    ToolDeclaration('list_topics', BOTH, 'read', 'List available topics, their last stamps and rates.', {}),
+    ToolDeclaration('read_topic', BOTH, 'read', 'Read the latest value and stamp for a named topic.',
+                    dict(name=dict(type='string', minLength=1)), ('name',)),
     ToolDeclaration('list_cameras', BOTH, 'read', 'Read the platform camera inventory and USB bindings.', {}),
     ToolDeclaration('camera_start', REAL_ROBOT, 'hardware',
                     'Starts a camera device at the specified bound USB port.',
@@ -174,6 +177,12 @@ class Adapter:
 
     async def stop_real_session(self, arguments, state):
         return result(await self.post('/session/stop', {}))
+
+    async def list_topics(self, arguments, state):
+        return result(await self.get('/topics'))
+
+    async def read_topic(self, arguments, state):
+        return result(await self.get('/topics/' + quote(arguments['name'], safe='')))
 
     async def list_cameras(self, arguments, state):
         return result(await self.get('/cameras'))

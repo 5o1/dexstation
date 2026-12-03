@@ -15,6 +15,7 @@ import socket
 import sys
 import time
 from uuid import uuid4
+from tempfile import TemporaryDirectory
 
 from dexstation.server.input_journal import InputStateJournal
 from dexstation.config.site import site_value, workspace_root, repository_root, data_root
@@ -166,6 +167,8 @@ def task_catalog(*, include_task_sets=True):
     rows = []
     for task_id, profile in sorted(tasks.items()):
         row = {key: profile[key] for key in ('id', 'title', 'version', 'workbenches')}
+        if 'recording' in profile:
+            row['recording'] = profile['recording']
         if 'session_options' in profile:
             row['session_options'] = profile['session_options']
         if include_task_sets:
@@ -509,8 +512,24 @@ class SessionManager:
             await asyncio.sleep(.01)
         raise RuntimeError('Command acknowledgement timed out. Check status before retrying.')
 
+    async def latest_topic(self, name):
+        if self.refresh().get('session_state') != 'running' or not self.worker or not self.worker.is_alive():
+            return {'sample': None}
+        # Managed and CLI-attached sessions already share the controls transport.
+        # The reply stays out of status/SSE and the renderer's fixed-size mmap.
+        with TemporaryDirectory(prefix='dexstation-topic-') as directory:
+            reply = Path(directory) / 'value.json'
+            self.control(dict(action='topic-latest', name=name, reply=str(reply)))
+            deadline = time.monotonic() + 10
+            while self.worker.is_alive() and time.monotonic() < deadline:
+                try:
+                    return json.loads(reply.read_text())
+                except FileNotFoundError:
+                    await asyncio.sleep(.01)
+        return {'error': 'The topic request timed out or the session ended.'}
+
     def control(self, event):
-        if event.get('action') not in ('start','stop','note','view','glove-overlay','retarget','signal-source','task-action','backend-action','init'):
+        if event.get('action') not in ('start','stop','note','view','glove-overlay','retarget','signal-source','task-action','backend-action','init','topic-latest'):
             raise ValueError('expected start/stop/note/view/glove-overlay/retarget/signal-source')
         if not self.worker or not self.worker.is_alive():
             raise ValueError('start a simulation session first')
@@ -547,7 +566,7 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=True, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes, rollouts
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes, rollouts, topics
     from dexstation.server.modes import ModeRegistry, SimulationMode
     from aiohttp import web
     from dexstation.runtime.provenance import code_provenance
@@ -639,6 +658,8 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get('/camera-panel.mjs',capture.camera_module)
     app.router.add_get('/task-cells.mjs',lambda request:web.FileResponse(app_state.root/'task-cells.mjs'))
     app.router.add_get(API_PREFIX + '/tasks/{task_id}/cells',tasks.task_cells)
+    app.router.add_get(API_PREFIX + '/topics',topics.inventory)
+    app.router.add_get(API_PREFIX + '/topics/{name:.+}',topics.latest)
     app.router.add_get('/tasks/{task_id}/web/{file:.+}',tasks.task_web)
     app.router.add_post(API_PREFIX + '/task/action',tasks.task_action)
     app.router.add_post(API_PREFIX + '/mode/switch',modes.switch)

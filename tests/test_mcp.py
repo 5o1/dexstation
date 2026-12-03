@@ -44,6 +44,8 @@ class Platform:
         self.job = dict(name='2026-01-01/capture', meta=dict(id='new-job', cameras={}),
                         files=['camera_3.png', 'aux_table.png', 'meta.json', 'state.json'])
         self.photos = [dict(name='first photo', label='existing', captured_at_utc='2026-01-01T00:00:00Z')]
+        self.topic = dict(name='task/height', stamp=dict(sim_time_s=1.25, monotonic_ns=42), value=.9)
+        self.topics = dict(topics=[dict(name=self.topic['name'], last_stamp=self.topic['stamp'], rate_hz=60.)])
         self.cameras = dict(cameras=[dict(name='cam_2_1', usb_port='2-1')], disconnected=[])
         self.camera_snapshot_metadata = dict(name='cam_2_1', image_file='board photo.png',
             K=[8, 0, 4, 0, 8, 3, 0, 0, 1], D=[0]*5, width=8, height=6,
@@ -66,6 +68,10 @@ class Platform:
                 return web.json_response(dict(arms={}))
             if path == '/config':
                 return web.json_response(self.config)
+            if path == '/topics':
+                return web.json_response(self.topics)
+            if path == '/topics/task/height':
+                return web.json_response(self.topic)
             if path == '/cameras':
                 return web.json_response(self.cameras)
             if path == '/camera/photos':
@@ -133,6 +139,8 @@ def test_each_tool_mapping_and_headers_over_stdio():
             assert value(await call('status', dict(fields=['recent_control_events', 'service_code']))) == {
                 key: platform.state[key] for key in ('recent_control_events', 'service_code')}
             assert value(await call('status', dict(fields=[]))) == {}
+            assert value(await call('list_topics')) == platform.topics
+            assert value(await call('read_topic', dict(name='task/height'))) == platform.topic
             assert value(await call('config')) == platform.config
             assert value(await call('config', dict(section='mechanics'))) == platform.config['mechanics']
             start = dict(task='empty', source='replay', seed=7, duration_s=2.5,
@@ -250,7 +258,7 @@ def test_registry_descriptions_and_capabilities():
             listed = (await session.list_tools()).tools
             declarations = value(await session.call_tool('list_capabilities', {}))
             assert declarations == [item.capability() for item in TOOLS]
-            assert len(listed) == len(TOOLS) == 18
+            assert len(listed) == len(TOOLS) == 20
             for tool, declaration in zip(listed, TOOLS):
                 assert tool.name == declaration.name
                 assert declaration.purpose in tool.description
@@ -297,7 +305,8 @@ def test_all_reads_work_in_real_robot_mode_without_starting_devices():
         async with connected(platform) as (_, session):
             for declaration in TOOLS:
                 if declaration.effect == 'read':
-                    reply = await session.call_tool(declaration.name, {})
+                    args = {'name': platform.topic['name']} if declaration.name == 'read_topic' else {}
+                    reply = await session.call_tool(declaration.name, args)
                     assert not reply.isError, reply
             assert all(item['method'] == 'GET' for item in platform.requests)
     asyncio.run(run())

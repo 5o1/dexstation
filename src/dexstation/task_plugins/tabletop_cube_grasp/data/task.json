@@ -152,7 +152,17 @@
     "twin_objects": "hidden"
   },
   "recording": {
-    "format": "tabletop-cube-grasp-rec-v1"
+    "format": "tabletop-cube-grasp-rec-v1",
+    "mode": "extend",
+    "topics": [
+      {
+        "topic": "tabletop/cube_height_m",
+        "encoder": "dexstation.task_plugins.tabletop_cube_grasp:CubeHeightCsv"
+      }
+    ],
+    "cameras": [
+      {"name": "table", "fps": 30}
+    ]
   },
   "auxiliary_cameras": [
     {
