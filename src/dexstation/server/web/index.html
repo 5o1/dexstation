@@ -160,10 +160,11 @@ function taskError(text,id){const previous=taskErrors.get(id);if(text){taskError
 const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),taskOptionControls:$('taskOptionControls'),request:api,banner:taskError,speak:text=>announcer.speak(text,'info')});
 const concept=conceptPanel($('takeoverLabels'),{
  action:(name,params)=>action(()=>api('/api/v1/action',{action:name,params})),
- init:()=>action(async()=>{
+ init:(kind,side)=>action(async()=>{
   announcer.unlock();
-  announcer.speak('Initializing arms','info');
-  const result=await api('/api/v1/arms/init',{});
+  const subject=side==='both' ? kind : side+' '+kind.slice(0,-1);
+  announcer.speak((kind==='arms' ? 'Initializing ' : 'Opening ')+subject,'info');
+  const result=await api('/api/v1/'+kind+'/init',side==='both' ? {} : {side});
   show(result.state);
  })
 });

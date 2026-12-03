@@ -448,8 +448,8 @@ class Ros2Source:
 
 class CollectionReplay:
     """Replay final slave targets directly. Optional loops preserve original rate."""
-    def __init__(self, path, *, loop=False, stateful=None, episode=None, rollout=None):
-        path = None if rollout else Path(path)
+    def __init__(self, path, *, loop=False, stateful=None, episode=None, rollout=None, idle=False):
+        path = None if rollout or idle else Path(path)
         self.loop = loop
         self.decode_errors = 0
         self.cycles = 0
@@ -466,6 +466,10 @@ class CollectionReplay:
         self._journal_index = 0
         self.emit_all = bool(stateful)
         self._emitted_index = -1
+        if idle:
+            self.times = np.asarray([0.])
+            self.events = [[]]
+            return
         if rollout:
             from dexstation.control.rollout_preflight import segment_commands
             self.times = np.asarray([s['start_ms'] / 1000 for s in rollout.rollout['segments']])

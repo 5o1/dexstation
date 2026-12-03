@@ -29,7 +29,8 @@ assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['following','following','fo
 failed.input_chain.components.linkerta.state='exited';assert.equal(inputLight(failed,'left_arm'),'error');
 
 function group(id){return {id,dataset:{},style:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this.listeners[k]=v;}};}
-const groups=Object.fromEntries(PARTS.map(p=>[p,group(p)])),root={replaceChildren(svg){this.svg=svg;}},svg={querySelector:id=>groups[id.slice(1)]};
+const document={createElement:tag=>({...group(),tag,style:{setProperty(){}},replaceChildren(...nodes){this.children=nodes;}})};
+const groups=Object.fromEntries(PARTS.map(p=>[p,group(p)])),root={ownerDocument:document,replaceChildren(svg){this.svg=svg;}},svg={querySelector:id=>groups[id.slice(1)]};
 const calls=[],panel=conceptPanel(root,{action:(name,value)=>calls.push([name,value])});
 panel.update(status());
 await loadConcept(panel,{fetchFile:async url=>{assert.equal(url,'/concept/bench.svg');return {ok:true,text:async()=>'<svg/>'};},parse:()=>svg});
@@ -58,28 +59,66 @@ assert.match(html,/id="signalTile" data-core-pane="arm_takeover"/);
 assert.match(html,/id="takeoverLabels"/);assert.doesNotMatch(html,/taskBanner|mainPrompts/);
 const initSource=html.slice(html.indexOf('const concept=conceptPanel'),html.indexOf('loadConcept(concept)'));
 const initCalls=[];
-const initRoot={ownerDocument:{createElement:tag=>({tag,dataset:{}})},replaceChildren(...nodes){this.children=nodes;}};
+const initRoot={ownerDocument:document,replaceChildren(...nodes){this.children=nodes;}};
 const initialized=vm.runInNewContext(initSource+'concept',{
  conceptPanel,$:()=>initRoot,action:fn=>fn(),announcer:{unlock(){},speak:text=>initCalls.push(text)},
- api:async path=>{initCalls.push(path);assert.equal(initRoot.children[1].disabled,true);return {state:'reply'};},
+ api:async (path,body)=>{
+  initCalls.push([path,JSON.parse(JSON.stringify(body))]);
+  assert.equal(initRoot.children[2].disabled,true);
+  assert.equal(initRoot.children[3].disabled,false);
+  return {state:'reply'};
+ },
  show:state=>initCalls.push(state)
 });
 initialized.mount(svg);
-const [armArt, initButton]=initRoot.children;
-assert.equal(armArt,svg);
-assert.equal(initButton.tag,'button');
-assert.equal(initButton.textContent,'Init');
-assert.equal(initButton.dataset.tooltip,'Raise arms forward');
-assert.equal(initButton.hidden,true);
-initialized.update({capabilities:{'arms.init':true}});
-await initButton.onclick();
-assert.deepEqual(initCalls,['Initializing arms','/api/v1/arms/init','reply']);
-initialized.update({capabilities:{'arms.init':true},arm_init:true,session_state:'running'});
-assert.equal(initButton.disabled,true);
-initialized.update({capabilities:{'arms.init':true},arm_init:true,session_state:'stopped'});
-assert.equal(initButton.disabled,false);
-assert.match(readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8'),
- /#armInit\{position:absolute;left:50%;top:50%;transform:translate\(-50%,-50%\)/);
+const [art,...controls]=initRoot.children;
+assert.equal(art,svg);
+const key=controls.pop();
+assert.equal(controls.length,6);
+const expected=[
+ ['arms','both','Raise both arms forward'],['arms','left','Raise left arm forward'],['arms','right','Raise right arm forward'],
+ ['hands','both','Open both hands'],['hands','left','Open left hand'],['hands','right','Open right hand']
+];
+for(const [i,button] of controls.entries()){
+ const [kind,side,name]=expected[i];
+ assert.equal(button.tag,'button');
+ assert.equal(button.className,'icon-button');
+ assert.equal(button.textContent??'','');
+ assert.match(button.innerHTML,/^<svg[^>]*aria-hidden="true".*<path /);
+ assert.doesNotMatch(button.innerHTML,/>[^<]+</);
+ assert.match(button.innerHTML,/m7 11 5-4 5 4/);
+ assert.equal(button.innerHTML.includes('M6 5'),side!=='right');
+ assert.equal(button.innerHTML.includes('M18 5'),side!=='left');
+ assert.equal(button.dataset.tooltip,name);
+ assert.equal(button.attrs['aria-label'],name);
+ assert.equal(button.dataset.initKind,kind);
+ assert.equal(button.dataset.initSide,side);
+ assert.equal(button.hidden,true);
+}
+for(let i=0;i<3;i++)assert.equal(controls[i].innerHTML,controls[i+3].innerHTML);
+const caps={'arms.init':true,'hands.init':true};
+initialized.update({capabilities:caps});
+assert(controls.every(button=>!button.hidden && !button.disabled));
+await controls[1].onclick();
+assert.deepEqual(initCalls,['Initializing left arm',['/api/v1/arms/init',{side:'left'}],'reply']);
+initialized.update({capabilities:caps,init_parts:['left_hand'],session_state:'running'});
+assert.deepEqual(controls.map(button=>button.disabled),[false,false,false,true,true,false]);
+initialized.update({capabilities:caps,init_parts:['left_hand'],session_state:'stopped'});
+assert(controls.every(button=>!button.disabled));
+const shown=()=>key.children.filter(item=>!item.hidden).map(item=>item.textContent);
+assert.deepEqual(shown(),['Off']);
+initialized.update({parts:{left_arm:{state:'error'},right_arm:{state:'disconnected'},
+ left_hand:{state:'recovering'},right_hand:{state:'following'}}});
+assert.deepEqual(shown(),['Fault','Waiting','Following']);
+initialized.update({parts:Object.fromEntries(PARTS.map(p=>[p,{state:'following'}]))});
+assert.deepEqual(shown(),['Following']);
+const style=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
+assert.match(style,/\[data-init-kind\]\{position:absolute;left:50%;top:50%/);
+assert.match(style,/\[data-init-kind\][^}]*border-radius:50%/);
+assert.match(style,/\[data-init-kind=hands\]\{top:17%/);
+assert.match(style,/\[data-init-side=left\]\{left:max\(16px,calc\(50% - 41cqh\)\)/);
+assert.match(style,/\[data-init-side=right\]\{left:min\(calc\(100% - 16px\),calc\(50% \+ 41cqh\)\)/);
+assert.match(style,/\.part-legend\{position:absolute;bottom:6px;left:6px/);
 const cam=html.slice(html.indexOf('<section class="view video-pane"'),html.indexOf('<div id="auxiliaryViews"'));
 assert.match(cam,/<span class="pane-label">CAM 3<\/span>/);
 assert.doesNotMatch(cam,/armInput|takeover|concept/);

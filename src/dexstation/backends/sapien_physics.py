@@ -457,6 +457,9 @@ class CollectionSapienBackend:
             _set_robot_pose(self.robots[side], self.joints[side], q, np.zeros_like(q), targets)
 
     def initialize_rollout(self, start_pose):
+        self.motion.reset(self.initialize_joint_pose(start_pose, source='rollout'))
+
+    def initialize_joint_pose(self, start_pose, *, source='hand_init'):
         from dexstation.contracts.measured_state import PartMeasurement
         parts, seed = [], {}
         for side in SIDES:
@@ -464,9 +467,9 @@ class CollectionSapienBackend:
                 values = tuple(start_pose.get(part, getattr(self.spec, part).home_q))
                 seed[part] = values
                 parts.append(PartMeasurement(part, tuple(names), values, ('derived',) * len(names),
-                                             0, 0, 'certified_seed', {}, 'rollout'))
-        self.initialize(MeasuredPose(tuple(parts), 'rollout'))
-        self.motion.reset(seed)
+                                             0, 0, 'certified_seed' if source == 'rollout' else 'simulated_seed', {}, source))
+        self.initialize(MeasuredPose(tuple(parts), source))
+        return seed
 
     def initialize(self, pose: MeasuredPose) -> None:
         """Install the measured state at the articulation's scalar precision."""

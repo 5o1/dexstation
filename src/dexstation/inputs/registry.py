@@ -182,7 +182,7 @@ def validate_source(options):
 
 
 def _require_replay(options):
-    if getattr(options, 'rollout', None) is not None:
+    if getattr(options, 'rollout', None) is not None or getattr(options, 'hand_init', ()):
         if options.loop_replay or options.replay:
             raise ValueError('Invalid certified replay options.')
         return

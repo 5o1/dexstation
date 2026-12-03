@@ -128,6 +128,10 @@ class RealRecordingSession(Session):
                    tick_monotonic_ns=self.meta['monotonic_origin_ns'] + round(self.last_sim_time_s * 1e9),
                    **self.backend.recording_state(), input_sequences=kwargs.get('input_sequences') or {})
         events = self.backend.drain_recording_events()
+        for event in events:
+            if event['kind'].startswith(('hand_fault_', 'hand_init_')):
+                self.control_log.write(json.dumps(dict(action='watchdog/' + event['kind'], event=event,
+                                                        wall_time_ns=time.time_ns())) + '\n')
         control = observation.control
         if control is not None:
             row['control'] = control
