@@ -402,26 +402,60 @@ class TransitionModel:
                           constraints=[{"type": "eq", "fun": lambda d: float(d @ d - 1)}],
                           options={"maxiter": iterations, "ftol": 1e-5})
         direction = solved.x / np.linalg.norm(solved.x)
-        waypoints = [posture.arm_q]
-        # Subdivision keeps the approach a Cartesian line while the
-        # runtime streams the interposed joint commands at 1 degree.
-        end = self.arm.solve(target(direction, 1), posture.arm_q)
-        steps = max(1, math.ceil(math.degrees(np.linalg.norm(end.q - posture.arm_q, ord=np.inf))))
-        for value in np.linspace(0, 1, steps + 1)[1:]:
-            ik = self.arm.solve(target(direction, value), waypoints[-1])
-            if ik.error_m > 0.001 or ik.angle_deg > 0.5:
+
+        def certified_retreat(axis):
+            waypoints = [posture.arm_q]
+            # Subdivision keeps the approach on its Cartesian line while
+            # the runtime streams the joint commands at 1 degree.
+            end = self.arm.solve(target(axis, 1), posture.arm_q)
+            steps = max(1, math.ceil(math.degrees(np.linalg.norm(end.q - posture.arm_q, ord=np.inf))))
+            for value in np.linspace(0, 1, steps + 1)[1:]:
+                ik = self.arm.solve(target(axis, value), waypoints[-1])
+                if ik.error_m > 0.001 or ik.angle_deg > 0.5:
+                    return None
+                waypoints.append(ik.q)
+            valid, path = self.certify(waypoints, (posture.rest,))
+            if not valid:
                 return None
-            waypoints.append(ik.q)
-        valid, path = self.certify(waypoints, (posture.rest,))
-        home_valid, home = self.certify([self.arm.home, waypoints[-1]], (posture.rest,))
-        if not valid or not home_valid:
-            return None
-        p_clear = path[0]["minimum_mm"]["environment"]
-        h_clear = home[0]["minimum_mm"]["environment"]
-        record = dict(direction=direction.tolist(), lift_m=FALLBACK_LIFT_M, path_clearance_mm=p_clear,
-                      home_clearance_mm=h_clear,
-                      away_fingers={f: v.tolist() for f, v in posture.rest.items()})
-        return record, waypoints
+            home_valid, home = self.certify([self.arm.home, waypoints[-1]], (posture.rest,))
+            if not home_valid:
+                return None
+            p_clear = path[0]["minimum_mm"]["environment"]
+            h_clear = home[0]["minimum_mm"]["environment"]
+            record = dict(direction=axis.tolist(), lift_m=FALLBACK_LIFT_M, path_clearance_mm=p_clear,
+                          home_clearance_mm=h_clear,
+                          away_fingers={f: q.tolist() for f, q in posture.rest.items()})
+            return record, waypoints
+
+        verified = certified_retreat(direction)
+        if verified is not None:
+            return verified
+
+        def sample_rows(x):
+            axis, margin = x[:3], x[3]
+            q = posture.arm_q
+            clearance, kinematics = [], []
+            for fraction in (0.125, 0.25, 0.5, 0.75, 1.0):
+                ik = self.arm.solve(target(axis, fraction), q)
+                q = ik.q
+                clearance.extend(self.endpoint(q, posture.rest))
+                kinematics.extend((1 - 1000 * ik.error_m, 0.5 - ik.angle_deg))
+            home = self.arm.home
+            for fraction in (0.25, 0.5, 0.75):
+                clearance.extend(self.endpoint(home + fraction * (q - home), posture.rest))
+            return np.r_[1000 * np.asarray(clearance) - margin, kinematics]
+
+        # A clear staging pose does not establish clearance along the lift.
+        seed = np.r_[direction, 0.]
+        seed[-1] = min(0.0, sample_rows(seed).min())
+        restored = minimize(lambda x: -x[-1], seed, method="SLSQP",
+                            bounds=[(-1, 1), (-1, 1), (0, 1), (None, None)],
+                            constraints=[{"type": "eq", "fun": lambda x: float(x[:3] @ x[:3] - 1)},
+                                         {"type": "ineq", "fun": sample_rows}],
+                            options={"maxiter": iterations, "ftol": 1e-5, "eps": 1e-4})
+        axis = restored.x[:3]
+        norm = np.linalg.norm(axis)
+        return certified_retreat(axis / norm) if norm > 0 else None
 
     def path(self, start, end, initial, retreats, *, via_iterations=30, allow_retreat=True):
         fingers = (start.rest, end.rest)
