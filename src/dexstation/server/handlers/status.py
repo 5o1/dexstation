@@ -179,8 +179,13 @@ async def contract(request,handler):
         app_state.idle.touch()
     if is_api and (request.method not in ('GET','HEAD','OPTIONS') or result.status>=400):
         body=server.json.loads(result.text) if isinstance(result,web.Response) and result.content_type=='application/json' else {}
+        parameters = values
+        if request.path == server.API_PREFIX + '/rollouts/preflight':
+            parameters = {'preflight_id': body.get('preflight_id')}
+        elif request.path == server.API_PREFIX + '/can/bring-up':
+            parameters = {'role': 'linkerta'}
         app_state.audit.write(server.json.dumps(dict(wall_time_ns=server.time.time_ns(),endpoint=request.path,method=request.method,
-            parameters=({'role':'linkerta'} if request.path==server.API_PREFIX + '/can/bring-up' else values),client=who or 'unspecified',result=dict(http_status=result.status,
+            parameters=parameters,client=who or 'unspecified',result=dict(http_status=result.status,
                 error_code=body.get('error_code') if isinstance(body,dict) else None,
                 session_state=None if direct_stop else app_state.manager.refresh().get('session_state'),
                 episode_id=None if direct_stop else app_state.snapshot()['episode_id'])),ensure_ascii=False)+'\n')

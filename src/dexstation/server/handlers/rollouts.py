@@ -1,0 +1,148 @@
+"""HTTP endpoints for offline certification and explicit playback."""
+import asyncio
+import json
+from uuid import uuid4
+
+from aiohttp import web
+
+from dexstation.control.rollout_preflight import RolloutError
+from dexstation.runtime.rollouts import CAMERAS, validate_submission
+from dexstation.server import app as server
+from dexstation.server.handlers.state import APP_STATE
+
+
+def _unique_object(pairs):
+    value = {}
+    for key, child in pairs:
+        if key in value:
+            raise ValueError(f'Duplicate JSON key {key!r}.')
+        value[key] = child
+    return value
+
+
+def _in_mode(state, expected):
+    if state.modes.active.id != expected:
+        raise server.ApiError(409, 'rollout_mode_mismatch', f'Switch to {expected} mode first.')
+
+
+def _idle(state):
+    worker = state.manager.worker
+    if worker and worker.is_alive():
+        raise server.ApiError(409, 'session_active', 'Stop the current session before starting this rollout.')
+
+
+def _response(state, value, status=200):
+    return web.json_response(dict(value, state=state.snapshot(), safety=state.safety), status=status)
+
+
+async def _compile(store, job, values, services, code):
+    loop = asyncio.get_running_loop()
+    job['status'] = 'running'
+
+    def update(ticks):
+        loop.call_soon_threadsafe(job.update, {'checked_ticks': ticks})
+
+    try:
+        certificate, warnings, facing, entry = await asyncio.to_thread(store.compile, values, services, code, update)
+    except RolloutError as exc:
+        job.update(status='failed', error=dict(error_code=exc.code, message=str(exc), **exc.details))
+    except Exception as exc:
+        job.update(status='failed', error=dict(error_code='rollout_preflight_failed', message=str(exc)))
+    else:
+        store.lookup[certificate['certificate_id']] = entry
+        job.update(status='certified', checked_ticks=certificate['ticks'],
+                   certificate=certificate, warnings=warnings, facing=facing)
+
+
+async def preflight(request):
+    state = request.app[APP_STATE]
+    try:
+        values = validate_submission(json.loads(await request.read(), object_pairs_hook=_unique_object))
+    except (ValueError, KeyError, TypeError, OverflowError) as exc:
+        raise server.ApiError(400, 'invalid_rollout', str(exc)) from exc
+    store = state.rollouts
+    if store.tasks:
+        raise server.ApiError(409, 'rollout_preflight_busy', 'A rollout preflight is already running.')
+    identifier = uuid4().hex
+    job = dict(preflight_id=identifier, status='queued', checked_ticks=0, total_ticks=values[0]['duration_ms'])
+    store.jobs[identifier] = job
+    task = asyncio.create_task(_compile(store, job, values, state.services, state.startup_code))
+    store.tasks.add(task)
+    task.add_done_callback(store.tasks.discard)
+    return _response(state, job, status=202)
+
+
+async def preflight_status(request):
+    state = request.app[APP_STATE]
+    job = state.rollouts.jobs.get(request.match_info['id'])
+    if job is None:
+        raise server.ApiError(404, 'preflight_unknown', 'This service instance cannot find that preflight.')
+    return _response(state, job)
+
+
+async def _start(request, mode):
+    state = request.app[APP_STATE]
+    values = request['values']
+    hardware = mode == 'real_robot'
+    if set(values) - ({'certificate_id', 'recording'} if hardware else {'certificate_id'}):
+        raise server.ApiError(400, 'invalid_rollout', 'Unexpected certified start field.')
+    if hardware and 'recording' in values:
+        recording = values['recording']
+        if not isinstance(recording, dict) or set(recording) != {'cameras'} or recording['cameras'] not in (
+                list(CAMERAS), list(reversed(CAMERAS))):
+            raise server.ApiError(400, 'invalid_rollout', 'Execute recording requires camera_3 and cam_2_1.')
+    _in_mode(state, mode)
+    _idle(state)
+    try:
+        rollout = await asyncio.to_thread(state.rollouts.open, values.get('certificate_id'), state.services, state.startup_code)
+    except RolloutError as exc:
+        raise server.ApiError(404 if exc.code == 'certificate_unknown' else 409, exc.code, str(exc)) from exc
+
+    async with state.modes.lock:
+        _in_mode(state, mode)
+        _idle(state)
+        if not state.remote_enabled and not request['is_web']:
+            raise server.ApiError(403, 'remote_control_disabled', 'Ask the station operator to enable remote control.')
+        state.manager.service_port = request.url.port
+        options = dict(backend='real' if hardware else 'sapien', source='replay', workbench=rollout.scene.identity['workbench']['name'],
+            task=rollout.scene.task['id'], seed=rollout.scene.frozen['seed'], clock='realtime', scene_variant='full',
+            replay=None, loop_replay=False, duration=None if hardware else rollout.rollout['duration_ms'] / 1000)
+        try:
+            if hardware:
+                await state.modes.active.start_rollout(options, rollout, request['client'])
+            else:
+                await state.manager.start(options, rollout=rollout)
+        except RolloutError as exc:
+            raise server.ApiError(403 if exc.code == 'real_stage_inactive' else 409, exc.code, str(exc)) from exc
+        state.event('rollouts/execute' if hardware else 'rollouts/preview', request['client'],
+                    dict(certificate_id=rollout.id))
+        return _response(state, dict(session_id=state.manager.output.name, certificate_id=rollout.id,
+                                    status='arming' if hardware else 'starting'), status=202)
+
+
+async def preview(request):
+    return await _start(request, 'simulation')
+
+
+async def execute(request):
+    return await _start(request, 'real_robot')
+
+
+async def arm_joints(request):
+    state = request.app[APP_STATE]
+    _in_mode(state, 'real_robot')
+    return _response(state, state.modes.active.arm_joints())
+
+
+async def acquire_arm_joints(request):
+    state = request.app[APP_STATE]
+    if request['values']:
+        raise server.ApiError(400, 'invalid_request', 'Idle arm acquisition takes an empty object.')
+    async with state.modes.lock:
+        _in_mode(state, 'real_robot')
+        _idle(state)
+        try:
+            value = await state.modes.active.acquire_arm_joints()
+        except (ValueError, RuntimeError) as exc:
+            raise server.ApiError(409, 'start_pose_unavailable', str(exc)) from exc
+        return _response(state, value)

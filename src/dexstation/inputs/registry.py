@@ -177,6 +177,12 @@ def validate_source(options):
 
 
 def _require_replay(options):
+    if getattr(options, 'rollout', None) is not None:
+        if options.loop_replay or options.replay:
+            raise ValueError('Invalid certified replay options.')
+        return
+    if options.backend == 'real':
+        raise ValueError('Real replay requires a certified rollout.')
     if options.replay is None:
         raise ValueError('--replay is required')
 

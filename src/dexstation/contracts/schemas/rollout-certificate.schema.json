@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dexhand.example/contracts/rollout-certificate.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "certificate_id",
+    "created_wall_time_ns",
+    "rollout_sha256",
+    "workspace_sha256",
+    "motion_sha256",
+    "public_git_commit",
+    "private_git_commit",
+    "start_pose_rad",
+    "start_tolerance_rad",
+    "ticks",
+    "scope",
+    "segment_arrivals_ms"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dexstation-rollout-certificate-v1"
+    },
+    "certificate_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "created_wall_time_ns": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rollout_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "workspace_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "motion_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "public_git_commit": {
+      "$ref": "#/$defs/git"
+    },
+    "private_git_commit": {
+      "$ref": "#/$defs/git"
+    },
+    "start_pose_rad": {
+      "$ref": "#/$defs/arms"
+    },
+    "start_tolerance_rad": {
+      "$ref": "#/$defs/tolerances"
+    },
+    "ticks": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scope": {
+      "const": "arm-path-spatial-and-joints-target-facing"
+    },
+    "segment_arrivals_ms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "left_arm",
+          "right_arm"
+        ],
+        "properties": {
+          "left_arm": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "right_arm": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "git": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "arms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left_arm",
+        "right_arm"
+      ],
+      "properties": {
+        "left_arm": {
+          "$ref": "#/$defs/q"
+        },
+        "right_arm": {
+          "$ref": "#/$defs/q"
+        }
+      }
+    },
+    "q": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "number"
+      }
+    },
+    "tolerances": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left_arm",
+        "right_arm"
+      ],
+      "properties": {
+        "left_arm": {
+          "$ref": "#/$defs/delta"
+        },
+        "right_arm": {
+          "$ref": "#/$defs/delta"
+        }
+      }
+    },
+    "delta": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      }
+    }
+  }
+}

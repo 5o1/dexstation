@@ -39,6 +39,8 @@ means the identifier exists in code/assets but has no separate schema file in
 | `TELEOP_CALIBRATION_SCHEMA` | `dexhand-teleop-calibration-v2` | [calibration.schema.json](../../src/dexstation/contracts/schemas/calibration.schema.json): Teleoperation calibration variant. |
 | `TAKEOVER_SCHEMA` | `dexhand-takeover-v3` | [takeover.schema.json](../../src/dexstation/contracts/schemas/takeover.schema.json): Takeover configuration. |
 | `WORKSPACE_LIMITS_SCHEMA` | `dexhand-workspace-limits-v1` | [limits.schema.json](../../src/dexstation/contracts/schemas/limits.schema.json): Workspace limits configuration. |
+| `ROLLOUT_SCHEMA` | `dexstation-rollout-v1` | [rollout.schema.json](../../src/dexstation/contracts/schemas/rollout.schema.json) defines the timed arm targets. |
+| `ROLLOUT_CERTIFICATE_SCHEMA` | `dexstation-rollout-certificate-v1` | [rollout-certificate.schema.json](../../src/dexstation/contracts/schemas/rollout-certificate.schema.json) defines the platform-issued preflight certificate. |
 | `GAMEPAD_RECORDING_FORMAT` | `xbox-gamepad-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Task-owned gamepad layer; episode schema accepts the layer descriptor, not every row. |
 | `CUBE_RECORDING_FORMAT` | `tabletop-cube-grasp-rec-v1` | [episode.schema.json](../../src/dexstation/contracts/schemas/episode.schema.json): Task-owned cube layer; episode schema accepts the layer descriptor, not every row. |
 | `GLOVE_RECORDING_FORMAT` | `manus-cdr-jsonl-v1` | No dedicated JSON schema. Glove capture JSONL metadata. |

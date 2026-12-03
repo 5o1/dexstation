@@ -67,6 +67,15 @@ TOOLS = (
                          duration_s=dict(type='number'), replay=dict(type='string'),
                          autopilot_tasks=dict(type='string')), ('source',)),
     ToolDeclaration('stop_session', SIMULATION, 'sim_write', 'Stop the simulation session.', {}),
+    ToolDeclaration('rollout_preflight', BOTH, 'sim_write', 'Compile and check an arm rollout offline.',
+                    dict(rollout=dict(type='object'), start_pose_rad=dict(type='object'),
+                         task=dict(type='string'), seed=dict(type='integer')), ('rollout', 'start_pose_rad')),
+    ToolDeclaration('rollout_preview', SIMULATION, 'sim_write', 'Preview a certified arm rollout.',
+                    dict(certificate_id=dict(type='string')), ('certificate_id',)),
+    ToolDeclaration('rollout_execute', REAL_ROBOT, 'hardware', 'Execute and record a certified real arm rollout.',
+                    dict(certificate_id=dict(type='string'), recording=dict(type='object')), ('certificate_id',)),
+    ToolDeclaration('measured_arm_joints', REAL_ROBOT, 'read', 'Read cached measured arm joints.', {}),
+    ToolDeclaration('stop_real_session', REAL_ROBOT, 'hardware', 'Stop the current real session.', {}),
     ToolDeclaration('list_cameras', BOTH, 'read', 'Read the platform camera inventory and USB bindings.', {}),
     ToolDeclaration('camera_start', REAL_ROBOT, 'hardware',
                     'Starts a camera device at the specified bound USB port.',
@@ -143,6 +152,27 @@ class Adapter:
         return result(await self.post('/session/start', arguments))
 
     async def stop_session(self, arguments, state):
+        return result(await self.post('/session/stop', {}))
+
+    async def rollout_preflight(self, arguments, state):
+        job = await self.post('/rollouts/preflight', arguments)
+        path = '/rollouts/preflight/' + quote(job['preflight_id'], safe='')
+        deadline = time.monotonic() + self.snapshot_timeout_s
+        while job['status'] in ('queued', 'running') and time.monotonic() < deadline:
+            await asyncio.sleep(self.poll_interval_s)
+            job = await self.get(path)
+        return result(job, error=job['status'] == 'failed')
+
+    async def rollout_preview(self, arguments, state):
+        return result(await self.post('/rollouts/preview', arguments))
+
+    async def rollout_execute(self, arguments, state):
+        return result(await self.post('/rollouts/execute', arguments))
+
+    async def measured_arm_joints(self, arguments, state):
+        return result(await self.get('/real/arm-joints'))
+
+    async def stop_real_session(self, arguments, state):
         return result(await self.post('/session/stop', {}))
 
     async def list_cameras(self, arguments, state):

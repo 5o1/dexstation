@@ -30,6 +30,8 @@ REAL_ROBOT_CALIBRATION_SCHEMA = "dexhand-real-robot-calibration-v2"
 TELEOP_CALIBRATION_SCHEMA = "dexhand-teleop-calibration-v2"
 TAKEOVER_SCHEMA = "dexhand-takeover-v3"
 WORKSPACE_LIMITS_SCHEMA = "dexhand-workspace-limits-v1"
+ROLLOUT_SCHEMA = "dexstation-rollout-v1"
+ROLLOUT_CERTIFICATE_SCHEMA = "dexstation-rollout-certificate-v1"
 GAMEPAD_RECORDING_FORMAT = "xbox-gamepad-rec-v1"
 CUBE_RECORDING_FORMAT = "tabletop-cube-grasp-rec-v1"
 GLOVE_RECORDING_FORMAT = "manus-cdr-jsonl-v1"
@@ -156,6 +158,8 @@ VERSIONS = {
     "teleop_calibration": TELEOP_CALIBRATION_SCHEMA,
     "takeover": TAKEOVER_SCHEMA,
     "workspace_limits": WORKSPACE_LIMITS_SCHEMA,
+    "rollout": ROLLOUT_SCHEMA,
+    "rollout_certificate": ROLLOUT_CERTIFICATE_SCHEMA,
     "gamepad_recording": GAMEPAD_RECORDING_FORMAT,
     "cube_recording": CUBE_RECORDING_FORMAT,
     "glove_recording": GLOVE_RECORDING_FORMAT,
