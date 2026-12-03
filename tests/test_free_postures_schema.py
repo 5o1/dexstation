@@ -48,11 +48,18 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.assertEqual(set(switches[start]), expected)
             for end in expected:
                 entry = paths[start][end]
-                fields = {"model", "waypoints", "duration_s"}
+                fields = {"model", "waypoints", "duration_s", "finger_handoff"}
                 if start == "home":
-                    fields.add("fingers_first")
+                    fields.update({"fingers_first", "held_rest"})
                     self.assertIs(entry.get("fingers_first"), True)
+                    self.assertEqual(entry.get("held_rest"), neutral)
                 self.assertEqual(set(entry), fields)
+                handoff = entry["finger_handoff"]
+                self.assertEqual(set(handoff), {"model", "at", "certified", "minimum_mm"})
+                self.assertEqual(handoff["model"], "joint-linear")
+                self.assertEqual(handoff["at"], "home arm_q" if start == "home" else "to-posture arm_q")
+                self.assertIs(handoff["certified"], True)
+                self.check_handoff_minimum(handoff["minimum_mm"])
                 self.assertIn(entry["model"], MODELS)
                 waypoints = entry["waypoints"]
                 self.assertIsInstance(waypoints, list)
@@ -79,6 +86,43 @@ class FreePostureSchemaTests(unittest.TestCase):
                     self.assertNotEqual(second["model"], "via-neutral")
                     self.assertEqual(waypoints, first["waypoints"] + second["waypoints"][1:])
                     self.assertAlmostEqual(entry["duration_s"], first["duration_s"] + second["duration_s"], places=10)
+
+    def check_handoff_minimum(self, minima):
+        self.assertTrue({"environment", "false_press", "rest_controls"} <= minima.keys())
+        for minimum in minima.values():
+            self.number(minimum)
+            self.assertGreaterEqual(minimum, 0)
+        self.assertGreater(minima["false_press"], 0)
+
+    def check_handoff_receipts(self, paths, postures, neutral):
+        rest = {p["id"]: p["approach"]["away_fingers"] for p in postures}
+        for posture in postures:
+            id_ = posture["id"]
+            checks = posture["checks"]
+            trials = checks["native_handoffs"]
+            self.assertEqual(set(trials), {start for start, ends in paths.items() if id_ in ends})
+            for result in trials.values():
+                self.assertIs(result["passed"], True)
+                self.assertEqual(result["after_hold_ticks"], 1000)
+                self.assertEqual(result["contact_pairs"], [])
+                self.assertEqual(len(result["signal_max"]), 32)
+                self.assertRegex(result["predictions_sha256"], "^[0-9a-f]{64}$")
+                maximum = result["measured_max_abs_deflection_deg"]
+                self.vector(maximum, 7)
+                for joint in maximum:
+                    self.assertGreaterEqual(joint, 0)
+                    self.assertLessEqual(joint, 0.5)
+            for origin in trials.keys() & rest.keys():
+                if rest[origin] == rest[id_]:
+                    handoff = paths[origin][id_]["finger_handoff"]["minimum_mm"]
+                    for endpoint in (origin, id_):
+                        reference = paths[endpoint][endpoint]["finger_handoff"]["minimum_mm"]
+                        for key, value in handoff.items():
+                            self.assertLessEqual(value, reference[key])
+            if id_ == neutral:
+                startup = checks["startup_arm_proof"]
+                self.assertIs(startup["certified"], True)
+                self.check_handoff_minimum(startup["minimum_mm"])
 
     def check_reach(self, entry, arm_q, away):
         self.assertEqual(set(entry), {
@@ -285,6 +329,7 @@ class FreePostureSchemaTests(unittest.TestCase):
                 self.assertTrue(required <= coverage | uncovered, sorted(required - coverage - uncovered))
                 self.assertTrue(coverage.isdisjoint(uncovered))
                 self.check_paths(name, arms, neutral, side["switch_s"], side["paths"], home, document["motion"])
+                self.check_handoff_receipts(side["paths"], side["postures"], neutral)
                 self.check_solver(side)
 
     def test_committed_library(self):
