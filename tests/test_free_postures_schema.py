@@ -1,0 +1,184 @@
+"""Validate the delivered posture library with NumPy and the standard library."""
+
+import json
+import math
+from pathlib import Path
+import re
+import unittest
+
+import numpy as np
+
+from test_free_postures_model import MODEL, PROFILE
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets"
+HOME_FIXTURE = ROOT / "tests/fixtures/free_postures/arm_home.json"
+PENDING = {"status": "pending", "neutral": None, "postures": [], "switch_s": {}, "paths": {}}
+FINGERS = {"thumb": 4, "index": 3, "middle": 3, "ring": 3, "pinky": 3}
+MODELS = {"direct-joint", "via-joint", "legacy-retreat-descend"}
+
+
+class FreePostureSchemaTests(unittest.TestCase):
+    def number(self, value):
+        self.assertIn(type(value), (int, float))
+        self.assertTrue(math.isfinite(value))
+
+    def vector(self, numbers, length):
+        self.assertIsInstance(numbers, list)
+        self.assertEqual(len(numbers), length)
+        for x in numbers:
+            self.number(x)
+
+    def required(self, side):
+        return {
+            (state.control, state.label)
+            for controls in MODEL.FAMILIES[side].values()
+            for control in controls
+            for state in MODEL.control_states(control, PROFILE)
+        }
+
+    def check_paths(self, side, arm_vectors, neutral, switches, paths, home, motion):
+        keys = set(arm_vectors)
+        self.assertEqual(set(paths), keys | {"home"})
+        self.assertEqual(set(switches), keys | {"home"})
+        for start in keys | {"home"}:
+            expected = {neutral} if start == "home" else keys
+            self.assertEqual(set(paths[start]), expected)
+            self.assertEqual(set(switches[start]), expected)
+            for end in expected:
+                entry = paths[start][end]
+                fields = {"model", "waypoints", "duration_s"}
+                if start == "home":
+                    fields.add("fingers_first")
+                    self.assertIs(entry.get("fingers_first"), True)
+                self.assertEqual(set(entry), fields)
+                self.assertIn(entry["model"], MODELS)
+                waypoints = entry["waypoints"]
+                self.assertIsInstance(waypoints, list)
+                self.assertGreaterEqual(len(waypoints), 2)
+                for q in waypoints:
+                    self.vector(q, 7)
+                origin = home[side] if start == "home" else arm_vectors[start]
+                np.testing.assert_allclose(waypoints[0], origin, atol=1e-12, rtol=0)
+                self.assertEqual(waypoints[-1], arm_vectors[end])
+                self.number(entry["duration_s"])
+                self.assertGreaterEqual(entry["duration_s"], 0)
+                self.assertAlmostEqual(entry["duration_s"], MODEL.path_duration(waypoints, motion), places=10)
+                switch = switches[start][end]
+                self.number(switch)
+                self.assertAlmostEqual(switch, entry["duration_s"] + motion["settle_s"], places=10)
+                if start != "home":
+                    self.assertEqual(paths[end][start]["waypoints"], waypoints[::-1])
+                    self.assertEqual(paths[end][start]["model"], entry["model"])
+
+    def check_reach(self, entry):
+        self.assertEqual(set(entry), {
+            "control", "state", "finger", "contact", "contact_point", "contact_normal",
+            "finger_q", "ik_error_mm", "clearance_mm", "false_press_margin_mm", "force_ok", "force_note",
+        })
+        MODEL.parse_state(entry["control"], entry["state"], PROFILE)
+        self.assertIn(entry["finger"], FINGERS)
+        self.assertIn(entry["contact"], {"pad", "tip", "side"})
+        self.vector(entry["contact_point"], 3)
+        self.vector(entry["contact_normal"], 3)
+        self.assertAlmostEqual(np.linalg.norm(entry["contact_normal"]), 1, places=9)
+        self.vector(entry["finger_q"], FINGERS[entry["finger"]])
+        for name in ("ik_error_mm", "clearance_mm", "false_press_margin_mm"):
+            self.number(entry[name])
+            self.assertGreaterEqual(entry[name], 0)
+        self.assertLessEqual(entry["ik_error_mm"], 0.5)
+        self.assertIs(entry["force_ok"], True)
+        self.assertTrue(entry["force_note"])
+        self.assertIsInstance(entry["force_note"], (str, dict))
+        return entry["control"], entry["state"]
+
+    def check_posture(self, name, record):
+        self.assertEqual(set(record), {"id", "arm_q", "hand_in_gamepad", "approach", "reach", "checks"})
+        self.assertRegex(record["id"], rf"^{name[0].upper()}(?:0|[1-9][0-9]*)$")
+        self.vector(record["arm_q"], 7)
+        matrix = record["hand_in_gamepad"]
+        self.assertEqual(len(matrix), 4)
+        for row in matrix:
+            self.vector(row, 4)
+        self.assertEqual(matrix[3], [0, 0, 0, 1])
+        approach = record["approach"]
+        self.assertEqual(set(approach), {"direction", "lift_m", "away_fingers",
+                                         "path_clearance_mm", "home_clearance_mm"})
+        self.vector(approach["direction"], 3)
+        self.assertGreater(np.linalg.norm(approach["direction"]), 0)
+        for key in ("lift_m", "path_clearance_mm", "home_clearance_mm"):
+            self.number(approach[key])
+            self.assertGreaterEqual(approach[key], 0)
+        self.assertEqual(set(approach["away_fingers"]), set(FINGERS))
+        for finger, length in FINGERS.items():
+            self.vector(approach["away_fingers"][finger], length)
+        self.assertIsInstance(record["checks"], dict)
+        self.assertIsInstance(record["reach"], list)
+        return {self.check_reach(entry) for entry in record["reach"]}
+
+    def check_library(self, document):
+        self.assertEqual(set(document), {"schema", "source", "scene", "gamepad_root_pose", "motion", "sides"})
+        self.assertEqual(document["schema"], "xgp-free-postures-v1")
+        source = document["source"]
+        self.assertEqual(set(source), {"solver", "commit", "args"})
+        self.assertEqual(source["solver"], "scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py")
+        self.assertTrue(re.fullmatch("[0-9a-f]{40}", source["commit"]))
+        self.assertIsInstance(source["args"], dict)
+        legacy = json.loads((ASSETS / "play_poses.json").read_text())
+        for key in ("scene", "gamepad_root_pose"):
+            self.assertEqual(document[key], legacy[key])
+        self.assertEqual(document["motion"], MODEL.MOTION)
+        sides = document["sides"]
+        self.assertEqual(set(sides), {"left", "right"})
+        self.assertGreaterEqual(sum(value != PENDING for value in sides.values()), 1)
+        if sides["left"] == PENDING:
+            self.assertEqual(sides["right"]["solver"]["status"], "interim")
+        home = json.loads(HOME_FIXTURE.read_text())
+        for name, side in sides.items():
+            with self.subTest(side=name):
+                if "status" in side:
+                    self.assertEqual(side, PENDING)
+                    continue
+                self.assertEqual(set(side), {"neutral", "postures", "switch_s", "paths", "uncovered", "solver"})
+                self.assertIsInstance(side["solver"], dict)
+                if "home_finger_phase" in side["solver"]:
+                    self.assertIs(side["solver"]["home_finger_phase"]["certified"], True)
+                self.assertIsInstance(side["postures"], list)
+                arms, coverage = {}, set()
+                neutral = name[0].upper() + "0"
+                self.assertEqual(side["neutral"], neutral)
+                for posture in side["postures"]:
+                    id_ = posture["id"]
+                    self.assertNotIn(id_, arms)
+                    arms[id_] = posture["arm_q"]
+                    reached = self.check_posture(name, posture)
+                    if id_ == neutral:
+                        self.assertEqual(posture["reach"], [])
+                    coverage.update(reached)
+                self.assertIn(neutral, arms)
+                required = self.required(name)
+                self.assertIsInstance(side["uncovered"], list)
+                uncovered = set()
+                for row in side["uncovered"]:
+                    self.assertEqual(set(row), {"control", "state", "reason"})
+                    self.assertIsInstance(row["reason"], str)
+                    self.assertTrue(row["reason"])
+                    key = row["control"], row["state"]
+                    self.assertIn(key, required)
+                    self.assertNotIn(key, uncovered)
+                    uncovered.add(key)
+                self.assertTrue(required <= coverage | uncovered, sorted(required - coverage - uncovered))
+                self.assertTrue(coverage.isdisjoint(uncovered))
+                self.check_paths(name, arms, neutral, side["switch_s"], side["paths"], home, document["motion"])
+
+    def test_committed_library(self):
+        def reject_constant(token):
+            self.fail(f"nonfinite JSON number {token}")
+
+        document = json.loads((ASSETS / "free_postures.json").read_text(), parse_constant=reject_constant)
+        self.check_library(document)
+
+
+if __name__ == "__main__":
+    unittest.main()
