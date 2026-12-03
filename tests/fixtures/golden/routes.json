@@ -57,6 +57,14 @@
   ],
   [
     "GET",
+    "/api/v1/real/arm-joints"
+  ],
+  [
+    "GET",
+    "/api/v1/rollouts/preflight/{id}"
+  ],
+  [
+    "GET",
     "/api/v1/snapshots"
   ],
   [
@@ -201,6 +209,14 @@
   ],
   [
     "HEAD",
+    "/api/v1/real/arm-joints"
+  ],
+  [
+    "HEAD",
+    "/api/v1/rollouts/preflight/{id}"
+  ],
+  [
+    "HEAD",
     "/api/v1/snapshots"
   ],
   [
@@ -337,6 +353,10 @@
   ],
   [
     "POST",
+    "/api/v1/real/arm-joints/acquire"
+  ],
+  [
+    "POST",
     "/api/v1/real/estop"
   ],
   [
@@ -358,6 +378,18 @@
   [
     "POST",
     "/api/v1/retarget/switch"
+  ],
+  [
+    "POST",
+    "/api/v1/rollouts/execute"
+  ],
+  [
+    "POST",
+    "/api/v1/rollouts/preflight"
+  ],
+  [
+    "POST",
+    "/api/v1/rollouts/preview"
   ],
   [
     "POST",

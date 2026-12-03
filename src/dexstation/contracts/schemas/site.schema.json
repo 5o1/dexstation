@@ -879,6 +879,15 @@
       "type": "object",
       "description": "real robot settings.",
       "properties": {
+        "rollouts": {
+          "type": "object",
+          "properties": {
+            "settle_margin_ms": {"type": "integer", "minimum": 200, "default": 200},
+            "deadband_ambiguity_band_deg": {"type": "number", "exclusiveMinimum": 0, "default": 0.01},
+            "start_tolerance_deg": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.03, "default": 0.03}
+          },
+          "additionalProperties": false
+        },
         "workbench": {"type": "string", "description": "Physical workbench id for real mode and its presets."},
         "twin_stills_dir": {"type": "string", "description": "Runtime directory for measured twin previews."},
         "arm_observer": {"type": "string", "description": "Optional station one-shot measured pose observer."},

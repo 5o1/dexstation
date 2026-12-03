@@ -61,7 +61,7 @@ def describe_session_options(options, *, episode=None):
     return result
 
 
-def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0, mode=None):
+def resolve_start_options(values, *, default_values=None, episode=None, output=Path('.'), port=0, mode=None, rollout=None):
     """Resolve accepted request fields once for simulation and mode adapters."""
     v = dict(defaults(), **(default_values or {}))
     v.update(values)
@@ -124,6 +124,10 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
         view=True, clock=clock, realtime=values.get('realtime'), host='127.0.0.1', port=port,
         diagnostics=values.get('diagnostics', False),
         udp_host=site_value('udp.bind_host','127.0.0.1'), udp_port=site_value('udp.port',50200))
+    options.rollout = rollout
+    if rollout is not None:
+        options.motion_profile = rollout.profile
+        options.record = mode == 'real_robot'
     options.clock_deprecation = clock_deprecation
     return options
 
@@ -351,7 +355,7 @@ class SessionManager:
                 items.append(dict(id=str(path.parent.relative_to(self.root)).replace('/','~'),status='failed',error=str(exc)))
         return items
 
-    async def start(self, values):
+    async def start(self, values, *, rollout=None):
         clicked = time.monotonic()
         async with self.lock:
             if self.worker and self.worker.is_alive():
@@ -362,9 +366,13 @@ class SessionManager:
                 sock.bind(('127.0.0.1',0))
                 port = sock.getsockname()[1]
             options = resolve_start_options(values, default_values=self.default_values,
-                                            episode=self.episode, output=output, port=port)
+                                            episode=self.episode, output=output, port=port, rollout=rollout)
+            if options.backend == 'real' and options.source == 'replay' and rollout is None:
+                raise ApiError(409, 'certificate_required', 'Real replay requires a certified rollout.')
             options.validate(self.services)
-            if options.replay and options.replay.is_dir() and (options.replay/'episode.json').is_file():
+            if rollout is not None:
+                self.scene = rollout.scene
+            elif options.replay and options.replay.is_dir() and (options.replay/'episode.json').is_file():
                 from dexstation.recording.episode import read_episode
                 self.scene=scene_from_episode(read_episode(options.replay))
             else:
@@ -427,6 +435,8 @@ class SessionManager:
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
                                        motion_profile=options.motion_profile, retarget=options.retarget, clock=options.clock)
             self.pending_start = False
+            if rollout is not None:
+                self.active_options['rollout_id'] = rollout.id
             args = (options, self.controls, self.stop_event, self.statuses, self.services)
             self.worker = self.ctx.Process(target=run_managed, args=args)
             previous = {key:os.environ.get(key) for key in ('ROS_DOMAIN_ID','ROS_LOCALHOST_ONLY')}
@@ -462,7 +472,8 @@ class SessionManager:
     async def stop_worker(self, client):
         if getattr(self, "glove_recorder", None):
             await self.glove_recorder.cancel()
-        if self.worker and self.worker.is_alive() and self.refresh().get("recording_status",{}).get("state")=="recording":
+        if (self.worker and self.worker.is_alive() and not self.active_options.get("rollout_id")
+                and self.refresh().get("recording_status",{}).get("state")=="recording"):
             await self.command(dict(action="stop",client=client))
             deadline=time.monotonic()+30
             while self.refresh().get("recording_status",{}).get("state") in ("recording","saving","checking"):
@@ -530,10 +541,11 @@ class ApiError(Exception):
 
 def make_app(manager=None, *, enable_remote_control=True, video_handler=None, auxiliary_video_handler=None, frame_provider=None, managed=True, camera=None, idle_timeout_s=None, clock=time.monotonic, snapshots=None, glove_recorder=None, can_system=None, services=None):
     from dexstation.server.handlers.state import APP_STATE, AppState
-    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes
+    from dexstation.server.handlers import session, recording, inputs, capture, video, tasks, status, modes, rollouts
     from dexstation.server.modes import ModeRegistry, SimulationMode
     from aiohttp import web
     from dexstation.runtime.provenance import code_provenance
+    from dexstation.runtime.rollouts import RolloutStore
     services = services or (manager.services if manager is not None else configured_services())
     can_system = can_system or services.can_system
     startup_code = code_provenance(repository_root())
@@ -601,6 +613,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
         managed=managed,
         frame_provider=frame_provider,
         modes=mode_registry,
+        rollouts=RolloutStore(manager.root),
         stop_control=StopControl(services.stop_control_socket()) if managed and services.stop_control_socket else None)
 
 
@@ -653,6 +666,12 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
     app.router.add_static('/tools',app_state.root.parents[1]/'web_tools')
     app.router.add_get(API_PREFIX + '/episodes/{id}/video/{camera}', recording.video)
+    app.router.add_post(API_PREFIX + '/rollouts/preflight', rollouts.preflight)
+    app.router.add_get(API_PREFIX + '/rollouts/preflight/{id}', rollouts.preflight_status)
+    app.router.add_post(API_PREFIX + '/rollouts/preview', rollouts.preview)
+    app.router.add_post(API_PREFIX + '/rollouts/execute', rollouts.execute)
+    app.router.add_get(API_PREFIX + '/real/arm-joints', rollouts.arm_joints)
+    app.router.add_post(API_PREFIX + '/real/arm-joints/acquire', rollouts.acquire_arm_joints)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
     for path,handler in [('retarget/switch',inputs.retarget_switch),('signal-source/switch',inputs.signal_source_switch),('session/start',session.start),('session/stop',session.stop),('real/halt',session.halt),('real/estop',session.estop),('recording/start',recording.recording_start),('recording/stop',recording.recording_stop),

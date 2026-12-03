@@ -208,3 +208,13 @@ workbench. `sources_by_mode` supplies mode candidates for the browser to filter
 using the selected workbench and its ancestors. Session start returns HTTP 400
 with `source_workbench_incompatible` when the selected lineage does not meet
 the source's declaration.
+
+### Certified arm rollouts
+
+In either mode, submit `POST /api/v1/rollouts/preflight` with `rollout`, `start_pose_rad` (seven controller-frame radians per arm), and optional `task` and `seed`. Use the rollout and certificate schemas in `src/dexstation/contracts/schemas`. Poll `GET /api/v1/rollouts/preflight/{id}` for the certificate or refusal. A successful job includes per-arm segment arrival ticks and informational path-facing diagnostics. Targets pass the same spatial, facing, and joint predicate as live replay. The start pose and predicted path references must pass spatial and joint limits. Facing excursions between goals are reported without refusing otherwise valid paths.
+
+`POST /api/v1/rollouts/preview` in simulation and `POST /api/v1/rollouts/execute` in real robot mode each accept `{"certificate_id": "..."}`. The real session requires the active station stage, a matching fresh measured start, and both `camera_3` and `cam_2_1` video archives. Both arms use the existing sparse writer path. Hand parts remain disabled. Stop with the existing `POST /api/v1/session/stop`. A start receipt reports an accepted session start. Check `/api/v1/status` for preparation, refusal, or execution state.
+
+`GET /api/v1/real/arm-joints` reads cached joints with host monotonic timestamps. The idle-only `POST /api/v1/real/arm-joints/acquire` accepts an empty object and requests a fresh read-only SDK acquisition through the private observe provider. Acquisition is a hardware operation.
+
+Certificates are usable during the issuing server's lifetime. The default rollout settings are 200 ms of settle margin, a 0.01° inclusive ambiguity band around the writer deadband, and 0.03° start tolerance. A first goal that changes admission when compared with the measured seed also refuses at start.
