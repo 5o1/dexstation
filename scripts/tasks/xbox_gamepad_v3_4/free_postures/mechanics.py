@@ -19,6 +19,17 @@ class ContactState:
     control_coordinates: dict
 
 
+@dataclass(frozen=True)
+class ButtonLoad:
+    phi: float
+    switch_depth: float
+    stop_depth: float
+    stop_coordinate: float
+    peak_force: float
+    effort: object
+    rest_point: np.ndarray
+
+
 class Mechanics:
     def __init__(self, geometry, controls, profile, side, hand_gain, friction):
         self.world, self.controls = geometry, controls
@@ -45,39 +56,41 @@ class Mechanics:
         c_hand = cartesian_compliance(finger_j, np.broadcast_to(self.hand_k, len(finger_q)))
         return point, distal, arm, finger_j, c_arm, c_hand
 
-    def button_reference(self, state, rest, compliance):
+    def button_reference(self, state, rest, compliance, stop=None):
         button = self.controls.buttons[state.control]
         is_trigger = self.controls.geometry[state.control]["kind"] == "trigger"
-        full = self.controls.position(button, button.full, rest)
+        stop = button.full if stop is None else min(button.full, stop)
+        stopped = self.controls.position(button, stop, rest)
         switch = self.controls.position(button, button.switch, rest)
         push = button.push
         if is_trigger:
             pivot, axis = self.controls.joint_geometry(button.joint)
-            push = np.cross(axis, full - pivot)
+            push = np.cross(axis, stopped - pivot)
             push /= np.linalg.norm(push)
         world_push = self.pad_rotation @ push
         phi = float(world_push @ compliance @ world_push)
         dswitch = float((switch - rest) @ push)
-        dfull = float((full - rest) @ push)
+        dstopped = float((stopped - rest) @ push)
 
         def effort(q, peak=False):
             point = self.controls.position(button, q, rest)
             return self.controls.force(button, q, self.gravity, contacted_point=point,
                                        push=push, released_at_peak=peak)
 
-        effort_full = effort(button.full)
+        effort_stop = effort(stop)
         load_break = self.controls.laws.get(button.joint)
         fs = effort(button.switch)
         if load_break is not None and load_break.q_p <= button.switch:
             fs = max(fs, effort(load_break.q_p, peak=True))
-        command = command_depth(dfull, dswitch, effort_full, fs, phi)
-        target = self.world_point(full) + (command - dfull) * world_push
-        return target, world_push, (phi, dswitch, dfull, fs, effort, rest)
+        command = command_depth(dstopped, dswitch, effort_stop, fs, phi)
+        target = self.world_point(stopped) + (command - dstopped) * world_push
+        return target, world_push, ButtonLoad(phi, dswitch, dstopped, stop, fs, effort, rest)
 
     def button_equilibrium(self, state, q_data, target_data):
         point, _, _, _, _, _ = q_data
         command, push, data = target_data
-        phi, dswitch, dfull, fs, effort, rest = data
+        phi, dswitch, fs = data.phi, data.switch_depth, data.peak_force
+        stop, effort, rest = data.stop_coordinate, data.effort, data.rest_point
         button = self.controls.buttons[state.control]
         actual = float((point - self.world_point(rest)) @ push)
 
@@ -88,10 +101,10 @@ class Mechanics:
         achieved_force, achieved_travel = switch_reserve(actual, dswitch, fs, phi)
         reference_depth = float((command - self.world_point(rest)) @ push)
         force_reserve, travel_reserve = switch_reserve(reference_depth, dswitch, fs, phi)
-        full = balance(button.full)
+        stopped = balance(stop)
         barrier, peak = self.button_barrier(state, point, target_data)
-        if full >= 0 and barrier >= 0:
-            amount = button.full
+        if stopped >= 0 and barrier >= 0:
+            amount = stop
         else:
             # An undershoot before snap can settle on the released branch.
             # In every case retain the physical equilibrium, even on a miss.
@@ -100,11 +113,11 @@ class Mechanics:
                 f = effort(q, peak=True) if peak is not None and q <= peak else effort(q)
                 return float((point - p) @ push) - phi * f
 
-            if peak is not None and from_rest(peak) < 0:
-                lo, hi = 0.0, peak
+            if peak is not None and (stop < peak or from_rest(peak) < 0):
+                lo, hi = 0.0, min(peak, stop)
                 equation = from_rest
             else:
-                lo, hi = peak or 0.0, button.full
+                lo, hi = peak or 0.0, stop
                 equation = balance
             if equation(lo) <= 0:
                 amount = lo
@@ -112,20 +125,25 @@ class Mechanics:
                 amount = hi
             else:
                 amount = brentq(equation, lo, hi)
-        load = max(0, (actual - dfull) / phi) if amount == button.full else effort(amount)
-        loaded = ContactState(load * push, self.world_point(self.controls.position(button, amount, rest)),
+        contact = self.world_point(self.controls.position(button, amount, rest))
+        equilibrium_depth = float((contact - self.world_point(rest)) @ push)
+        load = max(0, (reference_depth - equilibrium_depth) / phi)
+        loaded = ContactState(load * push, contact,
                               {button.joint: amount * button.sign})
         lever = self.controls.lever(button, rest) if self.controls.rotary(button) else None
         note = dict(required_switch_force_n=fs, lever_m=lever, compliance_m_per_n=phi,
                     equilibrium_travel=amount / button.full, equilibrium_force_n=load,
                     command_depth_mm=1000 * reference_depth, achieved_reference_depth_mm=1000 * actual,
+                    s_block=stop, s_switch=button.switch,
+                    displacement_unit="rad" if self.controls.rotary(button) else "m",
                     switch_force_reserve_n=force_reserve, switch_travel_reserve_mm=travel_reserve * 1000,
                     achieved_force_reserve_n=achieved_force, achieved_travel_reserve_mm=achieved_travel * 1000)
         note["achieved_switch_barrier_margin_mm"] = barrier * 1000
-        return loaded, note, barrier >= 0 and amount >= button.switch
+        return loaded, note, barrier >= 0 and amount >= button.switch and stop >= button.switch
 
     def button_barrier(self, state, point, target_data):
-        _, push, (phi, _, _, _, effort, rest) = target_data
+        _, push, data = target_data
+        phi, effort, rest = data.phi, data.effort, data.rest_point
         button = self.controls.buttons[state.control]
         switch = self.world_point(self.controls.position(button, button.switch, rest))
         barrier = float((point - switch) @ push) - phi * effort(button.switch)

@@ -8,6 +8,7 @@ import math
 import numpy as np
 from scipy.optimize import minimize
 
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
 from initializers import M4
 from model import FAMILIES, State, control_states
 from reach_solver import Option, Reach, ReachModel
@@ -148,13 +149,20 @@ class PostureProblem:
                                                        reach.variables, reach.local, palm)
         if reach.option.stick_style:
             load = reference[2].force
+            switch_point = reference[2].point
         else:
             button = self.model.controls.buttons[reach.state.control]
-            load = reference[1] * reference[2][-2](button.full)
+            pressure = reference[2]
+            load = reference[1] * pressure.effort(pressure.stop_coordinate)
+            switch_point = self.model.force.world_point(self.model.controls.position(
+                button, button.switch, pressure.rest_point
+            ))
         loaded_arm = arm_q - jacobians[2].T @ load / self.model.force.arm_k
         loaded_finger = q - jacobians[3].T @ load / self.model.force.hand_k
+        switch_finger = solve_point(self.model.hand.fingers[finger], loaded_finger, palm, reach.local,
+                                    None, switch_point, reference[1], iterations=5).q
         samples = ((loaded_arm, loaded_finger), (arm_q, rest[finger]),
-                   (arm_q, (rest[finger] + q) / 2), (arm_q, q))
+                   (arm_q, (rest[finger] + switch_finger) / 2), (arm_q, switch_finger))
 
         environment = self.model.verify.obstacles
         control_sets = self.fixed[reach.state.control]

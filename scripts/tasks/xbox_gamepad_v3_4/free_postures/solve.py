@@ -194,6 +194,32 @@ def verify_checkpoint(args):
     ))
 
 
+def run_anchor(args):
+    from four3_anchor import run_four3
+
+    args.side = "right"
+    _, _, model = reach_setup(args)
+    file = args.out / "four3-anchor.json"
+    previous = []
+    if file.exists():
+        saved = json.loads(file.read_text())
+        if saved["rest_mode"] != args.anchor_rest or saved["cap_mode"] != args.anchor_cap:
+            raise ValueError("the saved four_3 anchor used different witness settings")
+        previous = saved["states"]
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+    def save_anchor(rows):
+        group = args.anchor_rest == "common" and len(rows) == 4 and all(row["certified"] for row in rows)
+        save(file, dict(commit=commit, rest_mode=args.anchor_rest, cap_mode=args.anchor_cap,
+                        common_posture_certified=group, states=rows))
+        last = rows[-1]
+        evidence = {k: last[k] for k in ("control", "s_block", "s_switch", "command_depth_mm",
+                                        "loaded_clearance_mm", "certified", "cause")}
+        print(json.dumps(evidence, allow_nan=False), flush=True)
+
+    run_four3(model, rest_mode=args.anchor_rest, cap_mode=args.anchor_cap, record=save_anchor, previous=previous)
+
+
 def run_partition(args):
     from cover_solver import JointCover, certify_additional, export_posture, partition_evidence
     from posture_optimizer import family_states
@@ -371,6 +397,7 @@ def main():
     mode.add_argument("--legacy-rest", action="store_true")
     mode.add_argument("--group", nargs="+")
     mode.add_argument("--verify-checkpoint", type=Path)
+    mode.add_argument("--anchor-four3", action="store_true")
     mode.add_argument("--partition", type=int)
     mode.add_argument("--select-partition", action="store_true")
     mode.add_argument("--cross-control")
@@ -378,6 +405,8 @@ def main():
     parser.add_argument("--group-results", type=Path)
     parser.add_argument("--partition-results", type=Path)
     parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--anchor-rest", choices=("common", "per-control"), default="common")
+    parser.add_argument("--anchor-cap", choices=("m4", "asset"), default="m4")
     parser.add_argument("--opposite", type=Path)
     parser.add_argument("--cross-results", type=Path)
     parser.add_argument("--side", choices=SIDES)
@@ -393,6 +422,8 @@ def main():
         legacy_rest(args.out, args.resources)
     elif args.verify_checkpoint:
         verify_checkpoint(args)
+    elif args.anchor_four3:
+        run_anchor(args)
     elif args.partition is not None:
         if not args.side or not args.group_results:
             parser.error("--partition requires --side and --group-results")
