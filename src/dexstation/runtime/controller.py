@@ -1429,7 +1429,7 @@ class CollectionController:
         self.backend.reset()
         if a.rollout is not None:
             if a.backend == 'real':
-                self.backend.configure_rollout(a.rollout)
+                self.backend.configure_rollout(a.rollout, self.limits)
             else:
                 self.backend.initialize_rollout(a.rollout.certificate['start_pose_rad'])
                 for commands in self.source.events:
@@ -1623,11 +1623,13 @@ class CollectionController:
                     break
                 commands = self.source.poll(now) if self.backend.rollout_ready else []
                 if commands:
+                    from dexstation.control.rollout_preflight import segment_commands
                     segment = self.source.last_index[1]
                     planned = a.rollout.rollout['segments']
                     started = planned[segment]['start_ms']
                     ended = planned[segment + 1]['start_ms'] if segment + 1 < len(planned) else a.rollout.rollout['duration_ms']
-                    self.backend.apply(c for c in commands if c.side+'_arm' in self.backend.rollout_moving)
+                    self.backend.apply(c for c in segment_commands(planned[segment])
+                                       if c.side+'_arm' in self.backend.rollout_moving)
                     if self.session.writer:
                         self.session.writer.event('workbench', 'rollout_segment', dict(
                             certificate_id=a.rollout.id, ordinal=segment, label=planned[segment].get('label'),

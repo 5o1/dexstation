@@ -255,7 +255,7 @@ def test_measured_recertification_uses_same_preflight_and_checks_measured_hold(t
     original = RolloutStore(tmp_path).open(cert['certificate_id'], None, code)
     observed.clear()
     measured = {'right_arm': [.04]+[0.]*6, 'left_arm': [.08]+[0.]*6}
-    recertified, warnings, facing = original.recertify(measured, ('right_arm',))
+    recertified, warnings, facing = original.recertify(measured, ('right_arm',), limits)
     assert recertified.id != original.id
     assert recertified.certificate['start_pose_rad'] == measured
     assert observed == [.08]*2002

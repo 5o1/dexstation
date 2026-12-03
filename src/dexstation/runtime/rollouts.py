@@ -1,5 +1,5 @@
 """Platform-owned rollout documents, effective settings and certificate storage."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 import re
@@ -70,7 +70,7 @@ class VerifiedRollout:
     rollout: dict
     certificate: dict
     inputs: RolloutInputs
-    store: "RolloutStore"
+    spool: Path
     cameras: tuple[str, ...] = ()
 
     @property
@@ -89,7 +89,7 @@ class VerifiedRollout:
     def settle_ms(self):
         return self.inputs.settle_ms
 
-    def recertify(self, measured, moving):
+    def recertify(self, measured, moving, limits):
         # A held arm keeps its measured pose throughout the path. The sparse
         # goals for moving arms retain their original values and start times.
         segments = [dict(segment, **{part: measured[part] for part in ARMS if part not in moving})
@@ -97,8 +97,9 @@ class VerifiedRollout:
         rollout, start, task, _ = validate_submission(dict(
             rollout=dict(self.rollout, segments=segments), start_pose_rad=measured,
             task=self.scene.task['id']))
-        certificate, warnings, facing = self.store.certify(rollout, start, task, self.inputs)
-        return VerifiedRollout(rollout, certificate, self.inputs, self.store, self.cameras), warnings, facing
+        certificate, warnings, facing = RolloutStore(self.spool).certify(
+            rollout, start, task, replace(self.inputs, limits=limits))
+        return replace(self, rollout=rollout, certificate=certificate), warnings, facing
 
 
 def resolve_rollout_inputs(services, code, task, seed):
@@ -191,4 +192,4 @@ class RolloutStore:
         inputs = resolve_rollout_inputs(services, code, task, seed)
         if any(certificate.get(key) != value for key, value in inputs.identity.items()):
             raise RolloutError('certificate_stale', 'The workspace or motion settings differ. Run preflight again.')
-        return VerifiedRollout(rollout, certificate, inputs, self)
+        return VerifiedRollout(rollout, certificate, replace(inputs, limits=None), self.root.parent)
