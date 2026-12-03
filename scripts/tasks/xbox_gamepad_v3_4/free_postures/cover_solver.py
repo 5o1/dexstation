@@ -187,10 +187,10 @@ class JointCover:
             return matrix, None, None
 
         ranked_paths, initial_joined, initial_neutral = None, None, None
-        if target_paths is not None:
-            ranked_paths, initial_joined, initial_neutral = complete(self.initial, target_paths)
-            if ranked_paths is None:
-                initial_failure = dict(reason="neutral routes for targets", neutral=initial_neutral)
+        if target_paths is not None and all(len(row) == len(self.initial) for row in target_paths["paths"].values()):
+            ranked_paths = target_paths
+        elif target_paths is not None:
+            log("using direct lower bounds for missing target paths before solving the neutral")
         arm = self.model.arm
         upper_hand, lower_hand = self.transitions.upper_hand, self.transitions.lower_hand
         n_rest = len(lower_hand)
@@ -206,7 +206,7 @@ class JointCover:
         ids = [p.id for p in self.initial]
         path_rows = []
         for i, j in combinations(range(len(ids)), 2):
-            path = None if ranked_paths is None else ranked_paths["paths"][ids[i]][ids[j]]
+            path = None if target_paths is None else target_paths["paths"][ids[i]].get(ids[j])
             internal = () if path is None else path["waypoints"][1:-1]
             path_rows.append((i, j, tuple(np.asarray(q) for q in internal)))
         count = sum(len(row[2]) + 1 for row in path_rows)
@@ -333,6 +333,14 @@ class JointCover:
                               converged=True)
         else:
             p, matrix, q, time_stage, ranked, joined, neutral = run(initial, True)
+        if ranked_paths is None and target_paths is not None:
+            baseline_lb = settle + 2 / speed * sum(
+                float(np.max(np.abs(a.arm_q - b.arm_q))) for a, b in combinations(self.initial, 2)
+            )
+            if p is None or target_switch_sum(ranked) > baseline_lb:
+                ranked_paths, initial_joined, initial_neutral = complete(self.initial, target_paths)
+                if ranked_paths is None:
+                    initial_failure = dict(reason="neutral routes for initial targets", neutral=initial_neutral)
         best_postures, best_matrix = self.initial, target_paths
         best_ranked, best_joined, best_neutral = ranked_paths, initial_joined, initial_neutral
         chosen_time_stage = p is not None and (best_ranked is None or target_switch_sum(ranked) <= target_switch_sum(best_ranked))
