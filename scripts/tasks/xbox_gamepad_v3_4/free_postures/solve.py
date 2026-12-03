@@ -514,6 +514,55 @@ def combine_covers(args):
     save(args.out / "free_postures.json", document)
 
 
+def extend_single_target(args):
+    """Certify extra services without moving an already optimized one-target cover."""
+    from model import FAMILIES, MOTION
+    from posture_optimizer import unpack_reach
+
+    document = json.loads(args.prior_library.read_text())
+    candidate = json.loads(args.extend_reach.read_text())
+    args.side = candidate["side"]
+    legacy, _, model = reach_setup(args)
+    if (document["schema"] != FREE_POSTURES_SCHEMA or document["motion"] != MOTION
+            or any(document[key] != legacy[key] for key in ("scene", "gamepad_root_pose"))):
+        raise ValueError("the certified library has a different schema, scene, or motion")
+    side = document["sides"][args.side]
+    if side["solver"]["status"] != "optimized" or side["solver"]["target_count"] != 1:
+        raise ValueError("extending services requires an optimized single-target cover")
+    posture = next(p for p in side["postures"] if p["id"] != side["neutral"])
+    fingers = posture["approach"]["away_fingers"]
+    if posture["arm_q"] != candidate["arm_q"] or fingers != candidate["fingers"]:
+        raise ValueError("the new services were solved at a different arm or away configuration")
+    own = {control for family in FAMILIES[args.side].values() for control in family}
+    uncovered = {(row["control"], row["state"]) for row in side["uncovered"]}
+    angle = np.asarray(posture["arm_q"])
+    rest = {name: np.asarray(q) for name, q in fingers.items()}
+    added = set()
+    for raw in candidate["reaches"]:
+        reach = unpack_reach(raw)
+        key = reach.state.control, reach.state.label
+        if reach.state.control not in own or key not in uncovered or key in added:
+            continue
+        entry, evidence = model.certify(angle, rest, reach)
+        if entry is not None:
+            posture["reach"].append(entry)
+            posture["checks"].setdefault("alternative_entries", []).append(evidence)
+            added.add(key)
+    if not added:
+        raise ValueError("no new service passed exact verification")
+    side["uncovered"] = [row for row in side["uncovered"] if (row["control"], row["state"]) not in added]
+    if not side["uncovered"]:
+        side["solver"].pop("coverage", None)
+    old_source = document["source"]["commit"]
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    document["source"] = dict(
+        solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
+        args=dict(previous_library=str(args.prior_library), previous_commit=old_source,
+                  certified_group=str(args.extend_reach), added_states=sorted(added)),
+    )
+    save(args.out / "free_postures.json", document)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -529,6 +578,7 @@ def main():
     mode.add_argument("--cross-control")
     mode.add_argument("--assemble", action="store_true")
     mode.add_argument("--combine-covers", nargs=2, type=Path, metavar=("LEFT", "RIGHT"))
+    mode.add_argument("--extend-reach", type=Path, help="verify extra services at an optimized single target")
     mode.add_argument("--interim-right", action="store_true")
     mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
@@ -564,6 +614,10 @@ def main():
         legacy_rest(args.out, args.resources)
     elif args.combine_covers:
         combine_covers(args)
+    elif args.extend_reach:
+        if args.prior_library is None:
+            parser.error("--extend-reach requires --prior-library")
+        extend_single_target(args)
     elif args.interim_right or args.interim_left:
         from interim import build_interim
 
