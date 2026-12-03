@@ -431,6 +431,7 @@ def main():
     mode.add_argument("--select-partition", action="store_true")
     mode.add_argument("--cross-control")
     mode.add_argument("--assemble", action="store_true")
+    mode.add_argument("--interim-right", action="store_true")
     parser.add_argument("--group-results", type=Path)
     parser.add_argument("--partition-results", type=Path)
     parser.add_argument("--candidate", type=Path)
@@ -439,6 +440,8 @@ def main():
     parser.add_argument("--anchor-witness", type=Path)
     parser.add_argument("--opposite", type=Path)
     parser.add_argument("--cross-results", type=Path)
+    parser.add_argument("--interim-result", type=Path, action="append", default=[])
+    parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--side", choices=SIDES)
     parser.add_argument("--initializer")
     parser.add_argument("--split", nargs="*", default=())
@@ -450,6 +453,16 @@ def main():
     args = parser.parse_args()
     if args.legacy_rest:
         legacy_rest(args.out, args.resources)
+    elif args.interim_right:
+        from interim import build_interim
+
+        if not args.interim_result:
+            parser.error("--interim-right requires at least one --interim-result group file")
+        args.side = "right"
+        legacy, profile, model = reach_setup(args)
+        bound = build_interim(model, profile, legacy, args.interim_result, iterations=args.iterations,
+                              save=save, directory=args.out, allow_partial=args.allow_partial)
+        save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)
     elif args.anchor_four3:

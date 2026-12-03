@@ -1,0 +1,138 @@
+"""Ruling 7 interim cover from the station's available exact certificates."""
+
+from itertools import combinations
+import json
+import subprocess
+
+from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
+from cover_solver import JointCover, export_posture, measured_margin, target_switch_sum
+from model import MOTION
+from posture_optimizer import family_states, groups
+
+
+def state_key(entry):
+    return entry["control"], entry["state"]
+
+
+def recorded_postures(paths):
+    """Keep the best exact witness for each verified set of services."""
+    chosen = {}
+    all_attempts = []
+    for path in paths:
+        result = json.loads(path.read_text())
+        if result["side"] != "right":
+            continue
+        result["record"] = str(path)
+        all_attempts.append(result)
+        reached = [row for row in result["certificates"] if row["entry"] is not None]
+        if not reached:
+            continue
+        controls = frozenset(state_key(row) for row in reached)
+        model_entries = {(r["state"]["control"], r["state"]["label"]): r for r in result["reaches"]}
+        packed = []
+        for row in reached:
+            r = dict(model_entries[state_key(row)])
+            entry = row["entry"]
+            count = len(entry["finger_q"])
+            r["variables"] = entry["finger_q"] + r["variables"][count:]
+            r["local"] = entry["contact_point"]
+            r["normal"] = entry["contact_normal"]
+            if "s_block" in entry["force_note"]:
+                r["stop_coordinate"] = entry["force_note"]["s_block"]
+            packed.append(r)
+        score = min(min(r["entry"]["clearance_mm"], r["entry"]["false_press_margin_mm"]) for r in reached)
+        if controls not in chosen or score > chosen[controls]["minimum_verified_margin_mm"]:
+            chosen[controls] = dict(result, certificates=reached, reaches=packed, minimum_verified_margin_mm=score)
+    return chosen, all_attempts
+
+
+def available_partitions(available):
+    """Enumerate the integer part, prioritizing covered states and then K."""
+    candidates = list(available)
+    alternatives = {}
+    group_count = len(candidates)
+    for k in range(1, group_count + 1):
+        for subsets in combinations(candidates, k):
+            union = frozenset().union(*subsets)
+            if any(frozenset().union(*(r for r in subsets if r != selected)) == union
+                   for selected in subsets):
+                continue
+            alternatives.setdefault((-len(union), k), []).append(subsets)
+    for bound, covers in sorted(alternatives.items()):
+        yield bound, covers
+
+
+def pending_evidence(profile, attempts):
+    rows = []
+    families = family_states(profile, "right")
+    for group in groups(families):
+        observed = [r for r in attempts if set(r["group"]) == set(group)]
+        certified = any(r.get("certified", False) for r in observed)
+        converged = any(r.get("converged", False) for r in observed)
+        if certified and converged:
+            continue
+        status = "pending" if not observed else "unconverged" if not converged else "trial evidence incomplete"
+        rows.append(dict(group=group, status=status, certified_witness=certified,
+                         records=[r["record"] for r in observed]))
+    return rows
+
+
+def uncovered_states(profile, postures, attempts):
+    required = {(s.control, s.label) for group in family_states(profile, "right").values() for s in group}
+    served = {state_key(entry) for p in postures for entry in p.reach}
+    rows = []
+    for c, state in sorted(required - served):
+        records = [row for result in attempts for row in result["certificates"]
+                   if state_key(row) == (c, state)]
+        failures = sorted({row["checks"]["reason"] for row in records
+                           if row["entry"] is None and "reason" in row["checks"]})
+        if any(row["entry"] is not None for row in records):
+            reason = "A reach witness exists. A cover containing that witness and verified switch paths is pending."
+        elif failures:
+            reason = "Available trials did not certify the state. Recorded constraints: " + ", ".join(failures) + "."
+        else:
+            reason = "No completed station verification for this state was available at the interim cutoff."
+        rows.append(dict(control=c, state=state, reason=reason))
+    return rows
+
+
+def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial):
+    available, attempts = recorded_postures(paths)
+    if not available:
+        raise ValueError("no verified right-hand reach is available")
+    tried = []
+    for (_, k), partitions in available_partitions(available):
+        choices = []
+        for partition in partitions:
+            source = [available[key] for key in partition]
+            result, evidence = JointCover(model, source).solve(iterations=iterations)
+            tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
+            save(directory / "interim-partitions.json", tried)
+            if result is not None:
+                postures, matrix = result
+                choices.append((postures, matrix, evidence))
+        if not choices:
+            if allow_partial:
+                continue
+            break
+        postures, matrix, evidence = min(
+            choices, key=lambda row: (row[2]["target_switch_optimum_s"], -measured_margin(row[0]))
+        )
+        side = dict(
+            neutral=postures[0].id, postures=[export_posture(model, p, matrix) for p in postures],
+            switch_s=matrix["switch_s"], paths=matrix["paths"],
+            uncovered=uncovered_states(profile, postures, attempts),
+            solver=dict(status="interim", target_count=k, target_switch_sum_s=target_switch_sum(matrix),
+                        target_optimization=evidence, pending_groups=pending_evidence(profile, attempts),
+                        partition_log=str(directory / "interim-partitions.json"), cross_hand="pending"),
+        )
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        return dict(
+            schema=FREE_POSTURES_SCHEMA, scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],
+            motion=MOTION, sides={"right": side, "left": dict(status="pending", neutral=None, postures=[],
+                                                            switch_s={}, paths={})},
+            source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=revision,
+                        args=dict(interim_right=True, iterations=iterations, allow_partial=allow_partial,
+                                  group_results=[str(path) for path in paths])),
+        )
+    raise ValueError("the available reach witnesses lack a fully verified neutral and transition set")
