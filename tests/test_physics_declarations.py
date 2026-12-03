@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace as N
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
 
 from dexstation.model.mechanics import mechanical_parameters
@@ -96,7 +97,7 @@ def test_parented_fixture_is_world_static_and_moving_attachment_rejected_at_load
 class Joint:
     def __init__(self,name):
         self.name=name;self.type='revolute';self.dof=1
-        self.stiffness=200.;self.damping=4.;self.force_limit=3.402823466e38
+        self.stiffness=200.;self.damping=4.;self.force_limit=float(np.finfo(np.float32).max)
         self.armature=[1e-4];self.velocity=100.
     def set_drive_property(self,**kw):
         self.stiffness=kw['stiffness'];self.damping=kw['damping'];self.force_limit=kw['force_limit']
@@ -180,9 +181,14 @@ def test_platform_readback_keeps_unidentified_limits_unknown(tmp_path):
     model=importlib.import_module('dexstation.model.physics').joint_model(small_urdf(tmp_path))
     art=Art(['swing','follower'])
     importlib.import_module('dexstation.profiles.urdf_import').apply_joint_model(art,model)
-    read=importlib.import_module('dexstation.backends.physics_readback').articulation_readback(art,model)
+    read=importlib.import_module('dexstation.backends.physics_readback').articulation_readback(
+        art,model,hand_joints={'swing','follower'})
     active,passive=read['joints']
-    assert active['force_limit']['value']>1e38 and active['force_limit']['status']=='unknown'
+    assert active['force_limit'] is None and active['force_limited'] is False
+    ceiling = active['physical_actuator_ceiling']
+    assert ceiling['value'] is None and ceiling['status'] == 'unknown' and ceiling['label'] == 'unidentified'
+    assert ceiling['source'].endswith('#joint/swing')
+    json.dumps(read, allow_nan=False)
     assert active['velocity_limit']['value']==100
     assert active['velocity_limit']['declared']['value']==10
     assert active['velocity_limit']['declared']['source'].endswith('/limit.velocity')
@@ -190,7 +196,7 @@ def test_platform_readback_keeps_unidentified_limits_unknown(tmp_path):
     assert active['velocity_limit']['status']=='representation_pending'
     assert active['velocity_limit']['physical_rating_status']=='unknown'
     assert active['armature']['status']=='unknown'
-    assert passive['role']=='passive_follower' and passive['force_limit']['value']==0
+    assert passive['role']=='passive_follower' and passive['force_limit']==0 and passive['force_limited'] is True
     assert passive['coupling']['multiplier']==.89
 
 

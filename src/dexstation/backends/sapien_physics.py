@@ -24,6 +24,7 @@ from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.object_types import object_type
 from dexstation.backends.channel_types import channel_type
 from dexstation.model.hand_collision import hand_collision_path
+from dexstation.model.mechanics import arm_drive, load_legacy_drive_set
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions
 from dexstation.examples.ar5_g20.model import SAPIEN_HAND_MIMIC
@@ -39,8 +40,9 @@ from dexstation.profiles.task_objects import load_task_object, collision_options
 
 PHYSICS_DT = 0.001
 PHYSICS_DT_EXACT = Fraction(1, 1000)
-HAND_GAINS = dict(stiffness=240., damping=8., force_limit=60., armature=1e-4)
-ARM_GAINS = dict(force_limit=500., armature=1e-2)
+_LEGACY_DRIVES = load_legacy_drive_set()
+HAND_GAINS = _LEGACY_DRIVES['hand']
+ARM_GAINS = _LEGACY_DRIVES['arm']
 
 
 def _physics_urdf(source, destination):
@@ -239,6 +241,7 @@ class CollectionSapienBackend:
         if motion_profile is not None and motion_profile != 'legacy':
             from dexstation.control.joint_motion import JointMotion, limits_from_spec
             self.motion = JointMotion(spec, motion_profile, limits=limits_from_spec(spec))
+        self.drive_set = self.motion.profile['name'] if self.motion is not None else _LEGACY_DRIVES['name']
         self.environment_collisions = bool(environment_collisions)
         # gamepad-contact: robots touch only the gamepad, so a hanging master arm
         # passes through the table instead of jamming against it.
@@ -311,7 +314,6 @@ class CollectionSapienBackend:
                 links[prefix + hand.root_link],
                 tuple(links[prefix + finger + "_distal"] for finger in FINGERS),
             ))
-            from dexstation.model.mechanics import arm_drive
             drive = arm_drive(spec, side, armature=ARM_GAINS['armature'])
             for i, name in enumerate(arm.joint_names):
                 self._configure(self.joints[side][name], dict(ARM_GAINS,
@@ -335,7 +337,7 @@ class CollectionSapienBackend:
                     'damping': dict(source=drive['damping']['source'], status='estimate')}
             for name in (prefix+n for n in G20_JOINT_NAMES):
                 profile_source = (f"motion profile {self.motion.profile['name']} hand" if self.motion is not None
-                                  else 'backend HAND_GAINS legacy numerical placeholders')
+                                  else 'motion_assets/legacy.json hand')
                 self._joint_models[id(robot)][name]['drive_sources'] = {
                     key: dict(source=profile_source+'; physical parameter unidentified', status='unknown')
                     for key in ('stiffness','damping','force_limit','armature')}
@@ -455,6 +457,9 @@ class CollectionSapienBackend:
             _set_robot_pose(self.robots[side], self.joints[side], q, np.zeros_like(q), targets)
 
     def initialize_rollout(self, start_pose):
+        self.motion.reset(self.initialize_joint_pose(start_pose, source='rollout'))
+
+    def initialize_joint_pose(self, start_pose, *, source='rollout'):
         from dexstation.contracts.measured_state import PartMeasurement
         parts, seed = [], {}
         for side in SIDES:
@@ -462,9 +467,9 @@ class CollectionSapienBackend:
                 values = tuple(start_pose.get(part, getattr(self.spec, part).home_q))
                 seed[part] = values
                 parts.append(PartMeasurement(part, tuple(names), values, ('derived',) * len(names),
-                                             0, 0, 'certified_seed', {}, 'rollout'))
-        self.initialize(MeasuredPose(tuple(parts), 'rollout'))
-        self.motion.reset(seed)
+                                             0, 0, 'certified_seed' if source == 'rollout' else 'simulated_seed', {}, source))
+        self.initialize(MeasuredPose(tuple(parts), source))
+        return seed
 
     def initialize(self, pose: MeasuredPose) -> None:
         """Install the measured state at the articulation's scalar precision."""

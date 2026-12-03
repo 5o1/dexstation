@@ -1193,6 +1193,16 @@ def validate_initial_state(scene):
     return dict(checked=True, ok=not violations, violations=violations)
 
 
+# Public geometry surface for offline tools (src/dexstation/tools): aliases of the
+# objects above, so tools reuse the platform's collision geometry instead of copies.
+collision_triangles = _collision_triangles
+declared_hand_triangles = _declared_hand_triangles
+InitialShape = _InitialShape
+mesh_contains = _mesh_contains
+triangle_closest_exact = _triangle_closest_exact
+box_triangles = _box_triangles
+
+
 def main(argv=None):
     import argparse
     import sys

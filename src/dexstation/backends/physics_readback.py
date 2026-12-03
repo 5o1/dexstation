@@ -1,8 +1,14 @@
 """Public native physics inspection; no hardware, controller or task knowledge."""
 from copy import deepcopy
 
+import numpy as np
+
+from dexstation.examples.ar5_g20.model import G20_JOINT_NAMES
 from dexstation.model.physics import physics_manifest, quantity, material_pair_readback
 from dexstation.model.fixture_collision import sapien_shapes
+
+
+_UNLIMITED = float(np.finfo(np.float32).max)
 
 
 def _value(obj, name):
@@ -11,7 +17,7 @@ def _value(obj, name):
     return value.tolist() if hasattr(value, 'tolist') else value
 
 
-def articulation_readback(articulation, model=None):
+def articulation_readback(articulation, model=None, *, hand_joints=()):
     model = model or {}
     joints = []
     for joint in articulation.get_joints():
@@ -19,14 +25,12 @@ def articulation_readback(articulation, model=None):
         unit = 'm/s' if record.get('type') == 'prismatic' else 'rad/s'
         source = record.get('source', 'native joint; original URDF metadata unavailable')
         mimic = record.get('mimic')
+        drive_sources = record.get('drive_sources', {})
         item = dict(name=joint.name, type=str(joint.type), dof=joint.dof,
                     role='passive_follower' if mimic else 'actuated' if joint.dof else 'fixed',
                     source=source, coupling=deepcopy(mimic))
         if joint.dof:
             item.update(
-                force_limit=quantity(_value(joint, 'force_limit'), 'N' if unit=='m/s' else 'N*m',
-                    'native force_limit; drive only, excluding external compensation/contact; physical actuator ceiling unidentified',
-                    'sourced' if mimic else 'unknown'),
                 velocity_limit=quantity(_value(joint, 'get_max_velocity'), unit,
                     'native get_max_velocity; base native value retained; URDF velocity not enforced',
                     'representation_pending' if record.get('velocity') is not None else 'unknown',
@@ -41,11 +45,20 @@ def articulation_readback(articulation, model=None):
                     'sourced' if mimic else 'unknown'),
                 armature=quantity(_value(joint, 'armature'), 'kg' if unit=='m/s' else 'kg*m^2',
                     'native armature getter; existing numerical configuration, physical reflected inertia unidentified', 'unknown'))
+            for key, provenance in drive_sources.items():
+                if key in item and not mimic:
+                    item[key]['source'] = provenance['source']+'; native '+key+' getter'
+                    item[key]['status'] = provenance['status']
+            force_limit = _value(joint, 'force_limit')
+            force_limited = None if force_limit is None else force_limit not in (_UNLIMITED, float('inf'))
+            effort_unit = 'N' if unit == 'm/s' else 'N*m'
+            item.update(force_limit=force_limit if force_limited else None,
+                        force_limited=force_limited, force_limit_unit=effort_unit)
+            if joint.name in hand_joints:
+                provenance = drive_sources.get('force_limit', {})
+                item['physical_actuator_ceiling'] = quantity(
+                    None, effort_unit, provenance.get('source', source), 'unknown', label='unidentified')
         joints.append(item)
-        for key, provenance in record.get('drive_sources', {}).items():
-            if key in item and not mimic:
-                item[key]['source'] = provenance['source']+'; native '+key+' getter'
-                item[key]['status'] = provenance['status']
     return dict(joints=joints,
         solver_position_iterations=quantity(_value(articulation, 'get_solver_position_iterations'), '1', 'native articulation getter'),
         solver_velocity_iterations=quantity(_value(articulation, 'get_solver_velocity_iterations'), '1', 'native articulation getter'))
@@ -67,8 +80,11 @@ def native_physics_readback(backend):
     if not objects and handle is not None:
         from types import SimpleNamespace
         objects = {handle.asset_id:SimpleNamespace(articulation=handle.articulation, links=handle.articulation.get_links)}
-    articulations = {side: articulation_readback(art, models.get(id(art))) for side, art in robots.items()}
+    articulations = {}
     for side, art in robots.items():
+        prefix = 'right_' if side == 'right' else ''
+        hand_joints = {prefix + name for name in G20_JOINT_NAMES}
+        articulations[side] = articulation_readback(art, models.get(id(art)), hand_joints=hand_joints)
         if hasattr(art, 'get_mimic_joints'):
             articulations[side]['mimic_joints'] = art.get_mimic_joints()
     articulations.update({name: articulation_readback(obj.articulation, models.get(id(obj.articulation)))
@@ -109,7 +125,7 @@ def native_physics_readback(backend):
                     label=encoding['label'] if encoding else 'uncharacterized physical material')
                     for key in ('static_friction', 'dynamic_friction', 'restitution')},
                 material_encoding=deepcopy(encoding)))
-    return dict(schema='dexstation.physics-readback.v1', backend=backend.name,
+    return dict(schema='dexstation.physics-readback.v1', backend=backend.name, drive_set=backend.drive_set,
         ticks=backend._ticks, simulation_time_s=float(getattr(backend, 'time',
             backend._ticks*getattr(backend, 'timestep_s', backend.scene.get_timestep()))),
         source='native engine getters after final configuration; physical status is distinct from numerical readback',

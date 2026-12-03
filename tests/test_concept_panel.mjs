@@ -13,14 +13,15 @@ for(const session_state of ['idle','stopping','stopped','failed'])assert(Object.
 assert.equal(partStates({...state,source:'udp'}).left_hand,'following');
 assert.equal(channelFresh({age_s:.25}),true);assert.equal(channelFresh({age_s:.25001}),false);
 for(const health of [undefined,{age_s:null},{age_s:NaN},{age_s:Infinity},{age_s:-1},{age_s:0,warning:true}])assert.equal(channelFresh(health),false);
-state.takeover.left={state:'waiting',master_input:{available:false,reason:'CAN unavailable'}};
-assert.equal(partStates(state).left_arm,'disconnected');
+assert.deepEqual(partStates({session_state:'starting',source:'udp'}),Object.fromEntries(PARTS.map(p=>[p,'waiting'])));
+state.takeover.left={state:'waiting',master_input:{available:false,reason:'no_valid_master_input'}};
+assert.equal(partStates(state).left_arm,'waiting');
 state.takeover.left.master_input.available=true;assert.equal(partStates(state).left_arm,'off');
-state.input_health.left_arm={age_s:.3};assert.equal(partStates(state).left_arm,'disconnected');
-state.input_health.right_hand={age_s:.3};assert.equal(partStates(state).right_hand,'disconnected');
+state.input_health.left_arm={age_s:.3};assert.equal(partStates(state).left_arm,'waiting');
+state.input_health.right_hand={age_s:.3};assert.equal(partStates(state).right_hand,'waiting');
 assert.equal(partStates(state).left_hand,'following');
 state.takeover.left.hand_release=false;assert.equal(partStates(state).left_hand,'matching');
-state.input_health.left_hand={age_s:null};assert.equal(partStates(state).left_hand,'disconnected');
+state.input_health.left_hand={age_s:null};assert.equal(partStates(state).left_hand,'waiting');
 // A failed retarget process affects only the two hand command lights.
 const failed=status();failed.input_chain={state:'degraded',components:{retarget:{state:'failed',error:'exited 2'},linkerta:{state:'ready'}}};
 assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['following','following','error','error']);
@@ -29,7 +30,8 @@ assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['following','following','fo
 failed.input_chain.components.linkerta.state='exited';assert.equal(inputLight(failed,'left_arm'),'error');
 
 function group(id){return {id,dataset:{},style:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this.listeners[k]=v;}};}
-const groups=Object.fromEntries(PARTS.map(p=>[p,group(p)])),root={replaceChildren(svg){this.svg=svg;}},svg={querySelector:id=>groups[id.slice(1)]};
+const document={createElement:tag=>({...group(),tag,style:{setProperty(){}},replaceChildren(...nodes){this.children=nodes;}})};
+const groups=Object.fromEntries(PARTS.map(p=>[p,group(p)])),root={ownerDocument:document,replaceChildren(svg){this.svg=svg;}},svg={querySelector:id=>groups[id.slice(1)]};
 const calls=[],panel=conceptPanel(root,{action:(name,value)=>calls.push([name,value])});
 panel.update(status());
 await loadConcept(panel,{fetchFile:async url=>{assert.equal(url,'/concept/bench.svg');return {ok:true,text:async()=>'<svg/>'};},parse:()=>svg});
@@ -55,7 +57,80 @@ for(const state of ['matching','following']){calls.length=0;future.update({...st
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 assert.doesNotMatch(html,/takeoverBanner|armInputBanner|showArmInput|showTakeover|takeoverView/);
 assert.match(html,/id="signalTile" data-core-pane="arm_takeover"/);
-assert.match(html,/id="takeoverLabels"/);assert.match(html,/id="taskBanner"/);
+assert.match(html,/id="takeoverLabels"/);assert.doesNotMatch(html,/taskBanner|mainPrompts/);
+const initSource=html.slice(html.indexOf('const concept=conceptPanel'),html.indexOf('loadConcept(concept)'));
+const initCalls=[];
+const lastState={session_state:'running'};
+const initRoot={ownerDocument:document,replaceChildren(...nodes){this.children=nodes;}};
+const initialized=vm.runInNewContext(initSource+'concept',{
+ conceptPanel,$:()=>initRoot,lastState,selectedSessionOptions:async()=>({task:'selected',workbench:'bench',source:'udp'}),action:fn=>fn(),announcer:{unlock(){},speak:text=>initCalls.push(text)},
+ api:async (path,body)=>{
+  initCalls.push([path,JSON.parse(JSON.stringify(body))]);
+  assert.equal(initRoot.children[2].disabled,true);
+  assert.equal(initRoot.children[3].disabled,false);
+  return {state:'reply'};
+ },
+ show:state=>initCalls.push(state)
+});
+initialized.mount(svg);
+const [art,...controls]=initRoot.children;
+assert.equal(art,svg);
+const key=controls.pop();
+assert.equal(controls.length,6);
+const expected=[
+ ['arms','both','Raise both arms forward'],['arms','left','Raise left arm forward'],['arms','right','Raise right arm forward'],
+ ['hands','both','Open both hands'],['hands','left','Open left hand'],['hands','right','Open right hand']
+];
+for(const [i,button] of controls.entries()){
+ const [kind,side,name]=expected[i];
+ assert.equal(button.tag,'button');
+ assert.equal(button.className,'icon-button');
+ assert.equal(button.textContent??'','');
+ assert.match(button.innerHTML,/^<svg[^>]*aria-hidden="true".*<path /);
+ assert.doesNotMatch(button.innerHTML,/>[^<]+</);
+ assert.match(button.innerHTML,/m7 11 5-4 5 4/);
+ assert.equal(button.innerHTML.includes('M6 5'),side!=='right');
+ assert.equal(button.innerHTML.includes('M18 5'),side!=='left');
+ assert.equal(button.dataset.tooltip,name);
+ assert.equal(button.attrs['aria-label'],name);
+ assert.equal(button.dataset.initKind,kind);
+ assert.equal(button.dataset.initSide,side);
+ assert.equal(button.hidden,true);
+}
+for(let i=0;i<3;i++)assert.equal(controls[i].innerHTML,controls[i+3].innerHTML);
+const caps={'arms.init':true,'hands.init':true};
+initialized.update({capabilities:caps});
+assert(controls.every(button=>!button.hidden && !button.disabled));
+await controls[1].onclick();
+assert.deepEqual(initCalls,['Initializing left arm',['/api/v1/arms/init',{side:'left'}],'reply']);
+lastState.session_state='stopped';
+await controls[1].onclick();
+assert.deepEqual(initCalls.at(-2),['/api/v1/arms/init',{side:'left',session:{task:'selected',workbench:'bench',source:'udp'}}]);
+initialized.update({capabilities:caps,parts:{left_hand:{state:'initializing'}},session_state:'running'});
+assert.deepEqual(controls.map(button=>button.disabled),[false,false,false,false,true,false]);
+assert.equal(groups.left_hand.attrs['aria-busy'],'true');
+assert.equal(groups.left_hand.attrs['aria-label'],'left hand, initializing');
+initialized.update({capabilities:caps,session_state:'stopped'});
+assert(controls.every(button=>!button.disabled));
+const shown=()=>key.children.filter(item=>!item.hidden).map(item=>item.textContent);
+assert.deepEqual(shown(),['Off']);
+initialized.update({parts:Object.fromEntries(PARTS.map(p=>[p,{state:'waiting'}]))});
+assert.deepEqual(shown(),['Waiting']);
+assert(PARTS.every(p=>groups[p].style.fill==='var(--wait)'));
+initialized.update({mode:'real_robot',parts:{left_arm:{state:'error'},right_arm:{state:'disconnected'},
+ left_hand:{state:'waiting'},right_hand:{state:'following'}}});
+assert.deepEqual(shown(),['Fault','Waiting','Following']);
+assert.equal(groups.left_arm.style.fill,'var(--err)');
+assert.equal(groups.right_arm.style.fill,'var(--err)');
+initialized.update({parts:Object.fromEntries(PARTS.map(p=>[p,{state:'following'}]))});
+assert.deepEqual(shown(),['Following']);
+const style=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
+assert.match(style,/\[data-init-kind\]\{position:absolute;left:50%;top:50%/);
+assert.match(style,/\[data-init-kind\][^}]*border-radius:50%/);
+assert.match(style,/\[data-init-kind=hands\]\{top:17%/);
+assert.match(style,/\[data-init-side=left\]\{left:max\(16px,calc\(50% - 41cqh\)\)/);
+assert.match(style,/\[data-init-side=right\]\{left:min\(calc\(100% - 16px\),calc\(50% \+ 41cqh\)\)/);
+assert.match(style,/\.part-legend\{position:absolute;bottom:6px;left:6px/);
 const cam=html.slice(html.indexOf('<section class="view video-pane"'),html.indexOf('<div id="auxiliaryViews"'));
 assert.match(cam,/<span class="pane-label">CAM 3<\/span>/);
 assert.doesNotMatch(cam,/armInput|takeover|concept/);

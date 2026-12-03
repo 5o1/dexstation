@@ -42,6 +42,32 @@ test('selected-value accessible names preserve complete labels and replay paths 
  selected.value='udp';selected.selectedOptions=[{textContent:'udp'}];selectTitles(root);assert.equal(selected['aria-label'],'udp');
 });
 
+test('select accessible names keep the field label ahead of the selected value',()=>{
+ const attrs={},label={childNodes:[{nodeType:3,textContent:'Controller'}]};
+ const select={value:'0',selectedOptions:[{textContent:'legacy'}],closest:()=>label,
+  setAttribute:(key,value)=>attrs[key]=value,getAttribute:key=>attrs[key]};
+ label.childNodes.push(select);
+ const root={querySelectorAll:()=>[select]};
+ selectTitles(root);selectTitles(root);
+ assert.equal(attrs['aria-label'],'Controller: legacy (0)');assert.equal(select.title,undefined);
+ const attrs2={'aria-label':'Retarget'};
+ const bare={value:'vector',selectedOptions:[{textContent:'vector · anatomical'}],
+  setAttribute:(key,value)=>attrs2[key]=value,getAttribute:key=>attrs2[key]};
+ selectTitles({querySelectorAll:()=>[bare]});selectTitles({querySelectorAll:()=>[bare]});
+ assert.equal(attrs2['aria-label'],'Retarget: vector · anatomical (vector)');
+});
+
+test('select accessible names are written only when they change',()=>{
+ const attrs={},writes=[];
+ const select={value:'a',selectedOptions:[{textContent:'Alpha'}],
+  setAttribute:(key,value)=>{writes.push(value);attrs[key]=value;},getAttribute:key=>attrs[key]};
+ const root={querySelectorAll:()=>[select]};
+ for(let tick=0;tick<20;tick++)selectTitles(root);
+ assert.deepEqual(writes,['Alpha (a)']);
+ select.value='b';select.selectedOptions=[{textContent:'Beta'}];selectTitles(root);selectTitles(root);
+ assert.deepEqual(writes,['Alpha (a)','Beta (b)']);
+});
+
 test('stream strip shows duplicated video status once and retains distinct auxiliary errors',()=>{
  const main=element(),auxiliary=element(),show=streamStatus(main,auxiliary);
  show('auxiliary','Video stopped');assert.equal(auxiliary.hidden,false);

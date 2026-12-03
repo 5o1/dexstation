@@ -42,7 +42,7 @@ class SourceEntry:
     capabilities: SourceCapabilities = SourceCapabilities()
     validate: Callable | None = None
     api_order: int = 100
-    modes: tuple[str, ...] = ('simulation',)
+    modes: tuple[str, ...] = field(kw_only=True)
     requires: Mapping[str, list[str] | bool] | None = None
 
     @property
@@ -65,6 +65,8 @@ class SourceContext:
     replay_meta: object = None
     initial: object = None
     geometry_provider: object = None
+    topics: object = None
+    recording: object = None
     task_options: dict = field(init=False)
 
     def __post_init__(self):

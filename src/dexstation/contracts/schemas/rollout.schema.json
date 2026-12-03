@@ -20,6 +20,9 @@
     "arm_units": {
       "const": "rad"
     },
+    "interpolation": {
+      "const": "arm_init"
+    },
     "duration_ms": {
       "type": "integer",
       "minimum": 1

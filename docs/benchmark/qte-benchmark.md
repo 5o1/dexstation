@@ -2,7 +2,7 @@
 
 ## 中文摘要
 
-本规范的当前版本是 `qte-spec-1.3`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
+本规范的当前版本是 `qte-spec-1.4`。实现位于 `benchmark/qte/`，默认配置为 `qte-v3`。最终目标是机器人玩真实游戏，所以分层包含常见游戏中最严的输入要求，标为“真实游戏 demo 目标”。时间窗是任务难度，不为迁就控制器而放宽。
 
 按负责人 2026-12-02 的决定，QTE 目标仅包括 ABXY、LB/RB、LT/RT、十字键四个方向及两个摇杆的倾斜。View、Menu、Guide 的网格尚未调校，仿真交互也未测试，因此不作为目标。倾斜摇杆时仍容易误触按下，游戏中通常不会因此产生损失，所以误操作排外清单仅包括 L3/R3。
 
@@ -24,7 +24,7 @@
 
 统计与评估：比较采用逐 QTE 配对设计，95% 双侧区间（按 session 整体重抽的配对 bootstrap），demo 比较的目标半宽为 0.01。留出种子在控制器冻结后当场抽取。旧规范保留为历史记录。
 
-**Current version `qte-spec-1.3`.** Version 1.1 (December 2, 2026) set the 14
+**Current version `qte-spec-1.4`.** Version 1.1 (December 2, 2026) set the 14
 QTE targets and added a misoperation exclusion list for stick clicks.
 The implementation is in `benchmark/qte/`, with `qte-v3` as the default
 profile. Any later change needs a new version ID.
@@ -33,6 +33,12 @@ not made here. Authority is the November 29, 2026 owner review, owner decisions
 in issues 28–59, and the December 2, 2026 owner decisions below. A later decision
 takes precedence over an earlier one.
 Private decision material is cited by issue number only.
+
+### Changelog for qte-spec-1.4
+
+- REAL-AP adds the real-robot OS-input observer and real-mode validity reasons.
+  Scores use `qte-score-v2`. The simulation observer and predicates retain
+  their prior behavior.
 
 ### Changelog for qte-spec-1.3
 
@@ -152,6 +158,8 @@ point failure can affect a required sample. Record each reason and the clipped
 overlap in the trial's `void_trials[].platform_invalid_intervals`. Schema v3
 `legacy_deadline_accounting` and `realtime_deadline_miss`, lockstep clock
 validity (`unavailable`), and missing interval evidence leave verdicts unchanged.
+Real-mode validity on the QTE clock also recognizes `part_halted`,
+`part_error`, `measured_stale`, and `watchdog_stop`.
 
 Record `time_scale` as a covariate for each scored trial and each platform-voided
 trial. Keep the original per-interval means, minima, and p5 values for the
@@ -170,6 +178,29 @@ there are no matching bins. Time scale never voids a trial.
 - Record nominal reveal, actual delivery and observed edge times separately.
 - Never subtract measured controller latency, backdate edges or repair backend stepping.
 - Window and band bounds are inclusive and evaluated exactly. No numerical epsilon widens them.
+
+### 2.1 Real-robot observer
+
+- Declare `observer: os_input_stream`. Never pool results from this observer
+  with the per-physics-step results in §2.
+- Declare the device bus, VID/PID, name, uniq, driver, and `absinfo`. Normalize
+  from the reported `absinfo` minimum and maximum. The xpad trigger range is
+  0–1023 and the virtual device range is 0–255.
+- Set the input clock to kernel `CLOCK_MONOTONIC` with `EVIOCSCLOCKID` and use
+  the same clock for the schedule origin.
+- A tick is valid only while the reader is synchronized and no
+  `SYN_DROPPED` or disconnect gap covers it. Void trials whose decision
+  intervals overlap gaps. Do not infer state across a gap.
+- Derive capability from `EVIOCGBIT` mapped to contract channels. Leave
+  unknown capabilities undeclared.
+- Use the physical device's declared stick neutral threshold from its
+  measured rest distribution, mirroring the asset declaration in §1.1.
+  Measure the distribution on arrival, subject to hardware testing
+  authorization. Apply no XInput dead zone.
+- Read digital channels as exact 0/1. Keep the §1.1 trigger press point at
+  0.5 of normalized travel.
+- Apply the existing game-read sample count and hold rules. Preserve the
+  device's report quantization.
 
 ## 3. Trial definitions
 

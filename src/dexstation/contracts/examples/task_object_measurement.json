@@ -1,0 +1,7 @@
+{
+  "pose_world": [0.42, 0.36, 0.91, 1, 0, 0, 0],
+  "uncertainty": {"position_std_m": [0.002, 0.002, 0.004]},
+  "method": "example fixture pose survey",
+  "sessions": ["fixture-survey-example"],
+  "commit": "0123456789abcdef0123456789abcdef01234567"
+}

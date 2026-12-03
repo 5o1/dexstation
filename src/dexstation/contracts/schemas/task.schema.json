@@ -5,17 +5,99 @@
   "properties": {
     "recording": {
       "type": "object",
-      "description": "Task layer format name; required for any task other than empty. The task owns its format version.",
+      "description": "Task layer format and optional recording selection.",
       "properties": {
         "format": {
           "type": "string",
           "minLength": 1
+        },
+        "mode": {
+          "enum": [
+            "extend",
+            "replace"
+          ]
+        },
+        "topics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "minLength": 1
+              },
+              "encoder": {
+                "type": "string",
+                "minLength": 1
+              },
+              "options": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "topic",
+              "encoder"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "cameras": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              }
+            },
+            "required": [
+              "name",
+              "fps"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "ros2": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "encoder": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "topic",
+              "type",
+              "encoder"
+            ],
+            "additionalProperties": false
+          }
         }
       },
-      "required": [
-        "format"
-      ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": ["format"],
+          "properties": {"mode": false, "topics": false, "cameras": false, "ros2": false}
+        },
+        {"required": ["mode"]}
+      ]
     },
     "schema": {
       "const": "dexhand-task-v1"
@@ -541,6 +623,7 @@
         "twin_objects": {
           "enum": [
             "nominal",
+            "measured",
             "hidden",
             "none"
           ]

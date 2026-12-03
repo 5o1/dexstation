@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 
-from dexstation.recording.video import CODEC, encode_command, video_path
+from dexstation.recording.video import CODEC, FPS, encode_command, frame_mapping, frame_step, video_fps, video_path
 from dexstation.render.snapshot_ipc import unpack_snapshot
 
 # Two outstanding ticks let one render while physics computes the next.
@@ -183,13 +183,16 @@ class VideoEncoder:
     """FFmpeg raw RGB pipe owned by a background thread."""
 
     def __init__(self, episode, camera):
-        self.camera = camera
+        self.camera = {key: value for key, value in camera.items() if key != "recording_fps"}
+        self.fps = video_fps(camera)
         self.path = video_path(episode, camera)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.frames = queue.Queue(maxsize=ENCODER_QUEUE)
         self.error = None
         self.count = 0
-        self.pipe = subprocess.Popen(encode_command(self.path, *camera['resolution']), stdin=subprocess.PIPE,
+        command = (encode_command(self.path, *camera['resolution']) if self.fps == FPS else
+                   encode_command(self.path, *camera['resolution'], self.fps))
+        self.pipe = subprocess.Popen(command, stdin=subprocess.PIPE,
                                      bufsize=0)
         self.thread = threading.Thread(target=self._write, name=f'nvenc-{camera["name"]}', daemon=True)
         self.thread.start()
@@ -219,8 +222,11 @@ class VideoEncoder:
         raise RuntimeError(f'Episode video failed: {self.path}') from self.error
 
     def append(self, step, pixels):
-        if step != self.count:
-            raise RuntimeError(f'Unexpected step {step} for {self.path}, expected {self.count}')
+        expected = frame_step(self.count, self.fps)
+        if step < expected:
+            return
+        if step != expected:
+            raise RuntimeError(f'Unexpected step {step} for {self.path}, expected {expected}')
         self._put(pixels)
         self.count += 1
 
@@ -235,8 +241,8 @@ class VideoEncoder:
         if self.count == 0:
             self.path.unlink(missing_ok=True)
             return None
-        return dict(self.camera, file='videos/' + self.path.name, codec=CODEC, frame_count=self.count,
-                    mapping=dict(first_frame=0, first_step=0, step_stride=1))
+        return dict(self.camera, file='videos/' + self.path.name, codec=dict(CODEC, fps=self.fps), frame_count=self.count,
+                    mapping=frame_mapping(self.fps))
 
     def abort(self):
         if self.pipe.poll() is None:

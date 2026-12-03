@@ -89,7 +89,8 @@ def test_fake_entry_point_reaches_cli_api_and_controller(entry_points, simulated
         calls.append(context)
         return Source()
 
-    lab = SourceEntry('lab_input', factory, SourceCapabilities(clock=clock, hardware_lease=lease))
+    lab = SourceEntry('lab_input', factory, SourceCapabilities(clock=clock, hardware_lease=lease),
+                      modes=('simulation',))
     entry_points['dexstation.sources'] = [endpoint('lab_input', lab, loads=loads)]
     caplog.set_level('INFO', logger=plugins.__name__)
     names = source_registry.source_names()
@@ -166,8 +167,8 @@ def test_builtin_sources_keep_capabilities_and_order(entry_points):
 
 
 @pytest.mark.parametrize('bad_entry', [
-    SourceEntry('bad_order', lambda context: None, api_order='bad'),
-    SourceEntry('bad_validator', lambda context: None, validate=object()),
+    SourceEntry('bad_order', lambda context: None, api_order='bad', modes=('simulation',)),
+    SourceEntry('bad_validator', lambda context: None, validate=object(), modes=('simulation',)),
 ])
 def test_invalid_source_hooks_are_reported_before_use(entry_points, tmp_path, bad_entry):
     from dexstation.server.app import SessionManager

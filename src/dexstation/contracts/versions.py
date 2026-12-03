@@ -10,6 +10,7 @@ FIRST_VIDEO_EPISODE_FORMAT = "dexhand-episode-v3"
 EPISODE_FORMAT = "dexhand-episode-v4"
 VIDEO_EPISODE_FORMATS = (FIRST_VIDEO_EPISODE_FORMAT, EPISODE_FORMAT)
 WORKBENCH_FORMAT = "dexhand-workbench-rec-v1"
+TASK_RECORDING_FORMAT = "dexhand-task-rec-v1"
 LEGACY_REAL_RECORDING_FORMAT = "dexstation-real-v1"
 REAL_RECORDING_FORMAT = "dexstation-real-v2"
 HAND_MOTOR_PHYSICAL = "physical"
@@ -102,7 +103,7 @@ QTE_DECISION_POINT_SPACING = "decision_point"
 QTE_REQUIREMENT_END_SPACING = "requirement_end"
 QTE_GENERATOR_VERSION = "qte-generator-v1"
 QTE_LEGACY_VERSION = "qte-legacy-actuation-v1"
-QTE_SCORE_VERSION = "qte-score-v1"
+QTE_SCORE_VERSION = "qte-score-v2"
 QTE_RUNNER_VERSION = "qte-runner-v1"
 QTE_STATS_VERSION = "qte-stats-v1"
 LEROBOT_CODEBASE_VERSION = "v3.0"
@@ -124,6 +125,7 @@ VERSIONS = {
     "benchmark_physical": BENCHMARK_PHYSICAL_FORMAT,
     "benchmark_self_distance": BENCHMARK_SELF_DISTANCE_FORMAT,
     "sdl3_layout_v2": SDL3_LAYOUT_V2_ID,
+    "xgp_physical_device": "xgp-physical-device-v1",
     "qte_dev_profile": QTE_DEV_PROFILE,
     "qte_profile": QTE_PROFILE,
     "qte_session_profile": QTE_SESSION_PROFILE,
@@ -140,6 +142,7 @@ VERSIONS = {
     "png_episode": PNG_EPISODE_FORMAT,
     "legacy_episode": LEGACY_EPISODE_FORMAT,
     "workbench_recording": WORKBENCH_FORMAT,
+    "task_recording": TASK_RECORDING_FORMAT,
     "real_recording": REAL_RECORDING_FORMAT,
     "legacy_real_recording": LEGACY_REAL_RECORDING_FORMAT,
     "task": TASK_SCHEMA,

@@ -5,6 +5,8 @@ export const AUX_HIDDEN_GRACE_MS=600000;
 
 const storageKey='collection.auxiliaryViews';
 const versionKey='collection.paneSelectionVersion';
+const cameraModeKey='collection.cameraOnly';
+const pinsKey='collection.pinnedPanes';
 const at=(value,path)=>Object.hasOwn(value||{},path)?value[path]:path.split('.').reduce((v,key)=>v?.[key],value);
 export function orderedPanes(panes){
   return [...panes].sort((a,b)=>(Number.isInteger(a.weight)?0:1)-(Number.isInteger(b.weight)?0:1)||
@@ -38,6 +40,40 @@ export function paneLayout(width,height,panes){
       panes:ordered.map((p,i)=>({...p,rect:rects[i]}))};
   }
   return best;
+}
+
+export function cameraGrid(width,height,count){
+  let best={columns:1,rows:count,scale:0};
+  for(let columns=1;columns<=count;columns++){
+    const rows=Math.ceil(count/columns);
+    const scale=Math.min(width/(16*columns),height/(9*rows));
+    if(scale>best.scale)best={columns,rows,scale};
+  }
+  const {columns,rows}=best;
+  // Whole 16x9 units give every cell identical pixel dimensions and aspect.
+  const scale=Math.floor(best.scale)||best.scale,w=16*scale,h=9*scale;
+  const top=Math.floor((height-rows*h)/2);
+  const rects=Array.from({length:count},(_,i)=>{
+    const row=Math.floor(i/columns),cells=Math.min(columns,count-row*columns);
+    const left=Math.floor((width-cells*w)/2);
+    return [left+(i%columns)*w,top+row*h,w,h];
+  });
+  return {columns,rows,rects};
+}
+
+function iconControl(doc,className,glyph){
+  const button=doc.createElement('button');
+  button.type='button';button.className='icon-button '+className;
+  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+  const path=doc.createElementNS('http://www.w3.org/2000/svg','path');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+  path.setAttribute('d',glyph);svg.append(path);button.append(svg);
+  return {button,path};
+}
+
+function controlState(button,name,pressed){
+  button.dataset.tooltip=name;button.setAttribute('aria-label',name);
+  button.setAttribute('aria-pressed',String(pressed));
 }
 
 export function savedViews(value,panes,legacy=false){
@@ -136,22 +172,69 @@ export function auxiliaryVideo(panes,onStatus,makeVideo=operatorVideo,createCanv
     stop(){session=null;clear();control.stop();}};
 }
 
-export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value) {
+export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textContent=value,paneBar) {
   const panes=new Map(), observations=new Map();let session=null,state={},saved=null,legacy=true;
-  let hiddenTimer=null,hiddenExpired=false;
+  let hiddenTimer=null,hiddenExpired=false,camerasOnly=false;
+  const pinned=new Set();
   try{saved=JSON.parse(localStorage.getItem(storageKey));legacy=localStorage.getItem(versionKey)!=='1';}catch{}
+  try{
+    camerasOnly=localStorage.getItem(cameraModeKey)==='true';
+    const stored=JSON.parse(localStorage.getItem(pinsKey));
+    if(Array.isArray(stored))for(const key of stored)if(typeof key==='string')pinned.add(key);
+  }catch{}
   const choices=new Map();
-  const workspace=root.parentElement,main=workspace.querySelector('.view'),zoom=installPaneZoom(workspace);
+  const workspace=root.parentElement,main=workspace.querySelector('.view'),doc=workspace.ownerDocument;
+  const zoom=installPaneZoom(workspace);
+  const cameraButton=paneBar&&iconControl(doc,'camera-only-toggle','M3 6h10v9H3zM13 9l5-3v9l-5-3M6 19h2m3 0h2m3 0h2').button;
+  function showCameraMode(){
+    workspace.classList.toggle('camera-only',camerasOnly);
+    if(cameraButton)controlState(cameraButton,camerasOnly?'Show all panes':'Show cameras only',camerasOnly);
+  }
+  function preparePane(element,key){
+    const {pin}=zoom.prepare(element);
+    controlState(pin,pinned.has(key)?'Unpin pane':'Pin pane',pinned.has(key));
+    pin.onclick=event=>{
+      event.stopPropagation();
+      if(pinned.has(key))pinned.delete(key);else pinned.add(key);
+      controlState(pin,pinned.has(key)?'Unpin pane':'Pin pane',pinned.has(key));
+      try{localStorage.setItem(pinsKey,JSON.stringify([...pinned]));}catch{}
+      update();
+      if(element.hidden)cameraButton?.focus();
+    };
+  }
+  preparePane(main,'main');
+  showCameraMode();
+  if(camerasOnly)zoom.suspend();
+  if(cameraButton){
+    paneBar.prepend(cameraButton);
+    cameraButton.onclick=()=>{
+      camerasOnly=!camerasOnly;
+      try{localStorage.setItem(cameraModeKey,String(camerasOnly));}catch{}
+      if(camerasOnly)zoom.suspend();
+      showCameraMode();
+      update();
+      if(!camerasOnly)zoom.resume();
+    };
+  }
   function place(element,[x,y,w,h]){Object.assign(element.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});}
   function layout(){
-    const visible=[...panes.values(),...observations.values()].filter(p=>!p.element.hidden).map(p=>p.definition);
+    const visible=[...panes.values(),...observations.values()].filter(p=>!p.element.hidden);
     const container=workspace.parentElement;
     const occupied=[...container.children].filter(e=>e!==workspace).reduce((sum,e)=>sum+e.getBoundingClientRect().height,0);
-    const plan=paneLayout(container.clientWidth,Math.max(1,container.clientHeight-occupied),visible);
-    Object.assign(workspace.style,{flex:'none',width:plan.extent[0]+'px',height:plan.extent[1]+'px'});
-    place(main,plan.main);
-    plan.panes.forEach(p=>place((panes.get(p.id)||observations.get(p.id)).element,p.rect));
-    workspace.dataset.layout=`${plan.columns}x${plan.rows}`;
+    const width=container.clientWidth,height=Math.max(1,container.clientHeight-occupied);
+    if(camerasOnly){
+      const elements=[main,...visible.map(p=>p.element)];
+      const {columns,rows,rects}=cameraGrid(width,height,elements.length);
+      Object.assign(workspace.style,{flex:'none',width:width+'px',height:height+'px'});
+      elements.forEach((element,i)=>place(element,rects[i]));
+      workspace.dataset.layout=`${columns}x${rows}`;
+    }else{
+      const plan=paneLayout(width,height,visible.map(p=>p.definition));
+      Object.assign(workspace.style,{flex:'none',width:plan.extent[0]+'px',height:plan.extent[1]+'px'});
+      place(main,plan.main);
+      plan.panes.forEach(p=>place((panes.get(p.id)||observations.get(p.id)).element,p.rect));
+      workspace.dataset.layout=`${plan.columns}x${plan.rows}`;
+    }
     subscription.update(panes.values());
   }
   const video=auxiliaryVideo(()=>panes.values(),onStatus);
@@ -159,12 +242,19 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
   function update(){
     const names=[];
     for(const pane of panes.values()){
-      pane.element.hidden=(pane.toggle?.getAttribute('aria-pressed')==='false')||!paneVisible(pane.definition,state);
+      const available=paneVisible(pane.definition,state);
+      const paneHidden=!available||(camerasOnly
+        ? !pane.definition.camera&&!pinned.has(pane.pinKey)
+        : pane.toggle?.getAttribute('aria-pressed')==='false');
+      if(pane.element.hidden!==paneHidden)pane.element.hidden=paneHidden;
       if(pane.toggle){
-        pane.toggle.hidden=!paneVisible(pane.definition,state);
+        const toggleHidden=!available;
+        if(pane.toggle.hidden!==toggleHidden)pane.toggle.hidden=toggleHidden;
+        pane.toggle.disabled=camerasOnly;
         const {camera,title,owner,fps}=pane.definition,rate=state.auxiliary_stream?.views?.[camera];
         const rateLabel=rate?`${rate.fps.toFixed(1)} / ${fps} fps`:fps&&`${fps} fps`;
-        pane.toggle.dataset.tooltip=[title+' view',owner,rateLabel].filter(Boolean).join(' · ');
+        const tooltip=[title+' view',owner,rateLabel].filter(Boolean).join(' · ');
+        if(pane.toggle.dataset.tooltip!==tooltip)pane.toggle.dataset.tooltip=tooltip;
       }
       if(!pane.element.hidden&&pane.canvas)names.push(pane.definition.camera);
       if(pane.element.hidden){
@@ -185,7 +275,7 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
       const core=!!element;
       if(!element){element=document.createElement('section');element.className='aux-pane '+(definition.camera?'video-pane':'web-pane');root.append(element);}
       element.dataset.paneId=id;
-      const pane={definition,element,core};
+      const pane={definition,element,core,pinKey:'pane:'+id};
       if(!core){
         const heading=document.createElement('span');heading.className='pane-label';heading.textContent=[title,definition.owner,definition.fps&&`${definition.fps} fps`].filter(Boolean).join(' · ');element.append(heading);
       }
@@ -203,20 +293,21 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
         });
         toolbar.append(pane.toggle);
       }
-      zoom.prepare(element);
+      preparePane(element,pane.pinKey);
       panes.set(id,pane);
       observer.observe(element);
     }
     update();
   }
   function setObservationPanes(entries){
+    // The real-camera bindings supply these camera panes independently of the task.
     const ids=new Set(entries.map(({id})=>id));
     for(const [id,{element}] of observations){
       if(ids.has(id))continue;
       zoom.restore(element);observer.unobserve(element);element.remove();observations.delete(id);
     }
     entries.forEach(({id,element},index)=>{
-      if(!observations.has(id)){root.append(element);zoom.prepare(element);observer.observe(element);}
+      if(!observations.has(id)){root.append(element);preparePane(element,'observation:'+id);observer.observe(element);}
       observations.set(id,{element,definition:{id,weight:101+index}});
     });
     layout();
@@ -242,7 +333,8 @@ export function auxiliaryPanel(root,status,toolbar,onStatus=value=>status.textCo
 }
 
 export function installPaneZoom(root){
-  const doc=root.ownerDocument,records=new WeakMap();let enlarged=null;
+  const doc=root.ownerDocument,records=new WeakMap();
+  let enlarged=null,suspended=null,locked=false;
   const icons={
     enlarge:'M8 3H3v5m0-5 6 6m7-6h5v5m0-5-6 6M3 16v5h5m-5 0 6-6m12 1v5h-5m5 0-6-6',
     restore:'M3 8h5V3m0 5L2 2m14 1v5h5m-5 0 6-6M8 21v-5H3m5 0-6 6m19-6h-5v5m0-5 6 6'
@@ -252,36 +344,48 @@ export function installPaneZoom(root){
     if(!record||record.layout.enlarged===value)return;
     pane.classList.toggle('enlarged',value);pane.setAttribute('aria-expanded',String(value));
     const name=value?'Restore':'Enlarge';
-    record.button.dataset.tooltip=name;record.button.setAttribute('aria-label',name);
-    record.button.setAttribute('aria-pressed',String(value));record.path.setAttribute('d',value?icons.restore:icons.enlarge);
+    controlState(record.button,name,value);record.path.setAttribute('d',value?icons.restore:icons.enlarge);
     for(const fn of record.listeners)fn(value);
   }
   function restore(pane=enlarged){if(pane){if(enlarged===pane)enlarged=null;set(pane,false);}}
   function toggle(pane){
     const record=records.get(pane);
-    if(!record?.enabled)return;
+    if(locked||!record?.enabled)return;
     const expand=!record.layout.enlarged;
     restore();if(expand){enlarged=pane;set(pane,true);}
   }
   function prepare(pane){
-    if(records.has(pane))return;
+    if(records.has(pane))return records.get(pane);
     const header=doc.createElement('div');header.className='pane-header';
     const label=pane.querySelector('.pane-label');if(label)header.append(label);
-    const button=doc.createElement('button');button.type='button';button.className='icon-button pane-zoom';
-    button.dataset.tooltip='Enlarge';button.setAttribute('aria-label','Enlarge');button.setAttribute('aria-pressed','false');
-    const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg'),path=doc.createElementNS('http://www.w3.org/2000/svg','path');
-    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
-    path.setAttribute('d',icons.enlarge);svg.append(path);button.append(svg);header.append(button);pane.append(header);
+    const bar=doc.createElement('div');bar.className='pane-button-bar';bar.setAttribute('role','group');
+    bar.setAttribute('aria-label','Pane controls');
+    const pin=iconControl(doc,'pane-pin','M9 3h6v2l-1 1v4l3 3v2H7v-2l3-3V6L9 5zM12 15v6').button;
+    const {button,path}=iconControl(doc,'pane-zoom',icons.enlarge);
+    controlState(button,'Enlarge',false);button.disabled=locked;
+    bar.append(pin,button);header.append(bar);pane.append(header);
     const listeners=new Set(),layout={
       get enlarged(){return pane.classList.contains('enlarged');},
       subscribe(fn){listeners.add(fn);fn(layout.enlarged);return ()=>listeners.delete(fn);}
     };
-    records.set(pane,{button,path,listeners,layout,enabled:true});pane.setAttribute('aria-expanded','false');
+    const record={pin,button,path,listeners,layout,enabled:true};
+    records.set(pane,record);pane.setAttribute('aria-expanded','false');
     button.addEventListener('click',event=>{event.stopPropagation();toggle(pane);});
     button.addEventListener('keydown',event=>{
       if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(!event.repeat)toggle(pane);}
     });
     if(pane.classList.contains('video-pane')){pane.tabIndex=0;pane.setAttribute('role','button');}
+    return record;
+  }
+  function suspend(){
+    locked=true;suspended=enlarged;restore();
+    for(const button of root.querySelectorAll('.pane-zoom'))button.disabled=true;
+  }
+  function resume(){
+    locked=false;
+    for(const button of root.querySelectorAll('.pane-zoom'))button.disabled=false;
+    const pane=suspended;suspended=null;
+    if(pane&&root.contains(pane)&&!pane.hidden)toggle(pane);
   }
   function setEnabled(pane,enabled){
     prepare(pane);
@@ -296,8 +400,8 @@ export function installPaneZoom(root){
   for(const pane of root.querySelectorAll('.video-pane, .info-pane, .web-pane'))prepare(pane);
   root.addEventListener('click',event=>{const pane=event.target.closest('.video-pane');if(pane&&records.has(pane))toggle(pane);});
   root.addEventListener('keydown',event=>{
-    if(event.key==='Enter'||event.key===' '){const pane=event.target.closest('.video-pane');if(records.get(pane)?.enabled&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
+    if(!locked&&(event.key==='Enter'||event.key===' ')){const pane=event.target.closest('.video-pane');if(records.get(pane)?.enabled&&event.target===pane){event.preventDefault();if(!event.repeat)toggle(pane);}}
   });
   doc.addEventListener('keydown',event=>{if(event.key==='Escape')restore();});
-  return {prepare,restore,setEnabled,layout(pane){prepare(pane);return records.get(pane).layout;}};
+  return {prepare,restore,suspend,resume,setEnabled,layout(pane){return prepare(pane).layout;}};
 }

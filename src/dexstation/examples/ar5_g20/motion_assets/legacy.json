@@ -1,0 +1,13 @@
+{
+  "name": "legacy",
+  "arm": {
+    "force_limit": 500.0,
+    "armature": 0.01
+  },
+  "hand": {
+    "stiffness": 240.0,
+    "damping": 8.0,
+    "force_limit": 60.0,
+    "armature": 0.0001
+  }
+}

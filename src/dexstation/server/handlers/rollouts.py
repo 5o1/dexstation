@@ -104,25 +104,32 @@ async def _start(request, mode):
     rollout.cameras = cameras
 
     async with state.modes.lock:
-        _in_mode(state, mode)
-        _idle(state)
-        if not state.remote_enabled and not request['is_web']:
-            raise server.ApiError(403, 'remote_control_disabled', 'Ask the station operator to enable remote control.')
-        state.manager.service_port = request.url.port
-        options = dict(backend='real' if hardware else 'sapien', source='replay', workbench=rollout.scene.identity['workbench']['name'],
-            task=rollout.scene.task['id'], seed=rollout.scene.frozen['seed'], clock='realtime', scene_variant='full',
-            replay=None, loop_replay=False, duration=None if hardware else rollout.rollout['duration_ms'] / 1000)
-        try:
-            if hardware:
-                await state.modes.active.start_rollout(options, rollout, request['client'])
-            else:
-                await state.manager.start(options, rollout=rollout)
-        except RolloutError as exc:
-            raise server.ApiError(403 if exc.code == 'real_stage_inactive' else 409, exc.code, str(exc)) from exc
-        state.event('rollouts/execute' if hardware else 'rollouts/preview', request['client'],
-                    dict(certificate_id=rollout.id))
-        return _response(state, dict(session_id=state.manager.output.name, certificate_id=rollout.id,
-                                    status='arming' if hardware else 'starting'), status=202)
+        return await _start_certified(request, mode, rollout)
+
+
+async def _start_certified(request, mode, rollout):
+    state = request.app[APP_STATE]
+    hardware = mode == 'real_robot'
+    _in_mode(state, mode)
+    _idle(state)
+    if not state.remote_enabled and not request['is_web']:
+        raise server.ApiError(403, 'remote_control_disabled', 'Ask the station operator to enable remote control.')
+    state.manager.service_port = request.url.port
+    options = dict(backend='real' if hardware else 'sapien', source='replay',
+        workbench=rollout.scene.identity['workbench']['name'],
+        task=rollout.scene.task['id'], seed=rollout.scene.frozen['seed'], clock='realtime', scene_variant='full',
+        replay=None, loop_replay=False, duration=None if hardware else rollout.certificate['ticks'] / 1000)
+    try:
+        if hardware:
+            await state.modes.active.start_rollout(options, rollout, request['client'])
+        else:
+            await state.manager.start(options, rollout=rollout)
+    except RolloutError as exc:
+        raise server.ApiError(403 if exc.code == 'real_stage_inactive' else 409, exc.code, str(exc)) from exc
+    state.event('rollouts/execute' if hardware else 'rollouts/preview', request['client'],
+                dict(certificate_id=rollout.id))
+    return _response(state, dict(session_id=state.manager.output.name, certificate_id=rollout.id,
+                                status='arming' if hardware else 'starting'), status=202)
 
 
 async def preview(request):

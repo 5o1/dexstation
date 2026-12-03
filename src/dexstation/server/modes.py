@@ -3,6 +3,8 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Callable
 
+from dexstation.runtime.health import STALE_S
+
 
 PARTS = ('left_arm', 'right_arm', 'left_hand', 'right_hand')
 ACTION_CAPABILITIES = {'part.set': 'parts.sync', 'twin.set': 'sim_twin', 'camera.set': 'camera.bindings'}
@@ -32,7 +34,7 @@ class Mode:
 
 
 class SimulationMode(Mode):
-    """The existing session manager, with no changes to its controller."""
+    """Expose simulation session state and actions."""
     def __init__(self, session, cameras=()):
         super().__init__('simulation', 'Simulation', cameras=tuple(cameras))
         self.session = session
@@ -43,6 +45,7 @@ class SimulationMode(Mode):
         # The feedback mirror remains a simulation input source, not a mode.
         mirror = state.get('signal_source') == 'real_robot'
         self.capabilities = {'parts.sync': False, 'sim_twin': False,
+                             'arms.init': True, 'hands.init': True,
                              'camera.simulation': True,
                              'recording': not mirror, 'arm_input_cue': not mirror,
                              'input.feedback': mirror}
@@ -84,27 +87,67 @@ class SimulationMode(Mode):
         return await self.session.command(dict(action='task-action', name=name, params=params, client=client))
 
 
+def _live_input_session(state):
+    return state.get('session_state') in ('starting', 'running') and state.get('source') in ('ros2', 'udp')
+
+
+def _input_unavailable(state, part):
+    health = state.get('input_health', {}).get(part, {})
+    age = health.get('age_s')
+    if not isinstance(age, (int, float)) or not 0 <= age <= STALE_S or health.get('warning'):
+        return True
+    side, kind = part.split('_')
+    if kind == 'arm':
+        decision = state.get('takeover', {}).get(side, {})
+        return (decision.get('master_input', {}).get('available') is False
+                or state.get('arm_input', {}).get(side, {}).get('available') is False)
+    return False
+
+
 def simulation_parts(state):
-    """Shared four-state presentation, including the inactive session."""
-    live = state.get('session_state') in ('starting', 'running') and state.get('source') in ('ros2', 'udp')
+    """Classify each part in the simulation console, including inactive sessions."""
+    live = _live_input_session(state)
     result = {}
+    initializing = state.get('initializing', ()) if state.get('session_state') == 'running' else ()
     for part in PARTS:
         side, kind = part.split('_')
         decision = state.get('takeover', {}).get(side, {})
-        health = state.get('input_health', {}).get(part, {})
-        age = health.get('age_s')
-        fresh = isinstance(age, (int, float)) and 0 <= age <= .25 and not health.get('warning')
         value = 'off'
         if live:
-            if kind == 'hand':
-                value = 'disconnected' if not fresh else 'matching' if decision.get('hand_release') is False else 'following'
+            if _input_unavailable(state, part):
+                value = 'waiting'
+            elif kind == 'hand':
+                value = 'matching' if decision.get('hand_release') is False else 'following'
             elif decision.get('state') == 'following':
                 value = 'following'
             elif decision.get('state') == 'hold':
                 value = 'matching'
-            elif decision.get('state') == 'waiting' and (not fresh or decision.get('master_input', {}).get('available') is False or state.get('arm_input', {}).get(side, {}).get('available') is False):
-                value = 'disconnected'
+        if part in initializing:
+            value = 'initializing'
         result[part] = dict(state=value, reason=value)
+    return result
+
+
+def _show_real_input_waiting(state):
+    if not _live_input_session(state):
+        return state
+    parts = state.get('parts', {})
+    waiting = {}
+    for part, item in parts.items():
+        status = item.get('state'), item.get('reason')
+        # These backend states describe command input. Device and watchdog states
+        # remain authoritative, even when input is also unavailable.
+        if status in (('matching', 'awaiting_input'), ('following', 'accepted_input')) and _input_unavailable(state, part):
+            reason = 'stale_input' if status[0] == 'following' else 'awaiting_input'
+            waiting[part] = dict(item, state='waiting', reason=reason)
+    if not waiting:
+        return state
+    result = dict(state, parts={**parts, **waiting})
+    if 'arm_following' in state:
+        result['arm_following'] = {
+            side: 'waiting' if side + '_arm' in waiting else value
+            for side, value in state['arm_following'].items()
+        }
     return result
 
 
@@ -122,6 +165,8 @@ class ModeRegistry:
 
     def status(self):
         state = self.active.status()
+        if self.active.id == 'real_robot':
+            state = _show_real_input_waiting(state)
         return dict(state, mode=self.active.id,
                     modes=[dict(id=m.id, label=m.label, enabled=m.enabled) for m in self.modes.values()],
                     capabilities=dict(self.active.capabilities), cameras=state.get('cameras', list(self.active.cameras)))

@@ -81,6 +81,14 @@
   ],
   [
     "GET",
+    "/api/v1/topics"
+  ],
+  [
+    "GET",
+    "/api/v1/topics/{name}"
+  ],
+  [
+    "GET",
     "/api/v1/twin/still.png"
   ],
   [
@@ -233,6 +241,14 @@
   ],
   [
     "HEAD",
+    "/api/v1/topics"
+  ],
+  [
+    "HEAD",
+    "/api/v1/topics/{name}"
+  ],
+  [
+    "HEAD",
     "/api/v1/twin/still.png"
   ],
   [
@@ -309,6 +325,10 @@
   ],
   [
     "POST",
+    "/api/v1/arms/init"
+  ],
+  [
+    "POST",
     "/api/v1/camera/{action}"
   ],
   [
@@ -342,6 +362,10 @@
   [
     "POST",
     "/api/v1/glove-recording/cancel"
+  ],
+  [
+    "POST",
+    "/api/v1/hands/init"
   ],
   [
     "POST",

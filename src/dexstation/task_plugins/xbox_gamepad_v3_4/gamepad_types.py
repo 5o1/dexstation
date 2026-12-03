@@ -33,10 +33,15 @@ def register_object_types():
         'inventory': operation('_inventory_gamepad'), 'export_resources': operation('_export_gamepad_resources')}))
 
 
+def real_reader(binding, clock_ns):
+    from .real_gamepad import real_reader as factory
+    return factory(binding, clock_ns)
+
+
 def register_channel_types():
     from dexstation.backends.channel_types import ChannelType, register_channel_type
     register_channel_type(ChannelType(GAMEPAD_CHANNEL_KIND,
-        ((32,), 'float32', 'normalized'), _observe_gamepad))
+        ((32,), 'float32', 'normalized'), _observe_gamepad, real_reader=real_reader))
 
 
 def _observe_gamepad(backend, obj, channel, raw):

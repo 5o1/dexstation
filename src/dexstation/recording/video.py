@@ -22,11 +22,11 @@ def ffmpeg_tool(name):
     return str(bundled) if bundled.is_file() else name
 
 
-def encode_command(path, width, height):
+def encode_command(path, width, height, fps=FPS):
     c = CODEC
     return [ffmpeg_tool('ffmpeg'), '-nostdin', '-hide_banner', '-loglevel', 'error',
             '-filter_threads', '2', '-f', 'rawvideo', '-pixel_format', 'rgb24',
-            '-video_size', f'{width}x{height}', '-framerate', str(FPS), '-i', 'pipe:0',
+            '-video_size', f'{width}x{height}', '-framerate', str(fps), '-i', 'pipe:0',
             '-c:v', c['encoder'], '-gpu', '0', '-preset', c['preset'], '-bf', str(c['b_frames']),
             '-g', str(c['gop']), '-delay', '0', '-rc-lookahead', '0', '-zerolatency', '1',
             '-pix_fmt', c['pixel_format'], '-colorspace', c['color_space'],
@@ -44,20 +44,40 @@ def video_path(episode, camera):
     return Path(episode) / 'videos' / (name + '.mp4')
 
 
+def frame_step(index, fps):
+    return index * FPS // fps
+
+
+def frame_count(rows, fps):
+    return (rows * fps + FPS - 1) // FPS
+
+
+def frame_mapping(fps):
+    mapping = dict(first_frame=0, first_step=0)
+    if FPS % fps == 0:
+        return dict(mapping, step_stride=FPS // fps)
+    return dict(mapping, control_hz=FPS, frame_hz=fps)
+
+
+def video_fps(camera):
+    return camera.get('codec', {}).get('fps', camera.get('recording_fps', FPS))
+
+
 def read_video(episode, camera, *, rows=None):
     """Verify the frame timeline and return the video path and stream metadata."""
     path = video_path(episode, camera)
     if camera['file'] != path.relative_to(episode).as_posix() or not path.is_file():
         raise ValueError(f'Missing episode video: {camera["name"]}')
     count = camera['frame_count']
-    if camera['mapping'] != dict(first_frame=0, first_step=0, step_stride=1):
+    fps = video_fps(camera)
+    if type(fps) is not int or not 1 <= fps <= FPS or camera['mapping'] != frame_mapping(fps):
         raise ValueError('Invalid episode video frame-to-step mapping')
-    if rows is not None and count != len(rows):
+    if rows is not None and count != frame_count(len(rows), fps):
         raise ValueError('Episode camera frame count differs from control rows')
     if not path.resolve().is_relative_to(Path(episode).resolve()):
         raise ValueError('Episode video is outside its directory')
     stream, pts, warnings = probe_timeline(path)
-    if len(pts) != count or aligned_video_prefix(stream, pts) != count:
+    if len(pts) != count or aligned_video_prefix(stream, pts, fps) != count:
         raise ValueError(f'Invalid frame count or PTS for episode video {path}')
     return path, stream, warnings
 
@@ -78,13 +98,15 @@ def probe_timeline(path, *, recovering=False):
         raise ValueError(f'Could not decode episode video {path}: {exc}') from exc
 
 
-def aligned_video_prefix(stream, pts):
+def aligned_video_prefix(stream, pts, fps=FPS):
     try:
-        pts_per_frame = 1 / (FPS * Fraction(stream['time_base']))
+        pts_per_frame = 1 / (fps * Fraction(stream['time_base']))
     except (KeyError, ValueError, ZeroDivisionError) as exc:
         raise ValueError('Invalid episode video time base') from exc
     for step, value in enumerate(pts):
-        if type(value) is not int or value != step * pts_per_frame:
+        expected = step * pts_per_frame
+        tolerance = 0 if fps == FPS or expected.denominator == 1 else 1
+        if type(value) is not int or abs(value - expected) > tolerance:
             return step
     return len(pts)
 
@@ -113,7 +135,7 @@ def decode_video(episode, camera):
                 pixels = proc.stdout.read(width * height * 3)
                 if len(pixels) != width * height * 3:
                     raise ValueError(f'Truncated episode video at step {step}: {path}')
-                yield step, pixels
+                yield frame_step(step, video_fps(camera)), pixels
             if proc.stdout.read(1) or proc.wait():
                 raise ValueError(f'Unexpected video data or decode failure: {path}')
         finally:

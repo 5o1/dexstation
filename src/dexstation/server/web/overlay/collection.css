@@ -58,10 +58,14 @@ small{font-size:12px}[hidden]{display:none!important}
 .video-pane.enlarged{cursor:zoom-out}
 .pane-header{position:absolute;inset:0 0 auto;z-index:12;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none}
 .pane-header .pane-label{position:static;min-width:0}
-.pane-header .pane-zoom{pointer-events:auto;width:24px;height:24px;min-width:24px;padding:2px}
-.pane-zoom.icon-button::after{left:auto;right:0}
+.pane-button-bar{display:inline-flex;flex:none;margin-left:auto}
+.pane-button-bar .icon-button{pointer-events:auto;width:24px;height:24px;min-width:24px;padding:2px}
+.pane-button-bar .icon-button::after{left:auto;right:0}
+.pane-pin[aria-pressed=true] svg{transform:rotate(32deg)}
+.camera-only .video-pane{cursor:default}
+.camera-only-toggle.icon-button::after{top:auto;bottom:calc(100% + 5px)}
 .video-pane:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-footer{display:flex;align-items:center;flex-wrap:wrap;flex:none;padding:3px 6px;gap:4px 14px;font-size:12px;background:var(--panel);border-top:1px solid var(--line)}
+footer{position:relative;z-index:11;display:flex;align-items:center;flex-wrap:wrap;flex:none;padding:3px 6px;gap:4px 14px;font-size:12px;background:var(--panel);border-top:1px solid var(--line)}
 #health{display:flex;gap:12px;font-size:12px}.channel small{display:block;color:var(--muted)}#clamps{max-width:45vw}
 .drawer>summary{cursor:pointer;list-style:none;text-decoration:underline;text-underline-offset:3px}.drawer[open]>summary{color:var(--focus)}
 .drawer-body{position:fixed;z-index:20;inset:155px 20px 45px;padding:16px;background:var(--panel);overflow:auto;border:1px solid var(--line);line-height:1.5}
@@ -95,7 +99,8 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 /* Guided raw-glove recording replaces the two information cells only. */
 #gloveRecordingControls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
 #gloveLabel{width:100px}#gloveSeconds{font-family:var(--font-number);font-variant-numeric:tabular-nums}
-.glove-guiding #signalTile{outline:0}.glove-guiding #signalTile>*{visibility:hidden}.glove-guiding #statusTile{visibility:hidden}
+.glove-guiding:not(.camera-only) #signalTile{outline:0}.glove-guiding:not(.camera-only) #signalTile>*{visibility:hidden}.glove-guiding:not(.camera-only) #statusTile{visibility:hidden}
+.camera-only #gloveGuide{display:none}
 #gloveGuide{position:absolute;background:var(--panel);outline:1px solid var(--line);outline-offset:-1px;padding:clamp(8px,1vw,20px);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr auto;column-gap:1.2vw;row-gap:.3vw;align-items:center;overflow:hidden;color:var(--text)}
 #glovePrompt{font-size:2.917vw;line-height:1.12;overflow-wrap:anywhere}
 #gloveSeconds{font-size:5vw;line-height:1}
@@ -144,10 +149,20 @@ select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cu
 #cameraBindingError{color:var(--err)}
 .drawer-body #snapshotPanel{gap:8px}
 @media(max-width:1400px){.session-row select{width:90px}#task{width:140px}.control-row{column-gap:5px}}
-#mainPrompts{position:absolute;top:26px;left:8px;right:8px;z-index:11;pointer-events:none;line-height:1.25}
-#taskBanner{font-size:clamp(18px,1.65vw,32px);padding:5px 8px;background:#000c;overflow-wrap:anywhere}
-#takeoverLabels{position:absolute;inset:0}
+
+
+#takeoverLabels{position:absolute;inset:0;container-type:size}
 #takeoverLabels>svg{display:block;width:100%;height:100%}
+#takeoverLabels [data-init-kind]{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%}
+#takeoverLabels [data-init-kind=hands]{top:17%}
+#takeoverLabels [data-init-side=left]{left:max(16px,calc(50% - 41cqh))}
+#takeoverLabels [data-init-side=right]{left:min(calc(100% - 16px),calc(50% + 41cqh))}
+#takeoverLabels [data-init-side=right]::after{left:auto;right:0}
+#takeoverLabels [data-init-side=both]::after{left:50%;transform:translateX(-50%)}
+#takeoverLabels [hidden]{display:none}
+.part-legend{position:absolute;bottom:6px;left:6px;max-width:calc(50% - 30cqh - 12px);display:flex;flex-wrap:wrap;gap:4px 9px;font:11px/1.2 var(--font-ui);pointer-events:none}
+.part-legend>span{display:inline-flex;align-items:center;gap:4px}
+.part-legend>span::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--part-color)}
 #takeoverLabels .concept-part{outline:none}
 #takeoverLabels .concept-part:focus,#takeoverLabels .concept-part:focus-visible{filter:url(#concept-part-envelope)}
 #taskCells{display:flex;flex-wrap:wrap;flex:none;max-height:24vh;overflow:auto;gap:1px;background:var(--line);border-top:1px solid var(--line)}

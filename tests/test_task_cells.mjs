@@ -35,7 +35,7 @@ assert.equal(calls[0][0],'/api/v1/tasks/tabletop_cube_grasp/cells');
 assert.equal(container.children.length,3);assert.match(content(container,'cube').textContent,/Height: 0.792 m/);
 const reset=find(content(container,'controls'),e=>e.tagName==='BUTTON')[0];await reset.click();
 assert.deepEqual(calls.at(-1),['/api/v1/action',{action:'reset',params:{}}]);
-assert.match(content(container,'controls').textContent,/Recording active/);assert.equal(banners.at(-1)[0],'Recording active');
+assert.doesNotMatch(content(container,'controls').textContent,/Recording active/);assert.equal(banners.at(-1)[0],'Recording active');
 assert.doesNotMatch(content(container,'cube').textContent,/channels|cell_state/); // Builtin sees only its own payload.
 const revised=structuredClone(status);revised.task.channels={cube_pose:[0,0,999]};
 revised.episode_id='first';revised.recording_status={state:'recording'};
@@ -195,6 +195,13 @@ assert.equal(taskSelect.value,'/lab/second.json');assert.equal(taskSelect.disabl
 await actual.update({...pluginState,source:'udp'});
 assert.equal(gridRoot.children.find(host=>host.dataset.cellId==='autopilot').hidden,true);
 assert.equal(sessionControls.children[0].hidden,true);
+const gamepadCell=gridRoot.children.find(host=>host.dataset.cellId==='gamepad_signals');
+for(const parts of [{}, {left_arm:{state:'initializing'},right_hand:{state:'initializing'}}, {}]){
+ await actual.update({...pluginState,source:'udp',parts,session_id:'same-session',session_state:'running',
+  session_options:{task:'xbox_gamepad_v3_4',source:'udp'}});
+ assert.equal(gridRoot.children.find(host=>host.dataset.cellId==='gamepad_signals'),gamepadCell);
+ assert.equal(gamepadCell.hidden,false);
+}
 await actual.update(pluginState);assert.equal(sessionControls.children[0].hidden,false);
 // Exercise the real submit handler with the chosen plugin option.
 vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),announcer:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:actual});

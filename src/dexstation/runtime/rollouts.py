@@ -13,7 +13,7 @@ from dexstation.config.site import site_value
 from dexstation.contracts.validation import _validate
 from dexstation.contracts.versions import ROLLOUT_CERTIFICATE_SCHEMA
 from dexstation.control.rollout_preflight import (
-    ARMS, DEFAULT_BAND_DEG, DEFAULT_SETTLE_MS, RolloutError, compile_rollout,
+    ARMS, DEFAULT_BAND_DEG, DEFAULT_SETTLE_MS, RolloutError, checked_rollout_ticks, compile_rollout,
 )
 
 SCHEMAS = Path(__file__).parents[1] / 'contracts/schemas'
@@ -41,6 +41,8 @@ def validate_submission(values):
         raise ValueError('Segment starts must begin at zero, strictly increase, and precede duration_ms.')
     if any(len(segment.get('label', '')) > 128 for segment in segments):
         raise ValueError('Segment labels must contain at most 128 characters.')
+    if rollout.get('interpolation') == 'arm_init' and len(segments) != 1:
+        raise ValueError('Arm init requires one synchronized segment.')
     seed_pose = values['start_pose_rad']
     certificate_schema = json.loads((SCHEMAS / 'rollout-certificate.schema.json').read_text())
     _validate(seed_pose, {'$ref': '#/$defs/arms'}, certificate_schema, 'start_pose_rad')
@@ -94,8 +96,12 @@ class VerifiedRollout:
         # goals for moving arms retain their original values and start times.
         segments = [dict(segment, **{part: measured[part] for part in ARMS if part not in moving})
                     for segment in self.rollout['segments']]
+        plan = dict(self.rollout, segments=segments)
+        if plan.get('interpolation') == 'arm_init':
+            from dexstation.control.arm_init import arm_init_duration_ms
+            plan['duration_ms'] = arm_init_duration_ms(self.scene.spec, measured, segments[0])
         rollout, start, task, _ = validate_submission(dict(
-            rollout=dict(self.rollout, segments=segments), start_pose_rad=measured,
+            rollout=plan, start_pose_rad=measured,
             task=self.scene.task['id']))
         certificate, warnings, facing = RolloutStore(self.spool).certify(
             rollout, start, task, replace(self.inputs, limits=limits))
@@ -109,7 +115,7 @@ def resolve_rollout_inputs(services, code, task, seed):
     if services.rollout_writer_settings is None:
         raise RolloutError('rollout_hardware_unqualified', 'The station writer settings are unavailable.')
     scene = compose_options(CollectionOptions('sapien', 'replay', Path('.'), None, task=task, seed=seed,
-        workbench=site_value('real_robot.workbench', DEFAULT_WORKBENCH)))
+        workbench=site_value('real_robot.workbench', DEFAULT_WORKBENCH)), mode='real_robot')
     if scene.task['id'] != task:
         raise ValueError('Select a declared task.')
     if any(offset != 0 for angles in scene.calibration['real_robot']['arm'].values() for offset in angles):
@@ -152,12 +158,17 @@ class RolloutStore:
         return self.certify(rollout, start, task, inputs, update)
 
     def certify(self, rollout, start, task, inputs, update=lambda ticks: None):
+        if rollout.get('interpolation') == 'arm_init':
+            from dexstation.control.arm_init import arm_init_duration_ms
+            duration = arm_init_duration_ms(inputs.scene.spec, start, rollout['segments'][0])
+            if rollout['duration_ms'] != duration:
+                raise RolloutError('invalid_rollout', 'Arm init duration must match the rated joint speeds.')
         arrivals, warnings, facing = compile_rollout(rollout, start, scene=inputs.scene, limits=inputs.limits,
             profile=inputs.profile, settle_margin_ms=inputs.settle_ms, band_deg=inputs.band_deg, progress=update)
         identifier = uuid4().hex
         certificate = dict(schema=ROLLOUT_CERTIFICATE_SCHEMA, certificate_id=identifier,
             created_wall_time_ns=time.time_ns(), rollout_sha256=digest(rollout), **inputs.identity,
-            start_pose_rad=start, ticks=rollout['duration_ms'],
+            start_pose_rad=start, ticks=checked_rollout_ticks(rollout, inputs.settle_ms),
             scope='arm-path-spatial-and-joints-target-facing', segment_arrivals_ms=arrivals)
         _validate(certificate, json.loads((SCHEMAS / 'rollout-certificate.schema.json').read_text()))
         self.root.mkdir(mode=0o700, exist_ok=True)

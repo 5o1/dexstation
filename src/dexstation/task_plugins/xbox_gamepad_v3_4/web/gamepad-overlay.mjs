@@ -5,7 +5,9 @@ export function mount(root, api) {
  const frame = root.ownerDocument.createElement('iframe');
  frame.setAttribute('aria-label','Gamepad signals');frame.src = new URL('gamepad-overlay.html?source=canonical&theme=research', import.meta.url).href;
  frame.style.cssText = 'display:block;border:0;width:100%;height:100%';root.append(frame);
+ const pane = root.getRootNode?.().host;
  const update = task => {
+  if (pane?.hidden) return;
   // Task status includes the loaded asset's declaration with the observations.
   const channel = task?.channels?.[GAMEPAD_CHANNEL];
   if (!channel?.layout_id || !Array.isArray(channel.values)) return;

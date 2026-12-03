@@ -879,6 +879,23 @@
       "type": "object",
       "description": "real robot settings.",
       "properties": {
+        "observations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {"device": {"type": "string", "minLength": 1}},
+            "required": ["device"],
+            "additionalProperties": false
+          }
+        },
+        "task_objects": {
+          "type": "object",
+          "description": "Pose records or JSON file paths, keyed by task and object. Validated at measured scene composition.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
         "rollouts": {
           "type": "object",
           "properties": {

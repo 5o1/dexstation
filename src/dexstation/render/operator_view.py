@@ -52,12 +52,12 @@ def child_environment(overrides=None):
     return env
 
 
-def episode_camera_settings(catalog, cfg):
-    from dexstation.contracts.profiles import recorded_cameras
+def episode_camera_settings(catalog, cfg, recording=None):
+    from dexstation.contracts.task_recording import select_cameras
     from dexstation.render.auxiliary_views import tile_size
 
     roles = {}
-    for camera in recorded_cameras(catalog):
+    for camera in select_cameras(catalog, recording):
         name = camera['name']
         main = name == cfg['view']
         settings = cfg['main_view_renderer'] if main else None
@@ -65,9 +65,11 @@ def episode_camera_settings(catalog, cfg):
             settings = dict(renderer='raster', samples_per_pixel=1, denoiser='none', path_depth=None)
         intrinsics = camera['sim']['intrinsics'] if camera['sim'] is not None else None
         size = [intrinsics['width'], intrinsics['height']] if intrinsics else list(tile_size(cfg))
-        roles.setdefault('render' if main else 'auxiliary', []).append(dict(
-            name=name, owner=camera['owner'], resolution=size,
-            renderer=dict(settings, cap_letters=cfg['cap_letters'])))
+        descriptor = dict(name=name, owner=camera['owner'], resolution=size,
+                          renderer=dict(settings, cap_letters=cfg['cap_letters']))
+        if 'recording_fps' in camera:
+            descriptor['recording_fps'] = camera['recording_fps']
+        roles.setdefault('render' if main else 'auxiliary', []).append(descriptor)
     return roles
 
 
@@ -114,7 +116,8 @@ class OperatorView:
                 cfg['fps'] = cfg['camera_fps'][self.primary_camera]
                 if not real_twin:
                     cfg['episode_cameras'] = episode_camera_settings(runtime.camera_catalog,
-                        dict(cfg, cap_letters=cfg['cap_letters'] and definition.gamepad is not None))
+                        dict(cfg, cap_letters=cfg['cap_letters'] and definition.gamepad is not None),
+                        runtime.task.get('recording'))
             else:
                 cfg.update(auxiliary_views=[], camera_fps={})
             if real_twin and runtime is not None:
@@ -154,6 +157,11 @@ class OperatorView:
         self.timing = diagnostic_file(self.run, 'physics_timing.jsonl', cfg)
         self.child_env = child_environment(child_env)
         self._start_workers()
+
+    def publish_topic_catalog(self, topics):
+        from dexstation.recording.episode import _store_json
+
+        _store_json(self.run / 'topics.json', topics)
 
     def _start_workers(self):
         for role in self.roles:
@@ -926,6 +934,10 @@ async def gateway(run, port):
             def refresh(self):
                 data=physical.read()
                 self.latest=dict(unpack_snapshot(data[1]) if data else {},session_state='running')
+                try:
+                    self.latest['topics'] = json.loads((run/'topics.json').read_text())
+                except FileNotFoundError:
+                    self.latest['topics'] = []
                 self.latest.pop('snapshot_inputs',None)  # Snapshot worker reads the mmap directly.
                 return self.latest
             async def start(self,values):

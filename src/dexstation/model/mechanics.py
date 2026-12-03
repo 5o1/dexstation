@@ -17,6 +17,11 @@ STIFFNESS_SOURCE = 'original workstation jointImpedance stiffness'
 DAMPING_SOURCE = 'derived: fixed-home diagonal critical damping estimate, not a manufacturer value'
 
 
+def load_legacy_drive_set():
+    """Read the simulation defaults used without a station motion profile."""
+    return json.loads((_DEFAULT.parent.parent / 'motion_assets/legacy.json').read_text())
+
+
 @cache
 def _mechanics_schema():
     return json.loads(_SCHEMA.read_text())['properties']['mechanics']

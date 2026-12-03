@@ -18,6 +18,7 @@ class QtePaneState:
         self.verdicts = {}
         self.episode = 0
         self.complete = False
+        self.real = None
 
     def apply(self, kind, payload):
         if kind == 'qte_session':
@@ -37,7 +38,7 @@ class QtePaneState:
 
     def at(self, now):
         if self.session is None:
-            return None
+            return None if self.real is None else dict(active=True, replay=False, real=self.real)
         now = min(now, self.session['duration_s'])
         ordered = sorted(self.cues.values(), key=lambda cue: cue['t_c'])
         current = next((cue for cue in ordered if cue['trial_id'] in self.open), None)
@@ -57,16 +58,19 @@ class QtePaneState:
             for verdict in self.verdicts.values()
             for edge in verdict.get('diagnostics', {}).get('wrong_control_edges', ())
         ]
-        return dict(self.session, active=True, replay=self.replay, now_s=now,
+        state = dict(self.session, active=True, replay=self.replay, now_s=now,
                     episode=self.episode, complete=self.complete, current=current,
                     window_open=current is not None and current['trial_id'] in self.open,
                     upcoming=[cue for cue in ordered if cue['t_c'] > now],
                     reveals=list(self.cues.values()), verdicts=list(self.verdicts.values()),
                     levels=levels, false_presses=false_presses)
+        if self.real is not None:
+            state['real'] = self.real
+        return state
 
 
-def publish_projection(backend, state, *, clock_offset_s=0.0):
-    _projection.set((ref(backend), state, clock_offset_s))
+def publish_projection(owner, state, *, clock_offset_s=0.0, clock=None):
+    _projection.set((ref(owner), state, clock_offset_s, clock))
 
 
 def clear_projection():
@@ -85,13 +89,14 @@ def apply_replay_event(backend, event, sim_time_s):
         # Cues keep their recorded times. Translate only the display clock.
         publish_projection(backend, state, clock_offset_s=recorded_time_s - sim_time_s)
     elif current := _projection.get():
-        owner, state, _ = current
+        owner, state, _, _ = current
         if owner() is backend and state.replay:
             state.apply(kind, payload)
 
 
 def project():
     if current := _projection.get():
-        owner, state, clock_offset_s = current
+        owner, state, clock_offset_s, clock = current
         if backend := owner():
-            return state.at(backend._ticks / PHYSICS_HZ + clock_offset_s)
+            now = backend._ticks / PHYSICS_HZ + clock_offset_s if clock is None else clock()
+            return state.at(now)
