@@ -98,7 +98,7 @@ def uncovered_states(profile, postures, attempts, side):
 
 def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial,
                   auxiliary=(), retreat_neutral=False, previous=None, neutral_witness=None, require_optimized=False,
-                  neutral_rest_seed=None):
+                  neutral_rest_seed=None, fixed_targets=False):
     which = model.side
     peer = "left" if which == "right" else "right"
     available, attempts = recorded_postures(paths, which)
@@ -114,7 +114,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
             source = [available[key] for key in partition]
             result, evidence = JointCover(model, source).solve(
                 iterations=iterations, retreat_neutral=retreat_neutral, neutral_witness=neutral_witness,
-                neutral_rest_seed=neutral_rest_seed,
+                neutral_rest_seed=neutral_rest_seed, fixed_targets=fixed_targets,
                 log=lambda message: print(f"Interim K={k} {message}", flush=True),
             )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
@@ -127,7 +127,8 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                 continue
             break
         postures, matrix, evidence = min(
-            choices, key=lambda row: (row[2]["target_switch_optimum_s"], -measured_margin(row[0]))
+            choices, key=lambda row: (row[2].get("target_switch_optimum_s", row[2]["target_switch_sum_s"]),
+                                      -measured_margin(row[0]))
         )
         uncovered = uncovered_states(profile, postures, attempts, which)
         side = dict(
@@ -156,6 +157,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                                   neutral_witness=neutral_witness,
                                   neutral_rest_seed=neutral_rest_seed,
                                   require_optimized=require_optimized,
+                                  fixed_targets=fixed_targets,
                                   retreat_neutral=retreat_neutral,
                                   group_results=[str(path) for path in paths],
                                   auxiliary_evidence=[str(path) for path in auxiliary])),

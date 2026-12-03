@@ -499,6 +499,7 @@ def main():
     parser.add_argument("--near-r1", type=Path, help="library holding the fixed R1 reference for the RT distance stage")
     parser.add_argument("--near-iterate", type=Path, help="previous RT solve used as an additional initializer")
     parser.add_argument("--require-optimized", action="store_true")
+    parser.add_argument("--fixed-targets", action="store_true", help="optimize the neutral around certified witness targets")
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--retreat-neutral", action="store_true")
     parser.add_argument("--side", choices=SIDES)
@@ -526,7 +527,8 @@ def main():
                               save=save, directory=args.out, allow_partial=args.allow_partial,
                               auxiliary=args.interim_evidence, retreat_neutral=args.retreat_neutral,
                               previous=previous, neutral_witness=neutral_witness,
-                              require_optimized=args.require_optimized, neutral_rest_seed=rest_seed)
+                              require_optimized=args.require_optimized, neutral_rest_seed=rest_seed,
+                              fixed_targets=args.fixed_targets)
         save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)

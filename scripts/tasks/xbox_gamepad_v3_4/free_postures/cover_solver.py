@@ -118,7 +118,7 @@ class JointCover:
         return postures, None
 
     def solve(self, *, iterations=30, log=None, retreat_neutral=False, neutral_witness=None,
-              neutral_rest_seed=None):
+              neutral_rest_seed=None, fixed_targets=False):
         if log is None:
             log = lambda message: None
         seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
@@ -129,6 +129,17 @@ class JointCover:
         log("loaded reach certificates reproduced")
         target_paths, initial_failure = self.transitions.target_matrix(self.initial)
         log("initial target paths checked")
+        if fixed_targets:
+            if target_paths is None:
+                return None, dict(initial_path_failure=initial_failure)
+            result, neutral = self.transitions.solve_neutral(self.initial, target_paths, iterations=iterations,
+                                                              rest_seed=neutral_rest_seed)
+            if result is None:
+                return None, dict(neutral=neutral)
+            return result, dict(
+                stages=[dict(stage="fixed certified targets", optimization="pending")],
+                target_switch_sum_s=target_switch_sum(result[1]), neutral=neutral,
+            )
         if neutral_witness is not None and target_paths is not None:
             q0 = np.asarray(neutral_witness["arm_q"], float)
             fingers = {f: np.asarray(v, float) for f, v in neutral_witness["rest"].items()}
