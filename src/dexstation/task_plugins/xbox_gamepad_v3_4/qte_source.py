@@ -41,7 +41,6 @@ def validate_options(options):
         raise ValueError('QTE session seed must be a nonnegative integer')
     if options.duration is not None:
         raise ValueError('The QTE profile sets the session duration')
-    options.record = True
 
 
 def make_source(context):

@@ -36,7 +36,11 @@ def test_qte_registry_defaults_and_options():
     assert default in plugin.task_sets('qte')
     selected = options()
     entry.validate(selected)
-    assert (str(selected.autopilot_tasks), selected.seed, selected.record) == (default, 1, True)
+    assert (str(selected.autopilot_tasks), selected.seed, selected.record) == (default, 1, False)
+    # Recording follows the operator's choice; the source never turns it on.
+    chosen = options(record=True)
+    entry.validate(chosen)
+    assert chosen.record is True
 
 
 @pytest.mark.parametrize('kwargs, message', [
