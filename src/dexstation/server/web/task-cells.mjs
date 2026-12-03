@@ -85,8 +85,79 @@ function builtin(cell, root, api, document) {
  throw Error(`Unknown builtin: ${cell.builtin}`);
 }
 
-export function taskCells(root, {request, config = {}, sessionControls = null, grid = null, banner = () => {}, speak = () => {}, importModule = url => import(url), document = root.ownerDocument} = {}) {
+function taskOptionControl(document, option) {
+ const label = document.createElement('label');
+ const input = document.createElement(option.type === 'enum' ? 'select' : 'input');
+ const numeric = option.type === 'integer' || option.type === 'number';
+ const boolean = option.type === 'boolean';
+ const values = option.values;
+ if (values) {
+  values.forEach((value, index) => {
+   const choice = document.createElement('option');
+   choice.value = String(index);
+   choice.textContent = typeof value === 'string' ? value : JSON.stringify(value);
+   input.append(choice);
+  });
+ } else {
+  input.type = boolean ? 'checkbox' : numeric ? 'number' : 'text';
+  if (numeric) {
+   const integer = option.type === 'integer';
+   input.step = integer ? '1' : 'any';
+   input.required = true;
+   if (option.minimum !== undefined) input.min = String(integer ? Math.ceil(option.minimum) : option.minimum);
+   if (option.maximum !== undefined) input.max = String(integer ? Math.floor(option.maximum) : option.maximum);
+  }
+ }
+ const field = boolean ? 'checked' : 'value';
+ const raw = value => boolean ? value : values
+  ? String(values.findIndex(choice => JSON.stringify(choice) === JSON.stringify(value))) : String(value);
+ let draft = raw(option.default);
+ input[field] = draft;
+ input.oninput = () => {draft = input[field];};
+ label.append(document.createTextNode(option.label), input);
+ return {
+  label, option,
+  read() {
+   if (values) return values[Number(input.value)];
+   if (numeric) return input.value === '' ? null : Number(input.value);
+   return input[field];
+  },
+  update(active, accepted) {
+   if (active) input[field] = raw(accepted);
+   else if (input.disabled) input[field] = draft;
+   input.disabled = active;
+  }
+ };
+}
+
+function declaredTaskOptions(root, config) {
+ const controls = new Map();
+ let visible = [];
+ return {
+  update(task, source, mode, binding) {
+   if (!controls.has(task)) {
+    const declarations = config.tasks?.find(entry => entry.id === task)?.session_options || {};
+    controls.set(task, Object.entries(declarations).map(([name, option]) =>
+     [name, taskOptionControl(root.ownerDocument, option)]));
+   }
+   const matches = controls.get(task).filter(([, {option}]) => option.sources.includes(source) && option.modes.includes(mode));
+   if (matches.length !== visible.length || matches.some((entry, index) => entry !== visible[index])) {
+    root.replaceChildren(...matches.map(([, control]) => control.label));
+    visible = matches;
+   }
+   const accepted = binding.values.task_options || {};
+   for (const [name, control] of visible) {
+    control.update(binding.active, Object.hasOwn(accepted, name) ? accepted[name] : control.option.default);
+   }
+  },
+  read: () => Object.fromEntries(visible.map(([name, control]) => [name, control.read()])),
+  clear() {visible = [];root.replaceChildren();controls.clear();}
+ };
+}
+
+export function taskCells(root, {request, config = {}, sessionControls = null, taskOptionControls = null, grid = null, banner = () => {}, speak = () => {}, importModule = url => import(url), document = root.ownerDocument} = {}) {
  const choicesKey='dexstation.session.controls', choices=new Map();
+ const declared = taskOptionControls && declaredTaskOptions(taskOptionControls, config);
  try{for(const [key,value] of Object.entries(JSON.parse(globalThis.localStorage?.getItem(choicesKey)) || {}))choices.set(key,value);}catch{}
  function saveChoice(binding){if(choices.get(binding.id)===binding.element.value)return;choices.set(binding.id,binding.element.value);try{globalThis.localStorage?.setItem(choicesKey,JSON.stringify(Object.fromEntries(choices)));}catch{}}
  let latest = {}, selectedWorkbench, taskId = null, generation = 0, records = [], pending = Promise.resolve();
@@ -203,11 +274,14 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
  return {
   async sessionOptions() {
    await pending;
-   return Object.assign({}, ...records.filter(current).map(record => record.options?.() || {}));
+   const options = Object.assign({}, ...records.filter(current).map(record => record.options?.() || {}));
+   if (declared) options.task_options = declared.read();
+   return options;
   },
   update(status) {
    const binding=sessionControlState(status,{source:status.source,task:status.task?.id});
    const source=binding.values.source??status.source, id=binding.values.task??status.task?.id??null;
+   declared?.update(id, source, status.mode ?? config.mode, binding);
    latest = {...status,source,task:{...status.task,id},source_capabilities:config.pane_source_capabilities?.[source] || {}};grid?.update(latest);
    const workbench = status.selected_workbench;
    if (id !== taskId || workbench !== selectedWorkbench) {
@@ -217,7 +291,7 @@ export function taskCells(root, {request, config = {}, sessionControls = null, g
    else records.forEach(notify);
    return pending;
   },
-  unmount() {generation++;records.forEach(cleanup);records = [];taskId = null;root.replaceChildren();root.hidden = true;grid?.setPanes(config.panes || []);}
+  unmount() {generation++;records.forEach(cleanup);records = [];taskId = null;declared?.clear();root.replaceChildren();root.hidden = true;grid?.setPanes(config.panes || []);}
  };
 }
 

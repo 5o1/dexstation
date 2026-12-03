@@ -420,6 +420,11 @@
         "additionalProperties": true
       }
     },
+    "session_options": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+      "additionalProperties": {"$ref": "#/$defs/session_option"}
+    },
     "cells": {
       "type": "array",
       "items": {
@@ -724,6 +729,47 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "session_option": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["enum", "integer", "number", "boolean", "string"]},
+        "label": {"type": "string", "minLength": 1},
+        "default": true,
+        "values": {"type": "array", "minItems": 1, "uniqueItems": true},
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "sources": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "modes": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["simulation", "real_robot"]}
+        }
+      },
+      "required": ["type", "label", "default", "sources", "modes"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {"type": {"const": "enum"}, "minimum": false, "maximum": false},
+          "required": ["values"]
+        },
+        {"properties": {"type": {"const": "integer"}, "default": {"type": "integer"}, "values": false}},
+        {"properties": {"type": {"const": "number"}, "default": {"type": "number"}, "values": false}},
+        {
+          "properties": {
+            "type": {"const": "boolean"}, "default": {"type": "boolean"},
+            "values": false, "minimum": false, "maximum": false
+          }
+        },
+        {
+          "properties": {
+            "type": {"const": "string"}, "default": {"type": "string"},
+            "values": false, "minimum": false, "maximum": false
+          }
+        }
+      ]
+    },
     "cell": {
       "type": "object",
       "properties": {

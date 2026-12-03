@@ -241,6 +241,38 @@ existing schedule. Use the replay hooks to update the state projected by
 
 Set optional `sources[].default_task_set` to an existing file relative to the task data directory and matched by that source's `task_sets` glob. The task catalog lists each source's `files` and declared `default` in `tasks[].task_sets`. When the selected task and source have no declared default, session starts and the gamepad cell use their first sorted file.
 
+### Task-declared session options
+
+A task can declare session settings in `task.json`. Each option needs a
+lowercase identifier, a page label, a valid default, and nonempty lists of
+registered source IDs and console modes.
+
+```json
+{
+  "session_options": {
+    "strategy": {
+      "type": "enum",
+      "values": ["steady", "quick"],
+      "default": "steady",
+      "label": "Strategy",
+      "sources": ["udp"],
+      "modes": ["simulation"]
+    }
+  }
+}
+```
+
+Identifiers start with a letter and use lowercase letters, digits, and
+underscores. Core session option names are reserved. Supported types are
+`enum`, `integer`, `number`, `boolean`, and `string`. Enums require a nonempty
+`values` array. Integer and number options may declare inclusive `minimum` and
+`maximum` bounds. Modes are `simulation` and `real_robot`.
+
+The browser builds the controls from the task catalog and shows them for the
+selected task, source, and mode. The API accepts values in `task_options` and
+fills applicable defaults. Source factories receive `context.task_options`,
+and task action and replay hooks can read the same settings from their context.
+
 The game's declared `autopilot` module exposes `make_source(context)` and its
 `evaluate` module exposes `evaluate(episode, tasks_path=None)`. Their current full
 module strings in task.json are unchanged. General `observe`, `observations`, and

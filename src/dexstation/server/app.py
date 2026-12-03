@@ -24,6 +24,7 @@ from dexstation.runtime.health import HardwareLease, HardwareConflict, HardwareL
 from dexstation.recording.episode import read_episode_manifest
 from dexstation.recording.integrity import discard_episode, read_integrity
 from dexstation.contracts.services import CameraConflict, InputConflict, ForeignPublisherError
+from dexstation.contracts.session_options import SESSION_OPTION_KEYS, resolve_task_options, validate_task_options
 from dexstation.config.service_defaults import configured_services
 from dexstation.inputs.glove_recording import WebGloveRecording, GloveRecordingConflict, PROTOCOL
 from dexstation.config.defaults import DEFAULT_WORKBENCH, DEFAULT_TASK
@@ -43,13 +44,6 @@ def defaults():
                 motion_profile=site_value('collection.motion_profile','auto'), retarget='manus_anatomical',
                 ros_topic_prefix=site_value('collection.ros_topic_prefix', ''),
                 autopilot_tasks=None)
-
-
-SESSION_OPTION_KEYS = (
-    'backend', 'source', 'task', 'workbench', 'scene_variant', 'seed', 'rate_hz',
-    'replay', 'loop_replay', 'autopilot_tasks', 'motion_profile', 'retarget',
-    'duration', 'arm_startup', 'ros_topic_prefix', 'diagnostics', 'clock',
-)
 
 
 def describe_session_options(options, *, episode=None):
@@ -96,10 +90,18 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
     if source.required_workbenches:
         lineage = [workbench['id'], *workbench['ancestors']] if workbench else selected_workbench_lineage(v['workbench'])
         validate_source_workbench(source, lineage)
-    if workbench is not None:
-        task = next((item for item in task_catalog(include_task_sets=False) if item['id'] == v['task']), None)
-        if task is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
-            raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
+    task = next((item for item in task_catalog(include_task_sets=False) if item['id'] == v['task']), None)
+    if task is not None and workbench is not None and not task_supports_workbench(task, [workbench['id'], *workbench['ancestors']]):
+        raise ValueError(f'Task {task["id"]} does not support workbench {workbench["id"]}')
+    if task is None and isinstance(v['task'], (str, Path)):
+        task_path = Path(v['task'])
+        if task_path.is_file() or (task_path / 'task.json').is_file():
+            from dexstation.profiles.compose import load_task
+            task = load_task(task_path)
+    declarations = (task or {}).get('session_options', {})
+    if declarations or not isinstance(declarations, dict):
+        validate_task_options(declarations, sources=set(source_names()))
+    task_options = resolve_task_options(declarations, v.get('task_options', {}), source=source.name, mode=mode)
     task_set_option = source.capabilities.task_set_option
     tasks = v.get(task_set_option) if task_set_option else None
     if task_set_option:
@@ -120,6 +122,7 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
         motion_profile=v.get('motion_profile',site_value('collection.motion_profile','auto')),
         retarget=v.get('retarget','manus_anatomical'),
         autopilot_tasks=Path(tasks) if tasks else None,
+        task_options=task_options,
         resource_root=Path(site_value('collection.resource_root')) if site_value('collection.resource_root') else None,
         view=True, clock=clock, realtime=values.get('realtime'), host='127.0.0.1', port=port,
         diagnostics=values.get('diagnostics', False),
@@ -163,6 +166,8 @@ def task_catalog(*, include_task_sets=True):
     rows = []
     for task_id, profile in sorted(tasks.items()):
         row = {key: profile[key] for key in ('id', 'title', 'version', 'workbenches')}
+        if 'session_options' in profile:
+            row['session_options'] = profile['session_options']
         if include_task_sets:
             entry = entries.get(task_id)
             row['task_sets'] = {
@@ -377,7 +382,7 @@ class SessionManager:
                 self.scene=scene_from_episode(read_episode(options.replay))
             else:
                 self.scene=compose_options(options)
-            TaskRuntime(self.scene)  # Resolve plugin actions before any input or physics start.
+            TaskRuntime(self.scene, options.task_options)  # Resolve plugin actions before any input or physics start.
             from dexstation.backends.registry import get_backend
             from dexstation.runtime.controller import validate_initial_state, control_limits_status, require_control_limits
             if 'real_robot' in get_backend(options.backend).modes:

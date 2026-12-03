@@ -272,7 +272,7 @@ def _minimal_validate(value, schema, *, root=None, path='$'):
         return
     root = schema if root is None else root
     supported = {'$schema', '$id', '$defs', '$ref', 'title', 'description',
-                 'type', 'const', 'enum', 'required', 'properties', 'additionalProperties',
+                 'type', 'const', 'enum', 'required', 'properties', 'additionalProperties', 'propertyNames',
                  'items', 'prefixItems', 'minItems', 'maxItems', 'uniqueItems',
                  'minimum', 'maximum', 'exclusiveMinimum', 'minLength', 'maxLength', 'pattern',
                  'anyOf', 'oneOf'}
@@ -321,6 +321,7 @@ def _minimal_validate(value, schema, *, root=None, path='$'):
                 raise ContractValidationError(f'{path}: missing {key}')
         properties = schema.get('properties', {})
         for key, item in value.items():
+            _minimal_validate(key, schema.get('propertyNames', True), root=root, path=f'{path}.{key}')
             subschema = properties.get(key, schema.get('additionalProperties', True))
             _minimal_validate(item, subschema, root=root, path=f'{path}.{key}')
     if isinstance(value, list):

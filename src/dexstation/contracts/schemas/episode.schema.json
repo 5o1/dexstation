@@ -251,6 +251,9 @@
         "clock": {
           "enum": ["lockstep", "realtime"]
         },
+        "task_options": {
+          "type": "object"
+        },
         "main_view_renderer": {
           "type": "object",
           "properties": {
