@@ -130,7 +130,7 @@ def resolve_start_options(values, *, default_values=None, episode=None, output=P
     options.rollout = rollout
     if rollout is not None:
         options.motion_profile = rollout.profile
-        options.record = mode == 'real_robot'
+        options.record = mode == 'real_robot' and rollout.rollout.get('interpolation') != 'arm_init'
     options.clock_deprecation = clock_deprecation
     return options
 
@@ -360,7 +360,7 @@ class SessionManager:
                 items.append(dict(id=str(path.parent.relative_to(self.root)).replace('/','~'),status='failed',error=str(exc)))
         return items
 
-    async def start(self, values, *, rollout=None):
+    async def start(self, values, *, rollout=None, init_parts=(), hand_init=(), hand_init_seed=None):
         clicked = time.monotonic()
         async with self.lock:
             if self.worker and self.worker.is_alive():
@@ -372,7 +372,9 @@ class SessionManager:
                 port = sock.getsockname()[1]
             options = resolve_start_options(values, default_values=self.default_values,
                                             episode=self.episode, output=output, port=port, rollout=rollout)
-            if options.backend == 'real' and options.source == 'replay' and rollout is None:
+            options.hand_init = hand_init
+            options.hand_init_seed = hand_init_seed or {}
+            if options.backend == 'real' and options.source == 'replay' and rollout is None and not hand_init:
                 raise ApiError(409, 'certificate_required', 'Real replay requires a certified rollout.')
             options.validate(self.services)
             if rollout is not None:
@@ -440,6 +442,8 @@ class SessionManager:
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
                                        motion_profile=options.motion_profile, retarget=options.retarget, clock=options.clock)
             self.pending_start = False
+            if init_parts or hand_init:
+                self.active_options['init_parts'] = list(init_parts or hand_init)
             if rollout is not None:
                 self.active_options['rollout_id'] = rollout.id
                 if rollout.rollout.get('interpolation') == 'arm_init':
@@ -679,6 +683,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_post(API_PREFIX + '/rollouts/preview', rollouts.preview)
     app.router.add_post(API_PREFIX + '/rollouts/execute', rollouts.execute)
     app.router.add_post(API_PREFIX + '/arms/init', rollouts.arm_init)
+    app.router.add_post(API_PREFIX + '/hands/init', rollouts.hand_init)
     app.router.add_get(API_PREFIX + '/real/arm-joints', rollouts.arm_joints)
     app.router.add_post(API_PREFIX + '/real/arm-joints/acquire', rollouts.acquire_arm_joints)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:

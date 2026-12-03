@@ -883,6 +883,8 @@ class CollectionOptions:
     mujoco_workers: int = 1
     replay: Path | None = None
     rollout: object = None
+    hand_init: tuple[str, ...] = ()
+    hand_init_seed: dict = field(default_factory=dict)
     ros_topic_prefix: str = ''
     loop_replay: bool = False
     resource_root: Path | None = None
@@ -974,6 +976,7 @@ class CollectionController:
         self.realtime_source = None
         self.live_sequences = {}
         self.live_commands = {}
+        self.hand_open = {}
         self.pending_input_journal = []
         self.teleop_monitor = TeleopMonitor()
         self.scene = self.task_runtime = self.gate = None
@@ -1473,6 +1476,22 @@ class CollectionController:
                 workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
                 task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
         self.session.meta['task_options'] = copy.deepcopy(a.task_options)
+        if a.hand_init:
+            self.session.meta['hand_init'] = list(a.hand_init)
+            if a.backend == 'real':
+                self.backend.begin_hand_init(a.hand_init)
+            else:
+                from dexstation.control.hand_init import open_motor_target
+                from dexstation.examples.ar5_g20.mapping import joint_positions_to_motor_positions
+                seed = self.backend.initialize_joint_pose(a.hand_init_seed)
+                if self.backend.motion is not None:
+                    self.backend.motion.reset(seed)
+                for part in a.hand_init:
+                    side = part.removesuffix('_hand')
+                    initial_counts = joint_positions_to_motor_positions(side, seed[part], G20_JOINT_NAMES,
+                                                                        hand_model=spec.hand_model)
+                    goal = open_motor_target(side, initial_counts, hand_model=spec.hand_model)
+                    self.hand_open[side] = (initial_counts, goal)
         if a.rollout is not None:
             self.session.meta['rollout'] = a.rollout.certificate
             if a.backend == 'real':
@@ -1586,9 +1605,23 @@ class CollectionController:
                 self.realtime_source = RealtimeSource(self.source)
                 self.backend.before_step = self.before_realtime_source_step
         n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
+        if self.hand_open:
+            from dexstation.control.hand_init import HAND_INIT_STEPS
+            n = HAND_INIT_STEPS
         if a.rollout and n is not None:
             n = __import__('math').ceil(a.duration * a.rate_hz)
         return motion, hand_bounds, physics_start, n
+
+    def _hand_open_commands(self, step, now):
+        from dexstation.control.hand_init import open_motor_sample
+        from dexstation.examples.ar5_g20.mapping import motor_positions_to_joint_positions
+        commands = []
+        for side, (initial, goal) in self.hand_open.items():
+            counts = open_motor_sample(initial, goal, step)
+            q = motor_positions_to_joint_positions(side, counts, G20_JOINT_NAMES,
+                                                   hand_model=self.scene.spec.hand_model)
+            commands.append(HandCommand(side, dict(zip(G20_JOINT_NAMES, q, strict=True)), now, tuple(counts)))
+        return commands
 
     def _run_steps(self, capabilities, progress, motion, hand_bounds, physics_start, n):
         """Advance collection while retaining partial progress if a step is interrupted."""
@@ -1600,6 +1633,8 @@ class CollectionController:
             # A full period is due before the first native advance.
             self.pace_until(schedule.deadline(schedule.origin_ns), cancellable=True)
         while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
+            if a.hand_init and not simulated and self.backend.hand_init_complete():
+                break
             if getattr(self.source, 'complete', False):
                 break
             tick = progress.ticks + 1
@@ -1663,6 +1698,8 @@ class CollectionController:
                             certificate_id=a.rollout.id, ordinal=segment, label=planned[segment].get('label'),
                             start_ms=started, end_ms=ended, issued_monotonic_ns=dict(self.backend.rollout_issue_ns),
                             first_output_monotonic_ns=None))
+            elif self.hand_open:
+                commands = self._hand_open_commands(progress.ticks, now)
             else:
                 commands = self.source.poll(now) if self.realtime_source is None else []
             try:
@@ -1676,7 +1713,7 @@ class CollectionController:
                         self.session.record_inputs(self.source.drain_events())
                     elif motion is not None or self.clock_stats is not None:
                         self.consume_events(self.source.drain_events())
-                    if motion is None and a.rollout is None:
+                    if (motion is None and a.rollout is None) or self.hand_open:
                         self.backend.apply(commands)
                 if self.task_replay is not None or self.replay_task_events:
                     self.before_replay_step(self.observation_time())

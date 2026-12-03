@@ -9,7 +9,7 @@ import {teleopTable} from '../src/dexstation/server/web/teleop-table.mjs';
 
 class Element {
  constructor(tag, doc) {
-  this.tagName=tag.toUpperCase();this.ownerDocument=doc;this.children=[];this.dataset={};this.style={};this.attrs={};this.listeners={};this.hidden=false;this.width=960;this.height=540;this.clientWidth=1280;this.clientHeight=720;this.text='';
+  this.tagName=tag.toUpperCase();this.ownerDocument=doc;this.children=[];this.dataset={};this.style={setProperty(name,value){this[name]=value;}};this.attrs={};this.listeners={};this.hidden=false;this.width=960;this.height=540;this.clientWidth=1280;this.clientHeight=720;this.text='';
   const classes=new Set();this.classList={add:(...xs)=>xs.forEach(x=>classes.add(x)),remove:x=>classes.delete(x),contains:x=>classes.has(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)};
  }
  set textContent(value){this.text=String(value);this.children=[];}get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}

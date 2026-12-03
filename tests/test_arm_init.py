@@ -49,3 +49,12 @@ def test_one_segment_uses_the_limiting_joint_across_both_arms(planned_init):
     assert plan['duration_ms'] == math.ceil(duration * 1000)
     one_arm_start = dict(start, right_arm=segment['right_arm'])
     assert moving_arms(plan, one_arm_start, .5) == ('left_arm',)
+
+
+@pytest.mark.parametrize('moving,held', [ARMS, tuple(reversed(ARMS))])
+def test_single_arm_init_holds_the_other_measured_pose(planned_init, moving, held):
+    scene, start, both = planned_init
+    start = dict(start, **{held: [.11] * 7})
+    plan = arm_init_plan(scene, start, (moving,))
+    assert plan['segments'][0][moving] == both['segments'][0][moving]
+    assert plan['segments'][0][held] == start[held]

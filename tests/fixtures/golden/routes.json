@@ -349,6 +349,10 @@
   ],
   [
     "POST",
+    "/api/v1/hands/init"
+  ],
+  [
+    "POST",
     "/api/v1/mode/switch"
   ],
   [

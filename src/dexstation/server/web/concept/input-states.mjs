@@ -1,6 +1,6 @@
 // Pure presentation rules. InputHealth's existing stale window is 250 ms.
 export const PARTS = ['left_arm','right_arm','left_hand','right_hand'];
-export const PART_COLORS = {off:'--muted',matching:'--wait',following:'--ok',error:'--err',disconnected:'--err'};
+export const PART_COLORS = {off:'--muted',matching:'--wait',waiting:'--wait',recovering:'--wait',waiting_for_firmware:'--wait',following:'--ok',error:'--err',disconnected:'--err'};
 export const liveSession = state => ['starting','running'].includes(state.session_state) && ['ros2','udp'].includes(state.source);
 export function channelFresh(health) {
  return Number.isFinite(health?.age_s) && health.age_s >= 0 && health.age_s <= .25 && health.warning !== true;

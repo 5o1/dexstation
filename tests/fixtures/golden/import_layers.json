@@ -42,6 +42,7 @@
     "dexstation.control": "control",
     "dexstation.control.arm_init": "control",
     "dexstation.control.commands": "control",
+    "dexstation.control.hand_init": "control",
     "dexstation.control.joint_motion": "control",
     "dexstation.control.protocol": "control",
     "dexstation.control.replay_admission": "control",

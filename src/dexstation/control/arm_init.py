@@ -79,8 +79,9 @@ def arm_init_duration_ms(spec, start, goal):
     return max(1, math.ceil(1000 * duration))
 
 
-def arm_init_plan(scene, start):
-    goals = {part: solve_arm_init(getattr(scene.spec, part), part.removesuffix('_arm')) for part in ARMS}
+def arm_init_plan(scene, start, parts=ARMS):
+    goals = {part: (solve_arm_init(getattr(scene.spec, part), part.removesuffix('_arm'))
+                    if part in parts else list(start[part])) for part in ARMS}
     return dict(schema=ROLLOUT_SCHEMA, time_base='relative_ms', arm_units='rad',
                 interpolation=ARM_INIT_INTERPOLATION, duration_ms=arm_init_duration_ms(scene.spec, start, goals),
                 segments=[dict(start_ms=0, label='Arm init', **goals)])
