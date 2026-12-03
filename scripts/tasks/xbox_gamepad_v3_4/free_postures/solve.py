@@ -53,7 +53,7 @@ def setup(output, resources):
     arm = {side: ArmModel(spec, side) for side in SIDES}
     hand = {side: HandModel(spec, side) for side in SIDES}
     moving = {button.link for button in controls.buttons.values()} | controls.sticks
-    geometry = SceneGeometry(spec, assets, TriangleQueries(output), arm, hand, moving)
+    geometry = SceneGeometry(spec, assets, TriangleQueries(output), arm, hand, moving, native.links)
     return native, legacy, profile, controls, geometry
 
 

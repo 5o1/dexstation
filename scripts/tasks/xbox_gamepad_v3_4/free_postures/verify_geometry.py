@@ -116,7 +116,7 @@ def asset_meshes(path):
 class SceneGeometry:
     """Exact declared pieces and SDF source triangles in the gamepad frame."""
 
-    def __init__(self, spec, resources, queries, arms, hands, control_links):
+    def __init__(self, spec, resources, queries, arms, hands, control_links, native_links):
         self.spec = spec
         self.arms, self.hands = arms, hands
         self.queries = queries
@@ -141,8 +141,8 @@ class SceneGeometry:
         self.hand_solids = {}
         self.hand_vertices = {}
         for side, arm in arms.items():
-            distal_links = {link for link, count in arm.chain.moving_through.items() if count >= 5}
-            self.arm_solids[side] = self._robot_meshes(getattr(spec, side + "_arm").urdf, distal_links)
+            distal_links = [link for link, count in arm.chain.moving_through.items() if count >= 5]
+            self.arm_solids[side] = self._native_arm_meshes(native_links[side], distal_links)
             self.hand_solids[side] = self._robot_meshes(getattr(spec, side + "_hand").urdf)
             self.hand_vertices[side] = {link: np.unique(np.concatenate([m.vertices for m in group]), axis=0)
                                         for link, group in self.hand_solids[side].items()}
@@ -166,12 +166,31 @@ class SceneGeometry:
                           for i, tri in enumerate(pieces))
         return tuple(result)
 
-    def _robot_meshes(self, urdf, allowed=None):
+    def _native_arm_meshes(self, links, selected):
+        # Adapted from m4posture_work/ruling1/arms.py. Keep each installed
+        # primitive or cooked convex mesh in the link frame. The source STL
+        # may contain concavities that the station's single hull fills in.
+        result = {}
+        for name in selected:
+            shapes = []
+            for i, shape in enumerate(links[name].get_collision_shapes()):
+                if hasattr(shape, "vertices") and hasattr(shape, "triangles"):
+                    vertices = np.asarray(shape.vertices, float) * np.asarray(shape.scale, float)
+                    triangles = vertices[np.asarray(shape.triangles)]
+                elif hasattr(shape, "half_size"):
+                    triangles = box_triangles(np.asarray(shape.half_size, float))
+                else:
+                    raise ValueError(f"unsupported native arm solid on {name}: {type(shape).__name__}")
+                model = self.queries.mesh(f"{name}:native-{i}", triangles)
+                shapes.append(model.transform(shape.local_pose.to_transformation_matrix()))
+            if shapes:
+                result[name] = tuple(shapes)
+        return result
+
+    def _robot_meshes(self, urdf):
         result = {}
         for link in ET.parse(urdf).getroot().findall("link"):
             name = link.get("name")
-            if allowed is not None and name not in allowed:
-                continue
             pieces = [self.queries.mesh(f"{name}:{file}", tri)
                       for file, tri in collision_meshes(urdf, link)]
             for collision in link.findall("collision"):
