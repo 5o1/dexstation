@@ -123,6 +123,7 @@ def run_cli(out, *inputs, args=()):
 
 
 def test_legacy_causes_and_cue_join(make_run, tmp_path):
+    """Pairing score order with actuation-file order would swap rejected and scheduled statuses."""
     run = make_run({
         "rejected": {"actuation": {"status": "not_actuated", "reason": "same_finger_gap", "detail": "gap"}},
         "late": {"late": True, "signal": 1},
@@ -136,7 +137,8 @@ def test_legacy_causes_and_cue_join(make_run, tmp_path):
         "satisfied": {"status": "satisfied"},
         "void": {"status": "void"},
     })
-    run.score["trials"].reverse()
+    # Keep the rejected trial first in score order and a scheduled failure last.
+    run.score["trials"][-2:] = reversed(run.score["trials"][-2:])
     write_json(run.path / "score.json", run.score)
     rows, _ = run_cli(tmp_path / "out", run.path)
     assert [row["trial_id"] for row in rows] == list(run.locations)
@@ -185,6 +187,7 @@ def test_declared_rule_order():
 
 
 def test_free_causes_and_cue_join(make_run, tmp_path):
+    """Pairing score order with decision-line order would give arm_late a rejected decision."""
     run = make_run({
         "conflict": {"decision": {"decision": "conflict", "reason": "busy", "side": "left"}},
         "arm_late": {"decision": {"decision": "assigned", "side": "right", "arm_move": True,
@@ -197,6 +200,9 @@ def test_free_causes_and_cue_join(make_run, tmp_path):
             "decision": {"decision": "rejected", "arm_move": True, "arm_ready_s": 4.9, "side": "right"},
         },
     }, kind="free")
+    scored = run.score["trials"]
+    scored[0], scored[1] = scored[1], scored[0]
+    write_json(run.path / "score.json", run.score)
     rows, summary = run_cli(tmp_path / "out", run.path)
     assert [row["cause"] for row in rows] == [
         "not_actuated", "arrived_late", "arrived_late", "arrived_late",
