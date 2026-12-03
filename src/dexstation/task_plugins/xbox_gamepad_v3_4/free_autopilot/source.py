@@ -1,0 +1,200 @@
+"""Execute the shared QTE plan with streamed arms and open-loop finger joints."""
+
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import time
+
+import numpy as np
+
+from dexstation.control.commands import ArmCommand, HandCommand, hand_command_from_packet
+from dexstation.control.protocol import HandCommandPacket
+from dexstation.examples.ar5_g20.mapping import (
+    G20_JOINT_NAMES, apply_mimic_joint_positions, joint_positions_to_motor_positions,
+)
+
+from ..autopilot_ik import ArmModel, HandModel, solve_point
+from ..autopilot_source import gamepad_signals
+from . import constants as c
+from .decisions import DecisionLog
+from .library import SIDES, STICKS
+from .motion import StreamingArm, prepare_play_pose, scene_geometry
+from .planner import QueueController, ramp_duration, step_ramps
+
+SOURCE = "free_autopilot"
+
+
+@dataclass(frozen=True)
+class FingerPose:
+    q_away: np.ndarray
+    q_hover: np.ndarray
+    q_land: np.ndarray | None
+    q_cmd: np.ndarray
+    hover_seed: str
+    land_seed: str | None
+
+
+def prepare_finger(geometry, hand, palm, posture, entry):
+    away = np.asarray(posture.away[entry.finger])
+
+    def solve(depth, phase):
+        point, push = geometry.target(entry.control, depth=depth)
+        misses = []
+        for name, seed in (("away_fingers", away), ("finger_q", entry.finger_q)):
+            result = solve_point(hand.fingers[entry.finger], seed, palm,
+                                 np.asarray(entry.contact_point), np.asarray(entry.contact_normal), point, push,
+                                 iterations=c.FINGER_IK_ITERATIONS, tolerance_m=c.FINGER_IK_TOLERANCE_M)
+            if result.error_m <= c.FINGER_POSITION_TOLERANCE_M:
+                return result.q, name
+            misses.append(f"{name} {result.error_m * 1e3:.3f} mm")
+        raise ValueError(f"{hand.side}/{posture.id}/{entry.control}/{entry.state}/{entry.finger}/"
+                         f"{entry.contact}: {phase} IK missed ({', '.join(misses)})")
+
+    hover, hover_seed = solve(c.hover_depth(entry.finger), "hover")
+    land, land_seed = solve(c.DISH_TILT_M, "land") if entry.control in STICKS else (None, None)
+    return FingerPose(away, hover, land, np.asarray(entry.finger_q), hover_seed, land_seed)
+
+
+def interpolate(origin, destination, elapsed, duration):
+    if elapsed <= 0.:
+        return origin
+    if elapsed >= duration:
+        return destination
+    return origin + (destination - origin) * c.smooth(elapsed / duration)
+
+
+def finger_at(pose, steps, materialized, now):
+    """Return the exact scheduled joints and the contact phase, if any."""
+    if now < materialized + c.TRANSIT_S:
+        return interpolate(pose.q_away, pose.q_hover, now - materialized, c.TRANSIT_S), None, None
+    for index, step in enumerate(steps):
+        following = steps[index + 1] if index + 1 < len(steps) else None
+        inbound, outbound = step_ramps(step, following)
+        if pose.q_land is not None:
+            land_start = step.start - c.LAND_S
+            if now < land_start:
+                return pose.q_hover, None, None
+            if now < step.start:
+                return interpolate(pose.q_hover, pose.q_land, now - land_start, c.LAND_S), step, "land"
+            base = pose.q_land
+        else:
+            if now < step.start:
+                return pose.q_hover, None, None
+            base = pose.q_hover
+        if now < step.end:
+            return interpolate(base, pose.q_cmd, now - step.start, inbound), step, (
+                "tilt" if pose.q_land is not None else "press")
+        if now < step.end + outbound:
+            return interpolate(pose.q_cmd, base, now - step.end, outbound), step, (
+                "return" if pose.q_land is not None else "release")
+        if pose.q_land is not None and now < step.end + outbound + c.RAMP_S:
+            return (interpolate(pose.q_land, pose.q_hover, now - step.end - outbound, c.RAMP_S),
+                    step, "lift")
+    last = steps[-1]
+    tail = ramp_duration(last.control) + (c.RAMP_S if pose.q_land is not None else 0.)
+    return interpolate(pose.q_hover, pose.q_away, now - last.end - tail, c.TRANSIT_S), None, None
+
+
+class FreeAutopilotSource:
+    def __init__(self, spec, library, *, scene, decisions_path=None, control_hz, feedback=None):
+        self.library = library
+        self.feedback, self.signals = feedback, None
+        self.task_definition = getattr(scene, "task", None)
+        if self.task_definition is None:
+            self.task_definition = json.loads((Path(__file__).parents[1] / "data/task.json").read_text())
+        geometry = scene_geometry(spec, library)
+        self.hands, self.arms, self.finger_poses = {}, {}, {}
+        for side, data in library.sides.items():
+            arm = ArmModel(spec, side)
+            hand = self.hands[side] = HandModel(spec, side)
+            poses = {name: prepare_play_pose(arm, geometry, posture) for name, posture in data.postures.items()}
+            self.arms[side] = StreamingArm(arm, data, poses, library.arm_speed_deg_s, library.settle_s)
+            self.finger_poses[side] = {
+                (name, entry): prepare_finger(geometry, hand, arm.hand_pose(poses[name].q), posture, entry)
+                for name, posture in data.postures.items() for entry in posture.reach
+            }
+        self.log = DecisionLog(decisions_path)
+        self.controller = QueueController(library, self.arms, control_hz, self.log.write)
+        self.pending = []
+        self.events, self.sequence = [], 0
+
+    def deliver(self, cues, *, origin_s):
+        if origin_s != 0.:
+            raise ValueError("QTE origin must be zero")
+        self.pending.extend(cues)
+
+    def observe(self, observation):
+        for index, side in enumerate(SIDES):
+            if side in self.arms:
+                self.arms[side].measured = np.asarray(observation.arm_q[index], float)
+        if self.feedback is not None:
+            self.signals = gamepad_signals(observation, self.task_definition)
+
+    def _finger_targets(self, side, now):
+        arm, library_side = self.arms[side], self.library.sides[side]
+        targets = dict(library_side.postures[arm.away_posture].away)
+        labels = []
+        if arm.state != "ready":
+            return targets, labels
+        for job in self.controller.queues[side]:
+            if job.timing is None:
+                continue
+            timing = job.timing
+            if now >= timing.first_start and job.first_contact is None:
+                job.first_contact = timing.first_start
+            if now >= timing.release:
+                job.release = timing.release
+            for entry in job.entries:
+                finger = entry.finger
+                if now >= timing.finger_free[finger]:
+                    continue
+                steps = [step for step in timing.steps if step.finger == finger]
+                pose = self.finger_poses[side][job.posture, entry]
+                q, step, phase = finger_at(pose, steps, timing.materialized, now)
+                if step is not None:
+                    labels.append(f"{step.key}:{step.control}:{phase}")
+                    if self.feedback is not None:
+                        q = self.feedback.adjust(side, finger, step, phase, now, q.copy(), self.signals)
+                targets[finger] = q
+        return targets, labels
+
+    def _hand_command(self, side, now, targets):
+        joints = dict.fromkeys(G20_JOINT_NAMES, 0.)
+        for finger, chain in self.hands[side].fingers.items():
+            joints.update(zip(chain.active, targets[finger]))
+        values = apply_mimic_joint_positions(side, [joints[name] for name in G20_JOINT_NAMES])
+        motors = [float(round(value)) for value in joint_positions_to_motor_positions(side, values)]
+        return hand_command_from_packet(HandCommandPacket(side, "motor", [], motors, [], [], now))
+
+    def poll(self, now):
+        self.controller.tick(now, self.pending)
+        self.pending.clear()
+        commands = []
+        for side, arm in self.arms.items():
+            command = ArmCommand(side, tuple(float(value) for value in arm.target), now)
+            self._emit(command, now, SOURCE)
+            targets, labels = self._finger_targets(side, now)
+            hand = self._hand_command(side, now, targets)
+            frame = SOURCE + (f";steps={','.join(labels)}" if labels else "")
+            self._emit(hand, now, frame)
+            commands.extend((command, hand))
+        return commands
+
+    def _emit(self, command, now, frame):
+        monotonic, wall = time.monotonic_ns(), time.time_ns()
+        kind = "hand" if isinstance(command, HandCommand) else "arm"
+        stamp = dict(sec=wall // 10**9, nanosec=wall % 10**9)
+        self.events.append(dict(sequence=self.sequence, channel=f"{command.side}_{kind}",
+                                received_monotonic_ns=monotonic, received_wall_time_ns=wall,
+                                header=dict(stamp=stamp, frame_id=frame), raw=asdict(command),
+                                converted_command=asdict(command), error=None, scheduled_sim_time_s=now,
+                                source=SOURCE))
+        self.sequence += 1
+
+    def drain_events(self):
+        events, self.events = self.events, []
+        return events
+
+    def finish(self, now):
+        self.controller.finish()
+        self.log.close()
