@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 import numpy as np
-from scipy.optimize import minimize
+from scipy.optimize import lsq_linear, minimize
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, mimic_joints
 from dexstation.model.mechanics import urdf_mass_matrix
@@ -59,6 +59,28 @@ def filtered_references(backend, side, ticks, events):
     return references, parameters
 
 
+def bounded_velocity(matrix, rhs, seed, low, high):
+    result = minimize(lambda x: .5 * x @ (matrix @ x) - rhs @ x, np.clip(seed, low, high),
+                      method="L-BFGS-B", jac=lambda x: matrix @ x - rhs,
+                      bounds=list(zip(low, high, strict=True)),
+                      options={"ftol": 1e-14, "gtol": 1e-9, "maxiter": 80})
+    if result.success and np.isfinite(result.x).all():
+        return result.x
+    # The SPD quadratic is a bounded least-squares problem after Cholesky.
+    # Eliminate exact ties so BVLS sees only strictly ordered bounds.
+    fixed = low == high
+    free = ~fixed
+    value = low.copy()
+    if np.any(free):
+        factor = np.linalg.cholesky(matrix[np.ix_(free, free)])
+        target = np.linalg.solve(factor, rhs[free] - matrix[np.ix_(free, fixed)] @ value[fixed])
+        recovered = lsq_linear(factor.T, target, bounds=(low[free], high[free]), method="bvls", tol=1e-12)
+        if not recovered.success or not np.isfinite(recovered.x).all():
+            raise ValueError(f"joint limits did not resolve: {recovered.message}")
+        value[free] = recovered.x
+    return value
+
+
 def integrate_drives(urdf, spec, side, order, initial, velocity, references, parameters):
     """Implicit force-mode drive with the declared URDF link inertia.
 
@@ -99,13 +121,7 @@ def integrate_drives(urdf, spec, side, order, initial, velocity, references, par
             rhs = M @ v + DT * (P.T @ np.where(free_drives, requested, limited_forces))
             next_v = np.linalg.solve(lhs, rhs)
             if np.any(next_v < low) or np.any(next_v > high):
-                constrained = minimize(lambda x: .5 * x @ (lhs @ x) - rhs @ x, np.clip(next_v, low, high),
-                                       method="L-BFGS-B", jac=lambda x: lhs @ x - rhs,
-                                       bounds=list(zip(low, high, strict=True)),
-                                       options={"ftol": 1e-14, "gtol": 1e-9, "maxiter": 80})
-                if not constrained.success or not np.isfinite(constrained.x).all():
-                    raise ValueError(f"joint limits did not resolve: {constrained.message}")
-                next_v = constrained.x
+                next_v = bounded_velocity(lhs, rhs, next_v, low, high)
             torque = requested - linear * (P @ next_v)
             active = abs(torque) <= effort
             if np.array_equal(active, free_drives):
