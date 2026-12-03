@@ -74,7 +74,7 @@ class RealQteDriver:
         self.t0_ns = self.ended_ns = self.device = self.start = None
         self.device_declaration = self.aborted_reason = self.platform_validity = None
         self.complete = False
-        self._plan = self._plan_poses = None
+        self._plan = self._plan_poses = self._planner = None
         self._set_phase('waiting', self._waiting_reasons())
         owner = ref(self)
         publish_projection(self, self.state, clock=lambda: owner()._now_s())
@@ -180,11 +180,14 @@ class RealQteDriver:
         arms, hands = (_measured(self.observation, part) for part in ('arm', 'hand'))
         poses = tuple(None if q is None else tuple(q) for q in (*arms.values(), *hands.values()))
         if self._plan is None or self._plan_poses != poses:
-            planner = self.plan_path
-            if planner is None:
-                from .start_path import plan_start_path
-                planner = plan_start_path
-            self._plan, self._plan_poses = planner(self.scene, self.sides, arms, hands), poses
+            if self.plan_path is not None:
+                self._plan = self.plan_path(self.scene, self.sides, arms, hands)
+            else:
+                if self._planner is None:
+                    from .start_path import StartPathPlanner
+                    self._planner = StartPathPlanner(self.scene, self.sides)
+                self._plan = self._planner.plan(arms, hands)
+            self._plan_poses = poses
             self._hands_at_start = {side: np.asarray(hands[side], float).copy() for side in self.sides}
             self.start = self._plan.to_record()
         if block := self._plan.block:
