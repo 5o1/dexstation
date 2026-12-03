@@ -15,7 +15,7 @@ class GamepadLedger:
     def __init__(self):
         self.synced_through_ns = None
         self.first_state_ns = None
-        self._last_seq = 0
+        self._last_seq = None
         self._last_event_ns = None
         self._events = []
         self._channels = [[] for _ in CHANNELS]
@@ -24,14 +24,16 @@ class GamepadLedger:
 
     def ingest(self, snapshot):
         for seq, stamp, channel, value in snapshot['events']:
-            if seq <= self._last_seq:
+            previous_seq = self._last_seq
+            if previous_seq is not None and seq <= previous_seq:
                 continue
-            if seq != self._last_seq + 1 and self._seq_gap is None:
+            missing = seq > 1 if previous_seq is None else seq != previous_seq + 1
+            if missing and self._seq_gap is None:
                 previous = (self.synced_through_ns, self._last_event_ns)
                 start = max((time for time in previous if time is not None), default=stamp)
                 self._seq_gap = dict(from_ns=start, to_ns=None, reason='ledger_seq_gap')
                 self._gaps[self._seq_gap['from_ns'], 'ledger_seq_gap'] = self._seq_gap
-            if self.first_state_ns is None and seq == 1:
+            if previous_seq is None and not missing:
                 self.first_state_ns = stamp
             self._last_seq, self._last_event_ns = seq, stamp
             self._events.append((seq, stamp, channel, value))

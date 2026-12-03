@@ -15,11 +15,13 @@ def snapshot(events, cover, gaps=(), *, values=None, valid=True):
                 values=[0.] * len(CHANNELS) if values is None else values)
 
 
-def test_grid_uses_sequence_order_at_inclusive_tick_boundaries(tmp_path):
+@pytest.mark.parametrize('initial_seq', [0, 1])
+def test_grid_uses_sequence_order_at_inclusive_tick_boundaries(tmp_path, initial_seq):
     ms = TICK_NS
     ledger = GamepadLedger()
     events = [(1, ms, 0, .25), (2, 2 * ms, 0, .5), (3, 2 * ms, 0, .75),
               (4, int(2.5 * ms), 0, 1.), (5, 5 * ms, 0, .1), (6, 4 * ms, 0, .2)]
+    events = [(seq + initial_seq - 1, stamp, index, value) for seq, stamp, index, value in events]
     gaps = [dict(from_ns=3 * ms, to_ns=4 * ms, reason='syn_dropped'),
             dict(from_ns=6 * ms, to_ns=None, reason='device_lost')]
     ledger.ingest(snapshot(events[:3], 2 * ms, [dict(gaps[0], to_ns=None)]))
