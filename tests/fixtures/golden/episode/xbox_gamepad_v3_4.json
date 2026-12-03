@@ -531,6 +531,22 @@
           "format": null
         },
         "schema": null,
+        "session_options": {
+          "controller": {
+            "default": null,
+            "label": null,
+            "modes": [
+              null
+            ],
+            "sources": [
+              null
+            ],
+            "type": null,
+            "values": [
+              null
+            ]
+          }
+        },
         "sources": [
           {
             "default_task_set": null,
