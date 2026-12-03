@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dexstation.control.arm_init import arm_init_plan
-from dexstation.control.rollout_preflight import ARMS, moving_arms
+from dexstation.control.arm_init import arm_init_duration_ms, arm_init_part_duration_ms, solve_arm_init
+from dexstation.control.rollout_preflight import ARMS
 from dexstation.model.kinematics import SerialChain
 from dexstation.model.spec import pose_to_matrix
 from dexstation.profiles.compose import compose, load_task, load_workbench
@@ -19,13 +19,14 @@ def planned_init():
     if any(not Path(getattr(scene.spec, part).urdf).is_file() for part in ARMS):
         pytest.skip('Calibrated AR5 workbench assets are required')
     start = {part: list(getattr(scene.spec, part).home_q) for part in ARMS}
-    return scene, start, arm_init_plan(scene, start)
+    return scene, start, {part: solve_arm_init(getattr(scene.spec, part), part.removesuffix('_arm'))
+                          for part in ARMS}
 
 
 @pytest.mark.parametrize('part', ARMS)
 def test_solved_axes_on_calibrated_scene(planned_init, part):
-    scene, _, plan = planned_init
-    q = plan['segments'][0][part]
+    scene, _, goals = planned_init
+    q = goals[part]
     assert q[3] == q[5] == 0
     arm = getattr(scene.spec, part)
     chain = SerialChain(arm.urdf, arm.tip_link)
@@ -38,23 +39,12 @@ def test_solved_axes_on_calibrated_scene(planned_init, part):
     np.testing.assert_allclose(tcp_x, [0, 0, 1], rtol=0, atol=1e-9)
 
 
-def test_one_segment_uses_the_limiting_joint_across_both_arms(planned_init):
-    scene, start, plan = planned_init
-    segment, = plan['segments']
-    assert set(segment) == {'start_ms', 'label', *ARMS}
-    assert segment['start_ms'] == 0
-    assert plan['interpolation'] == 'arm_init'
+def test_duration_uses_rated_speed_of_each_arm(planned_init):
+    scene, start, goals = planned_init
     speed = np.deg2rad([175, 175, 270, 300, 240, 240, 240]) * .10
-    duration = max(np.max(np.abs(np.subtract(segment[part], start[part])) / speed) for part in ARMS)
-    assert plan['duration_ms'] == math.ceil(duration * 1000)
-    one_arm_start = dict(start, right_arm=segment['right_arm'])
-    assert moving_arms(plan, one_arm_start, .5) == ('left_arm',)
-
-
-@pytest.mark.parametrize('moving,held', [ARMS, tuple(reversed(ARMS))])
-def test_single_arm_init_holds_the_other_measured_pose(planned_init, moving, held):
-    scene, start, both = planned_init
-    start = dict(start, **{held: [.11] * 7})
-    plan = arm_init_plan(scene, start, (moving,))
-    assert plan['segments'][0][moving] == both['segments'][0][moving]
-    assert plan['segments'][0][held] == start[held]
+    durations = {}
+    for part in ARMS:
+        expected = math.ceil(1000 * np.max(np.abs(np.subtract(goals[part], start[part])) / speed))
+        durations[part] = arm_init_part_duration_ms(getattr(scene.spec, part), start[part], goals[part])
+        assert durations[part] == expected
+    assert arm_init_duration_ms(scene.spec, start, goals) == max(durations.values())

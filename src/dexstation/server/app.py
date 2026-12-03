@@ -360,7 +360,7 @@ class SessionManager:
                 items.append(dict(id=str(path.parent.relative_to(self.root)).replace('/','~'),status='failed',error=str(exc)))
         return items
 
-    async def start(self, values, *, rollout=None, init_parts=(), hand_init=(), hand_init_seed=None):
+    async def start(self, values, *, rollout=None):
         clicked = time.monotonic()
         async with self.lock:
             if self.worker and self.worker.is_alive():
@@ -372,9 +372,7 @@ class SessionManager:
                 port = sock.getsockname()[1]
             options = resolve_start_options(values, default_values=self.default_values,
                                             episode=self.episode, output=output, port=port, rollout=rollout)
-            options.hand_init = hand_init
-            options.hand_init_seed = hand_init_seed or {}
-            if options.backend == 'real' and options.source == 'replay' and rollout is None and not hand_init:
+            if options.backend == 'real' and options.source == 'replay' and rollout is None:
                 raise ApiError(409, 'certificate_required', 'Real replay requires a certified rollout.')
             options.validate(self.services)
             if rollout is not None:
@@ -428,7 +426,8 @@ class SessionManager:
             self.controls = self.ctx.Queue(maxsize=32)
             self.statuses = self.ctx.Queue(maxsize=8)
             self.stop_event = self.ctx.Event()
-            self.latest = dict(session_state='starting', recording_status=dict(state='idle'))
+            self.latest = dict(session_state='starting', recording_status=dict(state='idle'),
+                               task=dict(id=self.scene.task['id']), workbench=self.scene.identity['workbench'])
             self.session_options = None
             self.port, self.output = port, output
             self.input_journal = InputStateJournal(output)
@@ -442,12 +441,8 @@ class SessionManager:
             self.active_options = dict(backend=options.backend, source=options.source, scene_variant=options.scene_variant,
                                        motion_profile=options.motion_profile, retarget=options.retarget, clock=options.clock)
             self.pending_start = False
-            if init_parts or hand_init:
-                self.active_options['init_parts'] = list(init_parts or hand_init)
             if rollout is not None:
                 self.active_options['rollout_id'] = rollout.id
-                if rollout.rollout.get('interpolation') == 'arm_init':
-                    self.active_options['arm_init'] = True
             args = (options, self.controls, self.stop_event, self.statuses, self.services)
             self.worker = self.ctx.Process(target=run_managed, args=args)
             previous = {key:os.environ.get(key) for key in ('ROS_DOMAIN_ID','ROS_LOCALHOST_ONLY')}
@@ -515,7 +510,7 @@ class SessionManager:
         raise RuntimeError('Command acknowledgement timed out. Check status before retrying.')
 
     def control(self, event):
-        if event.get('action') not in ('start','stop','note','view','glove-overlay','retarget','signal-source','task-action','backend-action'):
+        if event.get('action') not in ('start','stop','note','view','glove-overlay','retarget','signal-source','task-action','backend-action','init'):
             raise ValueError('expected start/stop/note/view/glove-overlay/retarget/signal-source')
         if not self.worker or not self.worker.is_alive():
             raise ValueError('start a simulation session first')
@@ -583,8 +578,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     glove_recorder = glove_recorder or services.glove_recorder_factory(
         auxiliary_root/"glove_raw")
     manager.glove_recorder = glove_recorder
-    mode_registry = ModeRegistry(SimulationMode(manager, (c['name'] for c in scene.camera_catalog),
-                                                arm_init=services.rollout_writer_settings is not None))
+    mode_registry = ModeRegistry(SimulationMode(manager, (c['name'] for c in scene.camera_catalog)))
     mode_registry.camera = camera
     mode_registry.scene = scene
     if services.register_modes:
@@ -682,8 +676,8 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get(API_PREFIX + '/rollouts/preflight/{id}', rollouts.preflight_status)
     app.router.add_post(API_PREFIX + '/rollouts/preview', rollouts.preview)
     app.router.add_post(API_PREFIX + '/rollouts/execute', rollouts.execute)
-    app.router.add_post(API_PREFIX + '/arms/init', rollouts.arm_init)
-    app.router.add_post(API_PREFIX + '/hands/init', rollouts.hand_init)
+    app.router.add_post(API_PREFIX + '/arms/init', session.arm_init)
+    app.router.add_post(API_PREFIX + '/hands/init', session.hand_init)
     app.router.add_get(API_PREFIX + '/real/arm-joints', rollouts.arm_joints)
     app.router.add_post(API_PREFIX + '/real/arm-joints/acquire', rollouts.acquire_arm_joints)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:

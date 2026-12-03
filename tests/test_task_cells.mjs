@@ -195,6 +195,13 @@ assert.equal(taskSelect.value,'/lab/second.json');assert.equal(taskSelect.disabl
 await actual.update({...pluginState,source:'udp'});
 assert.equal(gridRoot.children.find(host=>host.dataset.cellId==='autopilot').hidden,true);
 assert.equal(sessionControls.children[0].hidden,true);
+const gamepadCell=gridRoot.children.find(host=>host.dataset.cellId==='gamepad_signals');
+for(const parts of [{}, {left_arm:{state:'initializing'},right_hand:{state:'initializing'}}, {}]){
+ await actual.update({...pluginState,source:'udp',parts,session_id:'same-session',session_state:'running',
+  session_options:{task:'xbox_gamepad_v3_4',source:'udp'}});
+ assert.equal(gridRoot.children.find(host=>host.dataset.cellId==='gamepad_signals'),gamepadCell);
+ assert.equal(gamepadCell.hidden,false);
+}
 await actual.update(pluginState);assert.equal(sessionControls.children[0].hidden,false);
 // Exercise the real submit handler with the chosen plugin option.
 vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),announcer:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:actual});

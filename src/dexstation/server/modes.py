@@ -32,23 +32,20 @@ class Mode:
 
 
 class SimulationMode(Mode):
-    """The existing session manager, with no changes to its controller."""
-    def __init__(self, session, cameras=(), *, arm_init=False):
+    """Expose simulation session state and actions."""
+    def __init__(self, session, cameras=()):
         super().__init__('simulation', 'Simulation', cameras=tuple(cameras))
         self.session = session
-        self.arm_init = arm_init
         self.actions = {'session.start': self.start_session, 'session.stop': self.stop_session}
 
     def status(self):
         state = dict(self.session.refresh(), **self.session.active_options)
         # The feedback mirror remains a simulation input source, not a mode.
         mirror = state.get('signal_source') == 'real_robot'
-        initializing = (state.get('init_parts') or state.get('arm_init')) and state.get('session_state') in (
-            'starting', 'running', 'stopping')
         self.capabilities = {'parts.sync': False, 'sim_twin': False,
-                             'arms.init': self.arm_init, 'hands.init': True,
+                             'arms.init': True, 'hands.init': True,
                              'camera.simulation': True,
-                             'recording': not mirror and not initializing, 'arm_input_cue': not mirror,
+                             'recording': not mirror, 'arm_input_cue': not mirror,
                              'input.feedback': mirror}
         scene = getattr(self.session, 'scene', None)
         if scene is not None and state.get('session_state') in ('starting', 'running', 'stopping'):
@@ -92,14 +89,14 @@ def simulation_parts(state):
     """Shared four-state presentation, including the inactive session."""
     live = state.get('session_state') in ('starting', 'running') and state.get('source') in ('ros2', 'udp')
     result = {}
-    initializing = state.get('init_parts', ()) if state.get('session_state') == 'running' else ()
+    initializing = state.get('initializing', ()) if state.get('session_state') == 'running' else ()
     for part in PARTS:
         side, kind = part.split('_')
         decision = state.get('takeover', {}).get(side, {})
         health = state.get('input_health', {}).get(part, {})
         age = health.get('age_s')
         fresh = isinstance(age, (int, float)) and 0 <= age <= .25 and not health.get('warning')
-        value = 'following' if part in initializing else 'off'
+        value = 'off'
         if live:
             if kind == 'hand':
                 value = 'disconnected' if not fresh else 'matching' if decision.get('hand_release') is False else 'following'
@@ -109,6 +106,8 @@ def simulation_parts(state):
                 value = 'matching'
             elif decision.get('state') == 'waiting' and (not fresh or decision.get('master_input', {}).get('available') is False or state.get('arm_input', {}).get(side, {}).get('available') is False):
                 value = 'disconnected'
+        if part in initializing:
+            value = 'initializing'
         result[part] = dict(state=value, reason=value)
     return result
 

@@ -459,7 +459,7 @@ class CollectionSapienBackend:
     def initialize_rollout(self, start_pose):
         self.motion.reset(self.initialize_joint_pose(start_pose, source='rollout'))
 
-    def initialize_joint_pose(self, start_pose, *, source='hand_init'):
+    def initialize_joint_pose(self, start_pose, *, source='rollout'):
         from dexstation.contracts.measured_state import PartMeasurement
         parts, seed = [], {}
         for side in SIDES:

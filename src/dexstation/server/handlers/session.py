@@ -1,5 +1,7 @@
 """Session routes and supporting operations."""
 from aiohttp import web
+
+from dexstation.inputs.registry import source_capabilities
 from dexstation.server import app as server
 from dexstation.server.handlers.state import APP_STATE
 
@@ -13,6 +15,46 @@ async def start(request):
     await app_state.modes.action('session.start', v, request['client'])
     app_state.event('session/start',request['client'],v)
     return app_state.response()
+
+
+async def init_parts(request, kind):
+    state = request.app[APP_STATE]
+    values = request['values']
+    side = values.get('side')
+    options = values.get('session', {})
+    if (set(values) - {'side', 'session'} or ('side' in values and side not in ('left', 'right'))
+            or not isinstance(options, dict)):
+        raise server.ApiError(400, 'invalid_request', 'Expected an optional side and session settings.')
+    parts = [f'{name}_{kind}' for name in ((side,) if side else ('left', 'right'))]
+    async with state.modes.lock:
+        mode = state.modes.active
+        status = state.modes.status()
+        operation = 'arms' if kind == 'arm' else 'hands'
+        if not status['capabilities'].get(f'{operation}.init'):
+            raise server.ApiError(409, f'{kind}_init_unavailable', 'Init is unavailable in this mode.')
+        manager = state.manager
+        if not (manager.worker and manager.worker.is_alive()):
+            source = options.get('source', manager.default_values.get('source', server.defaults()['source']))
+            # A plain idle-start session has no replay or task program to exhaust.
+            options = dict(options, duration=None, duration_s=None, episode=None, replay=None,
+                           loop_replay=False)
+            if source_capabilities(source).clock != 'wall':
+                options.update(source='udp', clock='realtime', task_options={})
+            manager.service_port = request.url.port
+            await mode.actions['session.start'](options, request['client'])
+        manager.control(dict(action='init', parts=parts))
+        state.event(f'{operation}/init', request['client'], dict(parts=parts))
+        return web.json_response(dict(session_id=manager.output.name, state=state.snapshot(),
+                                      safety=state.safety), status=202)
+
+
+async def arm_init(request):
+    return await init_parts(request, 'arm')
+
+
+async def hand_init(request):
+    return await init_parts(request, 'hand')
+
 
 async def stop(request):
     app_state = request.app[APP_STATE]

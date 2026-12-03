@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from dexstation.control.commands import ArmCommand, HandCommand, command_from_event
+from dexstation.control.commands import ArmCommand, HandCommand, command_from_event, command_part
 from dexstation.model.constants import LOW_DEG, HIGH_DEG
 from dexstation.inputs.registry import source_names, get_source
 from dexstation.backends.registry import backend_names, get_backend
@@ -129,6 +129,7 @@ class JointMotion:
         self.ramp_start=None
         self.synchronized_arm_starts = {}
         self.active=set()
+        self.initializing = set()
         self.requested,self.accepted_goal,self.reference,self.filtered,self.velocity={},{},{},{},{}
         self.pending=[];self._serial=0;self._last_advance=-1.
         self.input_commands={};self.input_sequences={}
@@ -191,6 +192,8 @@ class JointMotion:
     def accept(self,commands):
         now=self.ticks*.001
         for command in commands:
+            if self.initializing and command_part(command) in self.initializing:
+                continue
             if command.side not in ('left','right'):raise ValueError('unknown side')
             if isinstance(command,ArmCommand):
                 key=command.side+'_arm';target=np.clip(vector(command.positions,7,key),*self._bounds_for(key))
@@ -216,7 +219,10 @@ class JointMotion:
         admit = self.admission
         if event not in ('command', 'initial') and self.transition_admission is not None:
             admit = self.transition_admission
-        goals, self._held = admit(self.commands(values=self.requested))
+        commands = self.commands(values=self.requested)
+        if self.initializing:
+            commands = [c for c in commands if command_part(c) not in self.initializing]
+        goals, self._held = admit(commands)
         self.admission_events[event] += 1
         for command in goals:
             arm = isinstance(command, ArmCommand)
@@ -224,6 +230,21 @@ class JointMotion:
             if key not in self._held:
                 values = command.positions if arm else [command.joint_positions[n] for n in G20_JOINT_NAMES]
                 self.accepted_goal[key] = vector(values, 7 if arm else 21, key)
+
+    def begin_init(self, part):
+        self.initializing.add(part)
+        self.pending = [entry for entry in self.pending if command_part(entry[2]) != part]
+        heapq.heapify(self.pending)
+        self.input_sequences.pop(part, None)
+
+    def set_init_reference(self, command):
+        part = command_part(command)
+        values = command.positions if isinstance(command, ArmCommand) else [command.joint_positions[name] for name in G20_JOINT_NAMES]
+        value = np.asarray(values)
+        for name in ('requested', 'accepted_goal', 'reference', 'filtered'):
+            getattr(self, name)[part] = value.copy()
+        self.velocity[part] = np.zeros_like(value)
+        self.input_commands[part] = command
 
     def hold(self, channel, positions):
         """Set an explicit held reference for an active channel.
@@ -251,6 +272,8 @@ class JointMotion:
             now=self.ticks*.001
             while self.pending and self.pending[0][0]<=now+1e-10:
                 _,_,command,sequence=heapq.heappop(self.pending)
+                if self.initializing and command_part(command) in self.initializing:
+                    continue
                 self.accept([command])
                 if sequence is not None:self.input_sequences[command.side+('_arm' if isinstance(command,ArmCommand) else '_hand')]=sequence
             if self.admission is None:
@@ -264,7 +287,7 @@ class JointMotion:
                     self._admit_goals(event)
             self._issued_goals = self._initial_admission = False
             for key in sorted(self.active):
-                if key in self._held:
+                if key in self._held or key in self.initializing:
                     self.velocity[key]=np.zeros_like(self.reference[key])
                     continue
                 target,old=self.accepted_goal[key],self.reference[key]

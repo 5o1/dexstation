@@ -4,7 +4,6 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from dexstation.contracts.versions import ROLLOUT_SCHEMA
 from dexstation.control.rollout_preflight import ARMS, RolloutError
 from dexstation.model.kinematics import Chain
 from dexstation.model.spec import pose_to_matrix
@@ -13,7 +12,6 @@ from dexstation.model.spec import pose_to_matrix
 FORWARD = np.array([1., 0., 0.])
 UP = np.array([0., 0., 1.])
 FREE = [0, 1, 2, 4, 6]
-ARM_INIT_INTERPOLATION = 'arm_init'
 
 
 def original_target(side):
@@ -72,16 +70,11 @@ def rated_joint_speeds(arm):
     return [float(joints[name].find('limit').get('velocity')) for name in arm.joint_names]
 
 
-def arm_init_duration_ms(spec, start, goal):
+def arm_init_part_duration_ms(arm, start, goal):
     duration = max(abs(target - initial) / (.10 * speed)
-                   for part in ARMS for target, initial, speed in zip(
-                       goal[part], start[part], rated_joint_speeds(getattr(spec, part)), strict=True))
+                   for target, initial, speed in zip(goal, start, rated_joint_speeds(arm), strict=True))
     return max(1, math.ceil(1000 * duration))
 
 
-def arm_init_plan(scene, start, parts=ARMS):
-    goals = {part: (solve_arm_init(getattr(scene.spec, part), part.removesuffix('_arm'))
-                    if part in parts else list(start[part])) for part in ARMS}
-    return dict(schema=ROLLOUT_SCHEMA, time_base='relative_ms', arm_units='rad',
-                interpolation=ARM_INIT_INTERPOLATION, duration_ms=arm_init_duration_ms(scene.spec, start, goals),
-                segments=[dict(start_ms=0, label='Arm init', **goals)])
+def arm_init_duration_ms(spec, start, goal):
+    return max(arm_init_part_duration_ms(getattr(spec, part), start[part], goal[part]) for part in ARMS)

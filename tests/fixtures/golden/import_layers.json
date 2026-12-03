@@ -124,6 +124,7 @@
     "dexstation.runtime.health": "inputs",
     "dexstation.runtime.logs": "config",
     "dexstation.runtime.loop": "runtime",
+    "dexstation.runtime.part_init": "runtime",
     "dexstation.runtime.plugins": "config",
     "dexstation.runtime.provenance": "config",
     "dexstation.runtime.real_stop": "runtime",
