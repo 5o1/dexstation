@@ -169,6 +169,7 @@ class PathVerifier:
         self.side = side
         self.static = StaticFalsePress(geometry, controls)
         self.obstacles = geometry.shell + geometry.environment
+        self.fixed_checks = {}
         hand_meshes = geometry.hand_solids[side]
         arm_meshes = geometry.arm_solids[side]
         hand_local_radii = self.mesh_radii(hand_meshes)
@@ -196,7 +197,9 @@ class PathVerifier:
         side, world = self.side, self.geometry
         operating = None if finger is None else f"{finger}_distal"
         target_link = None if target is None else self.controls.geometry[target]["link"]
-        fixed, pairs = self.controls.fixed_control_geometries(world, target)
+        if target not in self.fixed_checks:
+            self.fixed_checks[target] = self.controls.fixed_control_geometries(world, target)
+        fixed, pairs = self.fixed_checks[target]
         rock = world.rest_controls["dpad"]
         minimum = dict(environment=math.inf, target=math.inf, false_press=math.inf)
         per_segment = []
@@ -280,18 +283,21 @@ class PathVerifier:
         samples = [sample(np.asarray(q), {f: np.asarray(v) for f, v in fingers.items()}, coordinates)
                    for q, fingers, coordinates in waypoints]
         valid = True
-        for a, b in zip(samples, samples[1:]):
+        endpoint_margins = {}
+        for index, (a, b) in enumerate(zip(samples, samples[1:])):
             record = {"certified": visit(a, b, 0)}
             if diagnostics:
                 record["endpoint_clearance_mm"] = [1000 * x.environment for x in (a, b)]
                 record["endpoint_fixed_control_separation_mm"] = [1000 * x.fixed_controls for x in (a, b)]
                 if target_link is not None:
                     record["endpoint_target_clearance_mm"] = [1000 * x.moving_target for x in (a, b)]
-                record["endpoint_static_margin_mm"] = [
-                    {control: 1000 * margin for control, margin in
-                     self.static.margins(point.hand, target, point.controls, finger).items()}
-                    for point in (a, b)
-                ]
+                for sample_index, point in ((index, a), (index + 1, b)):
+                    if sample_index not in endpoint_margins:
+                        endpoint_margins[sample_index] = {
+                            control: 1000 * margin for control, margin in
+                            self.static.margins(point.hand, target, point.controls, finger).items()
+                        }
+                record["endpoint_static_margin_mm"] = [endpoint_margins[index], endpoint_margins[index + 1]]
             per_segment.append(record)
             valid &= record["certified"]
         return dict(certified=valid, refinement_levels=deepest, rocker_pairs_checked=tested_pairs,
