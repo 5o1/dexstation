@@ -45,6 +45,12 @@
       "evidence": "Measured on the real station 2026-11-12: with both arms at q=(0,90,+/-90,0,0,0,0) a vertical tape from the table-front underside to the top of the last-joint housing read 500 mm (left) / 520 mm (right); the arm meshes put that at -84.10 / +85.85 deg (+/-0.44 deg for +/-5 mm). The scene used the original workstation values -90 / +105 until then; teleop was calibrated on those (reference_base_orientation_wxyz in configs/workcell/teleop_calibration.json) and configs/workcell/teleop_calibration.json shifts teleop J1 by the difference."
     },
     {
+      "field": "Station arm base world poses, teleop reference orientations, and arm mount plate world poses",
+      "vendor": "Pinned AR5 08L/08R mount positions, orientations, and world-baked bench mount plate meshes at linker-sim-assets d0224b8d",
+      "ours": "The maintained workbench applies the left and right world corrections to each arm root and its bolted plate. The same world rotation applies to each corresponding teleop reference. The existing local J1 clocking and home joint angles are retained.",
+      "evidence": "Private dexstation_linkerhand commit 9416e3a, references/calibration/2026-12-03-eye-to-hand/. Sessions session-20261203-213604-5d219b (left) and session-20261203-214753-1a053b (right). Gauge: camera_3 fixed at its 2026-11-29 flat-board pose. Fit / held-out corner RMS (px): left 4.38 / 4.16 to 1.54 / 2.22, right 14.11 / 16.44 to 2.58 / 4.00."
+    },
+    {
       "field": "left_hand.urdf / right_hand.urdf",
       "vendor": "components/hands/linkerhand_l25 at d0224b8d supplies the joint origins, axes and mimic values",
       "ours": "g20_pbr_description v0.1.1 supplies links, inertials, collision, visuals and physical limits; left finger-roll bounds are expressed on the reversed axes",
