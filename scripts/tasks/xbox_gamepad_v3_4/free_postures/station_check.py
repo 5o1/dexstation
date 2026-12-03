@@ -70,6 +70,21 @@ def full_hand(side, fingers):
     return np.asarray(apply_mimic_joint_positions(side, [independent.get(joint, 0.0) for joint in G20_JOINT_NAMES]))
 
 
+def initialize_pose(backend, side, arm_q, rest, name):
+    """Initialize the tested wrist and away fingers, with the peer at workbench home."""
+    arms = {s: getattr(backend.spec, s + "_arm").home_q for s in ("left", "right")}
+    hands = {s: getattr(backend.spec, s + "_hand").home_q for s in ("left", "right")}
+    arms[side] = arm_q
+    hands[side] = full_hand(side, rest)
+    parts = []
+    for s in ("left", "right"):
+        for part, names in _part_joints(backend.spec, s).items():
+            seed = arms[s] if part.endswith("_arm") else hands[s]
+            parts.append(PartMeasurement(part, tuple(names), tuple(seed), ("derived",) * len(names),
+                                         0, 0, "stationary posture trial", {}, "frozen reference"))
+    backend.initialize(MeasuredPose(tuple(parts), name))
+
+
 def make_commands(trial):
     q = commands(np.asarray(trial["rest"][trial["finger"]]), np.asarray(trial["finger_q"]))
     return np.stack([full_hand(trial["side"], dict(trial["rest"], **{trial["finger"]: v})) for v in q])
@@ -219,17 +234,7 @@ def execute(args):
     if not np.isfinite(reference_arm).all() or np.any(reference_arm < model.lower) or np.any(reference_arm > model.upper):
         raise ValueError("arm reference outside command limits")
     side = trial["side"]
-    arms = {s: getattr(backend.spec, s + "_arm").home_q for s in ("left", "right")}
-    hands = {s: getattr(backend.spec, s + "_hand").home_q for s in ("left", "right")}
-    arms[side] = trial["arm_q"]
-    hands[side] = full_hand(side, trial["rest"])
-    parts = []
-    for s in ("left", "right"):
-        for part, names in _part_joints(backend.spec, s).items():
-            seed = arms[s] if part.endswith("_arm") else hands[s]
-            parts.append(PartMeasurement(part, tuple(names), tuple(seed), ("derived",) * len(names),
-                                         0, 0, "stationary posture trial", {}, "frozen reference"))
-    backend.initialize(MeasuredPose(tuple(parts), trial["id"]))
+    initialize_pose(backend, side, trial["arm_q"], trial["rest"], trial["id"])
     pad = backend.gamepad
     state0 = pad.gamepad_state()
     indices = {channel.name: k for k, channel in enumerate(state0.layout)}
