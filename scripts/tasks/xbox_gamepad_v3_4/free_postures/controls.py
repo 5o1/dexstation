@@ -164,12 +164,11 @@ class ControlAsset:
         # The caller activates the simultaneous rocker checks if the hand
         # can touch the rocker away from the intended push.
         paired = {}
-        if target is None or target.startswith("dpad_"):
-            for vertical in ("dpad_up", "dpad_down"):
-                for horizontal in ("dpad_left", "dpad_right"):
-                    if target in (vertical, horizontal):
-                        continue
-                    v, h = controls[vertical], controls[horizontal]
-                    key = vertical + "+" + horizontal
-                    paired[key] = scene_geometry.control(v.link, self.fixed_check(v) | self.fixed_check(h))
+        for vertical in ("dpad_up", "dpad_down"):
+            for horizontal in ("dpad_left", "dpad_right"):
+                if target in (vertical, horizontal):
+                    continue
+                v, h = controls[vertical], controls[horizontal]
+                key = vertical + "+" + horizontal
+                paired[key] = scene_geometry.control(v.link, self.fixed_check(v) | self.fixed_check(h))
         return single, paired
