@@ -226,6 +226,31 @@ def test_replay_boundaries_clear_projection(next_tick):
     replay_reset(ctx)
 
 
+def test_verdict_event_carries_scorer_wrong_control_edges():
+    from dexstation.task_plugins.xbox_gamepad_v3_4.qte_source import QteSource
+
+    edge = {'control': 'b', 'time_s': .125}
+    outcomes = {
+        'wrong': dict(status='failed', flags=['wrong_control_edges'],
+                      diagnostics=dict(wrong_control_edges=[edge])),
+        'clean': dict(status='satisfied', flags=[], diagnostics=dict(wrong_control_edges=[])),
+    }
+    source = object.__new__(QteSource)
+    emitted = []
+    source.emit = lambda kind, tick, **payload: emitted.append(payload)
+    for name, outcome in outcomes.items():
+        source.score = lambda trials, end_s, outcome=outcome: dict(trials=[outcome])
+        trial = SimpleNamespace(id=name, control='a', stratum=('easy',), episode=1)
+        source.verdict(trial, 200)
+    source.score = lambda trials, end_s: {}
+    source.verdict(SimpleNamespace(id='void', control='a', stratum=('easy',), episode=1), 200)
+    assert [(row['reason'], row['diagnostics']) for row in emitted] == [
+        ('Wrong control', {'wrong_control_edges': [edge]}),
+        ('', {'wrong_control_edges': []}),
+        ('Evidence error', {'wrong_control_edges': []}),
+    ]
+
+
 def test_task_package_has_no_replay_file_reader_references():
     root = Path(gamepad_task.__file__).parent
     for path in root.rglob('*.py'):
