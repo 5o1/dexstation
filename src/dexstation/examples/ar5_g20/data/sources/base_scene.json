@@ -1659,13 +1659,13 @@
       "start_by_default": false,
       "parent": "world",
       "pose_optical": [
-        0.319622,
-        -0.124346,
-        1.375984,
-        0.437811887,
-        -0.893997934,
-        0.094832653,
-        -0.009757757
+        0.407471,
+        -0.212048,
+        1.373122,
+        0.45100807,
+        -0.892247156,
+        0.014288569,
+        -0.016809806
       ],
       "intrinsics": {
         "width": 1280,
@@ -1684,7 +1684,7 @@
         "model": "none"
       },
       "status": "estimated",
-      "source": "references/calibration/2026-11-29-flat-board/ single flat image, 20 corners, reprojection median 0.12 px, front-edge check 1.4 px median, placement assumed flush and centred."
+      "source": "references/calibration/2026-12-03-flat-board/ single flat image (capture 2026-12-03T03:28:59Z), 16 corners, reprojection median 0.08 px, front-edge check 6.0 px median, placement assumed flush and centred. Movable overview camera: this pose holds only for that capture; re-solve before any geometric use."
     }
   ],
   "appearance": "../../appearance/station_v3_4_fixture.json"
