@@ -10,7 +10,7 @@ import numpy as np
 from scipy.optimize import linprog, minimize
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
-from model import MOTION, join_neutral_paths, path_duration
+from model import MOTION, join_neutral_paths, path_duration, sweep_lower
 from reach_solver import REST_BODY_MARGIN_M
 from solve_autopilot_poses import MIDLINE_M
 from verify_geometry import minimum_clearance
@@ -30,12 +30,13 @@ class Posture:
 
 
 class TransitionModel:
-    def __init__(self, reach_model):
+    def __init__(self, reach_model, *, opposite=()):
         self.model = reach_model
         self.geometry = reach_model.geometry
         self.verifier = reach_model.verify
         self.side = reach_model.side
         self.arm = reach_model.arm
+        self.opposite = tuple(opposite)
         self.fingers = tuple(reach_model.hand.fingers)
         self.sizes = [len(reach_model.hand.fingers[f].active) for f in self.fingers]
         self.lower_hand = np.concatenate([reach_model.hand.fingers[f].lower for f in self.fingers])
@@ -60,6 +61,30 @@ class TransitionModel:
         control_gap = (rest_gap - NEUTRAL_CONTROL_MARGIN if neutral else
                        min(rest_gap, minimum_clearance(hand, self.fixed).distance))
         return np.asarray([gap, midline, control_gap])
+
+    def handoff_margin(self, arm_q, first, second):
+        """Search bound for the stationary arm and a joint-linear finger change."""
+        count = 8
+        bound = max(float(abs(np.asarray(first[f]) - second[f]) @ self.verifier.finger_radii[f])
+                    for f in self.fingers) / count
+        if bound == 0:
+            return float(self.endpoint(arm_q, first).min())
+        margins = [float(self.endpoint(arm_q, {
+            f: np.asarray(first[f]) + s * (np.asarray(second[f]) - first[f]) for f in self.fingers
+        }).min()) for s in np.linspace(0, 1, count + 1)]
+        return min(sweep_lower(a, b, bound) for a, b in zip(margins, margins[1:]))
+
+    def finger_handoff(self, from_rest, to_rest, arm_commands, *, at="to-posture arm_q"):
+        """Exact reversible handoff proof at each endpoint arm command."""
+        proved = []
+        for i, arm_q in enumerate(arm_commands):
+            if i and np.array_equal(arm_q, arm_commands[0]):
+                continue
+            proved.append(self.verifier.path([(arm_q, from_rest, {}), (arm_q, to_rest, {})],
+                                              diagnostics=False, opposite=self.opposite))
+        return dict(model="joint-linear", at=at, certified=all(p["certified"] for p in proved),
+                    minimum_mm={key: min(p["minimum_mm"][key] for p in proved)
+                                for key in proved[0]["minimum_mm"]})
 
     def neutral_lower_bound(self, targets):
         """Infinity-norm geometric median LP and a dual lower bound."""
@@ -142,6 +167,8 @@ class TransitionModel:
                     result.extend(1000 * endpoint(q.tobytes(), fingers))
                     result.extend(1000 * endpoint(((q + route[0]) / 2).tobytes(), fingers))
                 result.extend(1000 * endpoint(target.arm_q.tobytes(), rest))
+                candidate = self.rest(x[7:7+n_rest])
+                result.extend(1000 * self.handoff_margin(at, candidate, target.rest) for at in (q, target.arm_q))
             return np.asarray(result)
 
         target_arms = np.asarray([p.arm_q for p in targets])
@@ -166,6 +193,7 @@ class TransitionModel:
             names.extend(f"{t.id} segment {i} J{j} {sign}" for i in range(len(route))
                          for sign in ("lower", "upper") for j in range(1, 8))
             names.extend(f"{t.id} compatible endpoint and midpoint {i}" for i in range(15))
+            names.extend((f"{t.id} finger handoff at neutral", f"{t.id} finger handoff at target"))
         note.update(first_order(solved.x, rows, names, objective, lower, upper))
         note["converged"] = bool(solved.success and note["min_search_constraint"] >= -1e-6
                                  and note["kkt_residual_inf"] <= 1e-3)
@@ -202,6 +230,8 @@ class TransitionModel:
                     return 1000 * np.concatenate((
                         self.endpoint(start, candidate, neutral=True),
                         *(self.endpoint(p.arm_q, candidate) for p in targets),
+                        [self.handoff_margin(at, candidate, p.rest)
+                         for p in targets for at in (start, p.arm_q)],
                     ))
 
                 x0 = np.r_[start_rest, rest_margins(start_rest).min()]
@@ -333,9 +363,15 @@ class TransitionModel:
         paths[neutral_id][target.id] = transition
         paths[target.id][neutral_id] = dict(transition, waypoints=transition["waypoints"][::-1])
         reports[neutral_id][target.id] = reports[target.id][neutral_id] = checks
-        paths[neutral_id][neutral_id] = dict(model="direct-joint", waypoints=[arm_q.tolist()] * 2, duration_s=0.0)
+        handoff = self.finger_handoff(target.rest, target.rest, (arm_q,))
+        transition["finger_handoff"] = handoff
+        paths[target.id][neutral_id]["finger_handoff"] = handoff
+        paths[neutral_id][neutral_id] = dict(model="direct-joint", waypoints=[arm_q.tolist()] * 2,
+                                             duration_s=0.0, finger_handoff=handoff)
         _, reports[neutral_id][neutral_id] = self.certify([arm_q, arm_q], (target.rest,))
-        paths["home"] = {neutral_id: dict(home_path, fingers_first=True)}
+        paths["home"] = {neutral_id: dict(home_path, fingers_first=True,
+                                          finger_handoff=self.finger_handoff(self.home_hand, target.rest,
+                                                                            (self.arm.home,), at="home arm_q"))}
         reports["home"] = {neutral_id: dict(finger_phase=finger_phase, arm_phase=home_checks)}
         home_to_stage = self.certify([self.arm.home, remaining[-1]], (target.rest,))
         if not home_to_stage[0]:
@@ -468,6 +504,9 @@ class TransitionModel:
         return certified_retreat(axis / norm) if norm > 0 else None
 
     def path(self, start, end, initial, retreats, *, via_iterations=30, allow_retreat=True):
+        handoff = self.finger_handoff(start.rest, end.rest, (start.arm_q, end.arm_q))
+        if not handoff["certified"]:
+            return None, dict(reason="finger handoff", handoff=handoff)
         fingers = (start.rest, end.rest)
         q = [start.arm_q, end.arm_q]
         valid, checks = self.certify(q, fingers)
@@ -492,7 +531,8 @@ class TransitionModel:
                 if not valid:
                     return None, checks
                 model = "legacy-retreat-descend"
-        return dict(model=model, waypoints=[x.tolist() for x in q], duration_s=path_duration(q)), checks
+        return dict(model=model, waypoints=[x.tolist() for x in q], duration_s=path_duration(q),
+                    finger_handoff=handoff), checks
 
     def target_matrix(self, postures):
         """Verify target paths and leave failed pairs for neutral routing."""
@@ -544,15 +584,22 @@ class TransitionModel:
             for second in targets[i + 1:]:
                 if second.id in paths[first.id]:
                     continue
+                handoff = self.finger_handoff(first.rest, second.rest, (first.arm_q, second.arm_q))
+                if not handoff["certified"]:
+                    return None, dict(reason="target handoff via neutral", handoff=handoff)
+                joined = join_neutral_paths(paths[first.id][neutral.id], paths[neutral.id][second.id])
+                valid, held = self.certify(joined["waypoints"], (first.rest, second.rest))
+                if not valid:
+                    return None, dict(reason="target arm path via neutral", segments=held)
                 for start, end in ((first.id, second.id), (second.id, first.id)):
                     paths[start][end] = join_neutral_paths(paths[start][neutral.id], paths[neutral.id][end])
+                    paths[start][end]["finger_handoff"] = handoff
                     reports[start][end] = dict(via_neutral=neutral.id,
                                                leg_certificates=[[start, neutral.id], [neutral.id, end]],
+                                               held_endpoint_certificates=held,
                                                direct_path_rejection=reports[start][end])
         # Ruling 8 stages the hand at the home arm command before streaming.
-        fingers_first = self.verifier.path([
-            (self.arm.home, self.home_hand, {}), (self.arm.home, neutral.rest, {}),
-        ])
+        fingers_first = self.finger_handoff(self.home_hand, neutral.rest, (self.arm.home,), at="home arm_q")
         if not fingers_first["certified"]:
             return None, dict(reason="home finger phase", segments=fingers_first)
         park = Posture("home", self.arm.home, neutral.rest, [], {})
@@ -560,7 +607,7 @@ class TransitionModel:
                                    {**retreats, "home": [park.arm_q]}, via_iterations=via_iterations)
         if result is None:
             return None, dict(reason="home to neutral path", segments=checks)
-        paths["home"] = {neutral.id: dict(result, fingers_first=True)}
+        paths["home"] = {neutral.id: dict(result, fingers_first=True, finger_handoff=fingers_first)}
         reports["home"] = {neutral.id: dict(finger_phase=fingers_first, arm_phase=checks)}
         return self._path_matrix(paths, reports, approaches, retreats), None
 

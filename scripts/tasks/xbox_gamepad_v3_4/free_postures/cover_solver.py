@@ -86,7 +86,7 @@ class JointCover:
         self.model = model
         self.cross_states = frozenset(cross_states)
         self.opposite = tuple(opposite)
-        self.transitions = TransitionModel(model)
+        self.transitions = TransitionModel(model, opposite=self.opposite)
         self.blocks = []
         self.initial = []
         prefix = model.side[0].upper()
@@ -282,6 +282,9 @@ class JointCover:
             arms = [row[0] for row in vector]
             epigraph_values = iter(x[epigraph_start:-1])
             for i, j, internal in path_rows:
+                for at, endpoint in ((arms[i], ids[i]), (arms[j], ids[j])):
+                    add(1000 * self.transitions.handoff_margin(at, vector[i][1], vector[j][1]),
+                        f"{ids[i]} to {ids[j]} finger handoff at {endpoint}")
                 q = (arms[i], *internal, arms[j])
                 for leg, (start, end) in enumerate(zip(q, q[1:])):
                     t = next(epigraph_values)

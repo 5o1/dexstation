@@ -17,6 +17,7 @@ from verify_geometry import minimum_clearance
 
 
 REST_BODY_MARGIN_M = 0.001  # Ruling 20, with the smaller static residual confirmed in Ruling 21.
+LT_LOADED_FOREIGN_MARGIN_M = 0.0004  # Ruling 22, two native contact offsets.
 
 
 @dataclass(frozen=True)
@@ -249,6 +250,16 @@ class ReachModel:
         bodies = self.verify.rest_body_meshes + tuple(mesh for shapes in opposite for mesh in shapes)
         return minimum_clearance(self.geometry.hand(self.side, rest, palm), bodies)
 
+    def nonintended_clearance(self, hand, finger, target_link, coordinates, opposite=()):
+        fixed = self.verify.obstacles + tuple(
+            mesh for link, meshes in self.geometry.rest_controls.items()
+            if link not in ("controller_body", target_link) for mesh in meshes
+        ) + tuple(mesh for shapes in opposite for mesh in shapes)
+        other = tuple(m for m in hand if not m.name.startswith(f"{finger}_distal:"))
+        return min(minimum_clearance(hand, fixed),
+                   minimum_clearance(other, self.geometry.control(target_link, coordinates)),
+                   key=lambda witness: witness.distance)
+
     def certify(self, arm_q, rest, reach, *, midline=True, opposite=(), control_point=None):
         rest_clearance = self.rest_body_clearance(arm_q, rest, opposite)
         if rest_clearance.distance < REST_BODY_MARGIN_M:
@@ -378,6 +389,12 @@ class ReachModel:
             others = tuple(m for m in hand if not m.name.startswith(f"{finger}_distal:"))
             arm_mesh = self.geometry.arm(self.side, a)
             target_link = self.controls.geometry[state.control]["link"]
+            if state.control == "lt" and name == "loaded":
+                foreign = self.nonintended_clearance(hand, finger, target_link, configuration, opposite)
+                if foreign.distance < LT_LOADED_FOREIGN_MARGIN_M:
+                    return None, dict(reason="LT loaded non-intended separation",
+                                      clearance_mm=1000 * foreign.distance,
+                                      binding_geometry=[foreign.first, foreign.second], force_note=note)
             solid = minimum_clearance(hand + arm_mesh, self.verify.obstacles)
             target = minimum_clearance(others + arm_mesh, self.geometry.control(target_link, configuration))
             margin = min(solid.distance, target.distance)

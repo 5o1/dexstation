@@ -704,6 +704,66 @@ def recertify_finger_paths(args):
     save(args.out / "free_postures.json", document)
 
 
+def recertify_handoffs(args):
+    """Rebuild arm paths and restore the neutral fingers at the shared wrist."""
+    from cover_solver import export_posture
+    from transitions import Posture, TransitionModel
+
+    document = json.loads(args.recertify_handoffs.read_text())
+    for which, peer in (("right", "left"), ("left", "right")):
+        args.side = which
+        legacy, _, model = reach_setup(args)
+        if any(document[key] != legacy[key] for key in ("scene", "gamepad_root_pose")):
+            raise ValueError("handoff recertification requires the recorded scene")
+        side = document["sides"][which]
+        old = {p["id"]: p for p in side["postures"]}
+        neutral = old[side["neutral"]]
+        targets = [
+            Posture(p["id"], np.asarray(p["arm_q"]),
+                    {f: np.asarray(q) for f, q in p["approach"]["away_fingers"].items()},
+                    p["reach"], dict(p["checks"]))
+            for p in old.values() if p["id"] != neutral["id"]
+        ]
+        opposite = [
+            model.geometry.hand(peer, p["approach"]["away_fingers"],
+                                model.geometry.arms[peer].hand_pose(p["arm_q"]))
+            for p in document["sides"][peer]["postures"]
+        ]
+        transition = TransitionModel(model, opposite=opposite)
+        original = transition.finger_handoff(
+            neutral["approach"]["away_fingers"], targets[0].rest,
+            (np.asarray(neutral["arm_q"]), targets[0].arm_q),
+        )
+        print(which, "prior handoff", json.dumps(original), flush=True)
+        target_matrix, failure = transition.target_matrix(targets)
+        if target_matrix is None:
+            raise ValueError(f"{which} target approach or handoff failed: {failure}")
+        result, evidence = transition.solve_neutral(targets, target_matrix, iterations=args.iterations,
+                                                     rest_seed=targets[0].rest)
+        if result is None:
+            raise ValueError(f"{which} has no verified neutral handoff: {evidence}")
+        postures, matrix = result
+        exported = [export_posture(model, p, matrix, opposite=opposite) for p in postures]
+        parked = exported[0]
+        if parked["arm_q"] == neutral["arm_q"] and parked["approach"]["away_fingers"] == neutral["approach"]["away_fingers"]:
+            parked["checks"].update({k: v for k, v in neutral["checks"].items()
+                                     if k.startswith("rest_signal_") or k == "native_rest"})
+        side["postures"] = exported
+        side["paths"] = matrix["paths"]
+        side["switch_s"] = matrix["switch_s"]
+        side["solver"]["neutral"] = evidence
+        if not evidence["converged"]:
+            side["solver"]["status"] = "witness"
+        side["solver"]["home_finger_phase"] = matrix["reports"]["home"][parked["id"]]["finger_phase"]
+        print(which, "handoffs certified", evidence["neutral_sum_s"], evidence["gap_s"], flush=True)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    document["source"] = dict(
+        solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
+        args=dict(previous_library=str(args.recertify_handoffs), iterations=args.iterations),
+    )
+    save(args.out / "free_postures.json", document)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -722,6 +782,7 @@ def main():
     mode.add_argument("--extend-reach", type=Path, help="verify extra services at an optimized single target")
     mode.add_argument("--recertify-rest", type=Path, help="reverify the shared wrists and replacement away fingers")
     mode.add_argument("--recertify-finger-paths", type=Path, help="export exact paths from saved reach records")
+    mode.add_argument("--recertify-handoffs", type=Path, help="restore and certify handoffs at the delivered wrists")
     mode.add_argument("--interim-right", action="store_true")
     mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
@@ -769,6 +830,8 @@ def main():
         if not args.interim_result:
             parser.error("--recertify-finger-paths requires --interim-result reach records")
         recertify_finger_paths(args)
+    elif args.recertify_handoffs:
+        recertify_handoffs(args)
     elif args.interim_right or args.interim_left:
         from interim import build_interim
 

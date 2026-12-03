@@ -13,7 +13,7 @@ from autopilot_clearance import voxel
 from distance_grid import DistanceGrid, ProbeSet
 from initializers import M4
 from model import FAMILIES, State, control_states
-from reach_solver import Option, REST_BODY_MARGIN_M, Reach, ReachModel
+from reach_solver import LT_LOADED_FOREIGN_MARGIN_M, Option, REST_BODY_MARGIN_M, Reach, ReachModel
 
 
 BUTTON_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
@@ -26,6 +26,8 @@ def physical_rows(control):
     rows = [f"{probe} {constraint}" for probe in BUTTON_STROKE_ROWS for constraint in ("IK", "cone")]
     if control in ("lt", "rt"):
         rows.append(TRIGGER_PATH_ROW)
+    if control == "lt":
+        rows.append("loaded non-intended separation")
     return rows
 
 
@@ -301,6 +303,13 @@ class PostureProblem:
                     fields.append(selected)
                     path_values.extend(probe.evaluate(frames)[0] for probe in selected)
             stroke.append(1000 * min(path_values))
+        if reach.state.control == "lt":
+            a, f = samples[0]
+            hand = self.geometry.hand(side, dict(rest, **{finger: f}), self.arm.hand_pose(a))
+            separation = self.model.nonintended_clearance(
+                hand, finger, button.link, {button.joint: button.sign * pressure.stop_coordinate}, self.opposite
+            ).distance
+            stroke.append(1000 * (separation - LT_LOADED_FOREIGN_MARGIN_M))
         return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations), stroke
 
     def vector(self, arm_q, rest, reaches, t):
