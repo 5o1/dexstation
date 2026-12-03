@@ -60,6 +60,11 @@ class FreePostureModelTests(unittest.TestCase):
         self.assertFalse(ready)
         self.assertTrue(MODEL.settled_poll(since, reference, motion, 934, **options)[2])
 
+    def test_deflected_move_has_no_switch_cost_certificate(self):
+        evidence = dict(terminal_state="deflected", ready_tick=600, start_tick=0, physics_step_s=0.001)
+        with self.assertRaises(ValueError):
+            MODEL.switch_model_cost(evidence)
+
     def test_neutral_route_joins_once_and_keeps_both_arm_durations(self):
         a, neutral, b = [[value] * 7 for value in (0, 1, 2)]
         first = dict(waypoints=[a, neutral], duration_s=0.2)

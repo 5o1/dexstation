@@ -23,9 +23,9 @@ from transit_check import prepare_motion
 
 
 def station_readiness(motion):
-    """Declared Ruling 38 assumptions pending the matching FREE-CTRL runtime."""
+    """Readiness inputs confirmed by FREE-CTRL in Ruling 40."""
     return dict(motion_tolerance_deg=SETTLE_MOTION_DEG, moving_dwell_s=motion["settle_s"],
-                require_target_deadband=True, skip_writer_held=True)
+                require_target_deadband=False, skip_writer_held=True)
 
 
 def projected_drives(spec, side, order):
@@ -175,21 +175,31 @@ def predict(frozen, name, out, resources, *, readiness=False):
         excursion = max(backend.motion.math.difference(np.rad2deg(packet[0].positions),
                                                        np.rad2deg(initial_arm))
                         for packet in events.values())
+        last_change = changes[-1] if changes else None
         evidence = dict(model="declared-drive-readiness", physics_step_s=DT, command_hz=frozen["command_hz"],
                         deadband_deg=deadband, motion_tolerance_deg=rule["motion_tolerance_deg"], dwell_s=dwell,
                         require_target_deadband=rule["require_target_deadband"],
                         skip_writer_held=rule["skip_writer_held"],
                         start_tick=start, arrival_tick=arrival,
-                        writer_accepted_changes=len(changes), max_stream_excursion_deg=excursion)
+                        writer_accepted_changes=len(changes), last_writer_change_tick=last_change,
+                        max_stream_excursion_deg=excursion)
         stable_since, reference = None, None
         original_stop = arrival + math.ceil(dwell / DT)
 
         def stop_at_readiness(tick, positions):
             nonlocal stable_since, reference
-            if tick > arrival and tick in events and "ready_tick" not in evidence:
-                if changes or not evidence["skip_writer_held"]:
-                    measured = np.rad2deg(positions[ids])
-                    offset = float(np.max(np.abs(measured - np.rad2deg(endpoint))))
+            if tick in events and "ready_tick" not in evidence:
+                measured = np.rad2deg(positions[ids])
+                offset = float(np.max(np.abs(measured - np.rad2deg(endpoint))))
+                if last_change is None and evidence["skip_writer_held"]:
+                    if tick == start:
+                        # The library prices a settled origin. T15 carries
+                        # the live arm's outstanding dwell across switches.
+                        evidence.update(stable_from_tick=None, ready_tick=start, target_error_deg=offset,
+                                        terminal_state="writer-held" if offset <= deadband else "deflected",
+                                        writer_held_precondition=dict(min_origin_still_s=dwell,
+                                                                      max_target_error_deg=deadband))
+                elif tick > (arrival if last_change is None else last_change):
                     if evidence["require_target_deadband"] and offset > deadband:
                         stable_since, reference = None, None
                     else:
@@ -200,9 +210,6 @@ def predict(frozen, name, out, resources, *, readiness=False):
                             evidence.update(stable_from_tick=stable_since, ready_tick=tick,
                                             terminal_state="ready" if offset <= deadband else "deflected",
                                             target_error_deg=offset)
-                else:
-                    evidence.update(stable_from_tick=None, ready_tick=start, terminal_state="writer-held",
-                                    target_error_deg=float(np.max(np.rad2deg(abs(initial_arm - endpoint)))))
             return tick >= original_stop and "ready_tick" in evidence
 
         stop_when = stop_at_readiness
@@ -223,6 +230,9 @@ def predict(frozen, name, out, resources, *, readiness=False):
         report["switch_model"] = dict(evidence, trajectory_sha256=digest(out / "trajectory.npz"),
                                       model_commit=report["solver_commit"])
     save(out / "prediction.json", report)
+    if evidence is not None and evidence["terminal_state"] == "deflected":
+        raise ValueError(f"{name} completed its dwell outside the target deadband: "
+                         f"{evidence['target_error_deg']:.6g} > {deadband:.6g} deg")
     return report
 
 

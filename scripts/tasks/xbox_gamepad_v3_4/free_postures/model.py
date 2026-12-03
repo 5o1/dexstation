@@ -103,6 +103,8 @@ def switch_model_cost(evidence):
     """Elapsed arm time represented by an executed readiness certificate."""
     if evidence["terminal_state"] == "writer-held":
         return 0.0
+    if evidence["terminal_state"] != "ready":
+        raise ValueError("the arm did not receive a readiness certificate")
     return (evidence["ready_tick"] - evidence["start_tick"]) * evidence["physics_step_s"]
 
 

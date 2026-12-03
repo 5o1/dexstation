@@ -15,11 +15,11 @@ from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from dexstation.model.spec import pose_to_matrix
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import ArmModel, FINGER_JOINTS
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_source import _arc_length
-from handoff_check import COMMAND_HZ, HANDOFF_S
+from handoff_check import HANDOFF_S
 from model import relative_gap, switch_model_cost
 from native_check import contact_context, motor_command, record_contacts
 from rest_signal import make_backend, manifest, pose_record
-from solve import reach_setup, save
+from solve import PROFILE, reach_setup, save
 from station_check import DT, digest, initialize_pose, revision, stamp
 from transitions import TransitionModel
 
@@ -36,9 +36,10 @@ def freeze(args):
         raise ValueError("sigma must be finite and nonnegative")
     sigma_sha256 = digest(args.sigma)
     library = json.loads(args.library.read_text())
+    control_hz = json.loads(PROFILE.read_text())["control_hz"]["value"]
     frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
                   scene=library["scene"], gamepad_root_pose=library["gamepad_root_pose"],
-                  motion=library["motion"], command_hz=COMMAND_HZ, step_deg=ARM_STEP_DEG,
+                  motion=library["motion"], command_hz=control_hz, step_deg=ARM_STEP_DEG,
                   fingers_first_s=HANDOFF_S, sigma_sha256=sigma_sha256,
                   readiness_rule=station_readiness(library["motion"]))
     trials = {}

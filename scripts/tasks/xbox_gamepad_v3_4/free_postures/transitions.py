@@ -99,8 +99,9 @@ class TransitionModel:
         right = np.empty(14 * n)
         stack = np.concatenate((np.eye(7), -np.eye(7)))
         # With readiness costs, a deadband-level excursion may cost zero.
-        # The convex lower envelope omits dwell and subtracts the deadband
-        # before charging max-norm streaming time.
+        # The last accepted goal is within the deadband of the final
+        # target, even if trailing stream commands were suppressed. The
+        # lower envelope charges only enough streaming to reach that band.
         inset = 0.0 if deadband_deg is None else math.nextafter(math.radians(deadband_deg), math.inf)
         for i, q in enumerate(target_q):
             block = slice(14 * i, 14 * i + 14)

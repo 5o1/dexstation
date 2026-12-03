@@ -14,6 +14,7 @@ from test_free_postures_model import MODEL, PROFILE
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets"
+STATION = json.loads((ROOT / "src/dexstation/examples/ar5_g20/motion_assets/station.json").read_text())
 HOME_FIXTURE = ROOT / "tests/fixtures/free_postures/arm_home.json"
 PENDING = {"status": "pending", "neutral": None, "postures": [], "switch_s": {}, "paths": {}}
 FINGERS = {"thumb": 4, "index": 3, "middle": 3, "ring": 3, "pinky": 3}
@@ -83,7 +84,7 @@ class FreePostureSchemaTests(unittest.TestCase):
                 switch = switches[start][end]
                 self.number(switch)
                 if "switch_model" in entry:
-                    self.check_switch_model(entry["switch_model"], switch, entry["duration_s"])
+                    self.check_switch_model(entry["switch_model"], switch, entry["duration_s"], motion)
                 else:
                     self.assertAlmostEqual(switch, entry["duration_s"] + motion["settle_s"], places=10)
                 if start != "home":
@@ -98,13 +99,16 @@ class FreePostureSchemaTests(unittest.TestCase):
                     self.assertEqual(waypoints, first["waypoints"] + second["waypoints"][1:])
                     self.assertAlmostEqual(entry["duration_s"], first["duration_s"] + second["duration_s"], places=10)
 
-    def check_switch_model(self, report, switch, duration):
-        self.assertEqual(set(report), {
+    def check_switch_model(self, report, switch, duration, motion):
+        fields = {
             "model", "model_commit", "trajectory_sha256", "physics_step_s", "command_hz",
             "deadband_deg", "motion_tolerance_deg", "dwell_s", "require_target_deadband", "skip_writer_held",
             "start_tick", "arrival_tick", "stable_from_tick", "ready_tick", "writer_accepted_changes",
-            "max_stream_excursion_deg", "terminal_state", "target_error_deg",
-        })
+            "last_writer_change_tick", "max_stream_excursion_deg", "terminal_state", "target_error_deg",
+        }
+        if report["writer_accepted_changes"] == 0:
+            fields.add("writer_held_precondition")
+        self.assertEqual(set(report), fields)
         self.assertEqual(report["model"], "declared-drive-readiness")
         self.assertRegex(report["model_commit"], "^[0-9a-f]{40}$")
         self.assertRegex(report["trajectory_sha256"], "^[0-9a-f]{64}$")
@@ -115,28 +119,38 @@ class FreePostureSchemaTests(unittest.TestCase):
         for field in ("command_hz", "start_tick", "arrival_tick", "ready_tick", "writer_accepted_changes"):
             self.assertIs(type(report[field]), int)
             self.assertGreaterEqual(report[field], 0)
-        for field in ("require_target_deadband", "skip_writer_held"):
-            self.assertIs(type(report[field]), bool)
+        self.assertIs(report["require_target_deadband"], False)
+        self.assertIs(report["skip_writer_held"], True)
+        self.assertEqual(report["motion_tolerance_deg"], 0.1)
+        self.assertEqual(report["deadband_deg"], STATION["arm"]["deadband_deg"])
+        self.assertEqual(report["dwell_s"], motion["settle_s"])
+        self.assertEqual(report["command_hz"], PROFILE["control_hz"]["value"])
+        self.assertLessEqual(report["target_error_deg"], report["deadband_deg"])
         dt = report["physics_step_s"]
-        self.assertGreater(dt, 0)
-        self.assertGreater(report["command_hz"], 0)
+        self.assertEqual(dt, STATION["control_dt_s"])
         start, arrival, ready = (report[key] for key in ("start_tick", "arrival_tick", "ready_tick"))
         stream = (arrival - start) * dt
         self.assertGreaterEqual(stream + 1e-10, duration)
         self.assertLessEqual(stream - duration, 1 / report["command_hz"] + dt)
-        if not report["writer_accepted_changes"] and report["skip_writer_held"]:
+        last = report["last_writer_change_tick"]
+        if not report["writer_accepted_changes"]:
             self.assertEqual(report["terminal_state"], "writer-held")
             self.assertLess(report["max_stream_excursion_deg"], report["deadband_deg"])
+            self.assertIsNone(last)
             self.assertIsNone(report["stable_from_tick"])
             self.assertEqual(start, ready)
+            self.assertEqual(report["writer_held_precondition"], {
+                "min_origin_still_s": report["dwell_s"],
+                "max_target_error_deg": report["deadband_deg"],
+            })
         else:
-            expected = "ready" if report["target_error_deg"] <= report["deadband_deg"] else "deflected"
-            self.assertEqual(report["terminal_state"], expected)
-            if report["require_target_deadband"]:
-                self.assertEqual(expected, "ready")
+            self.assertEqual(report["terminal_state"], "ready")
+            self.assertIs(type(last), int)
+            self.assertLessEqual(start, last)
+            self.assertLessEqual(last, arrival)
             stable = report["stable_from_tick"]
             self.assertIs(type(stable), int)
-            self.assertGreater(stable, arrival)
+            self.assertGreater(stable, last)
             self.assertGreaterEqual((ready - stable) * dt + 1e-10, report["dwell_s"])
         self.assertAlmostEqual(switch, MODEL.switch_model_cost(report), places=10)
 
