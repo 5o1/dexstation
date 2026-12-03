@@ -212,8 +212,14 @@ def parse_library(document, *, path=None, digest=None):
         for origin, destinations in record.get("paths", {}).items():
             for destination, spec in destinations.items():
                 label = f"{side} path {origin}->{destination}"
+                if destination == origin and origin in postures:
+                    # A zero-length self path (FREE-POSTURES lists every ordered pair) is checked and not stored.
+                    item = _path(spec, label, postures[origin].arm_q, postures[origin].arm_q, speed, from_home=False)
+                    if item.duration_s > 1e-9:
+                        raise ValueError(f"{label}: a self path must have zero duration")
+                    continue
                 if (destination not in postures or origin not in postures.keys() | {"home"}
-                        or (origin == "home" and destination != neutral) or destination == origin):
+                        or (origin == "home" and destination != neutral)):
                     raise ValueError(f"{label}: invalid endpoints")
                 start = None if origin == "home" else postures[origin].arm_q
                 item = _path(spec, label, start, postures[destination].arm_q, speed,

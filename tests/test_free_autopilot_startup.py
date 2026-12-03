@@ -132,3 +132,28 @@ def test_fingers_first_requires_a_boolean(value):
     doc["sides"]["left"]["paths"]["home"]["L0"]["fingers_first"] = value
     with pytest.raises(ValueError, match="fingers_first must be a boolean"):
         parse_library(doc)
+
+
+def test_zero_length_self_paths_are_checked_and_ignored():
+    """FREE-POSTURES lists every ordered pair, including zero-length self paths (interim 9f9da06)."""
+    import copy
+    import json
+    from pathlib import Path
+
+    import pytest
+
+    from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import parse_library
+
+    stub = json.loads((Path(__file__).parent / "fixtures/free_postures_stub.json").read_text())
+    side = stub["sides"]["right"]
+    posture = side["postures"][0]
+    side.setdefault("paths", {}).setdefault(posture["id"], {})[posture["id"]] = dict(
+        model="direct-joint", waypoints=[posture["arm_q"], posture["arm_q"]], duration_s=0.0)
+    library = parse_library(copy.deepcopy(stub))
+    assert (posture["id"], posture["id"]) not in library.sides["right"].paths
+    moved = list(posture["arm_q"])
+    moved[0] += 0.01
+    side["paths"][posture["id"]][posture["id"]] = dict(
+        model="direct-joint", waypoints=[posture["arm_q"], moved], duration_s=0.0)
+    with pytest.raises(ValueError):
+        parse_library(stub)
