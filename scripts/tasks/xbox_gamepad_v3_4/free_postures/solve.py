@@ -274,7 +274,8 @@ def run_partition(args):
     side = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
                 switch_s=paths["switch_s"], paths=paths["paths"], uncovered=[],
                 solver=dict(evidence_file=str(args.out / "partition-evidence.json"),
-                            switch_file=str(args.out / "switch-optimization.json")))
+                            switch_file=str(args.out / "switch-optimization.json"),
+                            home_finger_phase=paths["reports"]["home"][postures[0].id]["finger_phase"]))
     save(args.out / "side-candidate.json", side)
 
 
@@ -377,7 +378,8 @@ def run_cross(args):
                 save(args.out / "cross-alternate-services.json", alternatives)
                 best = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
                             switch_s=paths["switch_s"], paths=paths["paths"], uncovered=side["uncovered"],
-                            solver=side["solver"])
+                            solver=dict(side["solver"],
+                                        home_finger_phase=paths["reports"]["home"][postures[0].id]["finger_phase"]))
     save(args.out / "cross-result.json", dict(control=args.cross_control, baseline_count=baseline_count,
                                              baseline_target_switch_sum_s=baseline_sum,
                                              trace=trace, improved_side=best))
@@ -441,6 +443,7 @@ def main():
     parser.add_argument("--opposite", type=Path)
     parser.add_argument("--cross-results", type=Path)
     parser.add_argument("--interim-result", type=Path, action="append", default=[])
+    parser.add_argument("--interim-evidence", type=Path, action="append", default=[])
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--side", choices=SIDES)
     parser.add_argument("--initializer")
@@ -461,7 +464,8 @@ def main():
         args.side = "right"
         legacy, profile, model = reach_setup(args)
         bound = build_interim(model, profile, legacy, args.interim_result, iterations=args.iterations,
-                              save=save, directory=args.out, allow_partial=args.allow_partial)
+                              save=save, directory=args.out, allow_partial=args.allow_partial,
+                              auxiliary=args.interim_evidence)
         save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)

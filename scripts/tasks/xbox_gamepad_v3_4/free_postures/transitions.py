@@ -124,10 +124,6 @@ class TransitionModel:
             rest = self.rest(x[7:7+n_rest])
             arcs = iter(x[7+n_rest:])
             result = list(1000 * self.endpoint(q, rest, neutral=True))
-            # Ruling 2 keeps the composed home fingers through the entire
-            # approach, including at the neutral endpoint. A via-point
-            # cannot repair a collision at that common endpoint.
-            result.extend(1000 * self.endpoint(q, self.home_hand))
             for route, target in zip(routes, targets, strict=True):
                 for a, b in zip([q, *route[:-1]], route, strict=True):
                     t = next(arcs)
@@ -165,14 +161,13 @@ class TransitionModel:
         starts = [("LP", lp, rest), ("per-joint median", median, rest)]
         for target in targets:
             for q in target_matrix["retreats"][target.id][1:]:
-                if self.endpoint(q, self.home_hand).min() > 0 and self.endpoint(q, target.rest, neutral=True).min() >= 0:
+                if self.endpoint(q, target.rest, neutral=True).min() >= 0:
                     starts.append((f"{target.id} verified retreat", q, np.concatenate(list(target.rest.values()))))
                     break
         for label, start, start_rest in starts:
             fingers = self.rest(start_rest)
             separation = self.endpoint(start, fingers, neutral=True)
-            compatible_home = self.endpoint(start, self.home_hand).min() > 0
-            if compatible_home and separation.min() < 0:
+            if separation.min() < 0:
                 # First keep the LP wrist fixed and restore only the hand.
                 # A verified solution at the LP bound closes the objective gap.
                 restored = minimize(
@@ -184,7 +179,7 @@ class TransitionModel:
                 )
                 fingers = self.rest(restored.x)
                 separation = self.endpoint(start, fingers, neutral=True)
-            if compatible_home and separation.min() >= 0:
+            if separation.min() >= 0:
                 neutral_id = self.side[0].upper() + "0"
                 candidate = Posture(neutral_id, start, fingers, [], dict(neutral_constraint_mm=(1000 * separation).tolist()))
                 exact, _ = self.matrix([candidate, *targets], target_matrix)
@@ -234,7 +229,11 @@ class TransitionModel:
         return ([posture, *targets], matrix), result
 
     def certify(self, waypoints, finger_sets):
-        reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=True) for f in finger_sets]
+        distinct = []
+        for fingers in finger_sets:
+            if not any(all(np.array_equal(fingers[k], existing[k]) for k in fingers) for existing in distinct):
+                distinct.append(fingers)
+        reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=True) for f in distinct]
         return all(r["certified"] for r in reports), reports
 
     def via(self, start, end, finger_sets, initial, *, iterations=30):
@@ -365,13 +364,19 @@ class TransitionModel:
             paths[target.id][neutral.id] = dict(result, waypoints=result["waypoints"][::-1])
             reports[neutral.id][target.id] = checks
             reports[target.id][neutral.id] = checks
-        park = Posture("home", self.arm.home, self.home_hand, [], {})
+        # Ruling 8 stages the hand at the home arm command before streaming.
+        fingers_first = self.verifier.path([
+            (self.arm.home, self.home_hand, {}), (self.arm.home, neutral.rest, {}),
+        ])
+        if not fingers_first["certified"]:
+            return None, dict(reason="home finger phase", segments=fingers_first)
+        park = Posture("home", self.arm.home, neutral.rest, [], {})
         result, checks = self.path(park, neutral, retreats[neutral.id][-1],
                                    {**retreats, "home": [park.arm_q]})
         if result is None:
             return None, dict(reason="home to neutral path", segments=checks)
-        paths["home"] = {neutral.id: result}
-        reports["home"] = {neutral.id: checks}
+        paths["home"] = {neutral.id: dict(result, fingers_first=True)}
+        reports["home"] = {neutral.id: dict(finger_phase=fingers_first, arm_phase=checks)}
         return self._path_matrix(paths, reports, approaches, retreats), None
 
     @staticmethod

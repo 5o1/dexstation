@@ -96,8 +96,11 @@ def uncovered_states(profile, postures, attempts):
     return rows
 
 
-def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial):
+def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial, auxiliary=()):
     available, attempts = recorded_postures(paths)
+    if auxiliary:
+        _, extra = recorded_postures(auxiliary)
+        attempts.extend(extra)
     if not available:
         raise ValueError("no verified right-hand reach is available")
     tried = []
@@ -126,6 +129,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
             uncovered=uncovered_states(profile, postures, attempts),
             solver=dict(status="interim", target_count=k, target_switch_sum_s=target_switch_sum(matrix),
                         target_optimization=evidence, pending_groups=pending_evidence(profile, attempts),
+                        home_finger_phase=matrix["reports"]["home"][postures[0].id]["finger_phase"],
                         partition_log=str(directory / "interim-partitions.json"), cross_hand="pending"),
         )
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -135,6 +139,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                                                             switch_s={}, paths={})},
             source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=revision,
                         args=dict(interim_right=True, iterations=iterations, allow_partial=allow_partial,
-                                  group_results=[str(path) for path in paths])),
+                                  group_results=[str(path) for path in paths],
+                                  auxiliary_evidence=[str(path) for path in auxiliary])),
         )
     raise ValueError("the available reach witnesses lack a fully verified neutral and transition set")
