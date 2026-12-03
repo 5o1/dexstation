@@ -6,7 +6,7 @@ import math
 import numpy as np
 from scipy.optimize import least_squares
 
-from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
+from finger_ik import solve_point
 from dexstation.model.kinematics import Chain
 from charts import distal_charts, trigger_face
 from mechanics import Mechanics
@@ -126,7 +126,6 @@ class ReachModel:
             palm = self.arm.hand_pose(arm_q)
             _, reference, _ = self.reference(arm_q, state, option, variables, chart.seed, palm,
                                              control_point=control_point, stop=stop)
-            # Use the station's existing DLS for the first iterate only.
             k = len(rest[option.finger])
             initial_q = solve_point(self.hand.fingers[option.finger], variables[:k], palm,
                                     chart.seed, chart.closest(chart.seed)[1], reference[0],
@@ -143,7 +142,8 @@ class ReachModel:
             force = math.inf if option.stick_style else self.force.button_barrier(state, j[0], reference)[0]
             return np.r_[displacement, max(normal, 0) * 0.01, min(inset, 0), min(force, 0)] * 1000
 
-        solve = least_squares(residual, np.clip(initial, lo, hi), bounds=(lo, hi), max_nfev=evaluations)
+        solve = least_squares(residual, np.clip(initial, lo, hi), bounds=(lo, hi), method="trf",
+                              max_nfev=evaluations)
         error, normal, inset, local, n, *_ = self.observe(arm_q, state, option, solve.x, palm,
                                                           control_point=control_point, stop=stop)
         return Reach(state, option, solve.x, local, n, float(np.linalg.norm(error)), normal, inset,

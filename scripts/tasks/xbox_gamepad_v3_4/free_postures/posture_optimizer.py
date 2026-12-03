@@ -8,7 +8,7 @@ import math
 import numpy as np
 from scipy.optimize import minimize
 
-from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
+from finger_ik import solve_point
 from autopilot_clearance import voxel
 from distance_grid import DistanceGrid, ProbeSet
 from initializers import M4
