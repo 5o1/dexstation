@@ -14,11 +14,18 @@ from scipy.optimize import lsq_linear, minimize
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, mimic_joints
 from dexstation.model.mechanics import urdf_mass_matrix
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import FINGER_JOINTS
-from model import bounded_polyline
+from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_source import SETTLE_MOTION_DEG
+from model import bounded_polyline, settled_poll
 from rest_signal import make_backend, manifest
 from solve import reach_setup, save
 from station_check import DT, digest, revision, stamp
 from transit_check import prepare_motion
+
+
+def station_readiness(motion):
+    """Declared Ruling 38 assumptions pending the matching FREE-CTRL runtime."""
+    return dict(motion_tolerance_deg=SETTLE_MOTION_DEG, moving_dwell_s=motion["settle_s"],
+                require_target_deadband=True, skip_writer_held=True)
 
 
 def projected_drives(spec, side, order):
@@ -33,16 +40,20 @@ def projected_drives(spec, side, order):
     return followers, free, projection
 
 
-def filtered_references(backend, side, ticks, events):
+def filtered_references(backend, side, ticks, events, *, arm_changes=None):
     """Use the same instantiated JointMotion and command packets as native playback."""
     motion = backend.motion
     order = backend.joint_order[side]
     names = {"arm": tuple(getattr(backend.spec, side + "_arm").joint_names),
              "hand": tuple(("right_" if side == "right" else "") + n for n in G20_JOINT_NAMES)}
     references = np.empty((ticks, len(order)))
+    arm_key = side + "_arm"
     for tick in range(ticks):
         if tick in events:
+            previous = motion.requested[arm_key].copy()
             motion.accept(events[tick])
+            if arm_changes is not None and not np.array_equal(previous, motion.requested[arm_key]):
+                arm_changes.append(tick)
         motion.advance_to(tick * DT, return_commands=False)
         for kind, group in names.items():
             references[tick, [order.index(n) for n in group]] = motion.filtered[f"{side}_{kind}"]
@@ -81,7 +92,7 @@ def bounded_velocity(matrix, rhs, seed, low, high):
     return value
 
 
-def integrate_drives(urdf, spec, side, order, initial, velocity, references, parameters):
+def integrate_drives(urdf, spec, side, order, initial, velocity, references, parameters, *, stop_when=None):
     """Implicit force-mode drive with the declared URDF link inertia.
 
     Gravity and Coriolis are compensated by CollectionSapienBackend.step.
@@ -106,8 +117,10 @@ def integrate_drives(urdf, spec, side, order, initial, velocity, references, par
     row_order = np.ix_(reorder, reorder)
     mass_add = P.T @ np.diag(armature) @ P
     trajectory = [P @ q]
-    for target in references:
+    for tick, target in enumerate(references):
         positions = trajectory[-1]
+        if stop_when is not None and stop_when(tick, positions):
+            break
         full_mass, order_in_urdf = urdf_mass_matrix(urdf, dict(zip(order, positions, strict=True)))
         if order_in_urdf != inertia_names:
             raise ValueError("URDF inertia joint order changed")
@@ -136,24 +149,79 @@ def integrate_drives(urdf, spec, side, order, initial, velocity, references, par
     return np.asarray(trajectory)
 
 
-def predict(frozen, name, out, resources):
+def predict(frozen, name, out, resources, *, readiness=False):
     trial = frozen["trials"][name]
     side = trial["side"]
     backend = make_backend(frozen["scene"], frozen["gamepad_root_pose"], out / "scene", resources)
-    start, arrival, ticks, events = prepare_motion(backend, frozen, name)
+    rule = frozen.get("readiness_rule")
+    if readiness and rule is None:
+        raise ValueError("readiness prediction requires a declared readiness rule")
+    dwell = rule["moving_dwell_s"] if readiness else frozen["motion"]["settle_s"]
+    # A guard on prediction runtime, not a substituted readiness time.
+    max_settle = dwell + 10.0 if readiness else None
+    start, arrival, ticks, events = prepare_motion(backend, frozen, name, max_settle_s=max_settle)
     robot = backend.robots[side]
     order = backend.joint_order[side]
-    refs, params = filtered_references(backend, side, ticks, events)
+    changes = []
+    refs, params = filtered_references(backend, side, ticks, events, arm_changes=changes if readiness else None)
+    evidence = None
+    stop_when = None
+    if readiness:
+        deadband = backend.motion.profile["arm"]["deadband_deg"]
+        arm = getattr(backend.spec, side + "_arm")
+        ids = [order.index(n) for n in arm.joint_names]
+        initial_arm = np.asarray(events[start][0].positions)
+        endpoint = np.asarray(events[arrival][0].positions)
+        excursion = max(backend.motion.math.difference(np.rad2deg(packet[0].positions),
+                                                       np.rad2deg(initial_arm))
+                        for packet in events.values())
+        evidence = dict(model="declared-drive-readiness", physics_step_s=DT, command_hz=frozen["command_hz"],
+                        deadband_deg=deadband, motion_tolerance_deg=rule["motion_tolerance_deg"], dwell_s=dwell,
+                        require_target_deadband=rule["require_target_deadband"],
+                        skip_writer_held=rule["skip_writer_held"],
+                        start_tick=start, arrival_tick=arrival,
+                        writer_accepted_changes=len(changes), max_stream_excursion_deg=excursion)
+        stable_since, reference = None, None
+        original_stop = arrival + math.ceil(dwell / DT)
+
+        def stop_at_readiness(tick, positions):
+            nonlocal stable_since, reference
+            if tick > arrival and tick in events and "ready_tick" not in evidence:
+                if changes or not evidence["skip_writer_held"]:
+                    measured = np.rad2deg(positions[ids])
+                    offset = float(np.max(np.abs(measured - np.rad2deg(endpoint))))
+                    if evidence["require_target_deadband"] and offset > deadband:
+                        stable_since, reference = None, None
+                    else:
+                        stable_since, reference, ready = settled_poll(
+                            stable_since, reference, measured, tick, dt=DT,
+                            tolerance_deg=evidence["motion_tolerance_deg"], dwell_s=dwell)
+                        if ready:
+                            evidence.update(stable_from_tick=stable_since, ready_tick=tick,
+                                            terminal_state="ready" if offset <= deadband else "deflected",
+                                            target_error_deg=offset)
+                else:
+                    evidence.update(stable_from_tick=None, ready_tick=start, terminal_state="writer-held",
+                                    target_error_deg=float(np.max(np.rad2deg(abs(initial_arm - endpoint)))))
+            return tick >= original_stop and "ready_tick" in evidence
+
+        stop_when = stop_at_readiness
     urdf_file = out / "scene" / (side + "_physics.urdf")
     q = integrate_drives(ET.parse(urdf_file).getroot(), backend.spec, side, order,
-                         robot.get_qpos(), robot.get_qvel(), refs, params)
+                         robot.get_qpos(), robot.get_qvel(), refs, params, stop_when=stop_when)
     if backend._ticks:
         raise ValueError("declared trajectory computation must not step physics")
-    np.savez_compressed(out / "trajectory.npz", qpos=q, reference=refs, joint_names=order)
+    if evidence is not None and "ready_tick" not in evidence:
+        raise ValueError(f"{name} did not reach the measured-motion dwell within the prediction horizon")
+    ticks = len(q) - 1
+    np.savez_compressed(out / "trajectory.npz", qpos=q, reference=refs[:ticks], joint_names=order)
     report = dict(trial=name, side=side, arm_start_tick=start, arrival_tick=arrival, window_ticks=ticks,
                   solver_commit=revision(), arm_profile=backend.motion.profile["arm"],
                   urdf_sha256=digest(urdf_file),
                   parameters={k:[None if not np.isfinite(x) else float(x) for x in v] for k,v in params.items()})
+    if evidence is not None:
+        report["switch_model"] = dict(evidence, trajectory_sha256=digest(out / "trajectory.npz"),
+                                      model_commit=report["solver_commit"])
     save(out / "prediction.json", report)
     return report
 

@@ -1,5 +1,6 @@
 """Validate the delivered posture library with NumPy and the standard library."""
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -17,6 +18,8 @@ HOME_FIXTURE = ROOT / "tests/fixtures/free_postures/arm_home.json"
 PENDING = {"status": "pending", "neutral": None, "postures": [], "switch_s": {}, "paths": {}}
 FINGERS = {"thumb": 4, "index": 3, "middle": 3, "ring": 3, "pinky": 3}
 MODELS = {"direct-joint", "via-joint", "legacy-retreat-descend", "via-neutral"}
+# Ruling 30 froze this pre-amendment publication while the new reader is reviewed.
+FROZEN_LEGACY_SHA256 = "2802e489bd2101df32299d7d53819d90f32823235a79086078262e5eea903e6d"
 
 
 class FreePostureSchemaTests(unittest.TestCase):
@@ -38,7 +41,7 @@ class FreePostureSchemaTests(unittest.TestCase):
             for state in MODEL.control_states(control, PROFILE)
         }
 
-    def check_paths(self, side, arm_vectors, neutral, switches, paths, home, motion):
+    def check_paths(self, side, arm_vectors, neutral, switches, paths, home, motion, *, allow_legacy_switch=False):
         keys = set(arm_vectors)
         self.assertEqual(set(paths), keys | {"home"})
         self.assertEqual(set(switches), keys | {"home"})
@@ -56,6 +59,8 @@ class FreePostureSchemaTests(unittest.TestCase):
                 elif "held_rest" in entry:
                     fields.add("held_rest")
                     self.assertEqual(entry["held_rest"], start)
+                if not allow_legacy_switch or "switch_model" in entry:
+                    fields.add("switch_model")
                 self.assertEqual(set(entry), fields)
                 handoff = entry["finger_handoff"]
                 self.assertEqual(set(handoff), {"model", "at", "certified", "minimum_mm"})
@@ -77,7 +82,10 @@ class FreePostureSchemaTests(unittest.TestCase):
                 self.assertAlmostEqual(entry["duration_s"], MODEL.path_duration(waypoints, motion), places=10)
                 switch = switches[start][end]
                 self.number(switch)
-                self.assertAlmostEqual(switch, entry["duration_s"] + motion["settle_s"], places=10)
+                if "switch_model" in entry:
+                    self.check_switch_model(entry["switch_model"], switch, entry["duration_s"])
+                else:
+                    self.assertAlmostEqual(switch, entry["duration_s"] + motion["settle_s"], places=10)
                 if start != "home":
                     self.assertEqual(paths[end][start]["waypoints"], waypoints[::-1])
                     self.assertEqual(paths[end][start]["model"], entry["model"])
@@ -89,6 +97,48 @@ class FreePostureSchemaTests(unittest.TestCase):
                     self.assertNotEqual(second["model"], "via-neutral")
                     self.assertEqual(waypoints, first["waypoints"] + second["waypoints"][1:])
                     self.assertAlmostEqual(entry["duration_s"], first["duration_s"] + second["duration_s"], places=10)
+
+    def check_switch_model(self, report, switch, duration):
+        self.assertEqual(set(report), {
+            "model", "model_commit", "trajectory_sha256", "physics_step_s", "command_hz",
+            "deadband_deg", "motion_tolerance_deg", "dwell_s", "require_target_deadband", "skip_writer_held",
+            "start_tick", "arrival_tick", "stable_from_tick", "ready_tick", "writer_accepted_changes",
+            "max_stream_excursion_deg", "terminal_state", "target_error_deg",
+        })
+        self.assertEqual(report["model"], "declared-drive-readiness")
+        self.assertRegex(report["model_commit"], "^[0-9a-f]{40}$")
+        self.assertRegex(report["trajectory_sha256"], "^[0-9a-f]{64}$")
+        for field in ("physics_step_s", "deadband_deg", "motion_tolerance_deg", "dwell_s",
+                      "max_stream_excursion_deg", "target_error_deg"):
+            self.number(report[field])
+            self.assertGreaterEqual(report[field], 0)
+        for field in ("command_hz", "start_tick", "arrival_tick", "ready_tick", "writer_accepted_changes"):
+            self.assertIs(type(report[field]), int)
+            self.assertGreaterEqual(report[field], 0)
+        for field in ("require_target_deadband", "skip_writer_held"):
+            self.assertIs(type(report[field]), bool)
+        dt = report["physics_step_s"]
+        self.assertGreater(dt, 0)
+        self.assertGreater(report["command_hz"], 0)
+        start, arrival, ready = (report[key] for key in ("start_tick", "arrival_tick", "ready_tick"))
+        stream = (arrival - start) * dt
+        self.assertGreaterEqual(stream + 1e-10, duration)
+        self.assertLessEqual(stream - duration, 1 / report["command_hz"] + dt)
+        if not report["writer_accepted_changes"] and report["skip_writer_held"]:
+            self.assertEqual(report["terminal_state"], "writer-held")
+            self.assertLess(report["max_stream_excursion_deg"], report["deadband_deg"])
+            self.assertIsNone(report["stable_from_tick"])
+            self.assertEqual(start, ready)
+        else:
+            expected = "ready" if report["target_error_deg"] <= report["deadband_deg"] else "deflected"
+            self.assertEqual(report["terminal_state"], expected)
+            if report["require_target_deadband"]:
+                self.assertEqual(expected, "ready")
+            stable = report["stable_from_tick"]
+            self.assertIs(type(stable), int)
+            self.assertGreater(stable, arrival)
+            self.assertGreaterEqual((ready - stable) * dt + 1e-10, report["dwell_s"])
+        self.assertAlmostEqual(switch, MODEL.switch_model_cost(report), places=10)
 
     def check_handoff_minimum(self, minima):
         self.assertTrue({"environment", "false_press", "rest_controls"} <= minima.keys())
@@ -309,10 +359,15 @@ class FreePostureSchemaTests(unittest.TestCase):
             return
         self.assertEqual(solver.get("coverage"), "partial" if side["uncovered"] else None)
         neutral = solver["neutral"]
-        for key in ("neutral_sum_s", "lower_bound_s", "gap_s", "relative_gap"):
+        for key in ("neutral_sum_s", "lower_bound_s", "gap_s"):
             self.number(neutral[key])
         self.assertAlmostEqual(neutral["gap_s"], neutral["neutral_sum_s"] - neutral["lower_bound_s"])
-        self.assertAlmostEqual(neutral["relative_gap"], neutral["gap_s"] / neutral["lower_bound_s"])
+        expected = MODEL.relative_gap(neutral["neutral_sum_s"], neutral["lower_bound_s"])
+        if expected is None:
+            self.assertIsNone(neutral["relative_gap"])
+        else:
+            self.number(neutral["relative_gap"])
+            self.assertAlmostEqual(neutral["relative_gap"], expected)
         costs = [cost for target, cost in side["switch_s"][side["neutral"]].items()
                  if target != side["neutral"]]
         self.assertAlmostEqual(neutral["neutral_sum_s"], sum(costs))
@@ -325,7 +380,7 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.number(stage["kkt_residual_inf"])
             self.assertIsInstance(stage["active_constraints"], list)
 
-    def check_library(self, document):
+    def check_library(self, document, *, allow_legacy_switch=False):
         self.assertEqual(set(document), {"schema", "source", "scene", "gamepad_root_pose", "motion", "sides"})
         self.assertEqual(document["schema"], "xgp-free-postures-v1")
         source = document["source"]
@@ -392,7 +447,8 @@ class FreePostureSchemaTests(unittest.TestCase):
                     uncovered.add(key)
                 self.assertTrue(required <= coverage | uncovered, sorted(required - coverage - uncovered))
                 self.assertTrue(coverage.isdisjoint(uncovered))
-                self.check_paths(name, arms, neutral, side["switch_s"], side["paths"], home, document["motion"])
+                self.check_paths(name, arms, neutral, side["switch_s"], side["paths"], home, document["motion"],
+                                 allow_legacy_switch=allow_legacy_switch)
                 self.check_handoff_receipts(side["paths"], side["postures"], neutral)
                 if "native_transit_sha256" in source["args"] or any("arm_transits" in p["checks"] for p in side["postures"]):
                     self.check_arm_transits(side["paths"], side["postures"], neutral)
@@ -402,8 +458,9 @@ class FreePostureSchemaTests(unittest.TestCase):
         def reject_constant(token):
             self.fail(f"nonfinite JSON number {token}")
 
-        document = json.loads((ASSETS / "free_postures.json").read_text(), parse_constant=reject_constant)
-        self.check_library(document)
+        asset = (ASSETS / "free_postures.json").read_bytes()
+        self.check_library(json.loads(asset, parse_constant=reject_constant),
+                           allow_legacy_switch=hashlib.sha256(asset).hexdigest() == FROZEN_LEGACY_SHA256)
 
 
 if __name__ == "__main__":

@@ -90,7 +90,7 @@ class TransitionModel:
                     minimum_mm={key: min(p["minimum_mm"][key] for p in proved)
                                 for key in proved[0]["minimum_mm"]})
 
-    def neutral_lower_bound(self, targets):
+    def neutral_lower_bound(self, targets, *, deadband_deg=None):
         """Infinity-norm geometric median LP and a dual lower bound."""
         target_q = np.asarray([p.arm_q for p in targets])
         n = len(target_q)
@@ -98,11 +98,15 @@ class TransitionModel:
         matrix = np.zeros((14 * n, 7 + n))
         right = np.empty(14 * n)
         stack = np.concatenate((np.eye(7), -np.eye(7)))
+        # With readiness costs, a deadband-level excursion may cost zero.
+        # The convex lower envelope omits dwell and subtracts the deadband
+        # before charging max-norm streaming time.
+        inset = 0.0 if deadband_deg is None else math.nextafter(math.radians(deadband_deg), math.inf)
         for i, q in enumerate(target_q):
             block = slice(14 * i, 14 * i + 14)
             matrix[block, :7] = stack
             matrix[block, 7 + i] = -1
-            right[block] = np.r_[q, -q]
+            right[block] = np.r_[q, -q] + inset
         bounds = [*zip(self.arm.lower, self.arm.upper, strict=True), *[(0, None)] * n]
         result = linprog(objective, A_ub=matrix, b_ub=right, bounds=bounds, method="highs")
         if not result.success:
@@ -120,19 +124,23 @@ class TransitionModel:
         normal = [sum(row[j] - row[7 + j] for row in dual) for j in range(7)]
         shift = sum((row[7 + j] - row[j]) * Fraction(q[j])
                     for row, q in zip(dual, target_q, strict=True) for j in range(7))
+        shift -= Fraction(inset) * sum(sum(row) for row in dual)
         radial = shift + sum(c * Fraction(lo if c >= 0 else hi)
                              for c, lo, hi in zip(normal, self.arm.lower, self.arm.upper, strict=True))
         radial = max(Fraction(0), radial)
         speed = math.radians(MOTION["arm_speed_deg_s"])
         pi_upper = Fraction("3.1415926535897932384626433832795028841972")
         speed_upper = pi_upper * MOTION["arm_speed_deg_s"] / 180
-        time = radial / speed_upper + n * Fraction(str(MOTION["settle_s"]))
+        dwell = MOTION["settle_s"] if deadband_deg is None else 0.0
+        time = radial / speed_upper + n * Fraction(str(dwell))
         lower = float(time)
         if Fraction(lower) > time:
             lower = math.nextafter(lower, -math.inf)
         return result.x[:7], dict(
-            lower_bound_s=lower, lp_direct_sum_s=float(result.fun / speed + n * MOTION["settle_s"]),
+            lower_bound_s=lower, lp_direct_sum_s=float(result.fun / speed + n * dwell),
             lp_arm_q_rad=result.x[:7].tolist(), lp_dual_gap_rad=float(result.fun - float(radial)),
+            **({} if deadband_deg is None else {"lower_bound_model": "deadband-relaxed max-norm",
+                                                "deadband_deg": deadband_deg}),
         )
 
     def optimize_neutral_pose(self, targets, q0, r0, *, target_paths=None, iterations=35):
