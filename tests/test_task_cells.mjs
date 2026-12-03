@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {importPane} from './fixtures/finger-timeline-dom.mjs';
 const {taskCells, configureTaskSelection} = await import('../src/dexstation/server/web/task-cells.mjs');
 const example = name => JSON.parse(readFileSync(new URL(`../src/dexstation/contracts/examples/http_${name}.json`, import.meta.url))).response.body;
 
@@ -122,7 +123,7 @@ const pluginPanes=[
  {id:'autopilot',title:'Autopilot',module:'autopilot-status.mjs',visible_when:{source:'ik_autopilot'}},
 ];
 const actualModules={};
-for(const name of ['gamepad-overlay.mjs','autopilot-status.mjs'])actualModules[name]=await import(`../src/dexstation/task_plugins/xbox_gamepad_v3_4/web/${name}`);
+for(const name of ['gamepad-overlay.mjs','autopilot-status.mjs'])actualModules[name]=await importPane(name);
 const actual=taskCells(pluginRoot,{config:taskConfig,grid,sessionControls,request:async()=>({cells:[],panes:pluginPanes}),importModule:async name=>actualModules[name]});
 const pluginState={source:'ik_autopilot',autopilot:{set:'Fixture',success:3,steps:5},task:{id:'xbox_gamepad_v3_4',channels:{gamepad:{layout_id:'sdl3-gamepad-core-v2',device_id:1,values:Array(32).fill(0),available_mask:Array(32).fill(true),control_joint_positions:{}}}}};
 await actual.update(pluginState);
