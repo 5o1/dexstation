@@ -1,11 +1,12 @@
 """SLSQP neutral placement and verified arm transition paths."""
 
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import combinations
 import math
 
 import numpy as np
-from scipy.optimize import minimize
+from scipy.optimize import linprog, minimize
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from model import MOTION, path_duration
@@ -59,35 +60,141 @@ class TransitionModel:
             control_gap = minimum_clearance(hand, self.fixed).distance
         return np.asarray([gap, midline, control_gap])
 
-    def neutral_seed(self, group_postures, *, iterations=35):
-        q = np.array([p.arm_q for p in group_postures])
-        center = (q.min(0) + q.max(0)) / 2
-        rest = np.mean([np.concatenate([p.rest[f] for f in self.fingers]) for p in group_postures], axis=0)
+    def neutral_lower_bound(self, targets):
+        """Infinity-norm geometric median LP and a dual lower bound."""
+        target_q = np.asarray([p.arm_q for p in targets])
+        n = len(target_q)
+        objective = np.r_[np.zeros(7), np.ones(n)]
+        matrix = np.zeros((14 * n, 7 + n))
+        right = np.empty(14 * n)
+        stack = np.concatenate((np.eye(7), -np.eye(7)))
+        for i, q in enumerate(target_q):
+            block = slice(14 * i, 14 * i + 14)
+            matrix[block, :7] = stack
+            matrix[block, 7 + i] = -1
+            right[block] = np.r_[q, -q]
+        bounds = [*zip(self.arm.lower, self.arm.upper, strict=True), *[(0, None)] * n]
+        result = linprog(objective, A_ub=matrix, b_ub=right, bounds=bounds, method="highs")
+        if not result.success:
+            raise ValueError(f"neutral median LP failed: {result.message}")
+        # An arbitrary nonnegative Lagrange multiplier gives a lower
+        # bound after minimizing over the variable box. Rational arithmetic
+        # keeps the certificate valid at the LP's floating-point tolerance.
+        dual = [
+            [Fraction(float(max(0.0, -v))) for v in row]
+            for row in result.ineqlin.marginals.reshape(n, 14)
+        ]
+        for i, row in enumerate(dual):
+            scale = max(Fraction(1), sum(row))
+            dual[i] = [v / scale for v in row]
+        normal = [sum(row[j] - row[7 + j] for row in dual) for j in range(7)]
+        shift = sum((row[7 + j] - row[j]) * Fraction(q[j])
+                    for row, q in zip(dual, target_q, strict=True) for j in range(7))
+        radial = shift + sum(c * Fraction(lo if c >= 0 else hi)
+                             for c, lo, hi in zip(normal, self.arm.lower, self.arm.upper, strict=True))
+        radial = max(Fraction(0), radial)
         speed = math.radians(MOTION["arm_speed_deg_s"])
-        initial_radius = np.abs(q - center).max()
-        start = np.r_[center, rest, initial_radius]
+        pi_upper = Fraction("3.1415926535897932384626433832795028841972")
+        speed_upper = pi_upper * MOTION["arm_speed_deg_s"] / 180
+        time = radial / speed_upper + n * Fraction(str(MOTION["settle_s"]))
+        lower = float(time)
+        if Fraction(lower) > time:
+            lower = math.nextafter(lower, -math.inf)
+        return result.x[:7], dict(
+            lower_bound_s=lower, lp_direct_sum_s=float(result.fun / speed + n * MOTION["settle_s"]),
+            lp_arm_q_rad=result.x[:7].tolist(), lp_dual_gap_rad=float(result.fun - float(radial)),
+        )
+
+    def optimize_neutral_pose(self, targets, q0, r0, *, target_paths=None, iterations=35):
+        """Restore clearance and minimize the sum of the selected path arcs."""
+        routes = []
+        for target in targets:
+            internal = [] if target_paths is None else target_paths[target.id]["waypoints"][1:-1]
+            routes.append([np.asarray(q) for q in internal] + [target.arm_q])
+        count = sum(len(route) for route in routes)
+        n_rest = len(r0)
+        initial_arcs = [np.max(np.abs(b - a)) for route in routes
+                        for a, b in zip([q0, *route[:-1]], route, strict=True)]
+        start = np.r_[q0, r0, initial_arcs]
+        speed = math.radians(MOTION["arm_speed_deg_s"])
+        objective = np.r_[np.zeros(7 + n_rest), np.full(count, 1 / speed)]
 
         def rows(x):
-            endpoints = self.endpoint(x[:7], self.rest(x[7:-1]), neutral=True)
-            delta = q - x[:7]
-            return np.r_[x[-1] - delta.ravel(), x[-1] + delta.ravel(), 1000 * endpoints]
+            q = x[:7]
+            rest = self.rest(x[7:7+n_rest])
+            arcs = iter(x[7+n_rest:])
+            result = list(1000 * self.endpoint(q, rest, neutral=True))
+            for route, target in zip(routes, targets, strict=True):
+                for a, b in zip([q, *route[:-1]], route, strict=True):
+                    t = next(arcs)
+                    result.extend(t + a - b)
+                    result.extend(t + b - a)
+                # Both rest configurations are checked at interval samples;
+                # certify() is the continuous acceptance test.
+                for fingers in (rest, target.rest):
+                    result.extend(1000 * self.endpoint(q, fingers))
+                    result.extend(1000 * self.endpoint((q + route[0]) / 2, fingers))
+            return np.asarray(result)
 
-        duration = np.zeros(len(start))
-        duration[-1] = 1 / speed
-        bounds = zip(np.r_[self.arm.lower, self.lower_hand, 0.0], np.r_[self.arm.upper, self.upper_hand, np.inf])
-        solved = minimize(lambda x: float(duration @ x), start, jac=lambda x: duration,
+        bounds = zip(np.r_[self.arm.lower, self.lower_hand, np.zeros(count)],
+                     np.r_[self.arm.upper, self.upper_hand, np.full(count, np.inf)], strict=True)
+        solved = minimize(lambda x: float(objective @ x), start, jac=lambda x: objective,
                           bounds=list(bounds), constraints=[{"type": "ineq", "fun": rows}],
                           method="SLSQP", options={"maxiter": iterations, "ftol": 1e-6})
-        arm, fingers = solved.x[:7], self.rest(solved.x[7:-1])
-        measured = self.endpoint(arm, fingers, neutral=True)
-        if measured.min() < 0:
-            return None, dict(reason="neutral endpoint", constraint_mm=(measured * 1000).tolist(),
-                              optimizer=solved.message)
-        id_ = self.side[0].upper() + "0"
-        return Posture(id_, arm, fingers, [], dict(
-            neutral_constraint_mm=(measured * 1000).tolist(),
-            optimizer=solved.message, max_direct_s=float(solved.fun + MOTION["settle_s"]),
-        )), None
+        q = solved.x[:7]
+        rest = self.rest(solved.x[7:7+n_rest])
+        separation = self.endpoint(q, rest, neutral=True)
+        note = dict(optimizer=solved.message, iterations=int(solved.nit),
+                    min_search_constraint=float(rows(solved.x).min()),
+                    neutral_constraint_mm=(separation * 1000).tolist(),
+                    selected_route_sum_s=float(solved.fun + len(targets) * MOTION["settle_s"]))
+        if separation.min() < 0:
+            return None, note
+        return Posture(self.side[0].upper() + "0", q, rest, [], note), note
+
+    def solve_neutral(self, targets, target_matrix, *, iterations=35):
+        lp, proof = self.neutral_lower_bound(targets)
+        median = np.median(np.array([p.arm_q for p in targets]), axis=0)
+        rest = np.mean([np.concatenate([p.rest[f] for f in self.fingers]) for p in targets], axis=0)
+        attempts = []
+        best = None
+        for label, start in (("LP", lp), ("per-joint median", median)):
+            posture, result = self.optimize_neutral_pose(targets, start, rest, iterations=iterations)
+            attempts.append(dict(initializer=label, direct_epigraph=result))
+            if posture is None:
+                continue
+            matrix, failure = self.matrix([posture, *targets], target_matrix)
+            if matrix is None:
+                attempts[-1]["certificate_failure"] = failure
+                continue
+            row = matrix["paths"][posture.id]
+            if any(row[k.id]["model"] != "direct-joint" for k in targets):
+                pose, refine = self.optimize_neutral_pose(
+                    targets, posture.arm_q, np.concatenate(list(posture.rest.values())),
+                    target_paths=row, iterations=iterations,
+                )
+                attempts[-1]["verified_route_refinement"] = refine
+                if pose is not None:
+                    candidate, certificate_failure = self.matrix([pose, *targets], target_matrix)
+                    attempts[-1]["refined_certificate_failure"] = certificate_failure
+                    if candidate is not None and sum(candidate["switch_s"][pose.id].values()) <= sum(
+                            matrix["switch_s"][posture.id].values()):
+                        posture, matrix = pose, candidate
+            neutral_switches = matrix["switch_s"][posture.id]
+            costs = [neutral_switches[p.id] for p in targets]
+            value = sum(costs)
+            attempts[-1]["neutral_sum_s"] = value
+            if best is None or value < best[0]:
+                best = value, max(costs), posture, matrix
+        if best is None:
+            return None, dict(**proof, attempts=attempts)
+        value, maximum, posture, matrix = best
+        result = dict(**proof, attempts=attempts, neutral_sum_s=value,
+                      gap_s=value - proof["lower_bound_s"],
+                      relative_gap=(value - proof["lower_bound_s"]) / proof["lower_bound_s"],
+                      max_neutral_to_target_s=maximum)
+        posture.checks["neutral_optimization"] = result
+        return ([posture, *targets], matrix), result
 
     def certify(self, waypoints, finger_sets):
         reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=True) for f in finger_sets]
@@ -179,30 +286,46 @@ class TransitionModel:
                 model = "legacy-retreat-descend"
         return dict(model=model, waypoints=[x.tolist() for x in q], duration_s=path_duration(q)), checks
 
-    def matrix(self, postures):
-        neutral = postures[0]
+    def target_matrix(self, postures):
+        """Verify only target-target paths, independent of the neutral."""
         retreats, approaches = {}, {}
-        for p in postures:
-            result = self.approach(p)
+        for posture in postures:
+            result = self.approach(posture)
             if result is None:
-                return None, dict(reason="approach", posture=p.id)
-            approaches[p.id], retreats[p.id] = result
+                return None, dict(reason="approach", posture=posture.id)
+            approaches[posture.id], retreats[posture.id] = result
         paths = {p.id: {} for p in postures}
         reports = {p.id: {} for p in postures}
-        for first, second in combinations(postures, 2):
-            result, checks = self.path(first, second, neutral.arm_q, retreats)
+        for i, first in enumerate(postures):
+            for second in postures[i:]:
+                result, checks = self.path(first, second, self.arm.home, retreats)
+                if result is None:
+                    return None, dict(reason="target switch path", endpoints=[first.id, second.id], segments=checks)
+                paths[first.id][second.id] = result
+                paths[second.id][first.id] = dict(result, waypoints=result["waypoints"][::-1])
+                reports[first.id][second.id] = checks
+                reports[second.id][first.id] = checks
+        return self._path_matrix(paths, reports, approaches, retreats), None
+
+    def matrix(self, postures, target_matrix):
+        neutral, *targets = postures
+        approaches = dict(target_matrix["approaches"])
+        retreats = dict(target_matrix["retreats"])
+        result = self.approach(neutral)
+        if result is None:
+            return None, dict(reason="neutral approach")
+        approaches[neutral.id], retreats[neutral.id] = result
+        paths = {key: dict(value) for key, value in target_matrix["paths"].items()}
+        reports = {key: dict(value) for key, value in target_matrix["reports"].items()}
+        paths[neutral.id], reports[neutral.id] = {}, {}
+        for target in postures:
+            result, checks = self.path(neutral, target, self.arm.home, retreats)
             if result is None:
-                return None, dict(reason="switch path", endpoints=[first.id, second.id], segments=checks)
-            paths[first.id][second.id] = result
-            paths[second.id][first.id] = dict(result, waypoints=result["waypoints"][::-1])
-            reports[first.id][second.id] = checks
-            reports[second.id][first.id] = checks
-        for p in postures:
-            result, checks = self.path(p, p, p.arm_q, retreats)
-            if result is None:
-                return None, dict(reason="same-posture checks", posture=p.id, segments=checks)
-            paths[p.id][p.id] = result
-            reports[p.id][p.id] = checks
+                return None, dict(reason="neutral switch path", endpoints=[neutral.id, target.id], segments=checks)
+            paths[neutral.id][target.id] = result
+            paths[target.id][neutral.id] = dict(result, waypoints=result["waypoints"][::-1])
+            reports[neutral.id][target.id] = checks
+            reports[target.id][neutral.id] = checks
         park = Posture("home", self.arm.home, self.home_hand, [], {})
         result, checks = self.path(park, neutral, (park.arm_q + neutral.arm_q) / 2,
                                    {**retreats, "home": [park.arm_q]})
@@ -210,6 +333,10 @@ class TransitionModel:
             return None, dict(reason="home to neutral path", segments=checks)
         paths["home"] = {neutral.id: result}
         reports["home"] = {neutral.id: checks}
+        return self._path_matrix(paths, reports, approaches, retreats), None
+
+    @staticmethod
+    def _path_matrix(paths, reports, approaches, retreats):
         switches = {i: {j: path["duration_s"] + MOTION["settle_s"] for j, path in row.items()}
                     for i, row in paths.items()}
-        return dict(paths=paths, switch_s=switches, reports=reports, approaches=approaches), None
+        return dict(paths=paths, switch_s=switches, reports=reports, approaches=approaches, retreats=retreats)

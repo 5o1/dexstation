@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dexstation.backends.gamepad_signals import asset_declarations
 from dexstation.backends.sapien_physics import CollectionSapienBackend
+from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
 from dexstation.control.joint_motion import load_profile
 from dexstation.model.spec import pose_to_matrix
 from dexstation.profiles.compose import compose, load_task, load_workbench
@@ -196,7 +197,7 @@ def run_partition(args):
 
 
 def run_cross(args):
-    from cover_solver import JointCover, certify_additional, export_posture, switch_max
+    from cover_solver import JointCover, certify_additional, export_posture, target_switch_sum
     from model import control_states
     from posture_optimizer import PostureProblem, family_states
 
@@ -211,7 +212,7 @@ def run_cross(args):
     crossing = control_states(args.cross_control, profile)
     opposite = [model.geometry.hand(peer, p["approach"]["away_fingers"],
                                    model.geometry.arms[peer].hand_pose(p["arm_q"])) for p in other["postures"]]
-    baseline_t = switch_max(side)
+    baseline_sum = target_switch_sum(side)
     baseline_count = len(side["postures"]) - 1
     families = family_states(profile, args.side, args.split)
     trace = []
@@ -250,21 +251,22 @@ def run_cross(args):
                 trace.append(dict(group=initial[selected][1], feasible=False, reason=report))
                 continue
             postures, paths = reassign
-            duration = switch_max(paths)
+            duration = target_switch_sum(paths)
             trace.append(dict(group=initial[selected][1], feasible=True, count=len(postures)-1,
-                              maximum_switch_s=duration, report=report))
-            if duration < baseline_t and (best is None or duration < switch_max(best)):
+                              target_switch_sum_s=duration, report=report))
+            if duration < baseline_sum and (best is None or duration < target_switch_sum(best)):
                 alternatives = certify_additional(model, postures[1:], [s for v in families.values() for s in v])
                 save(args.out / "cross-alternate-services.json", alternatives)
                 best = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
                             switch_s=paths["switch_s"], paths=paths["paths"], uncovered=side["uncovered"],
                             solver=side["solver"])
     save(args.out / "cross-result.json", dict(control=args.cross_control, baseline_count=baseline_count,
-                                             baseline_t=baseline_t, trace=trace, improved_side=best))
+                                             baseline_target_switch_sum_s=baseline_sum,
+                                             trace=trace, improved_side=best))
 
 
 def assemble(args):
-    from cover_solver import switch_max
+    from cover_solver import target_switch_sum
     from model import FAMILIES, MOTION
 
     profile = json.loads(PROFILE.read_text())
@@ -278,18 +280,19 @@ def assemble(args):
     audit = {}
     for path in sorted(args.cross_results.rglob("cross-result.json")):
         row = json.loads(path.read_text())
-        if row["baseline_count"] == len(baseline["postures"]) - 1 and row["baseline_t"] == switch_max(baseline):
+        if (row["baseline_count"] == len(baseline["postures"]) - 1
+                and row["baseline_target_switch_sum_s"] == target_switch_sum(baseline)):
             audit[row["control"]] = (path, row)
     if required - audit.keys():
         raise ValueError(f"missing required cross-hand solves: {sorted(required - audit.keys())}")
     alternatives = [r["improved_side"] for _, r in audit.values() if r["improved_side"] is not None]
-    selected = min([baseline, *alternatives], key=lambda side: (len(side["postures"]), switch_max(side)))
+    selected = min([baseline, *alternatives], key=lambda side: (len(side["postures"]), target_switch_sum(side)))
     selected["solver"]["cross_hand"] = {c: str(audit[c][0]) for c in sorted(required)}
     pending = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     args.out.mkdir(parents=True, exist_ok=True)
     save(args.out / "free_postures.json", dict(
-        schema="xgp-free-postures-v1", scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],
+        schema=FREE_POSTURES_SCHEMA, scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],
         motion=MOTION, sides={args.side: selected, peer: pending},
         source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
                     args=dict(side=args.side, candidate=str(args.candidate), cross_results=str(args.cross_results))),

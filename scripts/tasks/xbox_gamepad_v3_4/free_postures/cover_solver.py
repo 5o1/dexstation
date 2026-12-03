@@ -1,11 +1,12 @@
 """Explicit family partitions and lexicographic switch-time refinement."""
 
 from itertools import combinations, product
+import math
 
 import numpy as np
 from scipy.optimize import lsq_linear, minimize
 
-from model import MOTION, path_duration
+from model import MOTION
 from posture_optimizer import PostureProblem, partitions, unpack_reach
 from reach_solver import Reach
 from transitions import Posture, TransitionModel
@@ -54,8 +55,9 @@ def measured_margin(postures):
     return min(min(entry["clearance_mm"], entry["false_press_margin_mm"]) for p in postures for entry in p.reach)
 
 
-def switch_max(matrix):
-    return max(x for start, row in matrix["switch_s"].items() if start != "home" for x in row.values())
+def target_switch_sum(matrix):
+    targets = set(matrix["switch_s"]) - {"home", "L0", "R0"}
+    return sum(matrix["switch_s"][a][b] for a in sorted(targets) for b in sorted(targets) if a != b)
 
 
 class JointCover:
@@ -82,8 +84,8 @@ class JointCover:
             self.initial.append(p)
             self.blocks.append((problem, reaches, bounds, fields))
 
-    def certify(self, neutral, vector):
-        postures = [neutral]
+    def certify(self, vector):
+        postures = []
         for (q, rest, reaches), seed in zip(vector, self.initial, strict=True):
             records, evidence = [], []
             for reach in reaches:
@@ -98,55 +100,64 @@ class JointCover:
         return postures, None
 
     def solve(self, *, iterations=30):
-        neutral, blocked = self.transitions.neutral_seed(self.initial, iterations=iterations)
-        if neutral is None:
-            return None, blocked
-        seed_postures = [neutral, *self.initial]
-        paths, failure = self.transitions.matrix(seed_postures)
-        if paths is None:
-            return None, failure
-
+        seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
+                                      for posture, block in zip(self.initial, self.blocks, strict=True)])
+        if seed is None:
+            return None, dict(initial_reach_failure=failure)
+        self.initial = seed
+        target_paths, initial_failure = self.transitions.target_matrix(self.initial)
         arm = self.model.arm
         upper_hand, lower_hand = self.transitions.upper_hand, self.transitions.lower_hand
         n_rest = len(lower_hand)
-        initial = np.r_[neutral.arm_q, *neutral.rest.values()]
-        lower = np.r_[arm.lower, lower_hand]
-        upper = np.r_[arm.upper, upper_hand]
-        indexes = [slice(0, len(initial))]
-        for (_, reached, box, _), p in zip(self.blocks, self.initial, strict=True):
+        initial, lower, upper = np.array([]), np.array([]), np.array([])
+        indexes = []
+        for (_, reached, box, _), posture in zip(self.blocks, self.initial, strict=True):
             start = len(initial)
-            initial = np.r_[initial, p.arm_q, *p.rest.values(), *(r.variables for r in reached)]
-            lower = np.r_[lower, arm.lower, lower_hand, *(lo for lo, _ in box)]
-            upper = np.r_[upper, arm.upper, upper_hand, *(hi for _, hi in box)]
+            initial = np.concatenate((initial, posture.arm_q, *posture.rest.values(), *(r.variables for r in reached)))
+            lower = np.concatenate((lower, arm.lower, lower_hand, *(lo for lo, _ in box)))
+            upper = np.concatenate((upper, arm.upper, upper_hand, *(hi for _, hi in box)))
             indexes.append(slice(start, len(initial)))
-        initial = np.r_[initial, switch_max(paths), measured_margin(seed_postures)]
-        lower = np.r_[lower, MOTION["settle_s"], -np.inf]
-        upper = np.r_[upper, np.inf, np.inf]
-        ids = [p.id for p in seed_postures]
-        path_rows = [(i, j, paths["paths"][ids[i]][ids[j]])
-                     for i, j in combinations(range(len(ids)), 2)]
+        epigraph_start = len(initial)
+        ids = [p.id for p in self.initial]
+        path_rows = []
+        for i, j in combinations(range(len(ids)), 2):
+            internal = () if target_paths is None else target_paths["paths"][ids[i]][ids[j]]["waypoints"][1:-1]
+            path_rows.append((i, j, tuple(np.asarray(q) for q in internal)))
+        count = sum(len(row[2]) + 1 for row in path_rows)
+        epigraph = []
+        for i, j, internal in path_rows:
+            q = (self.initial[i].arm_q, *internal, self.initial[j].arm_q)
+            epigraph.extend(float(np.max(np.abs(b - a))) for a, b in zip(q, q[1:]))
+        initial = np.r_[initial, epigraph, measured_margin(self.initial)]
+        lower = np.r_[lower, np.zeros(count), -np.inf]
+        upper = np.r_[upper, np.full(count, np.inf), np.inf]
+        speed = math.radians(MOTION["arm_speed_deg_s"])
+        settle = len(ids) * (len(ids) - 1) * MOTION["settle_s"]
 
-        def decode(x, constraints):
-            q0 = x[:7]
-            r0 = self.transitions.rest(x[7:indexes[0].stop])
-            n = Posture(neutral.id, q0, r0, [], neutral.checks)
-            rows = []
-            names = []
+        facets = [[self.model.charts[r.option.finger][r.option.chart].active_facet(r.local, r.normal)
+                   for r in reaches] for _, reaches, _, _ in self.blocks]
+
+        def arc_seconds(x):
+            return 2 * np.sum(x[epigraph_start:-1]) / speed + settle
+
+        def decode(x, constraints, ceiling=None):
+            rows, names = [], []
 
             def add(value, name):
                 rows.append(value)
                 names.append(name)
 
             vector = []
-            for index, ((problem, reaches, _, active), span) in enumerate(zip(self.blocks, indexes[1:], strict=True), 1):
+            for index, ((problem, reaches, _, active), span) in enumerate(zip(self.blocks, indexes, strict=True)):
                 values = x[span]
                 q, r = values[:7], problem.rest(values[7:7+n_rest])
-                remaining = values[7+n_rest:]
-                updated = []
-                for reach, field in zip(reaches, active, strict=True):
+                remaining, updated = values[7+n_rest:], []
+                for reach, field, facet in zip(reaches, active, facets[index], strict=True):
                     v = remaining[:len(reach.variables)]
                     remaining = remaining[len(v):]
-                    delta, cosine, inset, local, normal, j, ref = self.model.observe(q, reach.state, reach.option, v)
+                    delta, cosine, inset, local, normal, j, ref = self.model.observe(
+                        q, reach.state, reach.option, v, facet=facet
+                    )
                     error = np.linalg.norm(delta)
                     row = Reach(reach.state, reach.option, v, local, normal, error, cosine, inset)
                     if constraints:
@@ -162,60 +173,70 @@ class JointCover:
                     updated.append(row)
                 vector.append((q, r, updated))
             if constraints:
-                for value, name in zip(self.transitions.endpoint(q0, r0, neutral=True) * 1000,
-                                       ("neutral clearance", "neutral midline", "neutral control clearance")):
-                    add(value, name)
-                arms = [q0, *[i[0] for i in vector]]
-                for i, j, path in path_rows:
-                    q = [arms[i], *path["waypoints"][1:-1], arms[j]]
-                    add(x[-2] - path_duration(q) - MOTION["settle_s"], f"{ids[i]} to {ids[j]} transit")
-            return n, vector, np.array(rows), names
+                arms = [row[0] for row in vector]
+                epigraph_values = iter(x[epigraph_start:-1])
+                for i, j, internal in path_rows:
+                    q = (arms[i], *internal, arms[j])
+                    for leg, (start, end) in enumerate(zip(q, q[1:])):
+                        t = next(epigraph_values)
+                        for axis, delta in enumerate(start - end, 1):
+                            add(t + delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} upper")
+                            add(t - delta, f"{ids[i]} to {ids[j]} segment {leg} J{axis} lower")
+                if ceiling is not None:
+                    add(ceiling - arc_seconds(x), "ordered target switch sum ceiling")
+            return vector, np.array(rows), names
 
         def run(guess, time_stage, ceiling=None):
-            # In stage two, solve only for transit with the feasibility
-            # threshold at zero. Stage three uses the lead's 0.1 s allowance.
-            upper_bounds = upper.copy()
-            lower_bounds = lower.copy()
-            if time_stage:
-                guess = guess.copy()
-                guess[-1] = 0
-                upper_bounds[-1] = lower_bounds[-1] = 0
-            else:
-                upper_bounds[-2] = ceiling
+            lower_bounds, upper_bounds = lower.copy(), upper.copy()
+            guess = guess.copy()
             objective = np.zeros(len(guess))
-            objective[-2 if time_stage else -1] = 1 if time_stage else -1
+            if time_stage:
+                guess[-1] = upper_bounds[-1] = lower_bounds[-1] = 0.0
+                objective[epigraph_start:-1] = 2 / speed
+            else:
+                objective[-1] = -1
 
             def residual(x):
-                return decode(x, True)[2]
+                return decode(x, True, ceiling)[1]
 
             solved = minimize(lambda x: float(objective @ x), guess, method="SLSQP",
                               jac=lambda x: objective, bounds=list(zip(lower_bounds, upper_bounds)),
                               constraints=[{"type": "ineq", "fun": residual}],
                               options={"maxiter": iterations, "ftol": 1e-6, "eps": 1e-5})
-            n, reaches, rows, names = decode(solved.x, True)
-            record = dict(stage="switch time" if time_stage else "entry margin",
-                          status=int(solved.status), message=str(solved.message),
-                          minimum_search_row=float(rows.min()), iterations=int(solved.nit))
+            reaches, rows, names = decode(solved.x, True, ceiling)
+            record = dict(stage="ordered target switch sum" if time_stage else "entry margin",
+                          epigraph_sum_s=float(arc_seconds(solved.x)), status=int(solved.status),
+                          message=str(solved.message), minimum_search_row=float(rows.min()),
+                          iterations=int(solved.nit), global_optimality="open")
             record.update(first_order(solved.x, residual, names, objective, lower_bounds, upper_bounds))
-            postures, why = self.certify(n, reaches)
-            if postures is None or self.transitions.endpoint(n.arm_q, n.rest, neutral=True).min() < 0:
-                return None, None, solved.x, dict(record, certification_failure=why or "neutral")
-            matrix, why = self.transitions.matrix(postures)
+            postures, why = self.certify(reaches)
+            if postures is None:
+                return None, None, solved.x, dict(record, certification_failure=why)
+            matrix, why = self.transitions.target_matrix(postures)
             if matrix is None:
                 return None, None, solved.x, dict(record, certification_failure=why)
+            record["certified_target_switch_sum_s"] = target_switch_sum(matrix)
             return postures, matrix, solved.x, record
 
-        p, matrix, q, stage2 = run(initial, True)
-        best_postures, best_matrix = seed_postures, paths
-        if p is not None and switch_max(matrix) <= switch_max(paths):
+        p, matrix, q, time_stage = run(initial, True)
+        best_postures, best_matrix = self.initial, target_paths
+        if p is not None and (best_matrix is None or target_switch_sum(matrix) <= target_switch_sum(best_matrix)):
             best_postures, best_matrix = p, matrix
         else:
             q = initial
-        ceiling = switch_max(best_matrix) + 0.1
-        p, matrix, _, stage3 = run(q, False, ceiling)
-        if p is not None and switch_max(matrix) <= ceiling and measured_margin(p) >= measured_margin(best_postures):
+        if best_matrix is None:
+            return None, dict(initial_path_failure=initial_failure, stages=[time_stage])
+        optimized_sum = target_switch_sum(best_matrix)
+        ceiling = optimized_sum + 0.1
+        p, matrix, _, margin_stage = run(q, False, ceiling)
+        if (p is not None and target_switch_sum(matrix) <= ceiling
+                and measured_margin(p) >= measured_margin(best_postures)):
             best_postures, best_matrix = p, matrix
-        return (best_postures, best_matrix), dict(stages=[stage2, stage3], switch_ceiling_s=ceiling)
+        result, neutral = self.transitions.solve_neutral(best_postures, best_matrix, iterations=iterations)
+        report = dict(stages=[time_stage, margin_stage], target_switch_ceiling_s=ceiling,
+                      target_switch_optimum_s=optimized_sum,
+                      target_switch_sum_s=target_switch_sum(best_matrix), neutral=neutral)
+        return result, report
 
 
 def first_order(x, residual, names, gradient, lower, upper):
@@ -286,7 +307,7 @@ def export_posture(model, posture, matrix):
         raise ValueError(f"G2: {posture.id} failed runtime wrist recovery")
     checks = dict(posture.checks, paths=matrix["reports"][posture.id],
                   wrist_ik_error_mm=1000 * checked.error_m, wrist_ik_error_deg=checked.angle_deg,
-                  verifier="freepose triangle + fixed-control sweep v1")
+                  verifier_version=1)
     if posture.id in matrix["reports"]["home"]:
         checks["from_home"] = matrix["reports"]["home"][posture.id]
     return dict(id=posture.id, arm_q=posture.arm_q.tolist(), hand_in_gamepad=relative.tolist(),

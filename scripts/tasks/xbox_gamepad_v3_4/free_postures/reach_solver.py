@@ -77,10 +77,10 @@ class ReachModel:
             inset = trigger.inset(rest)
         return j, self.force.button_reference(state, rest, compliance), inset
 
-    def observe(self, arm_q, state, option, variables, palm=None):
+    def observe(self, arm_q, state, option, variables, palm=None, facet=None):
         if palm is None:
             palm = self.arm.hand_pose(arm_q)
-        chart = self.charts[option.finger][option.chart]
+        chart = self.charts[option.finger][option.chart] if facet is None else facet
         j, reference, inset = self.reference(arm_q, state, option, variables, chart.seed, palm)
         # Project the requested material point onto the chosen continuous chart.
         distal = j[1]

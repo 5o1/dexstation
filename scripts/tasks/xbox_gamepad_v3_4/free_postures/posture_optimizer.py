@@ -137,11 +137,12 @@ class PostureProblem:
         return choices
 
     def surrogate(self, arm_q, rest, reach, active=None):
-        """Search rows. The exact verifier tests load and paths independently."""
+        """Active mesh pairs at the loaded endpoint and reference path samples."""
         finger = reach.option.finger
         n = len(self.model.hand.fingers[finger].active)
         side = self.model.side
         palm = self.arm.hand_pose(arm_q)
+        q = reach.variables[:n]
         jacobians, reference, _ = self.model.reference(arm_q, reach.state, reach.option,
                                                        reach.variables, reach.local, palm)
         if reach.option.stick_style:
@@ -150,41 +151,51 @@ class PostureProblem:
             button = self.model.controls.buttons[reach.state.control]
             load = reference[1] * reference[2][-2](button.full)
         loaded_arm = arm_q - jacobians[2].T @ load / self.model.force.arm_k
-        loaded_finger = reach.variables[:n] - jacobians[3].T @ load / self.model.force.hand_k
-        names = set(active[::2]) if active is not None and reach.state not in self.cross_states else None
-        frames = self.geometry.hand_frames(side, dict(rest, **{finger: loaded_finger}), self.arm.hand_pose(loaded_arm))
-        hand = self.geometry.transformed(self.geometry.hand_solids[side], frames, names)
-        outer = self.geometry.arm(side, loaded_arm, names)
-        shapes = hand + outer
+        loaded_finger = q - jacobians[3].T @ load / self.model.force.hand_k
+        samples = ((loaded_arm, loaded_finger), (arm_q, rest[finger]),
+                   (arm_q, (rest[finger] + q) / 2), (arm_q, q))
+
         environment = self.model.verify.obstacles
         control_sets = self.fixed[reach.state.control]
-        false_geometry = tuple(mesh for group in control_sets.values() for mesh in group)
-        if active is None:
-            near_env = minimum_clearance(shapes, environment)
-            near_control = minimum_clearance(hand, false_geometry)
-            field = (near_env.first, near_env.second, near_control.first, near_control.second)
-        else:
-            i, j, k, l = active
-            near_env = minimum_clearance([s for s in shapes if s.name == i],
-                                         [s for s in environment if s.name == j])
-            near_control = minimum_clearance([s for s in hand if s.name == k],
-                                             [s for s in false_geometry if s.name == l])
-            field = active
-        if reach.state in self.cross_states:
-            midline = min(minimum_clearance(hand, other).distance for other in self.opposite)
-        else:
-            midline = self.geometry.midline_from_frames(side, frames) - MIDLINE_M
-        return min(near_env.distance, near_control.distance, midline), field
+        fixed = tuple(mesh for group in control_sets.values() for mesh in group)
+        fields, margins = [], []
+        crossing = reach.state in self.cross_states
+        for index, (arm, digit) in enumerate(samples):
+            field = None if active is None else active[index]
+            names = None if field is None or crossing else set(field[::2])
+            frames = self.geometry.hand_frames(side, dict(rest, **{finger: digit}), self.arm.hand_pose(arm))
+            hand = self.geometry.transformed(self.geometry.hand_solids[side], frames, names)
+            outer = self.geometry.arm(side, arm, names)
+            shapes = hand + outer
+            if field is None:
+                near_env = minimum_clearance(shapes, environment)
+                near_control = minimum_clearance(hand, fixed)
+                field = (near_env.first, near_env.second, near_control.first, near_control.second)
+            else:
+                i, j, k, l = field
+                near_env = minimum_clearance([mesh for mesh in shapes if mesh.name == i],
+                                             [mesh for mesh in environment if mesh.name == j])
+                near_control = minimum_clearance([mesh for mesh in hand if mesh.name == k],
+                                                 [mesh for mesh in fixed if mesh.name == l])
+            if crossing:
+                midline = min(minimum_clearance(hand, other).distance for other in self.opposite)
+            else:
+                midline = self.geometry.midline_from_frames(side, frames) - MIDLINE_M
+            fields.append(field)
+            margins.append(min(near_env.distance, near_control.distance, midline))
+        return min(margins), tuple(fields)
 
     def vector(self, arm_q, rest, reaches, t):
-        return np.r_[arm_q, *rest.values(), *(r.variables for r in reaches), t]
+        return np.concatenate((arm_q, *rest.values(), *(r.variables for r in reaches), [t]))
 
     def solve_continuous(self, arm_q, rest, reaches, *, iterations=20):
         split = self.offset + np.cumsum([len(r.variables) for r in reaches[:-1]])
         limits = [self.model.bounds(r.option, r.state.control) for r in reaches]
         active = [self.surrogate(arm_q, rest, reach)[1] for reach in reaches]
-        lower = np.r_[self.arm.lower, self.rest_lower, *(lo for lo, _ in limits), -np.inf]
-        upper = np.r_[self.arm.upper, self.rest_upper, *(hi for _, hi in limits), np.inf]
+        facets = [self.model.charts[r.option.finger][r.option.chart].active_facet(r.local, r.normal)
+                  for r in reaches]
+        lower = np.concatenate((self.arm.lower, self.rest_lower, *(lo for lo, _ in limits), [-np.inf]))
+        upper = np.concatenate((self.arm.upper, self.rest_upper, *(hi for _, hi in limits), [np.inf]))
         cache_x = cache_result = None
 
         def evaluate(x):
@@ -198,7 +209,7 @@ class PostureProblem:
             hard = []
             geometry = []
             for i, (entry, v) in enumerate(zip(reaches, np.split(x[self.offset:-1], split - self.offset), strict=True)):
-                delta, cosine, inset, local, normal, j, ref = self.model.observe(q, entry.state, entry.option, v, palm)
+                delta, cosine, inset, local, normal, j, ref = self.model.observe(q, entry.state, entry.option, v, palm, facet=facets[i])
                 error = float(np.linalg.norm(delta))
                 updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
                 margin, _ = self.surrogate(q, r, updated, active[i])

@@ -283,6 +283,10 @@ class PathVerifier:
         for a, b in zip(samples, samples[1:]):
             record = {"certified": visit(a, b, 0)}
             if diagnostics:
+                record["endpoint_clearance_mm"] = [1000 * x.environment for x in (a, b)]
+                record["endpoint_fixed_control_separation_mm"] = [1000 * x.fixed_controls for x in (a, b)]
+                if target_link is not None:
+                    record["endpoint_target_clearance_mm"] = [1000 * x.moving_target for x in (a, b)]
                 record["endpoint_static_margin_mm"] = [
                     {control: 1000 * margin for control, margin in
                      self.static.margins(point.hand, target, point.controls, finger).items()}

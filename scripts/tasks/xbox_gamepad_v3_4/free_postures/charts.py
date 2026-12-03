@@ -21,6 +21,13 @@ class Chart:
         index = int(np.argmin(np.linalg.norm(points - point, axis=1)))
         return points[index], self.normals[index]
 
+    def active_facet(self, point, normal):
+        same_normal = np.flatnonzero(np.max(np.abs(self.normals - normal), axis=1) < 1e-12)
+        triangle = self.triangles[same_normal]
+        closest = closest_point(triangle, np.broadcast_to(point, (len(triangle), 3)))
+        index = int(same_normal[np.argmin(np.linalg.norm(closest - point, axis=1))])
+        return Chart(self.name, self.triangles[index:index + 1], self.normals[index:index + 1], point)
+
 
 def triangle_data(triangles):
     normal = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
