@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from dexstation.contracts.backend import Reader
 from dexstation.runtime.plugins import register_group, discover_plugins, activate_task_type
 
 
@@ -10,6 +11,7 @@ class ChannelType:
     name: str
     metadata: tuple | Callable | None = None
     sapien_observer: Callable | str | None = None
+    real_reader: Callable[[dict, Callable[[], int]], Reader] | None = None
 
     def describe(self, channel):
         defaults = self.metadata(channel) if callable(self.metadata) else self.metadata
@@ -41,6 +43,8 @@ def register_channel_type(entry):
     handler = entry.sapien_observer
     if handler is not None and not callable(handler) and not (isinstance(handler, str) and handler.strip()):
         raise TypeError('channel observer must be callable or a local handler name')
+    if entry.real_reader is not None and not callable(entry.real_reader):
+        raise TypeError('real channel reader factory must be callable')
     if entry.name in CHANNEL_TYPES:
         raise ValueError(f'Channel type already registered: {entry.name}')
     CHANNEL_TYPES[entry.name] = entry

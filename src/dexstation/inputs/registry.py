@@ -42,7 +42,7 @@ class SourceEntry:
     capabilities: SourceCapabilities = SourceCapabilities()
     validate: Callable | None = None
     api_order: int = 100
-    modes: tuple[str, ...] = ('simulation',)
+    modes: tuple[str, ...] = field(kw_only=True)
     requires: Mapping[str, list[str] | bool] | None = None
 
     @property

@@ -45,7 +45,7 @@ def site_config_path():
 
 def _unknown_keys(value, schema, prefix=''):
     """Collect unknown fields while permitting schema-defined dynamic mappings."""
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or not schema:
         return []
     result = []
     for key, child in value.items():

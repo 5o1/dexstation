@@ -51,6 +51,7 @@ EXAMPLE_SCHEMAS = {
     'calibration_teleop': 'calibration', 'calibration_real_robot': 'calibration',
     'episode_empty': 'episode', 'episode_gamepad': 'episode', 'episode_partial': 'episode',
     'rollout': 'rollout', 'rollout_certificate': 'rollout-certificate',
+    'task_object_measurement': 'task-object-measurement',
     **{name: 'http' for name in ('http_config', 'http_task_cells', 'http_task_web',
                                 'http_session_start', 'http_task_action',
                                 'http_task_action_recording', 'http_status', 'http_episodes')},
