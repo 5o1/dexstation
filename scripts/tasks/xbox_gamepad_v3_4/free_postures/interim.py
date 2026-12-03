@@ -97,7 +97,7 @@ def uncovered_states(profile, postures, attempts, side):
 
 
 def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial,
-                  auxiliary=(), retreat_neutral=False, previous=None, neutral_witness=None):
+                  auxiliary=(), retreat_neutral=False, previous=None, neutral_witness=None, require_optimized=False):
     which = model.side
     peer = "left" if which == "right" else "right"
     available, attempts = recorded_postures(paths, which)
@@ -117,7 +117,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
             )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
             save(directory / "interim-partitions.json", tried)
-            if result is not None:
+            if result is not None and (not require_optimized or evidence.get("converged", False)):
                 postures, matrix = result
                 choices.append((postures, matrix, evidence))
         if not choices:
@@ -127,15 +127,20 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
         postures, matrix, evidence = min(
             choices, key=lambda row: (row[2]["target_switch_optimum_s"], -measured_margin(row[0]))
         )
+        uncovered = uncovered_states(profile, postures, attempts, which)
         side = dict(
             neutral=postures[0].id, postures=[export_posture(model, p, matrix) for p in postures],
             switch_s=matrix["switch_s"], paths=matrix["paths"],
-            uncovered=uncovered_states(profile, postures, attempts, which),
-            solver=dict(status="interim", target_count=k, target_switch_sum_s=target_switch_sum(matrix),
+            uncovered=uncovered,
+            solver=dict(status="optimized" if evidence.get("converged", False) else "witness",
+                        target_count=k, target_switch_sum_s=target_switch_sum(matrix),
+                        neutral=evidence["neutral"],
                         target_optimization=evidence, pending_groups=pending_evidence(profile, attempts, which),
                         home_finger_phase=matrix["reports"]["home"][postures[0].id]["finger_phase"],
                         partition_log=str(directory / "interim-partitions.json"), cross_hand="pending"),
         )
+        if uncovered:
+            side["solver"]["coverage"] = "partial"
         other = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
         if previous is not None:
             for key in ("scene", "gamepad_root_pose"):
@@ -152,6 +157,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
                         args=dict(interim_side=which, iterations=iterations, allow_partial=allow_partial,
                                   carried_side_source=None if previous is None else previous["source"]["commit"],
                                   neutral_witness=neutral_witness,
+                                  require_optimized=require_optimized,
                                   retreat_neutral=retreat_neutral,
                                   group_results=[str(path) for path in paths],
                                   auxiliary_evidence=[str(path) for path in auxiliary])),

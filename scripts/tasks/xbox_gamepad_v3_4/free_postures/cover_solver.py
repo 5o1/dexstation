@@ -25,8 +25,6 @@ def partition_evidence(families, results):
 
     evidence = {}
     for k in range(1, len(families) + 1):
-        if k > 3 and any(row["feasible_partitions"] for row in evidence.values()):
-            break
         plans = list(partitions(tuple(families), k))
         feasible = [plan for plan in plans if all(frozenset(block) in best for block in plan)]
         best_feasible = max(feasible, default=None,
@@ -280,6 +278,9 @@ class JointCover:
             if ranked is None:
                 return (None, None, solved.x, dict(record, certification_failure=neutral), None, None, None)
             record["certified_target_switch_sum_s"] = target_switch_sum(ranked)
+            record["converged"] = bool(solved.success and rows.min() >= -1e-6
+                                       and record["kkt_residual_inf"] <= 1e-3
+                                       and abs(record["certified_target_switch_sum_s"] - record["epigraph_sum_s"]) <= 1e-6)
             return postures, matrix, solved.x, record, ranked, joined, neutral
 
         if len(self.initial) == 1 and target_paths is not None:
@@ -287,12 +288,14 @@ class JointCover:
             ranked, joined, neutral = ranked_paths, initial_joined, initial_neutral
             time_stage = dict(stage="ordered target switch sum", certified_target_switch_sum_s=0.0,
                               message="One target gives an empty ordered-pair sum.", iterations=0,
-                              kkt_residual_inf=0.0, active_constraints=[], global_optimality="open")
+                              kkt_residual_inf=0.0, active_constraints=[], global_optimality="open",
+                              converged=True)
         else:
             p, matrix, q, time_stage, ranked, joined, neutral = run(initial, True)
         best_postures, best_matrix = self.initial, target_paths
         best_ranked, best_joined, best_neutral = ranked_paths, initial_joined, initial_neutral
-        if p is not None and (best_ranked is None or target_switch_sum(ranked) <= target_switch_sum(best_ranked)):
+        chosen_time_stage = p is not None and (best_ranked is None or target_switch_sum(ranked) <= target_switch_sum(best_ranked))
+        if chosen_time_stage:
             best_postures, best_matrix = p, matrix
             best_ranked, best_joined, best_neutral = ranked, joined, neutral
         else:
@@ -314,7 +317,14 @@ class JointCover:
             result, neutral = best_joined, best_neutral
         report = dict(stages=[time_stage, margin_stage], target_switch_ceiling_s=ceiling,
                       target_switch_optimum_s=optimized_sum,
-                      target_switch_sum_s=target_switch_sum(best_ranked), neutral=neutral)
+                      target_switch_sum_s=target_switch_sum(best_ranked), neutral=neutral,
+                      converged=bool(chosen_time_stage and time_stage.get("converged", False)
+                                     and neutral.get("converged", False)),
+                      target_pair_distances=[
+                          dict(start=a.id, end=b.id, initial_tau_rad=float(np.max(np.abs(x.arm_q-y.arm_q))),
+                               final_tau_rad=float(np.max(np.abs(a.arm_q-b.arm_q))))
+                          for (a,b), (x,y) in zip(combinations(best_postures, 2), combinations(self.initial, 2))
+                      ])
         return result, report
 
 

@@ -156,7 +156,7 @@ class FreePostureSchemaTests(unittest.TestCase):
         self.assertEqual(set(sides), {"left", "right"})
         self.assertGreaterEqual(sum(value != PENDING for value in sides.values()), 1)
         if sides["left"] == PENDING:
-            self.assertEqual(sides["right"]["solver"]["status"], "interim")
+            self.assertIn(sides["right"]["solver"]["status"], {"interim", "witness", "optimized"})
         home = json.loads(HOME_FIXTURE.read_text())
         for name, side in sides.items():
             with self.subTest(side=name):

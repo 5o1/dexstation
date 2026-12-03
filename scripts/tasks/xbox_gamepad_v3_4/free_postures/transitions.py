@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 from itertools import combinations
 import math
 
@@ -119,11 +120,16 @@ class TransitionModel:
         speed = math.radians(MOTION["arm_speed_deg_s"])
         objective = np.r_[np.zeros(7 + n_rest), np.full(count, 1 / speed)]
 
+        @lru_cache(maxsize=256)
+        def endpoint(q_bytes, r_bytes, neutral=False):
+            return self.endpoint(np.frombuffer(q_bytes, dtype=float),
+                                 self.rest(np.frombuffer(r_bytes, dtype=float)), neutral=neutral)
+
         def rows(x):
             q = x[:7]
-            rest = self.rest(x[7:7+n_rest])
+            rest = x[7:7+n_rest].tobytes()
             arcs = iter(x[7+n_rest:])
-            result = list(1000 * self.endpoint(q, rest, neutral=True))
+            result = list(1000 * endpoint(q.tobytes(), rest, True))
             for route, target in zip(routes, targets, strict=True):
                 for a, b in zip([q, *route[:-1]], route, strict=True):
                     t = next(arcs)
@@ -131,38 +137,55 @@ class TransitionModel:
                     result.extend(t + b - a)
                 # Both rest configurations are checked at interval samples;
                 # certify() is the continuous acceptance test.
-                for fingers in (rest, target.rest):
-                    result.extend(1000 * self.endpoint(q, fingers))
-                    result.extend(1000 * self.endpoint((q + route[0]) / 2, fingers))
-                result.extend(1000 * self.endpoint(target.arm_q, rest))
+                target_rest = np.concatenate([target.rest[f] for f in self.fingers]).tobytes()
+                for fingers in (rest, target_rest):
+                    result.extend(1000 * endpoint(q.tobytes(), fingers))
+                    result.extend(1000 * endpoint(((q + route[0]) / 2).tobytes(), fingers))
+                result.extend(1000 * endpoint(target.arm_q.tobytes(), rest))
             return np.asarray(result)
 
-        bounds = zip(np.r_[self.arm.lower, self.lower_hand, np.zeros(count)],
-                     np.r_[self.arm.upper, self.upper_hand, np.full(count, np.inf)], strict=True)
+        target_arms = np.asarray([p.arm_q for p in targets])
+        lower = np.r_[target_arms.min(0), self.lower_hand, np.zeros(count)]
+        upper = np.r_[target_arms.max(0), self.upper_hand, np.full(count, np.inf)]
+        bounds = list(zip(lower, upper, strict=True))
         solved = minimize(lambda x: float(objective @ x), start, jac=lambda x: objective,
-                          bounds=list(bounds), constraints=[{"type": "ineq", "fun": rows}],
+                          bounds=bounds, constraints=[{"type": "ineq", "fun": rows}],
                           method="SLSQP", options={"maxiter": iterations, "ftol": 1e-6})
         q = solved.x[:7]
         rest = self.rest(solved.x[7:7+n_rest])
         separation = self.endpoint(q, rest, neutral=True)
-        note = dict(optimizer=solved.message, iterations=int(solved.nit),
+        note = dict(optimizer=solved.message, status=int(solved.status), iterations=int(solved.nit),
                     min_search_constraint=float(rows(solved.x).min()),
                     neutral_constraint_mm=(separation * 1000).tolist(),
                     selected_route_sum_s=float(solved.fun + len(targets) * MOTION["settle_s"]))
         if separation.min() < 0:
             return None, note
+        from cover_solver import first_order
+        names = ["neutral geometry", "neutral midline", "neutral control clearance"]
+        for t, route in zip(targets, routes, strict=True):
+            names.extend(f"{t.id} segment {i} J{j} {sign}" for i in range(len(route))
+                         for sign in ("lower", "upper") for j in range(1, 8))
+            names.extend(f"{t.id} compatible endpoint and midpoint {i}" for i in range(15))
+        note.update(first_order(solved.x, rows, names, objective, lower, upper))
+        note["converged"] = bool(solved.success and note["min_search_constraint"] >= -1e-6
+                                 and note["kkt_residual_inf"] <= 1e-3)
         return Posture(self.side[0].upper() + "0", q, rest, [], note), note
 
     def solve_neutral(self, targets, target_matrix, *, iterations=35):
         lp, proof = self.neutral_lower_bound(targets)
-        median = np.median(np.array([p.arm_q for p in targets]), axis=0)
+        arms = np.asarray([p.arm_q for p in targets])
+        lower, upper = arms.min(0), arms.max(0)
+        lp = np.clip(lp, lower, upper)
+        median = np.median(arms, axis=0)
         rest = np.mean([np.concatenate([p.rest[f] for f in self.fingers]) for p in targets], axis=0)
         attempts = []
         best = None
-        starts = [("LP", lp, rest), ("per-joint median", median, rest)]
+        starts = [("LP", lp, rest)]
+        if not np.array_equal(lp, median):
+            starts.append(("per-joint median", median, rest))
         for target in targets:
             for q in target_matrix["retreats"][target.id][1:]:
-                if self.endpoint(q, target.rest, neutral=True).min() >= 0:
+                if np.all((q >= lower) & (q <= upper)) and self.endpoint(q, target.rest, neutral=True).min() >= 0:
                     starts.append((f"{target.id} verified retreat", q, np.concatenate(list(target.rest.values()))))
                     break
         for label, start, start_rest in starts:
@@ -190,6 +213,8 @@ class TransitionModel:
                     if best is None or total < best[0]:
                         best = total, max(costs), candidate, exact
                     if total - proof["lower_bound_s"] <= 1e-12:
+                        candidate.checks.update(converged=True, kkt_residual_inf=0.0,
+                                                active_constraints=["box LP lower-bound equality"])
                         attempts.append(dict(initializer=label, neutral_sum_s=total, achieved_lp_lower_bound=True))
                         break
             posture, result = self.optimize_neutral_pose(targets, start, start_rest, iterations=iterations)
@@ -225,7 +250,11 @@ class TransitionModel:
         result = dict(**proof, attempts=attempts, neutral_sum_s=value,
                       gap_s=value - proof["lower_bound_s"],
                       relative_gap=(value - proof["lower_bound_s"]) / proof["lower_bound_s"],
-                      max_neutral_to_target_s=maximum)
+                      max_neutral_to_target_s=maximum,
+                      converged=bool(posture.checks.get("converged", False)
+                                     and abs(posture.checks.get("selected_route_sum_s", value)-value) <= 1e-6),
+                      kkt_residual_inf=posture.checks.get("kkt_residual_inf"),
+                      active_constraints=posture.checks.get("active_constraints", []))
         posture.checks["neutral_optimization"] = result
         return ([posture, *targets], matrix), result
 

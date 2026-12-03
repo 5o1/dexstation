@@ -129,6 +129,15 @@ def run_group(args):
     seeds = list(initializers(legacy, model.arm, args.side, group, families,
                               singleton_results=singletons, rng_seed=args.seed,
                               random_count=args.random_initializers))
+    reference = None
+    if args.near_r1 is not None:
+        if args.side != "right" or group != ("rt",):
+            raise ValueError("the Ruling 11 distance stage takes the right RT group")
+        library = json.loads(args.near_r1.read_text())
+        posture = next(p for p in library["sides"]["right"]["postures"] if p["id"] == "R1")
+        reference = np.asarray(posture["arm_q"], float)
+        seeds = [(name, q, r) for name, q, r in seeds if name == "M4:rt_closure"]
+        seeds.insert(0, ("R1", reference, posture["approach"]["away_fingers"]))
     possible = [name for name, _, _ in seeds]
     if args.initializer not in possible:
         raise ValueError(f"initializer {args.initializer!r} is not in {possible}")
@@ -154,7 +163,8 @@ def run_group(args):
     identity = dict(side=args.side, group=list(group), initializer=name, commit=commit, solver_tree=solver_tree,
                     split=list(args.split), seed=args.seed, random_initializers=args.random_initializers,
                     iterations=args.iterations, rounds=args.rounds, option_evaluations=args.option_evaluations,
-                    anchor_witness=str(args.anchor_witness) if warm else None)
+                    anchor_witness=str(args.anchor_witness) if warm else None,
+                    near_reference=None if reference is None else reference.tolist())
     checkpoint = args.out / "checkpoint.json"
     restart = None
     if checkpoint.exists():
@@ -174,7 +184,11 @@ def run_group(args):
         log(dict(event="initializer", name=name, group=group, side=args.side, arm_q=q.tolist()))
         result = problem.run(q, r, log=log, iterations=args.iterations, rounds=args.rounds,
                              option_evaluations=args.option_evaluations, restart=restart,
-                             checkpoint=lambda progress: save(checkpoint, dict(identity=identity, progress=progress)))
+                             checkpoint=lambda progress: save(checkpoint, dict(identity=identity, progress=progress)),
+                             arm_reference=reference)
+        if reference is not None:
+            result["distance_from_r1"] = dict(start_tau_rad=float(np.max(np.abs(q - reference))),
+                                              final_tau_rad=float(np.max(np.abs(result["arm_q"] - reference))))
         if set(warm) == set(states):
             certificates = []
             for state in states:
@@ -265,7 +279,10 @@ def run_partition(args):
     result = read_results(args.group_results, args.side)
     evidence, best = partition_evidence(families, result)
     save(args.out / "partition-evidence.json", evidence)
-    options = next((row["feasible_partitions"] for row in evidence.values() if row["feasible_partitions"]), [])
+    if args.target_count is None:
+        options = next((row["feasible_partitions"] for row in evidence.values() if row["feasible_partitions"]), [])
+    else:
+        options = evidence.get(str(args.target_count), {}).get("feasible_partitions", [])
     if not options:
         raise ValueError("no partition has complete exact certificates; see partition-evidence.json")
     plan = options[args.partition]
@@ -291,7 +308,10 @@ def select_partition(args):
     required = None
     for path in sorted(args.partition_results.rglob("switch-optimization.json")):
         evidence = json.loads(path.with_name("partition-evidence.json").read_text())
-        feasible = next(row["feasible_partitions"] for row in evidence.values() if row["feasible_partitions"])
+        if args.target_count is None:
+            feasible = next(row["feasible_partitions"] for row in evidence.values() if row["feasible_partitions"])
+        else:
+            feasible = evidence[str(args.target_count)]["feasible_partitions"]
         plans = {tuple(tuple(group) for group in plan) for plan in feasible}
         if required is None:
             required = plans
@@ -299,6 +319,8 @@ def select_partition(args):
             raise ValueError("partition attempts were produced from different family evidence")
         result = json.loads(path.read_text())
         plan = tuple(tuple(group) for group in result["partition"])
+        if plan not in plans:
+            continue
         posture_file = path.with_name("side-candidate.json")
         baseline = result["evidence"].get("target_switch_optimum_s")
         candidate = dict(partition=plan, evidence=str(path), initial_target_switch_sum_s=baseline,
@@ -416,13 +438,22 @@ def assemble(args):
     selected = min([baseline, *alternatives], key=lambda side: (len(side["postures"]), target_switch_sum(side)))
     selected["solver"]["cross_hand"] = {c: str(audit[c][0]) for c in sorted(required)}
     pending = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
+    other = pending
+    previous = None
+    if args.prior_library is not None:
+        previous = json.loads(args.prior_library.read_text())
+        if (previous["schema"] != FREE_POSTURES_SCHEMA or previous["motion"] != MOTION
+                or any(previous[k] != legacy[k] for k in ("scene", "gamepad_root_pose"))):
+            raise ValueError("the prior library uses a different schema, scene, or motion")
+        other = previous["sides"][peer]
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     args.out.mkdir(parents=True, exist_ok=True)
     save(args.out / "free_postures.json", dict(
         schema=FREE_POSTURES_SCHEMA, scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],
-        motion=MOTION, sides={args.side: selected, peer: pending},
+        motion=MOTION, sides={args.side: selected, peer: other},
         source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
-                    args=dict(side=args.side, candidate=str(args.candidate), cross_results=str(args.cross_results))),
+                    args=dict(side=args.side, candidate=str(args.candidate), cross_results=str(args.cross_results),
+                              carried_side_source=None if previous is None else previous["source"]["commit"])),
     ))
 
 
@@ -444,6 +475,7 @@ def main():
     mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
     parser.add_argument("--partition-results", type=Path)
+    parser.add_argument("--target-count", type=int)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--anchor-rest", choices=("common", "per-control"), default="common")
     parser.add_argument("--anchor-cap", choices=("m4", "asset"), default="m4")
@@ -454,6 +486,8 @@ def main():
     parser.add_argument("--interim-evidence", type=Path, action="append", default=[])
     parser.add_argument("--prior-library", type=Path)
     parser.add_argument("--neutral-witness", type=Path)
+    parser.add_argument("--near-r1", type=Path, help="library holding the fixed R1 reference for the RT distance stage")
+    parser.add_argument("--require-optimized", action="store_true")
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--retreat-neutral", action="store_true")
     parser.add_argument("--side", choices=SIDES)
@@ -479,7 +513,8 @@ def main():
         bound = build_interim(model, profile, legacy, args.interim_result, iterations=args.iterations,
                               save=save, directory=args.out, allow_partial=args.allow_partial,
                               auxiliary=args.interim_evidence, retreat_neutral=args.retreat_neutral,
-                              previous=previous, neutral_witness=neutral_witness)
+                              previous=previous, neutral_witness=neutral_witness,
+                              require_optimized=args.require_optimized)
         save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)

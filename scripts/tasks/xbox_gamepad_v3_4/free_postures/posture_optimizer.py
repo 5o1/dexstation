@@ -226,7 +226,8 @@ class PostureProblem:
     def vector(self, arm_q, rest, reaches, t):
         return np.concatenate((arm_q, *rest.values(), *(r.variables for r in reaches), [t]))
 
-    def solve_continuous(self, arm_q, rest, reaches, *, iterations=20, restart=None, checkpoint=None):
+    def solve_continuous(self, arm_q, rest, reaches, *, iterations=20, restart=None, checkpoint=None,
+                         arm_reference=None):
         split = self.offset + np.cumsum([len(r.variables) for r in reaches[:-1]])
         limits = [self.model.bounds(r.option, r.state.control) for r in reaches]
         active = [self.surrogate(arm_q, rest, reach)[1] for reach in reaches]
@@ -279,8 +280,12 @@ class PostureProblem:
 
         start = self.vector(arm_q, rest, reaches, 0.0)
         first_hard, first_geometry, _, _ = evaluate(start)
-        restoring = first_hard.min() < 0
+        restoring = first_hard.min() < 0 or (arm_reference is not None and first_geometry.min() < 0)
+        distance = arm_reference is not None and not restoring
         start[-1] = min(first_geometry.min(), first_hard.min()) if restoring else first_geometry.min()
+        if distance:
+            lower[-1] = 0
+            start[-1] = np.max(np.abs(start[:7] - arm_reference))
         elapsed = 0
         if restart is not None:
             start = np.asarray(restart["vector"])
@@ -288,6 +293,9 @@ class PostureProblem:
 
         def constraints(x):
             hard, clearance, _, _ = evaluate(x)
+            if distance:
+                delta = x[:7] - arm_reference
+                return np.r_[hard, clearance, x[-1] + delta, x[-1] - delta]
             return np.r_[hard - x[-1] if restoring else hard, clearance - x[-1]]
 
         def constraints_jacobian(x):
@@ -308,16 +316,29 @@ class PostureProblem:
                     _, point, gradient = traces[i][active_i]
                     next_point = changed[i][active_i][1]
                     matrix[len(hard) + i, column] = 1000 * (gradient @ (next_point - point)) / direction
+            if distance:
+                epigraph = np.zeros((14, len(x)))
+                epigraph[:7, :7], epigraph[7:, :7] = np.eye(7), -np.eye(7)
+                epigraph[:, -1] = 1
+                return np.vstack((matrix, epigraph))
             matrix[:len(hard), -1] = -1 if restoring else 0
             matrix[len(hard):, -1] = -1
             return matrix
 
         best = start.copy()
-        best_value = float(start[-1])
+        best_value = -float(start[-1]) if distance else float(start[-1])
 
         def retain(x):
             nonlocal best, best_value
             hard, clearance, _, _ = evaluate(x)
+            if distance:
+                if min(hard.min(), clearance.min()) >= -1e-7:
+                    tau = float(np.max(np.abs(x[:7] - arm_reference)))
+                    if -tau <= best_value:
+                        return
+                    best = x.copy()
+                    best[-1], best_value = tau, -tau
+                return
             if not restoring and hard.min() < -1e-5:
                 return
             value = min(clearance.min(), hard.min()) if restoring else clearance.min()
@@ -333,8 +354,8 @@ class PostureProblem:
                 checkpoint(dict(vector=best.tolist(), iterations=elapsed))
 
         jac = np.zeros(len(start))
-        jac[-1] = -1
-        solved = minimize(lambda x: -x[-1], start, method="SLSQP",
+        jac[-1] = 1 if distance else -1
+        solved = minimize(lambda x: jac[-1] * x[-1], start, method="SLSQP",
                           jac=lambda x: jac, bounds=list(zip(lower, upper, strict=True)),
                           constraints=[{"type": "ineq", "fun": constraints, "jac": constraints_jacobian}],
                           callback=on_iteration,
@@ -352,17 +373,21 @@ class PostureProblem:
             if np.isfinite(reach.trigger_inset):
                 names.append(tag + " trigger inset")
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
+        if distance:
+            names.extend(f"R1 J{j} distance {direction}" for direction in ("lower", "upper") for j in range(1, 8))
         optimality = first_order(x, constraints, names, jac, lower, upper, jacobian=constraints_jacobian)
         return x[:7], self.rest(x[7:self.offset]), entries, dict(
-            solver="SLSQP", stage="restoration" if restoring else "clearance",
-            objective_mm=best_value, min_kinematic_margin_mm=float(hard.min()),
+            solver="SLSQP", stage="distance" if distance else "restoration" if restoring else "clearance",
+            objective_mm=None if distance else best_value,
+            tau_rad=float(np.max(np.abs(x[:7] - arm_reference))) if arm_reference is not None else None,
+            min_kinematic_margin_mm=float(hard.min()),
             min_search_clearance_mm=float(clearance.min()),
             status=int(solved.status), converged=bool(solved.success), message=str(solved.message),
             iterations=elapsed, **optimality,
         )
 
     def run(self, arm_q, rest, *, log, iterations=20, rounds=3, option_evaluations=18,
-            restart=None, checkpoint=None):
+            restart=None, checkpoint=None, arm_reference=None):
         arm_q = np.clip(arm_q, self.arm.lower, self.arm.upper)
         rest = self.rest(np.clip(np.concatenate([rest[f] for f in self.fingers]), self.rest_lower, self.rest_upper))
         reaches = None
@@ -391,12 +416,14 @@ class PostureProblem:
             reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log,
                                   completed=completed, checkpoint=lambda entries: save_progress(round_index, entries))
             current = tuple(r.option for r in reaches)
-            if continuous_restart is None and current == previous and attempts and attempts[-1]["converged"]:
+            if (continuous_restart is None and current == previous and attempts and attempts[-1]["converged"]
+                    and (arm_reference is None or attempts[-1]["stage"] == "distance")):
                 selection_stable = True
                 break
             arm_q, rest, reaches, record = self.solve_continuous(
                 arm_q, rest, reaches, iterations=iterations, restart=continuous_restart,
                 checkpoint=lambda iteration: save_progress(round_index, reaches, iteration),
+                arm_reference=arm_reference,
             )
             log(dict(event="continuous_nlp", **record))
             attempts.append(record)
