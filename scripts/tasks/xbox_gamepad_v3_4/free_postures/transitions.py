@@ -352,12 +352,12 @@ class TransitionModel:
         posture.checks["neutral_optimization"] = result
         return ([posture, target], matrix), result
 
-    def certify(self, waypoints, finger_sets):
+    def certify(self, waypoints, finger_sets, *, diagnostics=True):
         distinct = []
         for fingers in finger_sets:
             if not any(all(np.array_equal(fingers[k], existing[k]) for k in fingers) for existing in distinct):
                 distinct.append(fingers)
-        reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=True) for f in distinct]
+        reports = [self.verifier.path([(q, f, {}) for q in waypoints], diagnostics=diagnostics) for f in distinct]
         return all(r["certified"] for r in reports), reports
 
     def via(self, start, end, finger_sets, initial, *, iterations=30):
@@ -387,7 +387,7 @@ class TransitionModel:
         """Legacy retreat line construction, solved on the current obstacles."""
         if np.array_equal(posture.arm_q, self.arm.home):
             waypoints = [posture.arm_q, posture.arm_q]
-            valid, reports = self.certify(waypoints, (posture.rest,))
+            valid, reports = self.certify(waypoints, (posture.rest,), diagnostics=False)
             if not valid:
                 return None
             clearance = reports[0]["minimum_mm"]["environment"]
@@ -424,10 +424,10 @@ class TransitionModel:
                 if ik.error_m > 0.001 or ik.angle_deg > 0.5:
                     return None
                 waypoints.append(ik.q)
-            valid, path = self.certify(waypoints, (posture.rest,))
+            valid, path = self.certify(waypoints, (posture.rest,), diagnostics=False)
             if not valid:
                 return None
-            home_valid, home = self.certify([self.arm.home, waypoints[-1]], (posture.rest,))
+            home_valid, home = self.certify([self.arm.home, waypoints[-1]], (posture.rest,), diagnostics=False)
             if not home_valid:
                 return None
             p_clear = path[0]["minimum_mm"]["environment"]
