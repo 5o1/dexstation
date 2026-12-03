@@ -84,3 +84,26 @@ test('replay paints the same score and notes and clears them on reset and rewind
  assert.deepEqual(replay.audio,[]);
  unmount();
 });
+
+test('real QTE shows waiting reasons and announces the start move once per entry',()=>{
+ const waiting={replay:false,real:{state:'waiting',reasons:[
+  'hand_unmeasured:right','start_path_blocked:right:wrist:gamepad',
+ ]}};
+ const view=mounted(waiting,'qte');
+ const label=byClass(view.root,'qte-real-status')[0];
+ assert(visible(label));
+ assert.match(label.textContent,/Hand position unavailable \(right\)/);
+ assert.match(label.textContent,/Move the arm with a certified rollout\./);
+ const announce={replay:false,real:{state:'announce',reasons:[]}};
+ view.update(announce);
+ view.update(announce);
+ assert.deepEqual(view.audio,['Autopilot moving to start.']);
+ view.update({...fixture(),real:{state:'running',reasons:[]}});
+ assert.equal(label.textContent,'Running');
+ view.update({...announce,real:{state:'to_start',reasons:[]}});
+ assert.equal(label.textContent,'Moving to start');
+ assert.deepEqual(view.audio,['Autopilot moving to start.']);
+ view.update(null);
+ assert(!visible(label));
+ unmount(view.root);
+});

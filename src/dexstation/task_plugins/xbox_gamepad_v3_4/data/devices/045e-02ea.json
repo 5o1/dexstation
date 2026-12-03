@@ -1,0 +1,9 @@
+{
+  "schema": "xgp-physical-device-v1",
+  "vendor": "0x045e",
+  "product": "0x02ea",
+  "name": "Xbox One S controller (model 1708, USB)",
+  "stick_neutral": null,
+  "stick_neutral_status": "unmeasured: measure the rest distribution of each stick on arrival",
+  "source": "REAL-AP design 2026-12-04 §1.8"
+}

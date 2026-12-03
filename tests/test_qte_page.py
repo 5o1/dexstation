@@ -110,7 +110,7 @@ def test_native_clock_and_replay_hook_projection(tmp_path, monkeypatch):
                      lead_L=.050, stratum=('easy',))
     schedule = QteSchedule((trial,), .184, 60, 'composed_scene_home', 1,
                            'test', 'development', tuple(CHANNELS), 1, None)
-    monkeypatch.setattr(qte_source, 'generate', lambda *args: schedule)
+    monkeypatch.setattr(qte_source, 'generate', lambda *args, **kwargs: schedule)
     monkeypatch.setattr(qte_source, 'asset_declarations', lambda pad: dict(
         layout_id=SDL3_LAYOUT_ID, channels=CHANNELS, available_channels=CHANNELS,
         stick_neutral={'left_x':.1, 'right_x':.1}))

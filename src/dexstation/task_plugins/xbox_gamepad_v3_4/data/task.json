@@ -74,6 +74,29 @@
       "label": "Controller",
       "sources": ["qte"],
       "modes": ["simulation"]
+    },
+    "real_controller": {
+      "type": "enum",
+      "values": ["free"],
+      "default": "free",
+      "label": "Controller",
+      "sources": ["qte"],
+      "modes": ["real_robot"]
+    },
+    "qte_split": {
+      "type": "enum",
+      "values": ["development", "held_out"],
+      "default": "development",
+      "label": "QTE split",
+      "sources": ["qte"],
+      "modes": ["simulation", "real_robot"]
+    },
+    "qte_frozen_controller_revision": {
+      "type": "string",
+      "default": "",
+      "label": "Frozen controller revision",
+      "sources": ["qte"],
+      "modes": ["simulation", "real_robot"]
     }
   },
   "cells": [],
@@ -287,7 +310,7 @@
       "title": "QTE",
       "weight": 85,
       "module": "web/qte.mjs",
-      "modes": ["simulation"],
+      "modes": ["simulation", "real_robot"],
       "visible_when": {
         "source": "qte"
       }

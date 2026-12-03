@@ -24,6 +24,34 @@ const failureKinds = {
 const levelNames = {easy:'Easy', intermediate:'Int', fast:'Fast', demo:'Demo',
  specialist:'Spec', endurance:'End'};
 
+const realStates = {
+ waiting:'Waiting for the robot', announce:'About to move to start',
+ to_start:'Moving to start', running:'Running', aborted:'Aborted', complete:'Complete',
+};
+const realReasons = {
+ arm_unmeasured:'Arm position unavailable',
+ hand_unmeasured:side=>`Hand position unavailable (${side})`,
+ part_not_enabled:part=>`Enable the ${part.replace('_', ' ')}`,
+ gamepad_unbound:'No gamepad is bound',
+ gamepad_not_synced:'Waiting for gamepad input to synchronize',
+ gamepad_controls_missing:missing=>`Missing gamepad controls ${missing.slice(1, -1)}`,
+ start_path_blocked:detail=>`Start path blocked (${detail.replaceAll(':', ' / ')}). Move the arm with a certified rollout.`,
+ part_error:'A robot part reported an error',
+ part_halted:'A robot part halted',
+ measured_stale:'Measured arm position became stale',
+ gamepad_lost:'The gamepad disconnected',
+ session_failure:'The session ended early',
+};
+
+function realStatus({state, reasons}) {
+ return [realStates[state] ?? state, ...reasons.map(reason => {
+  const separator = reason.indexOf(':');
+  const name = separator === -1 ? reason : reason.slice(0, separator);
+  const label = realReasons[name];
+  return typeof label === 'function' ? label(reason.slice(separator + 1)) : label ?? reason;
+ })].join(' · ');
+}
+
 export function timelineData(state) {
  const verdicts = new Map(state.verdicts.map(verdict => [verdict.trial_id, verdict]));
  const upcoming = new Set(state.upcoming.map(cue => cue.trial_id));
@@ -99,6 +127,12 @@ export function mount(root, api) {
  disposers.get(root)?.();
  const host = element('div');
  host.style.cssText = 'position:relative;height:100%';
+ const real = element('div');
+ real.className = 'qte-real-status';
+ real.hidden = true;
+ real.setAttribute('role', 'status');
+ real.style.cssText = 'position:absolute;top:0;left:0;right:0;z-index:1;padding:0.25em 0.5em;pointer-events:none';
+ host.append(real);
  root.append(host);
  const timeline = mountTimeline(host, {hands, controlLanes, label:'QTE finger timeline'});
  let replay;
@@ -131,11 +165,20 @@ export function mount(root, api) {
  disposers.set(root, dispose);
  let run = null;
  let seen = 0;
+ let realPhase;
 
  api.subscribe(() => {
   const status = api.status();
   const state = status.task?.cell_state?.qte;
-  if (!state || state.replay === livePane) {
+  const realState = livePane ? state?.real ?? status.qte_real : null;
+  real.hidden = !realState;
+  if (realState) {
+   const label = realStatus(realState);
+   if (real.textContent !== label) real.textContent = label;
+   if (realState.state === 'announce' && realPhase !== 'announce') api.speak('Autopilot moving to start.');
+  }
+  realPhase = realState?.state;
+  if (!state?.reveals || state.replay === livePane) {
    timeline.update(null);
    if (replay) replay.hidden = true;
    run = null;
@@ -154,7 +197,7 @@ export function mount(root, api) {
   seen = state.reveals.length;
 
   timeline.update(timelineData(state));
-  if (replay) replay.hidden = !state.complete || status.session_state !== 'stopped' || !status.episode_id;
+  if (replay) replay.hidden = !!realState || !state.complete || status.session_state !== 'stopped' || !status.episode_id;
  });
 }
 
