@@ -9,7 +9,7 @@ import * as realCameraModule from '../src/dexstation/server/web/real-camera.mjs'
 const routes=registerHooks({resolve(specifier,context,nextResolve){
  return nextResolve(specifier==='/web/video.mjs'?new URL('../src/dexstation/render/web/video.mjs',import.meta.url).href:specifier,context);
 }});
-const {auxiliaryPanel}=await import('../src/dexstation/server/web/auxiliary-panel.mjs');
+const {auxiliaryPanel,cameraGrid}=await import('../src/dexstation/server/web/auxiliary-panel.mjs');
 const {twinPanel}=await import('../src/dexstation/server/web/twin-panel.mjs');
 routes.deregister();
 const css=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');
@@ -47,14 +47,15 @@ class Element {
   return event;
  }
  click(){return this.dispatch('click');}
+ focus(){this.ownerDocument.activeElement=this;}
 }
-function setup(){
+function setup(storage=new Map()){
  const doc=new Element('document');doc.ownerDocument=doc;doc.createElement=tag=>new Element(tag,doc);doc.createElementNS=(_,tag)=>doc.createElement(tag);
- globalThis.document=doc;globalThis.localStorage={getItem:()=>null};globalThis.ResizeObserver=class{observe(){}unobserve(){}};
+ globalThis.document=doc;globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};globalThis.ResizeObserver=class{observe(){}unobserve(){}};
  globalThis.requestAnimationFrame=()=>{};globalThis.WebSocket=class{static OPEN=1;};
  const make=(tag,cls)=>{const e=doc.createElement(tag);e.className=cls||'';return e;};
- const container=make('div'),workspace=make('div'),main=make('section','view video-pane'),host=make('div'),toolbar=make('div');
- doc.append(container);container.append(workspace);workspace.append(main,host);
+ const container=make('div'),workspace=make('div'),main=make('section','view video-pane'),host=make('div'),toolbar=make('div'),paneBar=make('footer');
+ doc.append(container);container.append(workspace,paneBar);workspace.append(main,host);paneBar.append(make('div'));
  const label=make('span','pane-label');label.textContent='CAM 3';main.append(label,make('canvas'));
  const core=JSON.parse(readFileSync(new URL('./fixtures/core_panes.json',import.meta.url)));
  for(const definition of core.filter(p=>!p.module&&!p.camera)){
@@ -62,10 +63,10 @@ function setup(){
  }
  const task=JSON.parse(readFileSync(new URL('../src/dexstation/task_plugins/xbox_gamepad_v3_4/data/task.json',import.meta.url)));
  const definitions=[...core,...task.panes];
- const grid=auxiliaryPanel(host,make('div'),toolbar);grid.setPanes(definitions);
+ const grid=auxiliaryPanel(host,make('div'),toolbar,undefined,paneBar);grid.setPanes(definitions);
  grid.update({mode:'real_robot',capabilities:{sim_twin:true},source:'ik_autopilot'});
  const all=[main,...definitions.map(p=>grid.host(p.id))],button=p=>p.querySelector('.pane-zoom');
- return {doc,make,workspace,main,host,toolbar,grid,core,definitions,all,button};
+ return {doc,make,workspace,main,host,toolbar,paneBar,grid,core,definitions,all,button};
 }
 async function mounted(){
  const env=setup(),modules=env.definitions.filter(p=>p.module),apis=new Map(),roots=new Map(),calls=[],changes=[];
@@ -80,16 +81,93 @@ async function mounted(){
  return {...env,cells,modules,apis,roots,calls,changes};
 }
 
-test('controls: every core and task pane gets exactly one shell button',async()=>{
+test('controls: every core and task pane gets one bar with Pin before Enlarge',async()=>{
  const e=await mounted();
  assert.ok(e.modules.length>=2);
  for(const pane of [e.main,...e.definitions.map(p=>e.grid.host(p.id))]){
   assert.equal(pane.querySelectorAll('.pane-zoom').length,1);
   assert.equal(pane.querySelectorAll('.pane-label').length,1);
   assert.equal(pane.querySelectorAll('.pane-header').length,1);
+  const [bar]=pane.querySelectorAll('.pane-button-bar');
+  assert.equal(pane.querySelectorAll('.pane-button-bar').length,1);
+  assert.deepEqual(bar.children.map(button=>button.getAttribute('aria-label')),['Pin pane','Enlarge']);
   if(pane.shadowRoot){assert.equal(pane.shadowRoot.querySelectorAll('slot').length,1);assert.equal(pane.shadowRoot.querySelectorAll('h3').length,0);}
  }
  e.cells.unmount();
+});
+
+test('camera mode shows declared cameras and pinned panes, then restores selection and zoom',()=>{
+ const e=setup();
+ const mode=e.paneBar.querySelector('.camera-only-toggle'),pin=pane=>pane.querySelector('.pane-pin');
+ const overlay=e.grid.host(e.definitions.find(p=>p.module?.includes('gamepad-overlay')).id);
+ const twin=e.grid.host(e.core.find(p=>p.module).id);
+ e.grid.update({mode:'real_robot',capabilities:{sim_twin:true}});
+ pin(twin).click();
+ e.grid.update({mode:'simulation'});
+ const cameras=[e.main,...e.definitions.filter(p=>p.camera).map(p=>e.grid.host(p.id))];
+ const viewToggle=e.toolbar.children.find(x=>x.dataset.pane===cameras[1].dataset.paneId);
+ viewToggle.click();
+ assert.equal(cameras[1].hidden,true);
+ pin(overlay).click();
+ assert.equal(pin(overlay).getAttribute('aria-pressed'),'true');
+ assert.equal(pin(overlay).dataset.tooltip,'Unpin pane');
+ assert.equal(overlay.classList.contains('enlarged'),false);
+ e.button(overlay).click();
+ const snapshot=()=>e.all.map(p=>p.hidden?null:[p.classList.contains('enlarged'),{...p.style}]);
+ const normal=snapshot(), layout=e.workspace.dataset.layout;
+ assert.equal(e.paneBar.children[0],mode);
+ assert.equal(mode.getAttribute('aria-label'),'Show cameras only');
+ mode.click();
+ assert.equal(mode.getAttribute('aria-pressed'),'true');
+ assert.equal(mode.dataset.tooltip,'Show all panes');
+ assert.equal(viewToggle.disabled,true);
+ assert.deepEqual(e.all.filter(p=>!p.hidden),e.all.filter(p=>cameras.includes(p)||p===overlay));
+ assert.equal(twin.hidden,true);
+ const size=p=>[p.style.width,p.style.height];
+ for(const pane of [...cameras,overlay]){
+  assert.deepEqual(size(pane),size(e.main));
+  assert.equal(parseFloat(pane.style.width)*9,parseFloat(pane.style.height)*16);
+  assert.equal(pane.classList.contains('enlarged'),false);
+ }
+ e.main.querySelector('canvas').click();
+ assert.equal(e.main.classList.contains('enlarged'),false);
+ mode.click();
+ assert.equal(e.workspace.dataset.layout,layout);
+ assert.equal(viewToggle.disabled,false);
+ assert.deepEqual(snapshot(),normal);
+ mode.click();pin(overlay).click();
+ assert.equal(overlay.hidden,true);
+ assert.equal(e.doc.activeElement,mode);
+ assert.equal(e.doc.querySelectorAll('[title]').length,0);
+});
+
+test('camera grid uses the largest uniform 16:9 cells and responds to available shape',()=>{
+ for(const [width,height,count] of [[1720,890,3],[900,490,4],[360,780,3],[1720,890,7],[1720,890,1]]){
+  const {columns,rows,rects}=cameraGrid(width,height,count);
+  const candidates=Array.from({length:count},(_,i)=>{
+   const columns=i+1,rows=Math.ceil(count/columns);
+   return Math.floor(Math.min(width/(16*columns),height/(9*rows)));
+  });
+  const largest=Math.max(...candidates);
+  assert.equal(rows,Math.ceil(count/columns));
+  assert.equal(rects.length,count);
+  for(const [x,y,w,h] of rects){
+   assert.deepEqual([w,h],[16*largest,9*largest]);
+   assert.ok(x>=0&&y>=0&&x+w<=width&&y+h<=height);
+  }
+ }
+});
+
+test('camera mode and pins persist across page initialization',()=>{
+ const storage=new Map(),first=setup(storage);
+ const pane=first.grid.host(first.core.find(p=>!p.module&&!p.camera).id);
+ pane.querySelector('.pane-pin').click();
+ first.paneBar.querySelector('.camera-only-toggle').click();
+ const second=setup(storage),restored=second.grid.host(pane.dataset.paneId);
+ assert.equal(second.workspace.classList.contains('camera-only'),true);
+ assert.equal(restored.hidden,false);
+ assert.equal(restored.querySelector('.pane-pin').getAttribute('aria-pressed'),'true');
+ assert.equal(second.paneBar.querySelector('.camera-only-toggle').dataset.tooltip,'Show all panes');
 });
 
 test('behavior: toggle, one at a time, Escape, keyboard, camera area and hide',()=>{
@@ -219,7 +297,12 @@ test('linger: repeated hidden status and visibility events neither stop nor exte
 });
 
 async function mountedTwin(twin, action = async () => ({accepted:true})) {
- const env=setup(), calls=[];
+ const env=setup(), calls=[], streams=[], observers=new Map();
+ env.doc.defaultView={MutationObserver:class {
+  constructor(fn){this.fn=fn;}
+  observe(pane){this.pane=pane;observers.set(pane,this.fn);}
+  disconnect(){observers.delete(this.pane);}
+ }};
  const definition=env.core.find(p=>p.id==='sim_twin');
  const cells=taskCells(env.make('div'),{grid:env.grid,
   request:async(path,values)=>{
@@ -227,16 +310,33 @@ async function mountedTwin(twin, action = async () => ({accepted:true})) {
    return {cells:[],panes:[definition]};
   },
   importModule:async()=>({mount(root,api){
-   twinPanel(root,api,{videoFactory:()=>({stop(){},connect(){}})});
-  }})
+   const panel=twinPanel(root,api,{videoFactory:()=>({
+    stop(){streams.push('stop');},connect(id){streams.push(id);}
+   })});
+   root.unmountTwin=panel.unmount;
+  },unmount(){env.grid.host(definition.id).shadowRoot.querySelector('.content').unmountTwin();}})
  });
  const update=next=>cells.update({mode:'real_robot',capabilities:{sim_twin:true},
   session_id:'session-1',task:{id:'fixture'},mode_status:{twin:next}});
  await update(twin);
  const pane=env.grid.host('sim_twin'), content=pane.shadowRoot.querySelector('.content');
- return {...env,cells,calls,update,pane,start:content.querySelector('button')};
+ return {...env,cells,calls,streams,observers,update,pane,start:content.querySelector('button')};
 }
 const settleTwin=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('camera mode pauses the undeclared twin stream and resumes it when revealed',async()=>{
+ const e=await mountedTwin({on:true,session_state:'running'});
+ const mode=e.paneBar.querySelector('.camera-only-toggle'),visibility=e.observers.get(e.pane);
+ assert.equal(e.streams.at(-1),'session-1');
+ mode.click();visibility();
+ assert.equal(e.pane.hidden,true);
+ assert.equal(e.streams.at(-1),'stop');
+ mode.click();visibility();
+ assert.equal(e.pane.hidden,false);
+ assert.equal(e.streams.at(-1),'session-1');
+ e.cells.unmount();
+ assert.equal(e.observers.has(e.pane),false);
+});
 
 test('twin off: whole-area click starts once without enlarging',async()=>{
  const e=await mountedTwin({on:false});

@@ -101,7 +101,7 @@ const showTeleop=teleopTable($('teleopTables'),$('teleopSummary'));showTeleop({}
 query.set('theme','research');query.set('source','canonical');history.replaceState(null,'',`/?${query}`);
 const showStreamStatus=streamStatus($('videoStatus'),$('auxiliaryStatus'));
 const video=operatorVideo($('video'),{onStatus:s=>showStreamStatus('main',s)});window.operatorStats=video.stats;
-const auxiliary=auxiliaryPanel($('auxiliaryViews'),$('auxiliaryStatus'),$('viewToolbar'),s=>showStreamStatus('auxiliary',s));window.auxiliaryStats=auxiliary.stats;
+const auxiliary=auxiliaryPanel($('auxiliaryViews'),$('auxiliaryStatus'),$('viewToolbar'),s=>showStreamStatus('auxiliary',s),$('health').parentElement);window.auxiliaryStats=auxiliary.stats;
 const realMainCamera=realCamera($('video'),{grid:auxiliary,action:async(name,params)=>{
  const reply=await api('/api/v1/action',{action:name,params});
  show(await api('/api/v1/status'));

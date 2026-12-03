@@ -38,7 +38,7 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
   label.textContent = failure || (live ? 'Live' : waiting ? twin.reason || 'Acquiring the measured pose' :
    twin.on ? 'Starting' : !imageLoaded ? 'No still' : '');
   root.dataset.state = failure ? 'error' : live ? 'live' : waiting ? 'waiting' : twin.on ? 'starting' : !imageLoaded ? 'no-still' : 'still';
-  const id = live ? latest.session_id : null;
+  const id = live && !pane?.hidden ? latest.session_id : null;
   if (id !== connected) {video.stop();connected = id;if (id) video.connect(id);}
  }
  image.onload = () => {imageLoaded = !image.currentSrc || image.currentSrc === image.src;update();};
@@ -65,8 +65,11 @@ export function twinPanel(root, api, {videoFactory = operatorVideo} = {}) {
   } catch (failure) {error = String(failure.message || failure);}
   finally {busy = false;update();}
  };
+ const Observer = doc.defaultView?.MutationObserver;
+ const visibility = pane && Observer ? new Observer(update) : null;
+ visibility?.observe(pane,{attributes:true,attributeFilter:['hidden']});
  api.subscribe(() => {latest = api.status();update();});
- return {unmount(){pane?.classList.remove('video-pane');video.stop();}};
+ return {unmount(){visibility?.disconnect();pane?.classList.remove('video-pane');video.stop();}};
 }
 
 let panel;
