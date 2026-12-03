@@ -195,7 +195,17 @@
     "dexstation.task_plugins.xbox_gamepad_v3_4.operations": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.qte_source": "tasks",
     "dexstation.task_plugins.xbox_gamepad_v3_4.qte_state": "tasks",
-    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks"
+    "dexstation.task_plugins.xbox_gamepad_v3_4.signals": "tasks",
+    "dexstation.tools": "tools",
+    "dexstation.tools.eye_to_hand": "tools",
+    "dexstation.tools.eye_to_hand.clearance": "tools",
+    "dexstation.tools.eye_to_hand.collision_geometry": "tools",
+    "dexstation.tools.eye_to_hand.detect": "tools",
+    "dexstation.tools.eye_to_hand.geometry": "tools",
+    "dexstation.tools.eye_to_hand.model": "tools",
+    "dexstation.tools.eye_to_hand.plan": "tools",
+    "dexstation.tools.eye_to_hand.solve": "tools",
+    "dexstation.tools.eye_to_hand.validate": "tools"
   },
   "reverse_allowlist": [
     [

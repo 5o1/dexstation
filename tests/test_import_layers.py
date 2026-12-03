@@ -8,7 +8,7 @@ from helpers import ROOT, GOLDEN_ROOT, assert_golden, updating_golden
 
 
 RANK = {name: rank for rank, names in enumerate((
-    ('contracts',), ('config',), ('model',), ('profiles',), ('control',),
+    ('contracts',), ('config',), ('model',), ('profiles',), ('control',), ('tools',),
     ('backends', 'inputs', 'recording', 'render', 'cameras'),
     ('runtime',), ('tasks',), ('server',), ('cli',))) for name in names}
 POLICY = GOLDEN_ROOT / 'import_layers.json'
