@@ -1,6 +1,6 @@
 // Pure presentation rules. InputHealth's existing stale window is 250 ms.
 export const PARTS = ['left_arm','right_arm','left_hand','right_hand'];
-export const PART_COLORS = {off:'--muted',matching:'--wait',waiting:'--wait',recovering:'--wait',waiting_for_firmware:'--wait',following:'--ok',error:'--err',disconnected:'--err'};
+export const PART_COLORS = {off:'--muted',matching:'--wait',initializing:'--wait',waiting:'--wait',recovering:'--wait',waiting_for_firmware:'--wait',following:'--ok',error:'--err',disconnected:'--err'};
 export const liveSession = state => ['starting','running'].includes(state.session_state) && ['ros2','udp'].includes(state.source);
 export function channelFresh(health) {
  return Number.isFinite(health?.age_s) && health.age_s >= 0 && health.age_s <= .25 && health.warning !== true;
@@ -20,6 +20,7 @@ export function partStates(state = {}) {
  }));
 }
 export function inputLight(state, part) {
+ if (state.parts?.[part]?.state === 'initializing') return 'initializing';
  // Legacy feedback services are translated into the shared part vocabulary.
  if (state.capabilities?.['parts.sync']) return state.parts?.[part]?.state || 'off';
  if (state.capabilities?.['input.feedback']) {

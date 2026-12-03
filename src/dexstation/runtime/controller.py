@@ -1,6 +1,7 @@
 """Single simulation/recording path used by CLI and local web sessions."""
 from dexstation.contracts.session_clock import ClockStats
 from dexstation.contracts.versions import CONTROLLER_SNAPSHOT_VERSION, VIDEO_EPISODE_FORMATS
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field, replace
 import json
 import copy
@@ -16,7 +17,8 @@ from dexstation.control.workspace_limits import WorkspaceLimits, decide_release,
 from dexstation.control.replay_admission import assess_replay_arm_goals
 from dexstation.contracts.limits import LimitReport
 from dexstation.contracts.takeover import ArmDecision, ArmState
-from dexstation.control.commands import ArmCommand, HandCommand
+from dexstation.control.arm_init import solve_arm_init
+from dexstation.control.commands import ArmCommand, HandCommand, command_part
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, joint_positions_to_motor_positions
 import numpy as np
 from dexstation.recording.session import Session, create_backend as _legacy_create_backend
@@ -24,6 +26,7 @@ from dexstation.contracts.profiles import RuntimeScene
 from dexstation.contracts.backend import ControlTickError, StepObservation
 from dexstation.contracts.takeover import FakeTakeover
 from dexstation.runtime.health import HardwareLease
+from dexstation.runtime.part_init import PartInit
 from dexstation.config.service_defaults import configured_services
 from dexstation.runtime.health import require_loopback
 from dexstation.runtime.loop import LatestInput, RealtimeFactor, RealtimeSchedule, RealtimeSource, LIVE_INPUT_MAX_DELAY_S
@@ -365,7 +368,16 @@ class _TaskReplay:
         self._deliver(origin, now)
 
 
-class LiveControlGate:
+class InitTargetGate:
+    def check_init_target(self, command):
+        if isinstance(command, ArmCommand):
+            arms = dict(self.last, **{command.side: command.positions})
+            _, accepted = assess_replay_arm_goals(self.limits, self.mechanical_bounds, arms, self.hands)
+            if not accepted[command.side]:
+                raise RuntimeError('Arm Init target was refused by the command-issue gate.')
+
+
+class LiveControlGate(InitTargetGate):
     """Input intents never reach a backend; only released, checked targets do.
 
     filter() supplies WP12 outputs. filter_targets() admits those exact goals
@@ -812,7 +824,7 @@ class LiveControlGate:
         return output, self.held
 
 
-class ControlGate:
+class ControlGate(InitTargetGate):
     """Arm-only goal admission before reference generation; hands always pass."""
     def __init__(self, scene, backend, session, limits, takeover):
         from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
@@ -883,8 +895,6 @@ class CollectionOptions:
     mujoco_workers: int = 1
     replay: Path | None = None
     rollout: object = None
-    hand_init: tuple[str, ...] = ()
-    hand_init_seed: dict = field(default_factory=dict)
     ros_topic_prefix: str = ''
     loop_replay: bool = False
     resource_root: Path | None = None
@@ -976,7 +986,11 @@ class CollectionController:
         self.realtime_source = None
         self.live_sequences = {}
         self.live_commands = {}
-        self.hand_open = {}
+        self.initializing = {}
+        self.init_errors = {}
+        self.init_commands = {}
+        self.arm_init_solver = None
+        self.arm_init_solutions = {}
         self.pending_input_journal = []
         self.teleop_monitor = TeleopMonitor()
         self.scene = self.task_runtime = self.gate = None
@@ -1015,6 +1029,7 @@ class CollectionController:
                     motion_profile_resolved=None if self.backend is None else ('station' if motion is not None else 'legacy'),
                     motion_profile_name=getattr(motion,'profile',{}).get('name'),
                     control_result=self.control_result,
+                    initializing=list(self.initializing), init_error=' · '.join(self.init_errors.values()) or None,
                     operator_view_error=getattr(self, "view_fault", None),
                     control_tick_error=getattr(self, "control_tick_error", None),
                     recording_status=self.session.status() if self.session else dict(state='idle'),
@@ -1100,12 +1115,18 @@ class CollectionController:
 
     def consume_events(self,events,sim_time_s=None, *, measure_input=False):
         motion=getattr(self.backend,'motion',None)
+        if self.initializing:
+            input_events = [event for event in events if event['channel'] not in self.initializing]
+        else:
+            input_events = events
         if self.live_input is not None:
             if sim_time_s is None:
                 sim_time_s=motion.ticks*.001 if motion is not None else self.observation_time()
             selected,journal=self.live_input.select(events,time.monotonic_ns(),sim_time_s, measure=measure_input)
+            if self.initializing:
+                selected = [e for e in selected if e['channel'] not in self.initializing]
             if self.gate is not None and self.live_pose:
-                self.gate.receive([e for e in journal if not e.get('realtime_discarded', False)])
+                self.gate.receive([e for e in journal if e['channel'] not in self.initializing and not e.get('realtime_discarded', False)])
                 self.live_sequences.update({e['channel']:e['sequence'] for e in selected})
             elif motion is not None:
                 motion.schedule_events(selected,self.input_clock_origin_ns)
@@ -1126,7 +1147,7 @@ class CollectionController:
                     if motion is None:
                         self.live_sequences[channel] = sequence
         if motion is not None and self.input_clock_origin_ns is not None:
-            motion.schedule_events(events,self.input_clock_origin_ns)
+            motion.schedule_events(input_events,self.input_clock_origin_ns)
         if self.realtime_source is not None:
             self.pending_input_journal.extend(events)
         else:
@@ -1186,7 +1207,17 @@ class CollectionController:
         action = event.get('action')
         request_id = event.get('request_id')
         self.control_result = dict(request_id=request_id, accepted=True, changed_wall_time_ns=time.time_ns())
+        if action == 'init':
+            self.start_init(event['parts'])
+            self.emit(True)
+            return
         if action == 'backend-action':
+            part = event.get('params', {}).get('part')
+            if event['name'] == 'part.set' and part in self.initializing:
+                if event['params']['on']:
+                    self.initializing[part].enabled_before = True
+                else:
+                    self.end_init(part, 'cancelled')
             try:
                 self.control_result.update(self.backend.handle_control(event['name'], event.get('params', {})))
             except Exception as exc:
@@ -1302,12 +1333,16 @@ class CollectionController:
                     self.fail_video(exc)
                     self.control_result.update(accepted=False, error_code='recording_failed', error=str(exc))
             if self.session.writer:
+                for part in self.initializing:
+                    self.init_event(part, 'start', boundary='recording_started')
                 if self.task_runtime and self.task_runtime.replay_reset is not None:
                     self.task_runtime.replay_reset(self.task_runtime)
                 if hasattr(self.source, 'recording_started'):
                     self.source.recording_started()
                     self.session.control(dict(action='note', text=self.source.episode_note()))
         elif action == 'stop' and self.session.writer:
+            for part in self.initializing:
+                self.init_event(part, 'end', boundary='recording_stopped')
             if hasattr(self.source, 'summary_note'):
                 if self.realtime_source is not None:
                     self.realtime_source.wait()
@@ -1476,22 +1511,6 @@ class CollectionController:
                 workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
                 task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
         self.session.meta['task_options'] = copy.deepcopy(a.task_options)
-        if a.hand_init:
-            self.session.meta['hand_init'] = list(a.hand_init)
-            if a.backend == 'real':
-                self.backend.begin_hand_init(a.hand_init)
-            else:
-                from dexstation.control.hand_init import open_motor_target
-                from dexstation.examples.ar5_g20.mapping import joint_positions_to_motor_positions
-                seed = self.backend.initialize_joint_pose(a.hand_init_seed)
-                if self.backend.motion is not None:
-                    self.backend.motion.reset(seed)
-                for part in a.hand_init:
-                    side = part.removesuffix('_hand')
-                    initial_counts = joint_positions_to_motor_positions(side, seed[part], G20_JOINT_NAMES,
-                                                                        hand_model=spec.hand_model)
-                    goal = open_motor_target(side, initial_counts, hand_model=spec.hand_model)
-                    self.hand_open[side] = (initial_counts, goal)
         if a.rollout is not None:
             self.session.meta['rollout'] = a.rollout.certificate
             if a.backend == 'real':
@@ -1514,6 +1533,7 @@ class CollectionController:
             if initial and initial.get('released_targets'):self.gate.last=copy.deepcopy(initial['released_targets'])
             target_method='_apply_targets' if hasattr(self.backend,'_apply_targets') else 'apply'
             apply_targets=getattr(self.backend,target_method)
+            self.init_apply_targets = apply_targets
             motion = getattr(self.backend, 'motion', None)
             if motion is not None:
                 # Gate goals once, then slew/filter once. Native writers receive
@@ -1524,12 +1544,12 @@ class CollectionController:
                     motion.transition_admission = self.gate.admit_transition
             elif capabilities.teleop_calibration:
                 setattr(self.backend, target_method,
-                        lambda commands: apply_targets(self.gate.filter_targets(commands)))
+                        lambda commands: apply_targets(self.gate.filter_targets(self.source_commands(commands))))
             elif a.rollout is not None:
                 setattr(self.backend, target_method,
                         lambda commands: apply_targets(self.gate.filter(commands, require_release=True)) if commands else None)
             else:
-                setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(commands)))
+                setattr(self.backend,target_method,lambda commands: apply_targets(self.gate.filter(self.source_commands(commands))))
         if get_backend(a.backend).supports_workers:
             self.session.meta['mujoco_workers'] = a.mujoco_workers
         motion = getattr(self.backend, 'motion', None)
@@ -1604,24 +1624,122 @@ class CollectionController:
             if self.clock_stats is not None and capabilities.async_realtime:
                 self.realtime_source = RealtimeSource(self.source)
                 self.backend.before_step = self.before_realtime_source_step
+        if a.rollout is None and 'simulation' in get_backend(a.backend).modes:
+            source_step = getattr(self.backend, 'before_step', None)
+
+            def step_input(sim_time_s):
+                if source_step is not None:
+                    source_step(sim_time_s)
+                if self.initializing:
+                    self.advance_init(sim_time_s)
+
+            self.backend.before_step = step_input
         n = None if a.duration is None else max(1, round(a.duration*a.rate_hz))
-        if self.hand_open:
-            from dexstation.control.hand_init import HAND_INIT_STEPS
-            n = HAND_INIT_STEPS
         if a.rollout and n is not None:
-            n = __import__('math').ceil(a.duration * a.rate_hz)
+            n = math.ceil(a.duration * a.rate_hz)
         return motion, hand_bounds, physics_start, n
 
-    def _hand_open_commands(self, step, now):
-        from dexstation.control.hand_init import open_motor_sample
-        from dexstation.examples.ar5_g20.mapping import motor_positions_to_joint_positions
-        commands = []
-        for side, (initial, goal) in self.hand_open.items():
-            counts = open_motor_sample(initial, goal, step)
-            q = motor_positions_to_joint_positions(side, counts, G20_JOINT_NAMES,
-                                                   hand_model=self.scene.spec.hand_model)
-            commands.append(HandCommand(side, dict(zip(G20_JOINT_NAMES, q, strict=True)), now, tuple(counts)))
-        return commands
+    def source_commands(self, commands):
+        return [c for c in commands if command_part(c) not in self.initializing] if self.initializing else commands
+
+    def init_reference(self, part):
+        reference = self.backend.applied_reference.get(part)
+        if reference is not None:
+            return reference
+        side, kind = part.split('_')
+        observation = self.backend.observe()
+        robot = observation.robot if isinstance(observation, StepObservation) else observation
+        return getattr(robot, kind + '_q')[0 if side == 'left' else 1]
+
+    def set_init_reference(self, command):
+        part = command_part(command)
+        if isinstance(command, ArmCommand):
+            self.gate.last[command.side] = list(command.positions)
+        else:
+            self.gate.hands[command.side] = [command.joint_positions[name] for name in G20_JOINT_NAMES]
+        self.init_commands[part] = command
+
+    def apply_init_target(self, command):
+        self.init_apply_targets([command])
+        motion = getattr(self.backend, 'motion', None)
+        if motion is not None:
+            motion.set_init_reference(command)
+        self.set_init_reference(command)
+
+    def init_event(self, part, phase, *, outcome=None, boundary=None):
+        payload = dict(part=part, phase=phase, sim_time_s=self.observation_time(), wall_time_ns=time.time_ns())
+        if outcome is not None:
+            payload['outcome'] = outcome
+        if boundary is not None:
+            payload['boundary'] = boundary
+        else:
+            self.session.control_log.write(json.dumps(dict(action='init', **payload)) + '\n')
+            self.session.control_log.flush()
+        if self.session.writer:
+            self.session.writer.event('workbench', 'init', payload)
+
+    def start_init(self, parts):
+        hardware = self.options.backend == 'real'
+        for part in parts:
+            if part in self.initializing:
+                continue
+            self.init_errors.pop(part, None)
+            if self.options.rollout is not None:
+                self.init_errors[part] = 'Init is unavailable during certified rollout execution.'
+                continue
+            init = PartInit(part, hardware, time.monotonic())
+            self.initializing[part] = init
+            self.init_event(part, 'start')
+            try:
+                if hardware:
+                    init.enabled_before = self.backend.prepare_part_init(part)
+                if part.endswith('_arm'):
+                    if self.arm_init_solver is None:
+                        self.arm_init_solver = ThreadPoolExecutor(max_workers=2, thread_name_prefix='arm-init')
+                    if part not in self.arm_init_solutions:
+                        arm = getattr(self.scene.spec, part)
+                        self.arm_init_solutions[part] = self.arm_init_solver.submit(solve_arm_init, arm, part.removesuffix('_arm'))
+                    init.solution = self.arm_init_solutions[part]
+                motion = getattr(self.backend, 'motion', None)
+                if motion is not None:
+                    motion.begin_init(part)
+                if isinstance(self.gate, LiveControlGate):
+                    side, kind = part.split('_')
+                    for mapping in (self.gate.latest, self.gate.received, self.gate.input_commands, self.gate.commands):
+                        mapping.pop(part, None)
+                    if kind == 'arm':
+                        self.gate.accepted[side] = None
+                        self.gate.pending.pop(side, None)
+                self.live_commands.pop(part, None)
+                self.live_sequences.pop(part, None)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self.end_init(part, 'failed', str(exc))
+
+    def end_init(self, part, outcome, error=None):
+        init = self.initializing.pop(part)
+        motion = getattr(self.backend, 'motion', None)
+        if motion is not None:
+            motion.initializing.discard(part)
+        if init.enabled_before is not None:
+            try:
+                self.backend.finish_part_init(part, init.enabled_before, outcome)
+            except (OSError, RuntimeError, ValueError) as exc:
+                error = error or str(exc)
+                outcome = 'failed'
+        if error is not None:
+            self.init_errors[part] = f"{part.replace('_', ' ').capitalize()} Init: {error}"
+        self.init_event(part, 'end', outcome=outcome)
+        self.emit(True)
+
+    def advance_init(self, now):
+        for part, init in list(self.initializing.items()):
+            try:
+                complete = init.advance(self, now)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self.end_init(part, 'failed', str(exc))
+            else:
+                if complete:
+                    self.end_init(part, 'complete')
 
     def _run_steps(self, capabilities, progress, motion, hand_bounds, physics_start, n):
         """Advance collection while retaining partial progress if a step is interrupted."""
@@ -1633,9 +1751,7 @@ class CollectionController:
             # A full period is due before the first native advance.
             self.pace_until(schedule.deadline(schedule.origin_ns), cancellable=True)
         while (n is None or progress.ticks < n) and not (self.stop and self.stop.is_set()):
-            if a.hand_init and not simulated and self.backend.hand_init_complete():
-                break
-            if getattr(self.source, 'complete', False):
+            if getattr(self.source, 'complete', False) and not self.initializing:
                 break
             tick = progress.ticks + 1
             if motion is None and self.live_input is None and self.clock_stats is None:
@@ -1698,8 +1814,6 @@ class CollectionController:
                             certificate_id=a.rollout.id, ordinal=segment, label=planned[segment].get('label'),
                             start_ms=started, end_ms=ended, issued_monotonic_ns=dict(self.backend.rollout_issue_ns),
                             first_output_monotonic_ns=None))
-            elif self.hand_open:
-                commands = self._hand_open_commands(progress.ticks, now)
             else:
                 commands = self.source.poll(now) if self.realtime_source is None else []
             try:
@@ -1713,10 +1827,12 @@ class CollectionController:
                         self.session.record_inputs(self.source.drain_events())
                     elif motion is not None or self.clock_stats is not None:
                         self.consume_events(self.source.drain_events())
-                    if (motion is None and a.rollout is None) or self.hand_open:
+                    if motion is None and a.rollout is None:
                         self.backend.apply(commands)
                 if self.task_replay is not None or self.replay_task_events:
                     self.before_replay_step(self.observation_time())
+                if self.initializing and not simulated:
+                    self.advance_init(time.monotonic())
                 applied_ns = time.monotonic_ns()
                 self.backend.step(schedule.period if self.clock_stats is not None else 1/a.rate_hz)
             except ControlTickError as exc:
@@ -1739,6 +1855,11 @@ class CollectionController:
             elif motion is not None:commands=list(motion.input_commands.values())
             elif self.live_input is not None or self.realtime_source is not None:
                 commands = list(self.live_commands.values())
+            if self.init_commands:
+                current = {command_part(c): c for c in commands}
+                current.update(self.init_commands)
+                commands = list(current.values())
+                self.init_commands = {part: c for part, c in self.init_commands.items() if part in self.initializing}
             observation=self.backend.observe()
             robot = observation.robot if isinstance(observation, StepObservation) else observation
             if simulated:
@@ -1852,7 +1973,7 @@ class CollectionController:
             from dexstation.control.commands import command_from_event
             for event in events:
                 command = command_from_event(event)
-                if command is not None:
+                if command is not None and event['channel'] not in self.initializing:
                     self.live_commands[event['channel']] = command
                     self.live_sequences[event['channel']] = event['sequence']
             self.backend.apply(list(self.live_commands.values()))
@@ -1894,6 +2015,10 @@ class CollectionController:
         """Close owned resources and preserve interrupted realtime recording metadata."""
         close_session = True
         try:
+            for part in list(self.initializing):
+                self.end_init(part, 'cancelled')
+            if self.arm_init_solver is not None:
+                self.arm_init_solver.shutdown(cancel_futures=True)
             if success and hasattr(self.backend, 'end_session'):
                 self.backend.end_session()
             if self.realtime_source is not None:

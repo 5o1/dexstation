@@ -59,9 +59,10 @@ assert.match(html,/id="signalTile" data-core-pane="arm_takeover"/);
 assert.match(html,/id="takeoverLabels"/);assert.doesNotMatch(html,/taskBanner|mainPrompts/);
 const initSource=html.slice(html.indexOf('const concept=conceptPanel'),html.indexOf('loadConcept(concept)'));
 const initCalls=[];
+const lastState={session_state:'running'};
 const initRoot={ownerDocument:document,replaceChildren(...nodes){this.children=nodes;}};
 const initialized=vm.runInNewContext(initSource+'concept',{
- conceptPanel,$:()=>initRoot,action:fn=>fn(),announcer:{unlock(){},speak:text=>initCalls.push(text)},
+ conceptPanel,$:()=>initRoot,lastState,selectedSessionOptions:async()=>({task:'selected',workbench:'bench',source:'udp'}),action:fn=>fn(),announcer:{unlock(){},speak:text=>initCalls.push(text)},
  api:async (path,body)=>{
   initCalls.push([path,JSON.parse(JSON.stringify(body))]);
   assert.equal(initRoot.children[2].disabled,true);
@@ -101,9 +102,14 @@ initialized.update({capabilities:caps});
 assert(controls.every(button=>!button.hidden && !button.disabled));
 await controls[1].onclick();
 assert.deepEqual(initCalls,['Initializing left arm',['/api/v1/arms/init',{side:'left'}],'reply']);
-initialized.update({capabilities:caps,init_parts:['left_hand'],session_state:'running'});
-assert.deepEqual(controls.map(button=>button.disabled),[false,false,false,true,true,false]);
-initialized.update({capabilities:caps,init_parts:['left_hand'],session_state:'stopped'});
+lastState.session_state='stopped';
+await controls[1].onclick();
+assert.deepEqual(initCalls.at(-2),['/api/v1/arms/init',{side:'left',session:{task:'selected',workbench:'bench',source:'udp'}}]);
+initialized.update({capabilities:caps,parts:{left_hand:{state:'initializing'}},session_state:'running'});
+assert.deepEqual(controls.map(button=>button.disabled),[false,false,false,false,true,false]);
+assert.equal(groups.left_hand.attrs['aria-busy'],'true');
+assert.equal(groups.left_hand.attrs['aria-label'],'left hand, initializing');
+initialized.update({capabilities:caps,session_state:'stopped'});
 assert(controls.every(button=>!button.disabled));
 const shown=()=>key.children.filter(item=>!item.hidden).map(item=>item.textContent);
 assert.deepEqual(shown(),['Off']);

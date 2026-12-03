@@ -164,7 +164,9 @@ const concept=conceptPanel($('takeoverLabels'),{
   announcer.unlock();
   const subject=side==='both' ? kind : side+' '+kind.slice(0,-1);
   announcer.speak((kind==='arms' ? 'Initializing ' : 'Opening ')+subject,'info');
-  const result=await api('/api/v1/'+kind+'/init',side==='both' ? {} : {side});
+  const values=side==='both' ? {} : {side};
+  if (!['starting','running','stopping'].includes(lastState.session_state)) values.session=await selectedSessionOptions();
+  const result=await api('/api/v1/'+kind+'/init',values);
   show(result.state);
  })
 });
@@ -203,7 +205,7 @@ function showGloveRecording(state={}){
  $('gloveNext').textContent=busy?(g.next_prompt?`${zh?'下一步':'Next'} · ${g.next_prompt}`:''):g.output_dir?.split('/').pop()||'';
  placeGloveGuide();
 }
-let snapshotSignature='';
+let snapshotSignature='', lastInitError;
 async function savedSnapshots(){const rows=await api('/api/v1/snapshots');$('snapshotList').replaceChildren();for(const row of rows){const line=document.createElement('p');const title=document.createElement('strong');title.textContent=row.name;line.append(title);for(const file of row.files){const a=document.createElement('a');a.href='/api/v1/snapshots/'+row.name.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(file);a.textContent=file;a.style.marginLeft='12px';a.download=file;line.append(a);}$('snapshotList').append(line);}}
 await savedSnapshots().catch(message);
 function options(id,values=[],selected){for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=id==='retarget'?(JSON.parse(document.getElementById('service-presentation')?.textContent||'{}').retarget_labels?.[value]||value):id==='replay'?value.split('/').pop():value;$(id).append(o)}if(selected!=null&&values.includes(selected))$(id).value=selected}
@@ -371,7 +373,12 @@ cameraManager.update(state);
 const id=state.session_id||'cli';if(active&&simCamera&&videoSession!==id){video.connect(id);auxiliary.setSession(id);videoSession=id;action(sendGloveLayers)}
 if((!active||!simCamera)&&videoSession){video.stop();auxiliary.stop();videoSession=null;const canvas=$('video');canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
 if(!simCamera)showStreamStatus('main','');
-if(state.error || (state.arm_init && state.rollout?.error))message(state.error || state.rollout.error);
+if(state.init_error!==lastInitError){
+ if(state.init_error)message(state.init_error);
+ else if(lastInitError&&$('message').textContent===lastInitError)message('');
+ lastInitError=state.init_error;
+}
+if(state.error)message(state.error);
 }
 async function episodes(){if(!managed)return;const list=await api('/api/v1/episodes');const signature=JSON.stringify(list);if(signature===listSignature)return;listSignature=signature;$('episodes').replaceChildren();for(const ep of list){const tr=document.createElement('tr');for(const text of [new Date(ep.created_wall_time_ns/1e6).toLocaleString('en-US')+' / '+ep.id,`${ep.duration_s==null?'Unknown':Number(ep.duration_s).toFixed(2)+' s'} / ${ep.rows??'Unknown'} rows${ep.stopped_by==='duration_limit'?' · ended by session time limit':''}`,(ep.notes||[]).map(n=>n.text).join('; '),`${ep.integrity?({pending:'Pending',running:'Checking',passed:'Passed',failed:'Failed'}[ep.integrity.state]||'Unknown'):'Not checked'}${ep.status==='partial'?' · Partial':''}${ep.discarded?' · Void':''}`]){const td=document.createElement('td');td.textContent=text;tr.append(td)}const actions=document.createElement('td');for(const [label,fn] of [['Replay',()=>api('/api/v1/session/start',{episode:ep.id})],['Void',()=>api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/void',{reason:'Marked as void via web page'})],['Export LeRobot',async()=>{message('Exporting…');const result=await api('/api/v1/episodes/'+encodeURIComponent(ep.id)+'/export',{});message(`Exported: ${result.output}`)}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(async()=>{await fn();await episodes()});actions.append(b)}for(const camera of ep.camera_videos||[]){const link=document.createElement('a');link.textContent=`${camera} MP4`;link.href='/api/v1/episodes/'+encodeURIComponent(ep.id)+'/video/'+encodeURIComponent(camera);actions.append(link)}tr.append(actions);$('episodes').append(tr)}}
 let episodeKey='';

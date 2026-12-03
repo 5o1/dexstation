@@ -5,8 +5,8 @@ from uuid import uuid4
 
 from aiohttp import web
 
-from dexstation.control.rollout_preflight import ARMS, RolloutError
-from dexstation.runtime.rollouts import CAMERAS, resolve_rollout_inputs, validate_submission
+from dexstation.control.rollout_preflight import RolloutError
+from dexstation.runtime.rollouts import CAMERAS, validate_submission
 from dexstation.server import app as server
 from dexstation.server.handlers.state import APP_STATE
 
@@ -107,7 +107,7 @@ async def _start(request, mode):
         return await _start_certified(request, mode, rollout)
 
 
-async def _start_certified(request, mode, rollout, *, init_parts=()):
+async def _start_certified(request, mode, rollout):
     state = request.app[APP_STATE]
     hardware = mode == 'real_robot'
     _in_mode(state, mode)
@@ -121,116 +121,15 @@ async def _start_certified(request, mode, rollout, *, init_parts=()):
         replay=None, loop_replay=False, duration=None if hardware else rollout.certificate['ticks'] / 1000)
     try:
         if hardware:
-            await state.modes.active.start_rollout(options, rollout, request['client'], **(
-                dict(init_parts=init_parts) if init_parts else {}))
+            await state.modes.active.start_rollout(options, rollout, request['client'])
         else:
-            await state.manager.start(options, rollout=rollout, **(
-                dict(init_parts=init_parts) if init_parts else {}))
+            await state.manager.start(options, rollout=rollout)
     except RolloutError as exc:
         raise server.ApiError(403 if exc.code == 'real_stage_inactive' else 409, exc.code, str(exc)) from exc
     state.event('rollouts/execute' if hardware else 'rollouts/preview', request['client'],
                 dict(certificate_id=rollout.id))
     return _response(state, dict(session_id=state.manager.output.name, certificate_id=rollout.id,
                                 status='arming' if hardware else 'starting'), status=202)
-
-
-def _init_parts(request, kind):
-    values = request['values']
-    if not values:
-        return tuple(f'{side}_{kind}' for side in ('left', 'right'))
-    if set(values) != {'side'} or values['side'] not in ('left', 'right'):
-        raise server.ApiError(400, 'invalid_request', 'Expected a left or right side.')
-    return (f"{values['side']}_{kind}",)
-
-
-def _init_running(state, parts):
-    return (state.get('session_state') in ('starting', 'running', 'stopping')
-            and not set(parts).isdisjoint(state.get('init_parts', ())))
-
-
-async def arm_init(request):
-    from dexstation.control.arm_init import arm_init_plan
-
-    state = request.app[APP_STATE]
-    parts = _init_parts(request, 'arm')
-    mode = state.modes.active.id
-    async with state.recording_lock, state.modes.lock:
-        _in_mode(state, mode)
-        status = state.modes.status()
-        if not status['capabilities'].get('arms.init'):
-            raise server.ApiError(409, 'arm_init_unavailable', 'Arm init is unavailable in this mode.')
-        if _init_running(status, parts):
-            return _response(state, dict(session_id=state.manager.output.name), status=202)
-        worker = state.manager.worker
-        running = worker is not None and worker.is_alive()
-        if running:
-            await state.modes.active.actions['session.stop']({}, request['client'])
-
-        try:
-            inputs = await asyncio.to_thread(resolve_rollout_inputs, state.services, state.startup_code, 'empty', None)
-            if mode == 'real_robot':
-                measured = await state.modes.active.acquire_arm_joints(inputs.scene)
-                start = {part: measured['arms'][part]['q_rad'] for part in ARMS}
-            else:
-                latest = state.manager.refresh().get('arm_q') if running else None
-                start = dict(zip(ARMS, latest, strict=True)) if latest is not None else {
-                    part: getattr(inputs.scene.spec, part).home_q for part in ARMS}
-
-            def certify():
-                plan = arm_init_plan(inputs.scene, start, parts)
-                values = validate_submission(dict(rollout=plan,
-                    start_pose_rad={part: list(start[part]) for part in ARMS}))
-                certificate, _, _ = state.rollouts.certify(*values[:3], inputs)
-                return state.rollouts.open(certificate['certificate_id'], state.services, state.startup_code)
-
-            rollout = await asyncio.to_thread(certify)
-        except RolloutError as exc:
-            raise server.ApiError(409, exc.code, str(exc)) from exc
-        return await _start_certified(request, mode, rollout, init_parts=parts)
-
-
-async def hand_init(request):
-    from dexstation.control.hand_init import HAND_INIT_HZ
-    from dexstation.server.app import DEFAULT_WORKBENCH, site_value
-
-    state = request.app[APP_STATE]
-    parts = _init_parts(request, 'hand')
-    async with state.recording_lock, state.modes.lock:
-        mode = state.modes.active
-        status = state.modes.status()
-        if not status['capabilities'].get('hands.init'):
-            raise server.ApiError(409, 'hand_init_unavailable', 'Hands Init is unavailable in this mode.')
-        if not state.remote_enabled and not request['is_web']:
-            raise server.ApiError(403, 'remote_control_disabled', 'Ask the station operator to enable remote control.')
-        if _init_running(status, parts):
-            return _response(state, dict(session_id=state.manager.output.name), status=202)
-        worker = state.manager.worker
-        running = worker is not None and worker.is_alive()
-        if running:
-            await mode.actions['session.stop']({}, request['client'])
-
-        state.manager.service_port = request.url.port
-        seed = {}
-        profile = status.get('motion_profile') or site_value('collection.motion_profile', 'auto')
-        if profile == 'auto':
-            profile = 'station'
-        hardware = mode.id == 'real_robot'
-        workbench = site_value('real_robot.workbench', DEFAULT_WORKBENCH) if hardware else DEFAULT_WORKBENCH
-        if not hardware and running:
-            for kind in ('arm', 'hand'):
-                joints = state.manager.refresh().get(kind + '_q')
-                if joints is not None:
-                    seed.update(zip((f'left_{kind}', f'right_{kind}'), joints, strict=True))
-            workbench = (status.get('workbench') or {}).get('name', workbench)
-        options = dict(backend='real' if hardware else 'sapien', source='replay', replay=None,
-                       loop_replay=False, clock='realtime', task='empty', workbench=workbench,
-                       duration=None, rate_hz=HAND_INIT_HZ, motion_profile=profile, task_options={})
-        if hardware:
-            await mode.start_hand_init(options, parts)
-        else:
-            await state.manager.start(options, hand_init=parts, hand_init_seed=seed)
-        state.event('hands/init', request['client'], dict(parts=parts))
-        return _response(state, dict(session_id=state.manager.output.name, status='starting'), status=202)
 
 
 async def preview(request):

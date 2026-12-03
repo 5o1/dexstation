@@ -8,8 +8,8 @@ const INIT_ICONS = {
  left: `<g transform="translate(2)">${LEFT_PAREN}${HOME}</g>`,
  right: `<g transform="translate(-2)">${HOME}${RIGHT_PAREN}</g>`,
 };
-const LEGEND = {'--err':'Fault', '--wait':'Waiting', '--muted':'Off', '--ok':'Following'};
-const ACTIVE = ['starting', 'running', 'stopping'];
+const LEGEND = [['--err','Fault'], ['--wait','Waiting'], ['--wait','Initializing'],
+ ['--muted','Off'], ['--ok','Following']];
 
 export function conceptPanel(root, {action = () => {}, init} = {}) {
  const canSync = state => state.capabilities?.['parts.sync'] === true;
@@ -17,22 +17,25 @@ export function conceptPanel(root, {action = () => {}, init} = {}) {
  const pending = new Set();
  function update(state = latest) {
   latest = state;
-  const active = new Set(pending);
-  if (ACTIVE.includes(state.session_state)) {
-   for (const part of state.init_parts || (state.arm_init ? PARTS.filter(p => p.endsWith('_arm')) : [])) active.add(part);
-  }
+  const values = partStates(state), enabled = canSync(state);
+  const active = part => pending.has(part) || values[part] === 'initializing';
   for (const {button, kind, parts} of buttons) {
    button.hidden = !state.capabilities?.[kind + '.init'];
-   button.disabled = parts.some(part => active.has(part));
+   button.disabled = parts.every(active);
   }
-  const values = partStates(state), enabled = canSync(state);
-  const colors = new Set(Object.values(values).map(value => PART_COLORS[value]));
-  for (const [color, entry] of legend) entry.hidden = !colors.has(color);
+  const states = Object.values(values);
+  for (const [color, entry] of legend) {
+   entry.hidden = !states.some(value => PART_COLORS[value] === color &&
+    (value === 'initializing') === (entry.textContent === 'Initializing'));
+  }
   for (const group of groups) {
    group.dataset.state = values[group.id];
    group.style.fill = `var(${PART_COLORS[values[group.id]]})`;
    group.style.cursor = enabled ? 'pointer' : 'default';
    group.setAttribute('aria-disabled',String(!enabled));
+   const initializing = values[group.id] === 'initializing';
+   group.setAttribute('aria-busy',String(initializing));
+   group.setAttribute('aria-label',group.id.replace('_',' ') + (initializing ? ', initializing' : ''));
    group.setAttribute('aria-pressed',String(enabled && values[group.id] !== 'off'));
    group.setAttribute('tabindex',enabled ? '0' : '-1');
   }
@@ -69,11 +72,12 @@ export function conceptPanel(root, {action = () => {}, init} = {}) {
      button.setAttribute('aria-label', name);
      button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">${INIT_ICONS[side]}</svg>`;
      button.onclick = async () => {
-      for (const part of parts) pending.add(part);
+      const queued = parts.filter(part => !pending.has(part));
+      for (const part of queued) pending.add(part);
       update();
       try { await init(kind, side); }
       finally {
-       for (const part of parts) pending.delete(part);
+       for (const part of queued) pending.delete(part);
        update();
       }
      };
@@ -82,7 +86,7 @@ export function conceptPanel(root, {action = () => {}, init} = {}) {
    }) : [];
    const key = document.createElement('div');
    key.className = 'part-legend';
-   legend = Object.entries(LEGEND).map(([color, phrase]) => {
+   legend = LEGEND.map(([color, phrase]) => {
     const entry = document.createElement('span');
     entry.style.setProperty('--part-color', `var(${color})`);
     entry.textContent = phrase;

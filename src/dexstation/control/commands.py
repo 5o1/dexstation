@@ -108,3 +108,7 @@ def arm_command_from_packet(packet, mapper=None):
         return mapper.command(packet.side, packet.position, packet.stamp)
     return ArmCommand(packet.side, tuple(_finite(value, "arm position") for value in packet.position),
                       _finite(packet.stamp, "stamp"))
+
+
+def command_part(command):
+    return command.side + ('_arm' if isinstance(command, ArmCommand) else '_hand')

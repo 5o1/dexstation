@@ -18,8 +18,6 @@ def udp(context):
 def replay(context):
     a = context.options
     rollout = getattr(a, 'rollout', None)
-    if getattr(a, 'hand_init', ()):
-        return CollectionReplay(None, idle=True)
     if rollout is not None:
         return CollectionReplay(None, rollout=rollout)
     source = CollectionReplay(a.replay, loop=a.loop_replay,
