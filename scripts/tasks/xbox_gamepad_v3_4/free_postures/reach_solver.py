@@ -258,16 +258,22 @@ class ReachModel:
                               blocking_ik_error_mm=1000 * blocked.ik_error_m)
             if stopped is None or stopped.coordinate < button.switch:
                 return None, dict(reason="unilateral stop before switch", **depth_data)
-            q = stopped.command_q
             reference = stopped.reference
             push = reference[1]
+            command = solve_point(chain, stopped.command_q, palm, local, normal, reference[0], push,
+                                  iterations=100, tolerance_m=1e-8,
+                                  normal_cone_deg=math.degrees(math.atan(self.force.mu)))
+            q = command.q
             j_ref = self.force.jacobians(arm_q, finger, q, local, palm)
             equilibrium, note, force_ok = self.force.button_equilibrium(state, j_ref, reference)
             amount = equilibrium.control_coordinates[button.joint] * button.sign
             loaded = stopped
-            if force_ok and amount < stopped.coordinate:
+            if force_ok:
+                seed = np.clip(q - j_ref[3].T @ equilibrium.force / self.force.hand_k, chain.lower, chain.upper)
                 loaded = self.loaded_button_trial(arm_q, rest, reach, rest_point, amount, stop=stopped.coordinate,
-                                                  midline=midline, opposite=opposite, seed=stopped.finger_q)
+                                                  midline=midline, opposite=opposite, seed=seed)
+                if not loaded.reachable:
+                    return None, dict(reason="loaded equilibrium geometry", force_note=note, **depth_data)
             arm_loaded, finger_loaded = loaded.arm_q, loaded.finger_q
             loaded_j = self.force.jacobians(arm_loaded, finger, finger_loaded, local, self.arm.hand_pose(arm_loaded))
             ca = loaded_j[-2]
