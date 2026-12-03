@@ -104,13 +104,17 @@ class JointCover:
             postures.append(Posture(seed.id, q, rest, records, dict(seed.checks, entries=evidence)))
         return postures, None
 
-    def solve(self, *, iterations=30):
+    def solve(self, *, iterations=30, log=None):
+        if log is None:
+            log = lambda message: None
         seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
                                       for posture, block in zip(self.initial, self.blocks, strict=True)])
         if seed is None:
             return None, dict(initial_reach_failure=failure)
         self.initial = seed
+        log("loaded reach certificates reproduced")
         target_paths, initial_failure = self.transitions.target_matrix(self.initial)
+        log("initial target paths checked")
         arm = self.model.arm
         upper_hand, lower_hand = self.transitions.upper_hand, self.transitions.lower_hand
         n_rest = len(lower_hand)
@@ -225,7 +229,13 @@ class JointCover:
             record["certified_target_switch_sum_s"] = target_switch_sum(matrix)
             return postures, matrix, solved.x, record
 
-        p, matrix, q, time_stage = run(initial, True)
+        if len(self.initial) == 1 and target_paths is not None:
+            p, matrix, q = self.initial, target_paths, initial
+            time_stage = dict(stage="ordered target switch sum", certified_target_switch_sum_s=0.0,
+                              message="One target gives an empty ordered-pair sum.", iterations=0,
+                              kkt_residual_inf=0.0, active_constraints=[], global_optimality="open")
+        else:
+            p, matrix, q, time_stage = run(initial, True)
         best_postures, best_matrix = self.initial, target_paths
         if p is not None and (best_matrix is None or target_switch_sum(matrix) <= target_switch_sum(best_matrix)):
             best_postures, best_matrix = p, matrix
@@ -234,11 +244,13 @@ class JointCover:
         if best_matrix is None:
             return None, dict(initial_path_failure=initial_failure, stages=[time_stage])
         optimized_sum = target_switch_sum(best_matrix)
+        log(f"verified target sum {optimized_sum:.9f} seconds before margin optimization")
         ceiling = optimized_sum + 0.1
         p, matrix, _, margin_stage = run(q, False, ceiling)
         if (p is not None and target_switch_sum(matrix) <= ceiling
                 and measured_margin(p) >= measured_margin(best_postures)):
             best_postures, best_matrix = p, matrix
+        log("target margin stage ended; checking neutral and home path")
         result, neutral = self.transitions.solve_neutral(best_postures, best_matrix, iterations=iterations)
         report = dict(stages=[time_stage, margin_stage], target_switch_ceiling_s=ceiling,
                       target_switch_optimum_s=optimized_sum,

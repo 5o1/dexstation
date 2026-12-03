@@ -105,7 +105,9 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
         choices = []
         for partition in partitions:
             source = [available[key] for key in partition]
-            result, evidence = JointCover(model, source).solve(iterations=iterations)
+            result, evidence = JointCover(model, source).solve(
+                iterations=iterations, log=lambda message: print(f"Interim K={k} {message}", flush=True)
+            )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
             save(directory / "interim-partitions.json", tried)
             if result is not None:

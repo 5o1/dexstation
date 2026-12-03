@@ -124,6 +124,10 @@ class TransitionModel:
             rest = self.rest(x[7:7+n_rest])
             arcs = iter(x[7+n_rest:])
             result = list(1000 * self.endpoint(q, rest, neutral=True))
+            # Ruling 2 keeps the composed home fingers through the entire
+            # approach, including at the neutral endpoint. A via-point
+            # cannot repair a collision at that common endpoint.
+            result.extend(1000 * self.endpoint(q, self.home_hand))
             for route, target in zip(routes, targets, strict=True):
                 for a, b in zip([q, *route[:-1]], route, strict=True):
                     t = next(arcs)
@@ -158,8 +162,41 @@ class TransitionModel:
         rest = np.mean([np.concatenate([p.rest[f] for f in self.fingers]) for p in targets], axis=0)
         attempts = []
         best = None
-        for label, start in (("LP", lp), ("per-joint median", median)):
-            posture, result = self.optimize_neutral_pose(targets, start, rest, iterations=iterations)
+        starts = [("LP", lp, rest), ("per-joint median", median, rest)]
+        for target in targets:
+            for q in target_matrix["retreats"][target.id][1:]:
+                if self.endpoint(q, self.home_hand).min() > 0 and self.endpoint(q, target.rest, neutral=True).min() >= 0:
+                    starts.append((f"{target.id} verified retreat", q, np.concatenate(list(target.rest.values()))))
+                    break
+        for label, start, start_rest in starts:
+            fingers = self.rest(start_rest)
+            separation = self.endpoint(start, fingers, neutral=True)
+            compatible_home = self.endpoint(start, self.home_hand).min() > 0
+            if compatible_home and separation.min() < 0:
+                # First keep the LP wrist fixed and restore only the hand.
+                # A verified solution at the LP bound closes the objective gap.
+                restored = minimize(
+                    lambda x: float(np.sum((x - start_rest) ** 2)), start_rest, jac=lambda x: 2 * (x - start_rest),
+                    method="SLSQP", bounds=list(zip(self.lower_hand, self.upper_hand, strict=True)),
+                    constraints=[{"type": "ineq", "fun": lambda x: 1000 * self.endpoint(
+                        start, self.rest(x), neutral=True
+                    )}], options={"maxiter": iterations, "ftol": 1e-6},
+                )
+                fingers = self.rest(restored.x)
+                separation = self.endpoint(start, fingers, neutral=True)
+            if compatible_home and separation.min() >= 0:
+                neutral_id = self.side[0].upper() + "0"
+                candidate = Posture(neutral_id, start, fingers, [], dict(neutral_constraint_mm=(1000 * separation).tolist()))
+                exact, _ = self.matrix([candidate, *targets], target_matrix)
+                if exact is not None:
+                    costs = [exact["switch_s"][neutral_id][p.id] for p in targets]
+                    total = sum(costs)
+                    if best is None or total < best[0]:
+                        best = total, max(costs), candidate, exact
+                    if total - proof["lower_bound_s"] <= 1e-12:
+                        attempts.append(dict(initializer=label, neutral_sum_s=total, achieved_lp_lower_bound=True))
+                        break
+            posture, result = self.optimize_neutral_pose(targets, start, start_rest, iterations=iterations)
             attempts.append(dict(initializer=label, direct_epigraph=result))
             if posture is None:
                 continue
@@ -311,7 +348,9 @@ class TransitionModel:
         neutral, *targets = postures
         approaches = dict(target_matrix["approaches"])
         retreats = dict(target_matrix["retreats"])
-        result = self.approach(neutral)
+        same = next((p for p in targets if np.array_equal(neutral.arm_q, p.arm_q)
+                     and all(np.array_equal(neutral.rest[f], p.rest[f]) for f in self.fingers)), None)
+        result = self.approach(neutral) if same is None else (approaches[same.id], retreats[same.id])
         if result is None:
             return None, dict(reason="neutral approach")
         approaches[neutral.id], retreats[neutral.id] = result
@@ -327,7 +366,7 @@ class TransitionModel:
             reports[neutral.id][target.id] = checks
             reports[target.id][neutral.id] = checks
         park = Posture("home", self.arm.home, self.home_hand, [], {})
-        result, checks = self.path(park, neutral, (park.arm_q + neutral.arm_q) / 2,
+        result, checks = self.path(park, neutral, retreats[neutral.id][-1],
                                    {**retreats, "home": [park.arm_q]})
         if result is None:
             return None, dict(reason="home to neutral path", segments=checks)
