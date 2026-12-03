@@ -727,6 +727,8 @@ def render(run):
     deadline = time.monotonic()
     captures = set()
     recording = RenderRecording(run, cfg, 'render')
+    main_period_ns = round(1e9 / cfg['fps'])
+    tick_period_ns, last_tick_ns = main_period_ns, None
     native_camera = ego
     if recording.cameras:
         width, height = recording.cameras[0]['resolution']
@@ -737,8 +739,7 @@ def render(run):
             while not (run/'stop').exists():
                 tick = recording.request()
                 if recording.active and tick is None:
-                    if main_timing:
-                        main_timing.write(MAIN_TIMING.pack(0, 0, 0, 0))
+                    # Keep the last tick's slot: auxiliary views may use it until its due time.
                     time.sleep(POLL_S)
                     continue
                 if tick:
@@ -761,8 +762,16 @@ def render(run):
                     start = time.monotonic_ns()
                 deadline = start/1e9 if tick else max(deadline+1/cfg['fps'], start/1e9)
                 next_due = 0 if tick or recording.active else round(deadline * 1e9)
+                slot_due = next_due
+                if tick:
+                    # Ticks keep their native exposure path. Auxiliary views get the GPU
+                    # between ticks, until the next tick is expected.
+                    if last_tick_ns is not None and start - last_tick_ns < 1_000_000_000:
+                        tick_period_ns = round(.75 * tick_period_ns + .25 * (start - last_tick_ns))
+                    last_tick_ns = start
+                    slot_due = start + max(main_period_ns, tick_period_ns)
                 if main_timing:
-                    main_timing.write(MAIN_TIMING.pack(start, 0, next_due, 0))
+                    main_timing.write(MAIN_TIMING.pack(start, 0, slot_due, 0))
                 apply_render_state(backend, state, collection=cfg.get('collection'), update_render=False)
                 from dexstation.inputs.glove_overlay import update_live_overlay
                 if cfg.get('collection'):
@@ -790,6 +799,8 @@ def render(run):
                     taken_ns = time.monotonic_ns()
                     color = active_camera.get_picture('Color')
                 downloaded_ns = time.monotonic_ns()
+                if tick and main_timing:
+                    main_timing.write(MAIN_TIMING.pack(start, downloaded_ns, slot_due, downloaded_ns - updated_ns))
                 turn.release()
                 rgb = render_target_rgb8(color) if tick or live_color is not None else color_to_rgb8(color)
                 main_ns = time.monotonic_ns()
