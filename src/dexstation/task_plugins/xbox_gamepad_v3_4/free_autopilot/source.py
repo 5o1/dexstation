@@ -213,7 +213,8 @@ def finger_references(motion, side, finger, away, pose, steps, materialized, tic
 
 
 class FreeAutopilotSource:
-    def __init__(self, spec, library, *, scene, decisions_path=None, control_hz, feedback=None):
+    def __init__(self, spec, library, *, scene, decisions_path=None, control_hz, feedback=None,
+                 stick_neutral=None):
         self.library = library
         self.feedback, self.signals = feedback, None
         self.task_definition = getattr(scene, "task", None)
@@ -239,7 +240,8 @@ class FreeAutopilotSource:
                 or library.primitives.get(side, name, entry).model != NO_EXECUTABLE_SCAFFOLD
             }
         self.log = DecisionLog(decisions_path)
-        self.controller = QueueController(library, self.arms, control_hz, self.log.write, feedback=feedback)
+        self.controller = QueueController(library, self.arms, control_hz, self.log.write, feedback=feedback,
+                                          stick_neutral=stick_neutral)
         self.pending = []
         self.events, self.sequence = [], 0
 

@@ -278,7 +278,7 @@ def test_unreachable_reason_names_every_side_cause():
     assert subject.jobs["cue"].reason == "side left: no entry for b/press; side right pending"
 
 
-def test_stick_matching_is_exact_on_a7_grid():
+def test_uncertified_stick_scaffold_retains_exact_matching():
     left = posture("L0", entry("ls", "thumb", "tilt:0:0.75"), entry("ls", "middle", "tilt:315:1.0"))
     doc = library_doc([left], [posture("R0")])
     assert cue_state(cue(control="ls", angle=-math.pi / 4, radius=1.)) == ("tilt", 315, 1.)
@@ -290,7 +290,35 @@ def test_stick_matching_is_exact_on_a7_grid():
     assert absent.decision == "unreachable"
     for theta, radius in ((math.pi / 8, .75), (0., .85)):
         outside = deliver(doc, cue(control="ls", hold=.5, angle=theta, radius=radius))
-        assert "outside the A7 stick grid" in outside.reason
+        assert outside.decision == "unreachable"
+
+
+def test_stick_allocation_uses_certified_equilibrium_inside_cue_band():
+    certified = entry("ls", "thumb", "tilt:90:0.75")
+    certified["force_note"] = {"equilibrium_radius": .62, "equilibrium_direction_deg": 60.}
+    doc = library_doc([posture("L0", certified)], [posture("R0")])
+    target = replace(cue(control="ls", hold=.5, angle=math.pi / 3, radius=.65),
+                     eps_theta_rad=math.radians(5.), eps_r=.05)
+    matched = deliver(doc, target)
+    assert matched.decision == "assigned"
+    assert matched.entries[0].state == ("tilt", 90, .75)
+    assert matched.predicted.steps[0].amount == .75
+    assert deliver(doc, replace(target, target_r=.9, eps_r=None)).decision == "assigned"
+    exact_nominal = replace(target, target_theta_rad=math.pi / 2, target_r=.75)
+    assert deliver(doc, exact_nominal).decision == "unreachable"
+
+
+def test_stick_path_without_certified_equilibrium_keeps_exact_matching():
+    reach = entry("rs", "thumb", "tilt:270:0.75")
+    waypoints = [dict(label=label, arm_q=[0.] * 7, finger_q=[0.] * 4, control={})
+                 for label in ("rest", "land", "switch", "loaded")]
+    reach["path"] = dict(model="piecewise-joint-linear", held="rest (away_fingers) for all other fingers",
+                         waypoints=waypoints, certified=True, minimum_mm=0.)
+    doc = library_doc([posture("L0")], [posture("R0", reach)])
+    nominal = replace(cue(control="rs", hold=.5, angle=-math.pi / 2, radius=.75),
+                      eps_theta_rad=math.radians(5.), eps_r=.03)
+    assert deliver(doc, nominal).decision == "assigned"
+    assert deliver(doc, replace(nominal, target_r=.71)).decision == "unreachable"
 
 
 def streaming_doc():

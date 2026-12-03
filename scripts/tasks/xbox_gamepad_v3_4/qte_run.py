@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run and score one development QTE session in station simulation."""
+"""Run and score a QTE session in station simulation."""
 
 import argparse
 import importlib
@@ -68,6 +68,11 @@ def run_identity(args):
     return {**identity, "identity": identity_label(identity)}
 
 
+def schedule_for_run(args, channels, identity):
+    profile = load_profile(channels, args.profile, frozen_controller_revision=args.frozen_controller_revision)
+    return profile, generate(args.session_seed, profile, args.split, provenance=identity)
+
+
 def run(args):
     from dexstation.backends.sapien_physics import CollectionSapienBackend
     from dexstation.contracts.takeover import FakeTakeover
@@ -107,8 +112,7 @@ def run(args):
         signal = asset_declarations(backend.gamepad)
         contract, channels = signal["layout_id"], signal["available_channels"]
         neutral = {"ls": signal["stick_neutral"]["left_x"], "rs": signal["stick_neutral"]["right_x"]}
-        profile = load_profile(channels, args.profile)
-        schedule = generate(args.session_seed, profile, "development")
+        profile, schedule = schedule_for_run(args, channels, identity)
         if schedule.start_pose != "composed_scene_home":
             raise ValueError("the station adapter supports only the composed scene home pose")
         if legacy:
@@ -235,6 +239,8 @@ def main():
                         help="Seed for the full QTE schedule")
     parser.add_argument("--profile", type=Path,
                         help=f"Profile JSON path (default is {QTE_DEFAULT_PROFILE})")
+    parser.add_argument("--split", choices=("development", "held_out"), default="development")
+    parser.add_argument("--frozen-controller-revision")
     parser.add_argument("--controller", default="null", help="null, legacy, free, or module:factory")
     parser.add_argument("--posture-library", type=Path, help="Posture JSON for --controller free")
     parser.add_argument("--primitives", type=Path, help="Model-derived ramp table for --controller free")

@@ -31,6 +31,10 @@ class QteProfile:
     frozen_controller_revision: str | None = None
 
     @property
+    def read_periods(self):
+        return tuple(Fraction(str(value)) for value in self.record["read_periods"]["value"])
+
+    @property
     def misoperation_exclusions(self) -> tuple[str, ...]:
         return tuple(self.record.get("misoperation_exclusions", {}).get("value", ()))
 
@@ -91,9 +95,10 @@ class QteSchedule:
         return record
 
 
-def _conditions(record, controls):
+def _conditions(profile, controls):
+    record = profile.record
     leads = record["lead_grid"]["value"]
-    periods = [Fraction(value) for value in record["read_periods"]["value"]]
+    periods = profile.read_periods
     bands = record["stick_bands"]["value"]
     radii = record["stick_radii"]["value"]
     for family, rows in record["grid"]["value"].items():
@@ -257,7 +262,7 @@ def generate(seed, profile, split, *, provenance=None):
     )
     if record["trigger_press_point"]["value"] != PRESS_POINT:
         raise ValueError("trigger press point must match the benchmark predicate")
-    cells = tuple(_conditions(record, controls))
+    cells = tuple(_conditions(profile, controls))
     settings = {key: entry["value"] for key, entry in record["population"].items()}
     if settings["sampling"] != "uniform_cells_with_replacement" or settings["aggregate"] != "uniform_cells":
         raise ValueError("unsupported population weights")

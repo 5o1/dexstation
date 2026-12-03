@@ -12,6 +12,8 @@ PHYSICS_HZ = 1000
 PHYSICS_DT = 1 / PHYSICS_HZ
 STICKS = ("ls", "rs")
 BUTTONS = tuple(control for control in INDICES if control not in STICKS)
+# Preserve the original trial default and exact aliases for historical float
+# records. The generator and primitive builder use the selected profile.
 READ_PERIODS = (Fraction(1, 30), Fraction(1, 60))
 
 

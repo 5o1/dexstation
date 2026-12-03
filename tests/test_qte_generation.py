@@ -321,7 +321,7 @@ def test_grid_keeps_demanding_rows_and_exact_stick_strata():
     # Every row and its matched preview/read settings are possible.
     # Easy sticks have 4 directions x 3 radii and all others 8 x 3.
     profile = load_profile(CAPABILITIES_1708)
-    cells = list(_conditions(profile.record, ("lt", "ls")))
+    cells = list(_conditions(profile, ("lt", "ls")))
     actual_rows = {cell["stratum"] for cell in cells}
     assert {("demo", "repeated_press", 2, 20), ("demo", "repeated_press", 10, 100),
             ("specialist", "repeated_press", 2, 29), ("endurance", "button_hold", 2, 26),
@@ -340,7 +340,7 @@ def test_grid_keeps_demanding_rows_and_exact_stick_strata():
     timed = {cell["lead_L"] for cell in cells if cell["stratum"][1] == "timed_press"}
     assert timed == {.2, .5, .8, 1.0}
     assert 0 in {cell["lead_L"] for cell in cells if cell["stratum"][1] == "single_press"}
-    assert any(cell["control"] == "share" for cell in _conditions(profile.record, ("share",)))
+    assert any(cell["control"] == "share" for cell in _conditions(profile, ("share",)))
     with pytest.raises(ValueError, match="capability"):
         load_profile(None)
     with pytest.raises(ValueError, match="frozen controller"):

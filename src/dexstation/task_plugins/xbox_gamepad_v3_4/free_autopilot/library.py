@@ -11,7 +11,11 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
+
 from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
+
+from ..benchmark.qte.score import _stick_band
 
 SCHEMA = FREE_POSTURES_SCHEMA
 DEFAULT_LIBRARY = Path(__file__).resolve().parents[1] / "assets/free_postures.json"
@@ -22,18 +26,16 @@ CONTACTS = ("pad", "tip", "side")
 STICKS = ("ls", "rs")
 STICK_CONTROLS = (*STICKS, "l3", "r3")
 TRIGGERS = ("lt", "rt")
-DIRECTIONS_DEG = tuple(range(0, 360, 45))
-RADII = (0.5, 0.75, 1.0)
 PATH_ENDPOINT_TOLERANCE_RAD = 1e-3
 
 
 def cue_state(cue):
-    """Return the exact A7 state, or None for a stick cue outside its grid."""
+    """Return the requested coordinates for diagnostics and older scaffolds."""
     if cue.control in STICKS:
-        if cue.target_theta_rad is None or cue.target_r not in RADII:
+        if cue.target_theta_rad is None or cue.target_r is None:
             return None
-        index = round(math.degrees(cue.target_theta_rad)) % 360
-        return ("tilt", index, cue.target_r) if index in DIRECTIONS_DEG else None
+        degrees = math.degrees(cue.target_theta_rad) % 360
+        return "tilt", degrees, cue.target_r
     return ("pull",) if cue.control in TRIGGERS else ("press",)
 
 
@@ -43,8 +45,8 @@ def parse_state(control, state):
         if kind == "tilt":
             try:
                 degrees, radius = (float(value) for value in coordinates.split(":"))
-                if degrees in DIRECTIONS_DEG and radius in RADII:
-                    return kind, int(degrees), radius
+                if 0. <= degrees < 360. and 0. < radius <= 1.:
+                    return kind, int(degrees) if degrees.is_integer() else degrees, radius
             except ValueError:
                 pass
     elif state == ("pull" if control in TRIGGERS else "press"):
@@ -99,6 +101,26 @@ class Reach:
     margin: float
     path: FingerPath | None = None
     stick_style: str | None = None
+    stick_equilibrium: tuple[float, float] | None = None
+
+    def matches_cue(self, cue, state, neutral):
+        if self.control != cue.control:
+            return False
+        if self.control not in STICKS:
+            return self.state == state
+        if state is None:
+            return False
+        if self.stick_equilibrium is None:
+            # Entries without a certified equilibrium keep their exact state
+            # lookup without expanding it to neighboring cue bands.
+            error = math.remainder(math.radians(self.state[1]) - cue.target_theta_rad, math.tau)
+            return abs(error) <= math.ulp(math.tau) and self.state[2] == cue.target_r
+        if cue.eps_theta_rad is None:
+            return False
+        radius, direction = self.stick_equilibrium
+        xy = radius * np.array([[math.cos(direction), math.sin(direction)]])
+        band, _, _ = _stick_band(cue, xy, np.array([radius]), neutral)
+        return bool(band[0])
 
 
 @dataclass(frozen=True)
@@ -113,6 +135,9 @@ class Posture:
 
     def matches(self, control, state):
         return tuple(entry for entry in self.reach if (entry.control, entry.state) == (control, state))
+
+    def matches_cue(self, cue, state, neutral=0.):
+        return tuple(entry for entry in self.reach if entry.matches_cue(cue, state, neutral))
 
 
 @dataclass(frozen=True)
@@ -184,6 +209,18 @@ def _finger_path(record, label, n, arm_q, away_q):
     return FingerPath(tuple(waypoints), minimum)
 
 
+def _stick_equilibrium(force_note, label):
+    if isinstance(force_note, dict) and {"equilibrium_radius", "equilibrium_direction_deg"} <= force_note.keys():
+        radius = number(force_note["equilibrium_radius"], f"{label}.equilibrium_radius")
+        direction = number(force_note["equilibrium_direction_deg"], f"{label}.equilibrium_direction_deg")
+        if not 0. <= radius <= 1.:
+            raise ValueError(f"{label}: expected a normalized equilibrium radius")
+        return radius, math.radians(direction)
+    # Band matching uses only the library's certified equilibrium. Deriving
+    # one from waypoint joints would need a second tilt-limit declaration.
+    return None
+
+
 def _reach(record, label, arm_q, away):
     finger, contact = record["finger"], record["contact"]
     if finger not in FINGERS or contact not in CONTACTS:
@@ -200,10 +237,12 @@ def _reach(record, label, arm_q, away):
     path = _finger_path(record["path"], label, n, arm_q, away[finger]) if "path" in record else None
     force_note = record.get("force_note")
     style = force_note.get("style") if path is not None and isinstance(force_note, dict) else None
-    return Reach(record["control"], parse_state(record["control"], record["state"]), finger, contact,
+    control = record["control"]
+    equilibrium = _stick_equilibrium(force_note, label) if control in STICKS else None
+    return Reach(control, parse_state(control, record["state"]), finger, contact,
                  vector(record["finger_q"], n, f"{label}.finger_q"),
                  vector(record["contact_point"], 3, f"{label}.contact_point"), normal,
-                 min(margins, default=-math.inf), path, "rim" if style == "rim" else None)
+                 min(margins, default=-math.inf), path, "rim" if style == "rim" else None, equilibrium)
 
 
 def _posture(record, side):

@@ -10,6 +10,8 @@ import pytest
 
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.task_plugins.xbox_gamepad_v3_4 import autopilot_ik
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.generator import load_profile
+from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.inventory import CHANNELS
 from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.trials import QteTrial
 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot import motion, primitives, source
 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.library import parse_library
@@ -58,9 +60,14 @@ def test_unbuildable_scaffold_is_reported_and_excluded(tmp_path, monkeypatch, co
         model=MODEL, status="feasible", ramp_s=.001, closure_delay_s=.040, fall_delay_s=.015))
     monkeypatch.setattr(primitives, "solve_press_train", lambda *_, **__: {"status": "unverified"})
     path = tmp_path / "primitives.json"
-    table = primitives.write_primitives(path, scene, library, control_hz=60)
+    profile = load_profile(CHANNELS)
+    profile.record["read_periods"]["value"] = ["1/24", .025]
+    table = primitives.write_primitives(path, scene, library, read_periods=profile.read_periods, control_hz=73)
+    assert table.control_hz == 73
+    assert table.timed
     key = entry_key("right", "R1", bad_reach)
     rows = json.loads(path.read_text())["entries"]
+    assert set(rows[entry_key("right", "R1", good_reach)]["press_trains"]) == {"42", "25"}
     rejected = rows[key]
     assert rejected.get("status") == "no_executable_scaffold"
     assert rejected["model"] == (SCAFFOLD if stick else MODEL)
@@ -68,7 +75,7 @@ def test_unbuildable_scaffold_is_reported_and_excluded(tmp_path, monkeypatch, co
     assert f"{phase} IK missed (away_fingers 10.134 mm, finger_q 10.134 mm)" in reason
 
     attached = replace(library, primitives=table)
-    controller = source.FreeAutopilotSource(None, attached, scene=None, control_hz=60)
+    controller = source.FreeAutopilotSource(None, attached, scene=None, control_hz=73)
     assert set(controller.finger_poses["right"]) == {("R1", good_reach)}
     controller.poll(0.)
     if stick:
@@ -87,7 +94,7 @@ def test_unbuildable_scaffold_is_reported_and_excluded(tmp_path, monkeypatch, co
     controller.finish(.1)
 
     schedule = SimpleNamespace(trials=(trial, QteTrial("button", "a", "press_n", 1.5, 1., n=1, lead_L=1.4)),
-                               end_s=2.6, control_hz=60, profile_id="test", seed=0)
+                               end_s=2.6, control_hz=73, profile_id="test", seed=0)
     plan = plan_record(schedule, attached, {"left": 0., "right": 0.})
     assert plan["header"]["excluded_entries"] == {key: reason}
     bad_row, good_row = plan["cues"]
@@ -95,7 +102,7 @@ def test_unbuildable_scaffold_is_reported_and_excluded(tmp_path, monkeypatch, co
     assert good_row["decision"] == "assigned"
 
     with pytest.raises(ValueError, match=f"{phase} IK missed"):
-        source.FreeAutopilotSource(None, library, scene=None, control_hz=60)
+        source.FreeAutopilotSource(None, library, scene=None, control_hz=73)
     if stick:
         rows[key] = {"model": SCAFFOLD}
     else:
@@ -104,4 +111,4 @@ def test_unbuildable_scaffold_is_reported_and_excluded(tmp_path, monkeypatch, co
     path.write_text(json.dumps({**record, "entries": rows}))
     stale = replace(library, primitives=load_primitives(path, library))
     with pytest.raises(ValueError, match=f"{phase} IK missed"):
-        source.FreeAutopilotSource(None, stale, scene=None, control_hz=60)
+        source.FreeAutopilotSource(None, stale, scene=None, control_hz=73)

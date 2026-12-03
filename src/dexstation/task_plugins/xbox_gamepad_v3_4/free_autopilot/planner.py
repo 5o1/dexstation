@@ -190,12 +190,13 @@ def translate(cue, side, entries, ready, serial, primitives=None):
     else:
         pairs = [(first, close + cue.t)]
     action = "tilt" if sticks else "press" if cue.kind == "press_n" else "hold"
-    direction = (math.cos(cue.target_theta_rad), math.sin(cue.target_theta_rad)) if sticks else None
-    amount = cue.target_r if sticks else 1.
     steps = []
     for index, (start, end) in enumerate(pairs):
         entry = entries[index % len(entries)]
         primitive = primitives.get(entry) if primitives is not None else None
+        theta = math.radians(entry.state[1]) if sticks else None
+        direction = (math.cos(theta), math.sin(theta)) if sticks else None
+        amount = entry.state[2] if sticks else 1.
         steps.append(ScheduledStep(serial, index, cue.control, side, entry.finger,
                                    action, start, end, direction, amount,
                                    primitive.ramp_s if primitive else None,
@@ -328,20 +329,21 @@ def _model_rank(job, queues):
             tuple(_entry_order(entry) for entry in job.entries), job.side, job.posture)
 
 
-def allocate(cue, serial, library, arms, queues, now, control_hz):
+def allocate(cue, serial, library, arms, queues, now, control_hz, *, stick_neutral=None):
     job = Job(cue, now, serial, model_plan=getattr(library.primitives, "timed", False))
     if cue.kind not in ("press_n", "hold_t"):
         return replace(job, decision="rejected", reason=f"unknown cue kind {cue.kind!r}")
     state = cue_state(cue)
     if state is None:
-        return replace(job, decision="unreachable", reason=f"{cue.control}: target is outside the A7 stick grid")
+        return replace(job, decision="unreachable", reason=f"{cue.control}: tilt target is missing")
 
     candidates, model_candidates = [], []
     excluded = []
+    neutral = 0. if stick_neutral is None else stick_neutral.get(cue.control, 0.)
     for side, side_library in library.sides.items():
         arm, queue = arms[side], queues[side]
         for posture in side_library.postures.values():
-            matching = posture.matches(cue.control, state)
+            matching = posture.matches_cue(cue, state, neutral)
             primitives = None
             if library.primitives is not None:
                 primitives = {entry: library.primitives.get(side, posture.id, entry) for entry in matching}
@@ -384,7 +386,7 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
         for side in sorted(set(library.sides) | set(library.pending_sides)):
             if side in library.pending_sides:
                 causes.append(f"side {side} pending")
-            elif not any(posture.matches(cue.control, state)
+            elif not any(posture.matches_cue(cue, state, neutral)
                          for posture in library.sides[side].postures.values()):
                 causes.append(f"side {side}: no entry for {label}")
         if excluded:
@@ -412,11 +414,12 @@ def allocate(cue, serial, library, arms, queues, now, control_hz):
 class QueueController:
     """Drive arm and cue state using the same policy with real or predicted arms."""
 
-    def __init__(self, library, arms, control_hz, on_record=None, *, feedback=None):
+    def __init__(self, library, arms, control_hz, on_record=None, *, feedback=None, stick_neutral=None):
         table_hz = getattr(library.primitives, "control_hz", None)
         if getattr(library.primitives, "timed", False) and table_hz is not None and table_hz != control_hz:
             raise ValueError("primitive table poll rate differs from the QTE control rate")
         self.library, self.arms, self.control_hz, self.on_record = library, arms, control_hz, on_record
+        self.stick_neutral = stick_neutral
         self.queues = {side: [] for side in arms}
         self.jobs = {}
         self.update_timing = getattr(feedback, "update_timing", None)
@@ -455,7 +458,8 @@ class QueueController:
         for cue in cues:
             if cue.id in self.jobs:
                 continue
-            job = allocate(cue, len(self.jobs), self.library, self.arms, self.queues, now, self.control_hz)
+            job = allocate(cue, len(self.jobs), self.library, self.arms, self.queues, now, self.control_hz,
+                           stick_neutral=self.stick_neutral)
             self.jobs[cue.id] = job
             self._record(job, False)
             if job.decision != "assigned":
@@ -556,10 +560,10 @@ class PredictedArm:
         self._start(self.posture, self.origin, now, self.travel_elapsed, False)
 
 
-def offline_plan(library, control_hz, polls, home_durations):
+def offline_plan(library, control_hz, polls, home_durations, *, stick_neutral=None):
     arms = {side: PredictedArm(record, library.settle_s, home_durations[side])
             for side, record in library.sides.items()}
-    controller = QueueController(library, arms, control_hz)
+    controller = QueueController(library, arms, control_hz, stick_neutral=stick_neutral)
     for now, cues in polls:
         controller.tick(now, cues)
     return list(controller.jobs.values())
