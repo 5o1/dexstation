@@ -222,10 +222,12 @@ class QteSource:
 
     def verdict(self, trial, tick):
         report = self.score((trial,), tick / PHYSICS_HZ)
-        status, reason = 'void', 'Evidence error'
+        status, reason, wrong = 'void', 'Evidence error', []
         if outcomes := report.get('trials'):
             outcome = outcomes[0]
             status, flags = outcome['status'], outcome['flags']
+            # The scorer's own wrong-control rising edges, for the timeline's false-press notches.
+            wrong = list(outcome.get('diagnostics', {}).get('wrong_control_edges', ()))
             if status == 'satisfied':
                 reason = ''
             elif 'wrong_control_edges' in flags:
@@ -243,7 +245,7 @@ class QteSource:
                 reason = 'Missed'
         self.emit('qte_verdict', tick, trial_id=trial.id, control=trial.control,
                   level=trial.stratum[0], episode=getattr(trial, 'episode', 1),
-                  status=status, reason=reason)
+                  status=status, reason=reason, diagnostics=dict(wrong_control_edges=wrong))
 
     def save_score(self):
         self.signals.flush()
