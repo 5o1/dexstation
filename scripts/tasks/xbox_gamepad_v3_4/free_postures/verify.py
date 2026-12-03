@@ -248,8 +248,8 @@ class PathVerifier:
             nonlocal deepest, tested_pairs, rocker_contact
             deepest = max(deepest, level)
             dp, dt = displacement(start, end)
-            rocker_contact |= min(start.rocker_separation, end.rocker_separation) <= 0
-            check_pairs = sweep_lower(start.rocker_separation, end.rocker_separation, dp + dt) <= 0
+            rocker_contact |= bool(min(start.rocker_separation, end.rocker_separation) <= 0)
+            check_pairs = bool(sweep_lower(start.rocker_separation, end.rocker_separation, dp + dt) <= 0)
             tested_pairs |= check_pairs
             false_press = sweep_lower(start.fixed_controls, end.fixed_controls, dp)
             pair_separation = sweep_lower(start.rocker_pairs, end.rocker_pairs, dp)

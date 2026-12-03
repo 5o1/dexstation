@@ -167,6 +167,33 @@ def read_results(directory, side):
     return results
 
 
+def verify_checkpoint(args):
+    from posture_optimizer import unpack_reach
+
+    saved = json.loads(args.verify_checkpoint.read_text())
+    opt = saved["identity"]
+    progress = saved["progress"]
+    args.side = opt["side"]
+    _, _, model = reach_setup(args)
+    q = np.asarray(progress["arm_q"])
+    fingers = {f: np.asarray(v) for f, v in progress["rest"].items()}
+    reaches = [unpack_reach(entry) for entry in progress["reaches"]]
+    if not reaches:
+        raise ValueError("checkpoint has no completed continuous iterate to verify")
+    evidence = []
+    for reach in reaches:
+        entry, checks = model.certify(q, fingers, reach)
+        row = dict(control=reach.state.control, state=reach.state.label, entry=entry, checks=checks)
+        print(json.dumps(row, allow_nan=False), flush=True)
+        evidence.append(row)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    save(args.out / "checkpoint-verification.json", dict(
+        optimization=opt, checkpoint=str(args.verify_checkpoint), certified=all(r["entry"] is not None for r in evidence),
+        verified_by=commit, arm_q=q.tolist(), fingers=progress["rest"], certificates=evidence,
+        completed_rounds=progress["round"], search_attempts=progress["attempts"],
+    ))
+
+
 def run_partition(args):
     from cover_solver import JointCover, certify_additional, export_posture, partition_evidence
     from posture_optimizer import family_states
@@ -343,6 +370,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--legacy-rest", action="store_true")
     mode.add_argument("--group", nargs="+")
+    mode.add_argument("--verify-checkpoint", type=Path)
     mode.add_argument("--partition", type=int)
     mode.add_argument("--select-partition", action="store_true")
     mode.add_argument("--cross-control")
@@ -363,6 +391,8 @@ def main():
     args = parser.parse_args()
     if args.legacy_rest:
         legacy_rest(args.out, args.resources)
+    elif args.verify_checkpoint:
+        verify_checkpoint(args)
     elif args.partition is not None:
         if not args.side or not args.group_results:
             parser.error("--partition requires --side and --group-results")
