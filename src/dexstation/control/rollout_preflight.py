@@ -32,7 +32,6 @@ SIDES = ('left', 'right')
 ARMS = tuple(side + '_arm' for side in SIDES)
 DEFAULT_BAND_DEG = .01
 DEFAULT_SETTLE_MS = 200
-DEFAULT_START_TOLERANCE_DEG = .03
 
 
 class RolloutError(ValueError):
@@ -45,6 +44,14 @@ def segment_commands(segment):
     from dexstation.control.commands import ArmCommand
     return [ArmCommand(side, tuple(segment[side + '_arm']), segment['start_ms'] / 1000)
             for side in SIDES]
+
+
+def moving_arms(rollout, start, deadband_deg):
+    threshold = math.radians(deadband_deg)
+    return tuple(part for part in ARMS if any(
+        abs(goal - initial) > threshold
+        for segment in rollout['segments']
+        for goal, initial in zip(segment[part], start[part], strict=True)))
 
 
 def deadband_plan(rollout, seed, threshold_deg, band_deg):
@@ -68,19 +75,13 @@ def deadband_plan(rollout, seed, threshold_deg, band_deg):
     return goals, warnings
 
 
-def _check_pose(limits, bounds, arms, hands, ordinal, tick, *, commanded):
-    from dexstation.control.replay_admission import assess_replay_arm_goals
-    if commanded:
-        report, accepted = assess_replay_arm_goals(limits, bounds, arms, hands)
-    else:
-        report = limits.check(arms, hands)
-        accepted = {side: all(report.joint[side]) and
-                    not any(v.side == side for v in report.spatial)
-                    for side in arms}
-    for side, ok in accepted.items():
-        if ok:
-            continue
-        spatial = next((v for v in report.spatial if v.side == side), None)
+def _check_pose(limits, bounds, arms, hands, ordinal, tick, *, commanded=(), previous=None):
+    report = limits.check(arms, hands)
+    distances = {(v.side, v.link, v.obstacle): v.distance_m for v in report.spatial}
+    for side in commanded or arms:
+        spatial = next((v for v in report.spatial if v.side == side and
+                        (commanded or previous is not None and v.distance_m <
+                         previous.get((v.side, v.link, v.obstacle), math.inf))), None)
         angular = next((v for v in report.angular if v.side == side), None) if commanded else None
         detail = dict(segment=ordinal, tick=tick, side=side)
         if spatial or angular:
@@ -91,10 +92,11 @@ def _check_pose(limits, bounds, arms, hands, ordinal, tick, *, commanded):
                 f'Segment {ordinal}, tick {tick}: {side} {link} violates {reason}.', link=link, reason=reason, **detail)
         joint = next((i for i, q in enumerate(arms[side], 1)
                       if not bounds[side]['lower_rad'][i - 1] <= q <= bounds[side]['upper_rad'][i - 1]), None)
-        raise RolloutError('rollout_joint_limit',
-            f'Segment {ordinal}, tick {tick}: {side} arm exceeds the configured soft limits.',
-            joint=joint, reason='soft limit', **detail)
-    return report
+        if joint is not None or not all(report.joint.get(side, ())):
+            raise RolloutError('rollout_joint_limit',
+                f'Segment {ordinal}, tick {tick}: {side} arm exceeds the configured soft limits.',
+                joint=joint, reason='soft limit', **detail)
+    return report, distances
 
 
 def _note_facing(summary, report, tick, angular):
@@ -127,12 +129,18 @@ def compile_rollout(rollout, start_pose, *, scene, limits, profile, settle_margi
 
     bounds = {side: command_limits(scene.spec, side) for side in SIDES}
     hands = {side: getattr(scene.spec, side + '_hand').home_q for side in SIDES}
-    def check(arms, ordinal, tick, *, commanded=False):
+    def check(arms, ordinal, tick, **policy):
         return _check_pose(limits, bounds, {s: arms[arm] for s, arm in zip(SIDES, ARMS)},
-                           hands, ordinal, tick, commanded=commanded)
+                           hands, ordinal, tick, **policy)
 
-    check(start_pose, 0, 0)
-    goals, warnings = deadband_plan(rollout, start_pose, profile['arm']['deadband_deg'], band_deg)
+    _, previous = check(start_pose, 0, 0)
+    deadband = profile['arm']['deadband_deg']
+    moving = moving_arms(rollout, start_pose, deadband)
+    commanded = tuple(side for side, part in zip(SIDES, ARMS) if part in moving)
+    goals, warnings = deadband_plan(rollout, start_pose, deadband, band_deg)
+    if previous:
+        warnings.append(dict(code='rollout_start_spatial', severity='info',
+                             message='The start pose is inside the workspace clearance margin.'))
     player = JointMotion(scene.spec, profile)
     player.reset(dict(start_pose, **{s + '_hand': q for s, q in hands.items()}))
     segments = rollout['segments']
@@ -140,15 +148,20 @@ def compile_rollout(rollout, start_pose, *, scene, limits, profile, settle_margi
     arrivals, facing = [], []
     for ordinal, (segment, end, effective) in enumerate(zip(segments, ends, goals, strict=True)):
         start = segment['start_ms']
-        check(segment, ordinal, start, commanded=True)
+        if commanded:
+            check({part: segment[part] if part in moving else start_pose[part] for part in ARMS},
+                  ordinal, start, commanded=commanded)
         summary = dict(segment=ordinal, facing_outside_refs=0, first_tick=None, last_tick=None, worst=None)
         for command in segment_commands(segment):
             player.schedule(command, start / 1000)
         reached = {}
         for tick in range(start, end):
             player.advance_to(tick / 1000, return_commands=False)
-            report = check(player.filtered, ordinal, tick)
-            _note_facing(summary, report, tick, limits.parameters['angular'])
+            report, previous = check(player.filtered, ordinal, tick, previous=previous)
+            if previous:
+                summary['spatial_outside_refs'] = summary.get('spatial_outside_refs', 0) + 1
+            if report.angular:
+                _note_facing(summary, report, tick, limits.parameters['angular'])
             for part in ARMS:
                 if part not in reached and np.array_equal(player.reference[part], effective[part]):
                     reached[part] = tick
@@ -156,9 +169,10 @@ def compile_rollout(rollout, start_pose, *, scene, limits, profile, settle_margi
                 progress(tick + 1)
         for side, part in zip(SIDES, ARMS):
             if part not in reached or reached[part] + settle_margin_ms > end:
-                raise RolloutError('rollout_settle_margin',
-                    f'Segment {ordinal}, {side} arm does not reach its goal with {settle_margin_ms} ms left.',
-                    segment=ordinal, side=side, tick=end, arrival_ms=reached.get(part))
+                warnings.append(dict(code='rollout_settle_margin',
+                    message=f'Segment {ordinal}, {side} arm does not reach its goal with {settle_margin_ms} ms left.',
+                    segment=ordinal, side=side, tick=end, arrival_ms=reached.get(part)))
+                reached.setdefault(part, None)
         arrivals.append(reached)
         facing.append(summary)
     progress(rollout['duration_ms'])

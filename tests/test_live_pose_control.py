@@ -482,3 +482,55 @@ def test_hold_freezes_motion_model_without_resuming_from_hidden_target(rig):
         np.testing.assert_array_equal(getattr(motion,name)['left_arm'],expected)
     assert motion.velocity['left_arm']==pytest.approx([0.]*7)
     assert rig.gate.decisions['left']['state']=='waiting'
+
+
+@pytest.mark.parametrize('failure', [None, 'spatial', 'facing', 'joint', 'freshness'])
+def test_udp_joint_packet_uses_exact_target_and_replay_checks(rig, monkeypatch, failure):
+    from dexstation.contracts.limits import SpatialViolation
+    from dexstation.control.protocol import ArmCommandPacket, encode
+    from dexstation.inputs.replay import CollectionUdpSource
+    import socket
+
+    gate = rig.gate
+    gate.udp_targets = True
+    monkeypatch.setattr(rig.mappers['left'], 'command', lambda *_: pytest.fail('Joint target called the master mapper'))
+    rig.backend._observation.robot.arm_q[0] = [1.]*7
+    q = [.2] + [0.]*6
+    if failure == 'joint':
+        q[0] = 9.
+    observed = []
+    old_check = gate.limits.check
+
+    def check(arms, hands):
+        observed.append(arms['left'][0])
+        report = old_check(arms, hands)
+        if failure == 'spatial':
+            report.spatial.append(SpatialViolation('left', 'arm', 'table', -.01))
+            report.ok = False
+        return report
+
+    gate.limits.check = check
+    gate.limits.reject_arm = failure == 'facing'
+    gate.source = CollectionUdpSource('127.0.0.1', 0, stale_after_s=.25)
+    try:
+        packet = ArmCommandPacket('left', q, 0., 'slave-target-rad')
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            sender.sendto(encode(packet), gate.source.source.bound_address)
+        gate.source.poll(0.)
+        events = gate.source.drain_events()
+        assert len(events) == 1
+        rig.clock[0] = events[0]['received_monotonic_ns']
+        gate.receive(events)
+        commands = gate.filter()
+        if failure == 'freshness':
+            rig.clock[0] += 100_000_001
+        issued = gate.filter_targets(commands)
+        if failure is None:
+            assert [c.positions for c in issued] == [tuple(q)]
+            assert gate.decisions['left']['release']
+        else:
+            assert issued == [] and not gate.decisions['left']['release']
+        if failure != 'joint':
+            assert observed[0] == q[0]
+    finally:
+        gate.source.close()
