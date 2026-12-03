@@ -233,8 +233,8 @@ export function taskCells(root, {request, config = {}, sessionControls = null, t
     try {reply = await request('/api/v1/action', {action:name, params});}
     catch (error) {reply = {accepted:false, error:String(error.message || error)};}
     if (current(record) && (reply.accepted === false || reply.success === false)) {
-     const text = String(reply.error ?? '');banner(text, cell.id);
-     const line = document.createElement('div');line.className = 'banner error';line.textContent = text;content.append(line);
+     // One place per error: the page's error line. The cell does not repeat it.
+     banner(String(reply.error ?? ''), cell.id);
     }
     return reply;
    },

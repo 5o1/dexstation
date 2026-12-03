@@ -76,7 +76,7 @@
 <div id="message" role="alert"></div>
 <!-- service-dialogs -->
 </header>
-<div id="videoWorkspace"><section class="view video-pane" aria-label="camera_3"><canvas id="video" width="1280" height="720" aria-label="Simulation video"></canvas><span class="pane-label">CAM 3</span><div id="mainPrompts"><div id="taskBanner" role="status" aria-live="polite" hidden></div></div></section><div id="auxiliaryViews"></div>
+<div id="videoWorkspace"><section class="view video-pane" aria-label="camera_3"><canvas id="video" width="1280" height="720" aria-label="Simulation video"></canvas><span class="pane-label">CAM 3</span></section><div id="auxiliaryViews"></div>
 <section id="signalTile" data-core-pane="arm_takeover" class="info-pane" aria-label="Arms and hands"><div id="takeoverLabels"></div><span class="pane-label">Arms and hands</span></section>
 <section id="statusTile" data-core-pane="status" class="info-pane" aria-label="Teleoperation status"><div id="teleopSummary" role="status" aria-live="polite"></div><div class="teleop-content"><div id="teleopTables"></div></div><span class="pane-label">Status</span><span id="gridRecording">Idle</span></section>
 <section id="gloveGuide" hidden role="status" aria-live="polite"><div id="glovePrompt"></div><div id="gloveSeconds"></div><div id="gloveProgress"></div><div id="gloveNext"></div></section>
@@ -154,9 +154,10 @@ function gloveButton(){$('gloveStart').textContent=`Record ${$('gloveHand').valu
 $('gloveHand').onchange=()=>{gloveButton();showGloveRecording(lastState);};gloveButton();
 $('gloveStart').onclick=()=>action(async()=>{announcer.unlock();const result=await api('/api/v1/glove-recording',{hand:$('gloveHand').value,label:$('gloveLabel').value});showGloveRecording(result.state);});
 $('gloveCancel').onclick=()=>action(async()=>{const result=await api('/api/v1/glove-recording/cancel',{});showGloveRecording(result.state);});
-const taskBanners=new Map();
-function taskBanner(text,id){if(text)taskBanners.set(id,String(text));else taskBanners.delete(id);$('taskBanner').textContent=[...taskBanners.values()].join(' · ');$('taskBanner').hidden=!taskBanners.size;}
-const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),taskOptionControls:$('taskOptionControls'),request:api,banner:taskBanner,speak:text=>announcer.speak(text,'info')});
+// Task cell errors share the page's single error line (#message); nothing is drawn over the main view.
+const taskErrors=new Map();
+function taskError(text,id){const previous=taskErrors.get(id);if(text){taskErrors.set(id,String(text));message(text);}else{taskErrors.delete(id);if(previous&&$('message').textContent===previous)message('');}}
+const cells=taskCells($('taskCells'),{config,grid:auxiliary,sessionControls:$('taskSessionControls'),taskOptionControls:$('taskOptionControls'),request:api,banner:taskError,speak:text=>announcer.speak(text,'info')});
 const concept=conceptPanel($('takeoverLabels'),{action:(name,params)=>action(()=>api('/api/v1/action',{action:name,params}))});
 loadConcept(concept).catch(message);
 let gloveTerminalKey=null,gloveTerminalUntil=0,gloveRestore=null;

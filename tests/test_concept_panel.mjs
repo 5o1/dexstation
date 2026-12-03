@@ -55,7 +55,7 @@ for(const state of ['matching','following']){calls.length=0;future.update({...st
 const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import.meta.url),'utf8');
 assert.doesNotMatch(html,/takeoverBanner|armInputBanner|showArmInput|showTakeover|takeoverView/);
 assert.match(html,/id="signalTile" data-core-pane="arm_takeover"/);
-assert.match(html,/id="takeoverLabels"/);assert.match(html,/id="taskBanner"/);
+assert.match(html,/id="takeoverLabels"/);assert.doesNotMatch(html,/taskBanner|mainPrompts/);
 const cam=html.slice(html.indexOf('<section class="view video-pane"'),html.indexOf('<div id="auxiliaryViews"'));
 assert.match(cam,/<span class="pane-label">CAM 3<\/span>/);
 assert.doesNotMatch(cam,/armInput|takeover|concept/);

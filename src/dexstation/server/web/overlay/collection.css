@@ -144,8 +144,8 @@ select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cu
 #cameraBindingError{color:var(--err)}
 .drawer-body #snapshotPanel{gap:8px}
 @media(max-width:1400px){.session-row select{width:90px}#task{width:140px}.control-row{column-gap:5px}}
-#mainPrompts{position:absolute;top:26px;left:8px;right:8px;z-index:11;pointer-events:none;line-height:1.25}
-#taskBanner{font-size:clamp(18px,1.65vw,32px);padding:5px 8px;background:#000c;overflow-wrap:anywhere}
+
+
 #takeoverLabels{position:absolute;inset:0}
 #takeoverLabels>svg{display:block;width:100%;height:100%}
 #takeoverLabels .concept-part{outline:none}
