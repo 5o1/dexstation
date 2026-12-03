@@ -22,7 +22,10 @@ def test_preflight_enumerates_streamed_paths_and_reports_each_rollout_error(monk
     scene = NS(spec=spec)
     poses = {'R0': PlayPose(np.radians([2.4, 0., 0., 0., 0., 0., 0.]), ()),
              'R1': PlayPose(np.radians([3.4, 0., 0., 0., 0., 0., 0.]), ())}
-    data = NS(neutral='R0', postures=poses, paths={})
+    switch_s = {'home': {'R0': .48},
+                'R0': {'R1': .4 + 1. / 30.},
+                'R1': {'R0': .4 + 1. / 30.}}
+    data = NS(neutral='R0', postures=poses, paths={}, switch_s=switch_s)
     library = NS(path='library.json', sha256='test', sides={'right': data}, arm_speed_deg_s=30., settle_s=.4)
     arm = NS(home=right.home_q)
 
