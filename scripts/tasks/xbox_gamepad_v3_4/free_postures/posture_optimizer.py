@@ -98,7 +98,6 @@ class PostureProblem:
         self.offset = 7 + len(self.rest_lower)
         self.fixed = {s.control: reach_model.controls.fixed_control_geometries(self.geometry, s.control)[0]
                       for s in states}
-        self.modeled_clearance = {}
 
     def rest(self, values):
         return dict(zip(self.fingers, np.split(values, np.cumsum(self.sizes)[:-1]), strict=True))
@@ -125,7 +124,8 @@ class PostureProblem:
                 raise ValueError(f"all contact option solves failed for {state}")
             if log is not None:
                 log(dict(event="selected_option", state=asdict(state), option=asdict(best.option),
-                         score_mm=best_score * 1000))
+                         score_mm=best_score * 1000, ik_mm=best.ik_error * 1000,
+                         cone_loss=best.cone_loss))
             choices.append(best)
         return choices
 
@@ -173,32 +173,56 @@ class PostureProblem:
             r = self.rest(x[7:self.offset])
             palm = self.arm.hand_pose(q)
             entries = []
-            rows = []
+            hard = []
+            geometry = []
             for i, (entry, v) in enumerate(zip(reaches, np.split(x[self.offset:-1], split - self.offset), strict=True)):
                 delta, cosine, inset, local, normal, *_ = self.model.observe(q, entry.state, entry.option, v, palm)
                 error = float(np.linalg.norm(delta))
                 updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
                 margin, _ = self.surrogate(q, r, updated, active[i])
-                rows.extend((0.5 - 1000 * error, -10 * cosine, 1000 * margin - x[-1]))
+                hard.extend((0.5 - 1000 * error, -10 * cosine))
+                geometry.append(1000 * margin)
                 if np.isfinite(inset):
-                    rows.append(1000 * inset)
+                    hard.append(1000 * inset)
                 entries.append(updated)
-            cache_x, cache_result = x.copy(), (np.asarray(rows), entries)
+            cache_x, cache_result = x.copy(), (np.asarray(hard), np.asarray(geometry), entries)
             return cache_result
 
         start = self.vector(arm_q, rest, reaches, 0.0)
-        start[-1] = min(1000 * self.surrogate(arm_q, rest, reach, field)[0]
-                        for reach, field in zip(reaches, active, strict=True))
+        first_hard, first_geometry, _ = evaluate(start)
+        restoring = first_hard.min() < 0
+        start[-1] = min(first_geometry.min(), first_hard.min()) if restoring else first_geometry.min()
+
+        def constraints(x):
+            hard, clearance, _ = evaluate(x)
+            return np.r_[hard - x[-1] if restoring else hard, clearance - x[-1]]
+
+        best = start.copy()
+        best_value = float(start[-1])
+
+        def retain(x):
+            nonlocal best, best_value
+            hard, clearance, _ = evaluate(x)
+            if not restoring and hard.min() < -1e-5:
+                return
+            value = min(clearance.min(), hard.min()) if restoring else clearance.min()
+            if value > best_value:
+                best = x.copy()
+                best[-1] = best_value = float(value)
+
         jac = np.zeros(len(start))
         jac[-1] = -1
         solved = minimize(lambda x: -x[-1], start, method="SLSQP",
                           jac=lambda x: jac, bounds=list(zip(lower, upper, strict=True)),
-                          constraints=[{"type": "ineq", "fun": lambda x: evaluate(x)[0]}],
-                          options={"maxiter": iterations, "ftol": 1e-5})
-        x = solved.x
-        rows, entries = evaluate(x)
+                          constraints=[{"type": "ineq", "fun": constraints}], callback=retain,
+                          options={"maxiter": iterations, "ftol": 1e-5, "eps": 1e-5})
+        retain(solved.x)
+        x = best
+        hard, clearance, entries = evaluate(x)
         return x[:7], self.rest(x[7:self.offset]), entries, dict(
-            solver="SLSQP", objective_mm=float(x[-1]), min_search_constraint_mm=float(rows.min()),
+            solver="SLSQP", stage="restoration" if restoring else "clearance",
+            objective_mm=best_value, min_kinematic_margin_mm=float(hard.min()),
+            min_search_clearance_mm=float(clearance.min()),
             status=int(solved.status), message=str(solved.message), iterations=int(solved.nit),
         )
 
@@ -211,7 +235,7 @@ class PostureProblem:
         for _ in range(rounds):
             reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log)
             current = tuple(r.option for r in reaches)
-            if current == previous:
+            if current == previous and attempts[-1]["stage"] == "clearance":
                 break
             arm_q, rest, reaches, record = self.solve_continuous(arm_q, rest, reaches, iterations=iterations)
             log(dict(event="continuous_nlp", **record))

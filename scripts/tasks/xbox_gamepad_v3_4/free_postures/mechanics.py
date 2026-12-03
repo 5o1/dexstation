@@ -1,6 +1,7 @@
 """Ruling 1 static force models and command references."""
 
 from dataclasses import dataclass
+from functools import cache
 import math
 
 import numpy as np
@@ -84,25 +85,27 @@ class Mechanics:
             moved = self.controls.position(button, q, rest)
             return float((point - self.world_point(moved)) @ push) - phi * effort(q)
 
-        force_reserve, travel_reserve = switch_reserve(actual, dswitch, fs, phi)
+        achieved_force, achieved_travel = switch_reserve(actual, dswitch, fs, phi)
+        reference_depth = float((command - self.world_point(rest)) @ push)
+        force_reserve, travel_reserve = switch_reserve(reference_depth, dswitch, fs, phi)
         full = balance(button.full)
         onset = balance(button.switch)
-        if travel_reserve < 0 or onset < 0:
+        if achieved_travel < 0 or onset < 0:
             amount = 0.0
         elif full >= 0:
             amount = button.full
         else:
             amount = brentq(balance, button.switch, button.full)
-        load = min(effort(amount), max(0, (actual - dfull) / phi)) if amount == button.full else effort(amount)
+        load = max(0, (actual - dfull) / phi) if amount == button.full else effort(amount)
         loaded = ContactState(load * push, self.world_point(self.controls.position(button, amount, rest)),
                               {button.joint: amount * button.sign})
         lever = self.controls.lever(button, rest) if self.controls.rotary(button) else None
-        reference_depth = float((command - self.world_point(rest)) @ push)
         note = dict(required_switch_force_n=fs, lever_m=lever, compliance_m_per_n=phi,
                     equilibrium_travel=amount / button.full, equilibrium_force_n=load,
                     command_depth_mm=1000 * reference_depth, achieved_reference_depth_mm=1000 * actual,
-                    switch_force_reserve_n=force_reserve, switch_travel_reserve_mm=travel_reserve * 1000)
-        return loaded, note, travel_reserve >= 0 and onset >= 0 and amount >= button.switch
+                    switch_force_reserve_n=force_reserve, switch_travel_reserve_mm=travel_reserve * 1000,
+                    achieved_force_reserve_n=achieved_force, achieved_travel_reserve_mm=achieved_travel * 1000)
+        return loaded, note, achieved_travel >= 0 and onset >= 0 and amount >= button.switch
 
     def stick_coordinates(self, state):
         """Map scorer angles to native normalized joint outputs and the shaft cone."""
@@ -130,7 +133,8 @@ class Mechanics:
                            for axis in ("x", "y")])
         return dict(zip(joints, radius * q, strict=True)), planar, radius, deg
 
-    def stick_reference(self, state, style, compliance):
+    @cache
+    def _stick_load(self, state, style):
         coordinates, direction, radius, deg = self.stick_coordinates(state)
         control = self.controls.geometry[state.control]
         gimbal = SerialChain(self.world.urdf, control["link"])
@@ -157,6 +161,10 @@ class Mechanics:
         required = float(torque @ unit) / lever
         axial_force = required / self.mu if style == "dish" else 0.0
         force = required * lat + axial_force * vertical
+        return coordinates, contact, rest, lat, vertical, force, lever, required, axial_force, radius, deg
+
+    def stick_reference(self, state, style, compliance):
+        coordinates, contact, rest, lat, vertical, force, lever, required, axial_force, radius, deg = self._stick_load(state, style)
         phi = float(lat @ compliance @ lat)
         # Convert lateral compliance displacement to angular lead about
         # the actual cap height, then map it back to the lateral reference.
