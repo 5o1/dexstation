@@ -11,6 +11,10 @@ auxiliary:
   height: 1620
   framing_margin: 1.12
   background_color: '#3a4048'
+  # Owner 2026-12-03: aux views may use reduced shadows. Point-light shadows off
+  # halves an aux exposure; the directional shadow stays. Main view, recording
+  # and scene snapshots keep full shadows.
+  point_light_shadows: false
   # Full-atlas mmap capacity; subscribed views pack into 960x540 (16:9) tiles.
   # Table top uses `overview` below.
   # Task camera vectors/fitting: task.json; camera_3 stays calibrated.

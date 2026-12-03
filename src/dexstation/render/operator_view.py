@@ -403,7 +403,7 @@ def render_auxiliary(run):
     import cv2
     import numpy as np
     from xbox_gamepad_physics.teleop.stream.ipc import Latest, SNAPSHOT_CAPACITY, packet
-    from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_frame_capacity, atlas_tiles, tile_size
+    from dexstation.render.auxiliary_views import AuxiliaryCameras, auxiliary_frame_capacity, atlas_tiles, set_point_light_shadows, tile_size
     from dexstation.backends.sapien_render import SapienBackend
     from dexstation.cameras.image import color_to_rgb8
     from dexstation.inputs.glove_overlay import update_live_overlay
@@ -504,7 +504,15 @@ def render_auxiliary(run):
                 job = json.loads(job_path.read_text())
                 if job['id'] != last_job:
                     prepare()
-                    render_pending_snapshot(backend, job, cfg)
+                    reduced = not cameras.options['point_light_shadows']
+                    if reduced:
+                        # Snapshots are full-quality pictures; only live aux views drop point shadows.
+                        set_point_light_shadows(backend.scene, True)
+                    try:
+                        render_pending_snapshot(backend, job, cfg)
+                    finally:
+                        if reduced:
+                            set_point_light_shadows(backend.scene, False)
                     last_job = job['id']
                     continue
             tick = recording.request(prepare=prepare)

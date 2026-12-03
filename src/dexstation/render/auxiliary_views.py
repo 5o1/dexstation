@@ -70,7 +70,7 @@ def camera_vectors(transform, camera):
 
 def auxiliary_options(cfg=None):
     values = dict(width=ATLAS_WIDTH, height=ATLAS_HEIGHT,
-                  framing_margin=1.12, background_color='#3a4048')
+                  framing_margin=1.12, background_color='#3a4048', point_light_shadows=True)
     values.update((cfg or {}).get('auxiliary', {}))
     for key in ('width', 'height'):
         if type(values[key]) is not int:
@@ -83,7 +83,26 @@ def auxiliary_options(cfg=None):
     color = values['background_color']
     if not isinstance(color, str) or len(color) != 7 or color[0] != '#' or any(c not in '0123456789abcdefABCDEF' for c in color[1:]):
         raise ValueError('auxiliary background_color must be #RRGGBB')
+    if type(values['point_light_shadows']) is not bool:
+        raise ValueError('auxiliary point_light_shadows must be true or false')
     return values
+
+
+def set_point_light_shadows(scene, enabled):
+    """Recreate the scene's point lights with or without shadow maps; directional lights are untouched.
+
+    SAPIEN fixes a light's shadow pass when the light is created: disable_shadow() on an
+    existing light changed neither pixels nor cost on the station (2026-12-03), while a
+    recreated light matched a scene built without point shadows pixel for pixel.
+    """
+    import sapien
+    lights = [component for entity in scene.entities for component in entity.components
+              if isinstance(component, sapien.render.RenderPointLightComponent) and component.shadow != enabled]
+    for light in lights:
+        position, color = list(light.entity.pose.p), list(light.color)
+        near, far, size = light.shadow_near, light.shadow_far, light.shadow_map_size
+        scene.remove_entity(light.entity)
+        scene.add_point_light(position, color, shadow=enabled, shadow_near=near, shadow_far=far, shadow_map_size=size)
 
 
 def view_basis(position, target, up):
@@ -338,6 +357,9 @@ class AuxiliaryCameras:
         self.cfg = cfg or {}
         self.renderer = CameraRenderer(backend, self.cfg)
         self.options = auxiliary_options(self.cfg)
+        if not self.options['point_light_shadows']:
+            # Each point light redraws six shadow faces per exposure (about half of an aux exposure).
+            set_point_light_shadows(backend.scene, False)
         self.framing = AuxiliaryFraming(backend, cfg)
         self.background_ids = background_entity_ids(backend)
         self.background = np.empty((self.options['height']//3, self.options['width']//2, 3), dtype=np.uint8)

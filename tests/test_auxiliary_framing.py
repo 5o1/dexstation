@@ -83,7 +83,7 @@ def test_untouched_poses_do_not_read_mesh():
 
 @pytest.mark.parametrize('values',[{'framing_margin':1},{'framing_margin':float('nan')},
     {'framing_margin':True},{'background_color':'3a4048'},{'background_color':'#zz0000'},
-    {'width':1952,'height':1647},{'width':1920,'height':1080}])
+    {'width':1952,'height':1647},{'width':1920,'height':1080},{'point_light_shadows':0},{'point_light_shadows':'off'}])
 def test_invalid_framing_configuration(values):
     with pytest.raises(ValueError):aux.auxiliary_options({'auxiliary':values})
 
@@ -196,3 +196,32 @@ def test_frozen_camera_vectors_fov_and_near_are_identical(monkeypatch):
             from helpers import assert_frozen_numeric
             assert_frozen_numeric(np.asarray(vectors).tolist(), expected)
             assert_frozen_numeric(np.asarray(framing.vectors(name,case['width'],case['height'])).tolist(), expected)
+
+
+def test_point_light_shadows_default_on_and_config_turns_them_off():
+    assert aux.auxiliary_options({})['point_light_shadows'] is True
+    assert aux.auxiliary_options({'auxiliary':{'point_light_shadows':False}})['point_light_shadows'] is False
+
+
+def test_point_light_shadow_switch_recreates_point_lights_only():
+    sapien = pytest.importorskip('sapien')
+    scene = sapien.Scene()
+    scene.add_directional_light([0, 0.5, -1], [0.5, 0.5, 0.5], shadow=True)
+    scene.add_point_light([1, 0, 1.8], [1, 1, 1], shadow=True, shadow_map_size=1024)
+    scene.add_point_light([-1, 0, 1.8], [1, 1, 1], shadow=True, shadow_map_size=1024)
+
+    def lights():
+        found = [c for e in scene.entities for c in e.components
+                 if isinstance(c, (sapien.render.RenderPointLightComponent, sapien.render.RenderDirectionalLightComponent))]
+        return sorted((type(c).__name__, tuple(round(float(v), 6) for v in c.entity.pose.p), c.shadow,
+                       c.shadow_map_size) for c in found)
+
+    before = lights()
+    aux.set_point_light_shadows(scene, False)
+    after = lights()
+    assert [row[2] for row in after if row[0] == 'RenderPointLightComponent'] == [False, False]
+    assert [row for row in after if row[0] != 'RenderPointLightComponent'] == \
+        [row for row in before if row[0] != 'RenderPointLightComponent']
+    assert [(r[0], r[1], r[3]) for r in after] == [(r[0], r[1], r[3]) for r in before]
+    aux.set_point_light_shadows(scene, True)
+    assert lights() == before
