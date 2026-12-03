@@ -169,7 +169,7 @@ class TransitionModel:
         note.update(first_order(solved.x, rows, names, objective, lower, upper))
         note["converged"] = bool(solved.success and note["min_search_constraint"] >= -1e-6
                                  and note["kkt_residual_inf"] <= 1e-3)
-        return Posture(self.side[0].upper() + "0", q, rest, [], note), note
+        return Posture(self.side[0].upper() + "0", q, rest, [], dict(note)), note
 
     def solve_neutral(self, targets, target_matrix, *, iterations=35, rest_seed=None):
         lp, proof = self.neutral_lower_bound(targets)
