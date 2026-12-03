@@ -197,7 +197,7 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.assertGreaterEqual(minimum, 0)
         return entry["control"], entry["state"]
 
-    def check_posture(self, name, record):
+    def check_posture(self, name, record, *, trains=False):
         self.assertEqual(set(record), {"id", "arm_q", "hand_in_gamepad", "approach", "reach", "checks"})
         self.assertRegex(record["id"], rf"^{name[0].upper()}(?:0|[1-9][0-9]*)$")
         self.vector(record["arm_q"], 7)
@@ -229,6 +229,8 @@ class FreePostureSchemaTests(unittest.TestCase):
                 self.assertGreater(row["finger_path"]["minimum_mm"]["held"], 0)
                 self.check_native(row["native_switch"])
                 self.check_native(row["native_loaded"])
+                if trains and row["control"] not in {"ls", "rs"}:
+                    self.check_native_train(row["native_train"])
                 cone = row["contact_cone"]
                 angles = cone["angles_deg"]
                 self.assertEqual(set(angles), {"command", "switch", "loaded"})
@@ -277,6 +279,27 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.assertGreaterEqual(residual, 0)
             self.assertLessEqual(residual, 0.5)
         self.assertRegex(result["predictions_sha256"], "^[0-9a-f]{64}$")
+
+    def check_native_train(self, result):
+        best = {}
+        runs = result["runs"].values()
+        for period in PROFILE["read_periods"]["value"]:
+            rows = {row["count"]: row for row in runs if row["read_period"] == period}
+            self.assertTrue({10, 16} <= rows.keys())
+            self.assertEqual(20 in rows, rows[16]["passed"])
+            best[period] = max((n for n, row in rows.items() if row["passed"]), default=0)
+            for n, row in rows.items():
+                self.assertIsInstance(row["passed"], bool)
+                self.assertEqual(row["window_s"], 2)
+                self.assertRegex(row["predictions_sha256"], "^[0-9a-f]{64}$")
+                self.vector(row["arm_drift_max_deg"], 7)
+                if row["passed"]:
+                    self.assertEqual(len(row["target_rise_ticks"]), n)
+                    self.assertEqual(len(row["target_fall_ticks"]), n)
+                    self.assertEqual(row["non_target_edges"], {})
+                    self.assertEqual(row["non_target_contact_pairs"], [])
+        self.assertEqual(result["highest_passing_by_read"], best)
+        self.assertEqual(result["highest_passing_count_in_2s"], min(best.values()))
 
     def check_solver(self, side):
         solver = side["solver"]
@@ -337,7 +360,7 @@ class FreePostureSchemaTests(unittest.TestCase):
                     id_ = posture["id"]
                     self.assertNotIn(id_, arms)
                     arms[id_] = posture["arm_q"]
-                    reached = self.check_posture(name, posture)
+                    reached = self.check_posture(name, posture, trains="native_train_sha256" in source["args"])
                     if id_ == neutral:
                         self.assertEqual(posture["reach"], [])
                     coverage.update(reached)

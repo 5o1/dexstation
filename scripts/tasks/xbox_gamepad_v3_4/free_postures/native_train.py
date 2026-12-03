@@ -280,6 +280,7 @@ def attach(args):
     frozen, checksum = manifest(args.out)
     if digest(args.library) != frozen["library_sha256"]:
         raise ValueError("train library differs from its preregistration")
+    initialized = set()
     for name, trial in frozen["trials"].items():
         result_path = args.out / name / "result.json"
         pose = trial["pose"]
@@ -287,7 +288,10 @@ def attach(args):
         entry = posture["reach"][trial["entry_index"]]
         evidence = next(row for group in ("entries", "alternative_entries") for row in posture["checks"].get(group, [])
                         if (row["control"], row["state"]) == (entry["control"], entry["state"]))
-        receipt = evidence.setdefault("native_train", dict(runs={}, highest_passing_by_read={}))
+        if trial["group"] not in initialized:
+            evidence["native_train"] = dict(runs={}, highest_passing_by_read={})
+            initialized.add(trial["group"])
+        receipt = evidence["native_train"]
         if trial["prior_trial"] is not None and not result_path.is_file():
             parent = json.loads((args.out / trial["prior_trial"] / "result.json").read_text())
             if not parent["passed"]:
