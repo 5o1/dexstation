@@ -17,15 +17,18 @@ from reach_solver import LT_LOADED_FOREIGN_MARGIN_M, Option, REST_BODY_MARGIN_M,
 
 
 BUTTON_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
-TRIGGER_PATH_ROW = "subthreshold finger path"
+BUMPER_CONTROLS = {"lb", "rb"}
+STROKE_PATH_CONTROLS = BUMPER_CONTROLS | {"lt", "rt"}
 # Search points on each physical segment. Acceptance uses the interval verifier.
-TRIGGER_PATH_SAMPLES = np.linspace(0.0, 1.0, 9)
+STROKE_PATH_SAMPLES = np.linspace(0.0, 1.0, 9)
 
 
 def physical_rows(control):
     rows = [f"{probe} {constraint}" for probe in BUTTON_STROKE_ROWS for constraint in ("IK", "cone")]
-    if control in ("lt", "rt"):
-        rows.append(TRIGGER_PATH_ROW)
+    if control in STROKE_PATH_CONTROLS:
+        rows.append("subthreshold finger path")
+    if control in BUMPER_CONTROLS:
+        rows.append("finger path environment separation")
     if control == "lt":
         rows.append("loaded non-intended separation")
     return rows
@@ -229,7 +232,7 @@ class PostureProblem:
         loaded_arm = arm_q - jacobians[2].T @ load / self.model.force.arm_k
         loaded_finger = q - jacobians[3].T @ load / self.model.force.hand_k
         chain = self.model.hand.fingers[finger]
-        trigger = reach.state.control in ("lt", "rt")
+        bumper = reach.state.control in BUMPER_CONTROLS
         button_contact = reach.option.stick_style is None
         push = self.model.force.cone_push(reach.state, reach.option.stick_style)
         switch = solve_point(chain, loaded_finger, palm, reach.local,
@@ -283,26 +286,34 @@ class PostureProblem:
                 points = self.midline_probes.points(frames)
                 midline = self.midline_probes.midline(points, side)
                 evaluations.append(midline.evaluate(frames))
-        if trigger:
+        if reach.state.control in STROKE_PATH_CONTROLS:
             stop_arm, stop_finger = samples[0]
             segments = (((arm_q, rest[finger]), (arm_q, switch_finger)),
                         ((arm_q, switch_finger), (stop_arm, stop_finger)))
-            path_values = []
+            path_values, environment_values = [], []
             groups = self.control_groups[reach.state.control]
             for leg, ((start_arm, start_finger), (end_arm, end_finger)) in enumerate(segments):
-                for s in TRIGGER_PATH_SAMPLES[bool(leg):]:
+                for s in STROKE_PATH_SAMPLES[int(leg > 0):]:
                     arm = start_arm + s * (end_arm - start_arm)
                     digit = start_finger + s * (end_finger - start_finger)
                     frames = self.geometry.hand_frames(side, dict(rest, **{finger: digit}),
                                                        self.arm.hand_pose(arm))
+                    if bumper:
+                        frames.update(self.arm.chain.link_frames(arm, self.geometry.inverse @ self.arm.base))
                     if active is None:
                         cloud = controls.points(frames)
                         selected = tuple(controls.minimum(cloud, indices) for indices in groups)
+                        if bumper:
+                            selected += (environment.minimum(environment.points(frames)),)
                     else:
                         selected = active[len(fields)]
                     fields.append(selected)
-                    path_values.extend(probe.evaluate(frames)[0] for probe in selected)
+                    path_values.extend(probe.evaluate(frames)[0] for probe in selected[:len(groups)])
+                    if bumper:
+                        environment_values.append(selected[-1].evaluate(frames)[0])
             stroke.append(1000 * min(path_values))
+            if bumper:
+                stroke.append(1000 * min(environment_values))
         if reach.state.control == "lt":
             a, f = samples[0]
             hand = self.geometry.hand(side, dict(rest, **{finger: f}), self.arm.hand_pose(a))
