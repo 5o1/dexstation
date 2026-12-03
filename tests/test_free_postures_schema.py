@@ -197,7 +197,7 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.assertGreaterEqual(minimum, 0)
         return entry["control"], entry["state"]
 
-    def check_posture(self, name, record, *, trains=False):
+    def check_posture(self, name, record, *, train_controls=frozenset()):
         self.assertEqual(set(record), {"id", "arm_q", "hand_in_gamepad", "approach", "reach", "checks"})
         self.assertRegex(record["id"], rf"^{name[0].upper()}(?:0|[1-9][0-9]*)$")
         self.vector(record["arm_q"], 7)
@@ -229,7 +229,7 @@ class FreePostureSchemaTests(unittest.TestCase):
                 self.assertGreater(row["finger_path"]["minimum_mm"]["held"], 0)
                 self.check_native(row["native_switch"])
                 self.check_native(row["native_loaded"])
-                if trains and row["control"] not in {"ls", "rs"}:
+                if row["control"] in train_controls or "native_train" in row:
                     self.check_native_train(row["native_train"])
                 cone = row["contact_cone"]
                 angles = cone["angles_deg"]
@@ -333,6 +333,20 @@ class FreePostureSchemaTests(unittest.TestCase):
         self.assertEqual(source["solver"], "scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py")
         self.assertTrue(re.fullmatch("[0-9a-f]{40}", source["commit"]))
         self.assertIsInstance(source["args"], dict)
+        args = source["args"]
+        train_controls = set()
+        if "native_train_sha256" in args:
+            press_controls = set(PROFILE["qte_controls"]["value"]) - {"ls", "rs"}
+            train_controls = press_controls
+            if "native_train_controls" in args:
+                scope = args["native_train_controls"]
+                self.assertIsInstance(scope, list)
+                self.assertTrue(scope)
+                train_controls = set(scope)
+                self.assertEqual(len(train_controls), len(scope))
+                self.assertTrue(train_controls <= press_controls)
+        else:
+            self.assertNotIn("native_train_controls", args)
         legacy = json.loads((ASSETS / "play_poses.json").read_text())
         for key in ("scene", "gamepad_root_pose"):
             self.assertEqual(document[key], legacy[key])
@@ -360,7 +374,7 @@ class FreePostureSchemaTests(unittest.TestCase):
                     id_ = posture["id"]
                     self.assertNotIn(id_, arms)
                     arms[id_] = posture["arm_q"]
-                    reached = self.check_posture(name, posture, trains="native_train_sha256" in source["args"])
+                    reached = self.check_posture(name, posture, train_controls=train_controls)
                     if id_ == neutral:
                         self.assertEqual(posture["reach"], [])
                     coverage.update(reached)
