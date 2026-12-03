@@ -176,10 +176,11 @@ def scene_from_episode(episode):
 
 class TaskRuntime:
     """Task callbacks run exclusively in the physics controller process."""
-    def __init__(self, scene):
+    def __init__(self, scene, task_options=None):
         from dexstation.runtime.plugins import task_plugin
         import numpy as np
         self.scene = scene
+        self.task_options = copy.deepcopy(task_options) if task_options is not None else {}
         self.backend = None
         self.generator = np.random.default_rng(scene.frozen.get('seed'))
         self.initial_rng_state = copy.deepcopy(self.generator.bit_generator.state)
@@ -898,6 +899,7 @@ class CollectionOptions:
     autopilot_tasks: Path | None = None
     clock: str | None = None
     clock_deprecation: str | None = field(init=False, default=None)
+    task_options: dict = field(default_factory=dict)
 
     def validate(self, services=None):
         services = services or configured_services()
@@ -926,6 +928,12 @@ class CollectionOptions:
             raise ValueError('seed must be a nonnegative integer')
         if type(self.diagnostics) is not bool:
             raise ValueError('diagnostics must be a boolean')
+        if not isinstance(self.task_options, dict):
+            raise ValueError('task_options must be an object')
+        try:
+            json.dumps(self.task_options, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('task_options must contain JSON values') from exc
         require_loopback(self.host)
 
 
@@ -1381,7 +1389,7 @@ class CollectionController:
                     if selected[0] == identifier:
                         lineage = selected
                 validate_source_workbench(entry, lineage)
-            self.task_runtime=TaskRuntime(self.scene)
+            self.task_runtime=TaskRuntime(self.scene, a.task_options)
             if capabilities.task_declared and not any(item['id']==a.source for item in self.scene.task['sources']):
                 raise ValueError(f"Task {self.scene.task['id']} does not declare source {a.source}")
             if capabilities.task_declared:
@@ -1451,6 +1459,7 @@ class CollectionController:
             mapper=mapper, fps=a.rate_hz, **(dict(task_format=self.scene.task.get('recording', {}).get('format'),
                 workbench_meta=dict(scene_check=self.scene_check, limits=self.limits_status,started_cameras=[]),
                 task_meta=dict(solver_record={'objects':getattr(self.backend,'solver_record',{}).get('objects',{})},seed=self.scene.frozen.get('seed'), action_rng_initial_state=self.task_runtime.initial_rng_state, runtime_objects=_json_value([asdict(o) for o in self.scene.objects]))) if self.scene else {}))
+        self.session.meta['task_options'] = copy.deepcopy(a.task_options)
         if a.rollout is not None:
             self.session.meta['rollout'] = a.rollout.certificate
             if a.backend == 'real':

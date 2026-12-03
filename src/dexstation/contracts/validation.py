@@ -40,7 +40,7 @@ def _validate(value, schema, root=None, label='profile'):
                 t in ('number', 'integer') and isinstance(value, bool)) for t in names):
             raise ValueError(f'{label}: expected {schema["type"]}')
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if not math.isfinite(value):
+        if isinstance(value, float) and not math.isfinite(value):
             raise ValueError(f'{label}: number must be finite')
         if value < schema.get('minimum', -math.inf) or value > schema.get('maximum', math.inf):
             raise ValueError(f'{label}: number outside range')
@@ -55,6 +55,8 @@ def _validate(value, schema, root=None, label='profile'):
         if missing:
             raise ValueError(f'{label}: missing {sorted(missing)}')
         for name, child in value.items():
+            if 'propertyNames' in schema:
+                _validate(name, schema['propertyNames'], root, f'{label}.{name}')
             child_schema = schema.get('properties', {}).get(name, schema.get('additionalProperties', True))
             _validate(child, child_schema, root, f'{label}.{name}')
     if isinstance(value, list):

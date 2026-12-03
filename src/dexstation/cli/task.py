@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from dexstation.contracts import versions
+from dexstation.contracts.session_options import validate_task_options
 from dexstation.contracts.validation import _validate
 
 _PACKAGE = Path(__file__).resolve().parents[1]
@@ -224,9 +225,11 @@ class _Checks:
         schema = json.loads((_PACKAGE / 'contracts/schemas/task.schema.json').read_text())
         try:
             _validate(task, schema, label='$')
+            if 'session_options' in task:
+                validate_task_options(task['session_options'])
         except ValueError as exc:
             path, _, message = str(exc).partition(': ')
-            self.error(path, message)
+            self.error(path if path.startswith('$') else f'$.{path}', message)
             return  # Shape checks must precede traversal of declarations.
         if task['schema'] != versions.TASK_SCHEMA:
             self.error('$.schema', 'task schema differs from contracts/versions.py')

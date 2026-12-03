@@ -101,6 +101,46 @@ let start;
 vm.runInNewContext(handler,{$:id=>elements[id],action:fn=>fn(),announcer:{unlock(){}},api:async(path,body)=>{start={path,body};},videoSession:null,cells:{sessionOptions:async()=>({})}});
 elements.sessionForm.onsubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
 assert.equal(start.path,'/api/v1/session/start');assert.equal(start.body.task,'tabletop_cube_grasp');assert.equal(start.body.scene_variant,'full');assert.equal('duration_s' in start.body,false,'the page leaves session duration to the server default');
+
+const declaredRoot = root();
+const scope = {sources:['fixture_source'], modes:['simulation']};
+const fixture = {id:'declared_fixture', session_options:{
+ strategy:{...scope, type:'enum', label:'Strategy', values:['steady','quick'], default:'steady'},
+ enabled:{...scope, type:'boolean', label:'Enabled', default:false},
+ attempts:{...scope, type:'integer', label:'Attempts', minimum:1, maximum:5, default:2},
+ gain:{...scope, type:'number', label:'Gain', default:0.5},
+ annotation:{...scope, type:'string', label:'Annotation', default:''},
+}};
+const withOptions = taskCells(root(), {config:{tasks:[fixture]}, taskOptionControls:declaredRoot,
+ request:async()=>({cells:[]})});
+const matching = {task:{id:fixture.id}, source:'fixture_source', mode:'simulation'};
+for (const state of [{...matching, source:'udp'}, {...matching, mode:'real_robot'}, {...matching, task:{id:'empty'}}]) {
+ await withOptions.update(state);
+ assert.equal(declaredRoot.children.length, 0);
+ assert.deepEqual(await withOptions.sessionOptions(), {task_options:{}});
+}
+await withOptions.update(matching);
+const inputs = declaredRoot.children.map(label => label.children.at(-1));
+const [strategy, enabled, attempts, gain, annotation] = inputs;
+assert.deepEqual(inputs.map(input=>input.type || input.tagName), ['SELECT','checkbox','number','number','text']);
+assert.deepEqual(declaredRoot.children.map(label=>label.children[0].textContent), ['Strategy','Enabled','Attempts','Gain','Annotation']);
+assert.deepEqual(await withOptions.sessionOptions(), {task_options:{strategy:'steady', enabled:false, attempts:2, gain:0.5, annotation:''}});
+assert.deepEqual([attempts.min, attempts.max, attempts.step, gain.step], ['1','5','1','any']);
+strategy.value='1';enabled.checked=true;attempts.value='4';gain.value='0.25';annotation.value='fixture';
+inputs.forEach(input=>input.oninput());
+await withOptions.update({...matching, session_state:'running',
+ session_options:{task:fixture.id, source:'fixture_source', task_options:{strategy:'steady'}}});
+assert.equal(strategy.value, '0');
+assert.ok(inputs.every(input=>input.disabled));
+await withOptions.update(matching);
+elements.task.value=fixture.id;elements.source.value=matching.source;
+vm.runInNewContext(handler, {$:id=>elements[id], action:fn=>fn(), announcer:{unlock(){}},
+ api:async(path,body)=>{start={path,body};}, videoSession:null, cells:withOptions});
+elements.sessionForm.onsubmit({preventDefault(){}});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(start.path, '/api/v1/session/start');
+assert.deepEqual(start.body.task_options, {strategy:'quick', enabled:true, attempts:4, gain:0.25, annotation:'fixture'});
+withOptions.unmount();
 console.log('Task cells: fixture rendering, isolation, actions, teardown, race, selection and start request passed');
 
 // Mount both real task modules through the production mounter and its fake API.

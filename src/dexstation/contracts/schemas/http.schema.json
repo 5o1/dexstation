@@ -654,6 +654,10 @@
                       "version": {
                         "type": "string",
                         "pattern": "^[0-9]+\\.[0-9]+$"
+                      },
+                      "session_options": {
+                        "type": "object",
+                        "description": "Option declarations from the selected task profile."
                       }
                     },
                     "required": [
@@ -1481,6 +1485,9 @@
                 "source": {
                   "type": "string",
                   "minLength": 1
+                },
+                "task_options": {
+                  "type": "object"
                 },
                 "backend": {
                   "type": "string",
@@ -2978,6 +2985,9 @@
             "null"
           ]
         },
+        "task_options": {
+          "type": "object"
+        },
         "motion_profile": {
           "type": [
             "string",
@@ -3015,6 +3025,7 @@
         "replay",
         "loop_replay",
         "autopilot_tasks",
+        "task_options",
         "motion_profile",
         "duration",
         "diagnostics",
