@@ -162,13 +162,51 @@ class PlacedMesh:
         return False
 
 
-def support_gap(a, b, direction):
-    """A separating plane bounds distance to the original mesh surfaces."""
-    norm = np.linalg.norm(direction)
-    if norm == 0.:
-        return 0.
-    unit = direction / norm
-    return float((b.support @ unit).min() - (a.support @ unit).max())
+def separating_axis(a, b, vector, bound):
+    """Improve a lower bound using supporting planes of the input vertices."""
+    best, axis = 0., np.zeros(3)
+    for _ in range(20):
+        norm = np.linalg.norm(vector)
+        if norm == 0.:
+            break
+        unit = vector / norm
+        move = b.support[np.argmin(b.support @ unit)] - a.support[np.argmax(a.support @ unit)]
+        gap = float(move @ unit)
+        if gap > best:
+            best, axis = gap, unit
+        if best > bound or norm - best < 1e-6:
+            break
+        delta = move - vector
+        squared = delta @ delta
+        if squared == 0.:
+            break
+        step = np.clip(-(vector @ delta) / squared, 0., 1.)
+        vector = vector + step * delta
+    return best, axis
+
+
+def projected_triangles(a, b, axis, bound):
+    """Discard triangles that cannot improve the current sampled distance."""
+    ta, tb = (apply(part.pose, part.mesh.triangles) for part in (a, b))
+    lo = (tb @ axis).min(1)
+    hi = (ta @ axis).max(1)
+    ta = ta[hi >= lo.min() - bound]
+    tb = tb[lo <= hi.max() + bound]
+    if len(ta) * len(tb) > 150000:
+        return None
+    if not len(ta) or not len(tb):
+        return bound
+    alo, ahi, blo, bhi = ta.min(1), ta.max(1), tb.min(1), tb.max(1)
+    gaps = box_gap(alo[:, None], ahi[:, None], blo, bhi)
+    i, j = np.where(gaps <= bound)
+    for begin in range(0, len(i), 4096):
+        ix, jx = i[begin:begin+4096], j[begin:begin+4096]
+        keep = gaps[ix, jx] <= bound
+        if keep.any():
+            bound = triangle_distance(ta[ix[keep]], tb[jx[keep]], bound)
+            if bound == 0.:
+                break
+    return bound
 
 
 def mesh_distance(a, b, bound):
@@ -181,8 +219,13 @@ def mesh_distance(a, b, bound):
         squared = dot(differences, differences)
         closest = np.unravel_index(squared.argmin(), squared.shape)
         bound = min(bound, float(np.sqrt(squared[closest])))
-        if support_gap(a, b, differences[closest]) > bound:
+        gap, axis = separating_axis(a, b, differences[closest], bound)
+        if gap > bound:
             return bound
+        if gap > 0.:
+            projected = projected_triangles(a, b, axis, bound)
+            if projected is not None:
+                return projected
         # Separated AABBs rule out containment. The platform solid mesh
         # distance kernel can then find the same nearest boundary much faster.
         if lower > 0. and a.solid is not None and b.solid is not None:

@@ -98,12 +98,14 @@ class CollisionChecks:
                 pose = pose_to_matrix(obstacle["pose_world"])
                 self.fixed["extra_obstacles"].append((PlacedMesh(box_mesh(half), pose), half))
 
-    def distances(self, q, cap=np.inf):
+    def distances(self, q, cap=np.inf, *, caps=None):
         if not self.pairs:
             return {}
         moving = self.moving.place(q)
         result = {}
         for pair, fixed in self.fixed.items():
+            if caps is not None and pair not in caps:
+                continue
             if not fixed:
                 result[pair] = None
                 continue
@@ -116,7 +118,7 @@ class CollisionChecks:
             fixed_lo, fixed_hi = (np.stack([getattr(mesh, attr) for mesh, _ in fixed])
                                   for attr in ("lo", "hi"))
             aabb = box_gap(lo[:, None], hi[:, None], fixed_lo, fixed_hi)
-            best = cap
+            best = cap if caps is None else caps[pair]
             for index in np.argsort(aabb, axis=None):
                 i, j = np.unravel_index(index, aabb.shape)
                 if aabb[i, j] > best:
@@ -136,59 +138,77 @@ class CollisionChecks:
         return [pair for pair, distance in self.distances(q, cap=1e-12).items() if distance == 0.]
 
 
-def sweep(positions, reach, query, starts):
-    """Certify every interpolated span using distance's displacement bound.
-
-    The route minimum is enclosed by a lower bound and a sampled distance.
-    The distance-reporting resolution has no effect on collision decisions.
-    """
-    resolution_m = .0001
+def sweep(positions, reach, query, starts, *, capped=None):
+    """Certify every span and bound its minimum separation per enabled pair."""
+    resolution_m = .0005
     max_bound_m = .001
     travel = np.abs(np.diff(positions, axis=0)) @ reach
-    refinement = np.maximum(1, 2 ** np.maximum(0, np.frexp(travel / (2 * max_bound_m))[1]))
+    refinement = 2 ** np.maximum(0, np.frexp(travel / (2 * max_bound_m))[1])
     largest_bound = float(np.max(travel / (2 * refinement), initial=0.))
     length = np.r_[0., np.cumsum(travel)]
-    minimum = {}
-    lower = {}
-    samples = {}
+    minimum, lower, samples = {}, {}, {}
+    distance_queries = 0
 
-    def at(tick, q):
-        if tick not in samples:
-            samples[tick] = {pair: d for pair, d in query(q).items() if d is not None}
-            for pair, d in samples[tick].items():
-                minimum[pair] = min(minimum.get(pair, np.inf), d)
-        return samples[tick]
+    def at(tick, q, caps=None):
+        nonlocal distance_queries
+        cache = samples.setdefault(tick, {})
+        if caps is None:
+            missing = None
+        else:
+            missing = {pair: cap for pair, cap in caps.items()
+                       if pair not in cache or (not cache[pair][1] and cache[pair][0] < cap)}
+        if missing is None or missing:
+            distance_queries += 1
+            if capped is None or missing is None:
+                measured = query(q)
+            else:
+                measured = capped(q, missing)
+            for pair, d in measured.items():
+                if d is None:
+                    continue
+                exact = missing is None or capped is None or d < missing[pair]
+                cache[pair] = (d, exact)
+                if exact:
+                    minimum[pair] = min(minimum.get(pair, np.inf), d)
+        return cache
 
-    def failure(tick, q):
-        hits = [pair for pair, d in at(tick, q).items() if d <= 0.]
+    def failure(tick, distances):
+        hits = [pair for pair, (d, _) in distances.items() if d <= 0.]
         if hits:
             segment = max(0, int(np.searchsorted(starts, tick - 1, side="right")) - 1)
-            return dict(code="model_collision", segment=segment, tick_ms=max(0., float(tick - 1)), pairs=hits)
+            return dict(failure=dict(code="model_collision", segment=segment,
+                                     tick_ms=max(0., float(tick - 1)), pairs=hits),
+                        largest_between_tick_bound_m=largest_bound)
         return None
 
-    # Visit each command boundary so a failure maps to the affected edge.
     ends = [*starts, len(positions) - 1]
     for tick in ends:
-        rejected = failure(tick, positions[tick])
+        rejected = failure(tick, at(tick, positions[tick]))
         if rejected:
-            return dict(failure=rejected, largest_between_tick_bound_m=largest_bound)
+            return rejected
     for lo, hi in zip(ends, ends[1:]):
-        stack = [(lo, hi, positions[lo], positions[hi], length[hi] - length[lo], False)]
+        stack = [(lo, hi, positions[lo], positions[hi], length[hi] - length[lo], tuple(minimum))]
         while stack:
-            a, b, qa, qb, dist, fractional = stack.pop()
-            rejected = failure(a, qa) or failure(b, qb)
+            a, b, qa, qb, dist, pairs = stack.pop()
+            # A capped positive value is a conservative lower bound. If it
+            # certifies this span, no full query is needed at that endpoint.
+            caps = {pair: minimum[pair] + dist / 2 for pair in pairs}
+            da, db = at(a, qa, caps), at(b, qb, caps)
+            rejected = failure(a, da) or failure(b, db)
             if rejected:
-                return dict(failure=rejected, largest_between_tick_bound_m=largest_bound)
-            da, db = at(a, qa), at(b, qb)
-            bounds = {pair: min(da[pair], db[pair], (da[pair] + db[pair] - dist) / 2)
-                      for pair in da}
+                return rejected
+            remaining = []
             refine_tick = b - a <= 1 and dist / 2 >= max_bound_m
-            if not refine_tick and all(d > 0. and d >= minimum[pair] - resolution_m
-                                       for pair, d in bounds.items()):
-                for pair, d in bounds.items():
-                    lower[pair] = min(lower.get(pair, np.inf), d)
+            for pair in pairs:
+                x, y = da[pair][0], db[pair][0]
+                bound = min(x, y, (x + y - dist) / 2)
+                if not refine_tick and bound > 0. and bound >= minimum[pair] - resolution_m:
+                    lower[pair] = min(lower.get(pair, np.inf), bound)
+                else:
+                    remaining.append(pair)
+            if not remaining:
                 continue
-            if b - a > 1 and not fractional:
+            if b - a > 1:
                 mid = (a + b) // 2
                 q = positions[mid]
                 left, right = length[mid] - length[a], length[b] - length[mid]
@@ -196,11 +216,11 @@ def sweep(positions, reach, query, starts):
                 mid = (a + b) / 2
                 q = (qa + qb) / 2
                 left = right = dist / 2
-                fractional = True
                 if dist == 0. or np.array_equal(q, qa) or np.array_equal(q, qb):
                     raise ArithmeticError("Cannot resolve continuous clearance at floating-point resolution")
-            stack.extend(((mid, b, q, qb, right, fractional), (a, mid, qa, q, left, fractional)))
-    return dict(checked_ticks=len(positions) - 1, distance_queries=len(samples),
+            remaining = tuple(remaining)
+            stack.extend(((mid, b, q, qb, right, remaining), (a, mid, qa, q, left, remaining)))
+    return dict(checked_ticks=len(positions) - 1, distance_queries=distance_queries,
                 largest_between_tick_bound_m=largest_bound, minimum_distances_m=minimum,
                 minimum_distance_lower_bounds_m=lower)
 
@@ -221,4 +241,5 @@ def route_clearance(rollout, spec, profile, collision, side, arms, hands):
     for tick in range(rollout["duration_ms"]):
         player.advance_to(tick / 1000, return_commands=False)
         positions[tick + 1] = player.filtered[side + "_arm"]
-    return sweep(positions, collision.reach, collision.distances, starts)
+    return sweep(positions, collision.reach, collision.distances, starts,
+                 capped=lambda q, caps: collision.distances(q, caps=caps))
