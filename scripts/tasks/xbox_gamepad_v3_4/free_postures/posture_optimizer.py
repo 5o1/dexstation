@@ -1,0 +1,233 @@
+"""Block-alternating nonlinear posture solves."""
+
+from dataclasses import asdict
+from itertools import combinations
+import math
+
+import numpy as np
+from scipy.optimize import minimize
+
+from initializers import M4
+from model import FAMILIES, State, control_states
+from reach_solver import Option, Reach, ReachModel
+from verify_geometry import minimum_clearance
+
+
+def family_states(profile, side, refinements=()):
+    families = {}
+    for family, controls in FAMILIES[side].items():
+        if family in refinements and len(controls) > 1:
+            families.update({control: tuple(control_states(control, profile)) for control in controls})
+            continue
+        states = tuple(state for c in controls for state in control_states(c, profile))
+        if family in refinements and family in ("ls", "rs"):
+            for radius in profile["stick_radii"]["value"]:
+                families[f"{family}:{radius}"] = tuple(s for s in states if s.label.split(":")[-1] == str(radius))
+        else:
+            families[family] = states
+    return families
+
+
+def groups(families):
+    """Enumerate the explicit family subset space, independent of the NLP."""
+    keys = tuple(families)
+    for size in range(1, len(keys) + 1):
+        yield from combinations(keys, size)
+
+
+def partitions(families, count):
+    if count == 1:
+        if families:
+            yield (tuple(families),)
+        return
+    if len(families) < count:
+        return
+    first, *others = families
+    for size in range(len(families) - count + 1):
+        for extra in combinations(others, size):
+            rest = [n for n in others if n not in extra]
+            for tail in partitions(rest, count - 1):
+                yield ((first, *extra), *tail)
+
+
+def initializers(legacy, arm, side, group, families, *, singleton_results=(), rng_seed=7, random_count=1):
+    modes = legacy["sides"][side]["modes"]
+    controls = {state.control for n in group for state in families[n]}
+    for mode in sorted(modes, key=lambda row: -len(controls.intersection(row["controls"]))):
+        yield f"legacy:{mode['name']}", np.asarray(mode["arm_q"]), mode["approach"]["away_fingers"]
+    for tag, command in M4[side].items():
+        q = np.asarray(command, float)
+        closest = min(modes, key=lambda mode: np.linalg.norm(q - mode["arm_q"], ord=np.inf))
+        yield f"M4:{tag}", q, closest["approach"]["away_fingers"]
+    if len(group) > 1 and len(singleton_results) == len(group):
+        q_values = np.asarray([row["arm_q"] for row in singleton_results])
+        finger_sets = [row["fingers"] for row in singleton_results]
+        q = np.mean(q_values, axis=0)
+        fingers = {f: np.mean([row[f] for row in finger_sets], axis=0) for f in finger_sets[0]}
+        yield "family midpoint", q, fingers
+    rng = np.random.default_rng(rng_seed)
+    for index in range(random_count):
+        yield f"RNG {rng_seed} initializer {index}", rng.uniform(arm.lower, arm.upper), modes[0]["approach"]["away_fingers"]
+
+
+def pack_reach(reach):
+    return dict(state=asdict(reach.state), option=asdict(reach.option), variables=reach.variables.tolist(),
+                local=reach.local.tolist(), normal=reach.normal.tolist(), ik_error=reach.ik_error,
+                cone_loss=reach.cone_loss,
+                trigger_inset=reach.trigger_inset if np.isfinite(reach.trigger_inset) else None)
+
+
+def unpack_reach(data):
+    return Reach(State(**data["state"]), Option(**data["option"]), np.asarray(data["variables"]),
+                 np.asarray(data["local"]), np.asarray(data["normal"]), data["ik_error"],
+                 data["cone_loss"], math.inf if data["trigger_inset"] is None else data["trigger_inset"])
+
+
+class PostureProblem:
+    """SLSQP epigraph with active geometry pairs refreshed between solves."""
+
+    def __init__(self, reach_model: ReachModel, states):
+        self.model = reach_model
+        self.states = tuple(states)
+        self.arm = reach_model.arm
+        self.geometry = reach_model.geometry
+        self.fingers = tuple(reach_model.hand.fingers)
+        self.sizes = [len(reach_model.hand.fingers[f].active) for f in self.fingers]
+        self.rest_lower = np.concatenate([reach_model.hand.fingers[f].lower for f in self.fingers])
+        self.rest_upper = np.concatenate([reach_model.hand.fingers[f].upper for f in self.fingers])
+        self.offset = 7 + len(self.rest_lower)
+        self.fixed = {s.control: reach_model.controls.fixed_control_geometries(self.geometry, s.control)[0]
+                      for s in states}
+        self.modeled_clearance = {}
+
+    def rest(self, values):
+        return dict(zip(self.fingers, np.split(values, np.cumsum(self.sizes)[:-1]), strict=True))
+
+    def select(self, arm_q, rest, initial=None, *, evaluations=18, log=None):
+        choices = []
+        for i, state in enumerate(self.states):
+            existing = {} if initial is None else {initial[i].option: initial[i].variables}
+            best = None
+            best_score = -math.inf
+            for option in self.model.options(state):
+                try:
+                    reach = self.model.solve_option(arm_q, rest, state, option,
+                                                    initial=existing.get(option), evaluations=evaluations)
+                    kinematic = min(0.0005 - reach.ik_error, -0.01 * reach.cone_loss, reach.trigger_inset)
+                    score = min(kinematic, self.surrogate(arm_q, rest, reach)[0]) if kinematic >= -0.0005 else kinematic
+                except (ValueError, FloatingPointError) as error:
+                    if log is not None:
+                        log(dict(event="option_error", state=asdict(state), option=asdict(option), message=str(error)))
+                    continue
+                if score > best_score:
+                    best, best_score = reach, score
+            if best is None:
+                raise ValueError(f"all contact option solves failed for {state}")
+            if log is not None:
+                log(dict(event="selected_option", state=asdict(state), option=asdict(best.option),
+                         score_mm=best_score * 1000))
+            choices.append(best)
+        return choices
+
+    def surrogate(self, arm_q, rest, reach, active=None):
+        """Search rows. The exact verifier tests load and paths independently."""
+        finger = reach.option.finger
+        n = len(self.model.hand.fingers[finger].active)
+        side = self.model.side
+        hand = self.geometry.hand(side, dict(rest, **{finger: reach.variables[:n]}), self.arm.hand_pose(arm_q))
+        outer = self.geometry.arm(side, arm_q)
+        shapes = hand + outer
+        environment = self.model.verify.obstacles
+        control_sets = self.fixed[reach.state.control]
+        false_geometry = tuple(mesh for group in control_sets.values() for mesh in group)
+        if active is None:
+            near_env = minimum_clearance(shapes, environment)
+            near_control = minimum_clearance(hand, false_geometry)
+            field = (near_env.first, near_env.second, near_control.first, near_control.second)
+        else:
+            i, j, k, l = active
+            near_env = minimum_clearance([s for s in shapes if s.name == i],
+                                         [s for s in environment if s.name == j])
+            near_control = minimum_clearance([s for s in hand if s.name == k],
+                                             [s for s in false_geometry if s.name == l])
+            field = active
+        midline = self.geometry.midline(side, hand) - 0.003
+        return min(near_env.distance, near_control.distance, midline), field
+
+    def vector(self, arm_q, rest, reaches, t):
+        return np.r_[arm_q, *rest.values(), *(r.variables for r in reaches), t]
+
+    def solve_continuous(self, arm_q, rest, reaches, *, iterations=20):
+        split = self.offset + np.cumsum([len(r.variables) for r in reaches[:-1]])
+        limits = [self.model.bounds(r.option, r.state.control) for r in reaches]
+        active = [self.surrogate(arm_q, rest, reach)[1] for reach in reaches]
+        lower = np.r_[self.arm.lower, self.rest_lower, *(lo for lo, _ in limits), -np.inf]
+        upper = np.r_[self.arm.upper, self.rest_upper, *(hi for _, hi in limits), np.inf]
+        cache_x = cache_result = None
+
+        def evaluate(x):
+            nonlocal cache_x, cache_result
+            if cache_x is not None and np.array_equal(x, cache_x):
+                return cache_result
+            q = x[:7]
+            r = self.rest(x[7:self.offset])
+            palm = self.arm.hand_pose(q)
+            entries = []
+            rows = []
+            for i, (entry, v) in enumerate(zip(reaches, np.split(x[self.offset:-1], split - self.offset), strict=True)):
+                delta, cosine, inset, local, normal, *_ = self.model.observe(q, entry.state, entry.option, v, palm)
+                error = float(np.linalg.norm(delta))
+                updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
+                margin, _ = self.surrogate(q, r, updated, active[i])
+                rows.extend((0.5 - 1000 * error, -10 * cosine, 1000 * margin - x[-1]))
+                if np.isfinite(inset):
+                    rows.append(1000 * inset)
+                entries.append(updated)
+            cache_x, cache_result = x.copy(), (np.asarray(rows), entries)
+            return cache_result
+
+        start = self.vector(arm_q, rest, reaches, 0.0)
+        start[-1] = min(1000 * self.surrogate(arm_q, rest, reach, field)[0]
+                        for reach, field in zip(reaches, active, strict=True))
+        jac = np.zeros(len(start))
+        jac[-1] = -1
+        solved = minimize(lambda x: -x[-1], start, method="SLSQP",
+                          jac=lambda x: jac, bounds=list(zip(lower, upper, strict=True)),
+                          constraints=[{"type": "ineq", "fun": lambda x: evaluate(x)[0]}],
+                          options={"maxiter": iterations, "ftol": 1e-5})
+        x = solved.x
+        rows, entries = evaluate(x)
+        return x[:7], self.rest(x[7:self.offset]), entries, dict(
+            solver="SLSQP", objective_mm=float(x[-1]), min_search_constraint_mm=float(rows.min()),
+            status=int(solved.status), message=str(solved.message), iterations=int(solved.nit),
+        )
+
+    def run(self, arm_q, rest, *, log, iterations=20, rounds=3, option_evaluations=18):
+        arm_q = np.clip(arm_q, self.arm.lower, self.arm.upper)
+        rest = self.rest(np.clip(np.concatenate([rest[f] for f in self.fingers]), self.rest_lower, self.rest_upper))
+        previous = None
+        reaches = None
+        attempts = []
+        for _ in range(rounds):
+            reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log)
+            current = tuple(r.option for r in reaches)
+            if current == previous:
+                break
+            arm_q, rest, reaches, record = self.solve_continuous(arm_q, rest, reaches, iterations=iterations)
+            log(dict(event="continuous_nlp", **record))
+            attempts.append(record)
+            previous = current
+        certificates = []
+        for reach in reaches:
+            entry, checks = self.model.certify(arm_q, rest, reach)
+            result = dict(control=reach.state.control, state=reach.state.label, entry=entry, checks=checks)
+            certificates.append(result)
+            log(dict(event="certificate", **result))
+        verified = [row["entry"] for row in certificates if row["entry"] is not None]
+        value = min((min(r["clearance_mm"], r["false_press_margin_mm"]) for r in verified), default=None)
+        return dict(
+            arm_q=arm_q.tolist(), fingers={f: v.tolist() for f, v in rest.items()},
+            attempts=attempts, certified=len(verified) == len(self.states),
+            minimum_verified_margin_mm=value, certificates=certificates,
+            reaches=[pack_reach(r) for r in reaches],
+        )

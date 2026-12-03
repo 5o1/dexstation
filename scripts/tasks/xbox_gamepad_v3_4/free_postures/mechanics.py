@@ -1,0 +1,196 @@
+"""Ruling 1 static force models and command references."""
+
+from dataclasses import dataclass
+import math
+
+import numpy as np
+from scipy.optimize import brentq
+
+from dexstation.model.kinematics import Chain, SerialChain, _rotation
+from dexstation.model.mechanics import arm_stiffness
+from model import cartesian_compliance, command_depth, parse_state, switch_reserve
+
+
+@dataclass(frozen=True)
+class ContactState:
+    force: np.ndarray
+    point: np.ndarray
+    control_coordinates: dict
+
+
+class Mechanics:
+    def __init__(self, geometry, controls, profile, side, hand_gain, friction):
+        self.world, self.controls = geometry, controls
+        self.profile, self.side = profile, side
+        self.arm, self.hand = geometry.arms[side], geometry.hands[side]
+        self.arm_k = np.asarray(arm_stiffness(geometry.spec, side)["values"])
+        self.hand_k = np.array(hand_gain, float)
+        self.pad_rotation = geometry.pad[:3, :3]
+        self.pad_translation = geometry.pad[:3, 3]
+        self.gravity = self.pad_rotation.T @ np.array([0, 0, -9.81])
+        self.mu = float(friction)
+        self.cosine = 1.0 / math.sqrt(1.0 + friction * friction)
+
+    def world_point(self, point):
+        return self.pad_rotation @ point + self.pad_translation
+
+    def jacobians(self, arm_q, finger, finger_q, local, palm):
+        chain = self.hand.fingers[finger]
+        point, distal, motion = chain.point(finger_q, palm, local)
+        _, arm_motion = self.arm.chain.frames(arm_q, self.arm.base)
+        arm, _ = Chain.jacobian(arm_motion, point, None, len(arm_q))
+        finger_j, _ = Chain.jacobian(motion, point, None, len(finger_q))
+        c_arm = cartesian_compliance(arm, self.arm_k)
+        c_hand = cartesian_compliance(finger_j, np.broadcast_to(self.hand_k, len(finger_q)))
+        return point, distal, arm, finger_j, c_arm, c_hand
+
+    def button_reference(self, state, rest, compliance):
+        button = self.controls.buttons[state.control]
+        is_trigger = self.controls.geometry[state.control]["kind"] == "trigger"
+        full = self.controls.position(button, button.full, rest)
+        switch = self.controls.position(button, button.switch, rest)
+        push = button.push
+        if is_trigger:
+            pivot, axis = self.controls.joint_geometry(button.joint)
+            push = np.cross(axis, full - pivot)
+            push /= np.linalg.norm(push)
+        world_push = self.pad_rotation @ push
+        phi = float(world_push @ compliance @ world_push)
+        dswitch = float((switch - rest) @ push)
+        dfull = float((full - rest) @ push)
+
+        def effort(q, peak=False):
+            point = self.controls.position(button, q, rest)
+            return self.controls.force(button, q, self.gravity, contacted_point=point,
+                                       push=push, released_at_peak=peak)
+
+        effort_full = effort(button.full)
+        load_break = self.controls.laws.get(button.joint)
+        fs = effort(button.switch)
+        if load_break is not None and load_break.q_p <= button.switch:
+            fs = max(fs, effort(load_break.q_p, peak=True))
+        command = command_depth(dfull, dswitch, effort_full, fs, phi)
+        target = self.world_point(full) + (command - dfull) * world_push
+        return target, world_push, (phi, dswitch, dfull, fs, effort, rest)
+
+    def button_equilibrium(self, state, q_data, target_data):
+        point, _, _, _, _, _ = q_data
+        command, push, data = target_data
+        phi, dswitch, dfull, fs, effort, rest = data
+        button = self.controls.buttons[state.control]
+        actual = float((point - self.world_point(rest)) @ push)
+
+        def balance(q):
+            moved = self.controls.position(button, q, rest)
+            return float((point - self.world_point(moved)) @ push) - phi * effort(q)
+
+        force_reserve, travel_reserve = switch_reserve(actual, dswitch, fs, phi)
+        full = balance(button.full)
+        onset = balance(button.switch)
+        if travel_reserve < 0 or onset < 0:
+            amount = 0.0
+        elif full >= 0:
+            amount = button.full
+        else:
+            amount = brentq(balance, button.switch, button.full)
+        load = min(effort(amount), max(0, (actual - dfull) / phi)) if amount == button.full else effort(amount)
+        loaded = ContactState(load * push, self.world_point(self.controls.position(button, amount, rest)),
+                              {button.joint: amount * button.sign})
+        lever = self.controls.lever(button, rest) if self.controls.rotary(button) else None
+        reference_depth = float((command - self.world_point(rest)) @ push)
+        note = dict(required_switch_force_n=fs, lever_m=lever, compliance_m_per_n=phi,
+                    equilibrium_travel=amount / button.full, equilibrium_force_n=load,
+                    command_depth_mm=1000 * reference_depth, achieved_reference_depth_mm=1000 * actual,
+                    switch_force_reserve_n=force_reserve, switch_travel_reserve_mm=travel_reserve * 1000)
+        return loaded, note, travel_reserve >= 0 and onset >= 0 and amount >= button.switch
+
+    def stick_coordinates(self, state):
+        """Map scorer angles to native normalized joint outputs and the shaft cone."""
+        deg, requested = parse_state(state.control, state.label, self.profile)
+        theta = math.radians(deg)
+        direction = dict(x=math.cos(theta), y=math.sin(theta))
+        geometry = self.controls.geometry[state.control]
+        joints = geometry["joints"]
+        cone = geometry["tilt_limit_rad"]
+        q = np.asarray([direction[n[-1]] * self.controls.limits[n][1] for n in joints])
+        # The tip axis after the two serial orthogonal gimbals has z
+        # projection cos(qx)*cos(qy). The native D6 cone bounds this tilt.
+        def axial(radius):
+            return np.prod(np.cos(radius * q)) - math.cos(cone)
+
+        radius = requested
+        if axial(radius) < -np.finfo(float).eps:
+            radius = brentq(axial, 0, requested)
+        tolerance = self.profile["stick_bands"]["value"]["demo"][2]
+        if abs(radius - requested) > tolerance:
+            raise ValueError("radius at the asset's shaft cone stop lies outside the scoring band")
+        plane_axes = self.controls.axes[state.control]
+        prefix = geometry["channels"][0].rsplit("_", 1)[0] + "_"
+        planar = np.array([direction[plane_axes[axis][0][len(prefix):]] * plane_axes[axis][1]
+                           for axis in ("x", "y")])
+        return dict(zip(joints, radius * q, strict=True)), planar, radius, deg
+
+    def stick_reference(self, state, style, compliance):
+        coordinates, direction, radius, deg = self.stick_coordinates(state)
+        control = self.controls.geometry[state.control]
+        gimbal = SerialChain(self.world.urdf, control["link"])
+        pivot = np.asarray(control["pivot"])
+        push = np.r_[direction, 0.0]
+        rest = np.array(control["point"])
+        if style == "rim":
+            rest[:2] = pivot[:2] - control["cap_radius_m"] * direction
+            rest[2] = np.mean(control["cap_side_z"])
+        base = gimbal.forward([0] * len(gimbal.active))[0]
+        moved = gimbal.forward([coordinates.get(n, 0) for n in gimbal.active])[0]
+        local_point = base[:3, :3].T @ (rest - base[:3, 3])
+        contact = moved[:3, :3] @ local_point + moved[:3, 3]
+        axial = -(moved[:3, :3] @ np.array([0, 0, 1.0]))
+        lat = self.pad_rotation @ push
+        vertical = self.pad_rotation @ axial
+        lever = float(contact[2] - pivot[2])
+        if lever <= 0:
+            raise ValueError("stick contact lies below the pivot")
+        direction_norm = np.linalg.norm([coordinates[n] for n in control["joints"]])
+        torque = np.array([self.controls.drives[n].stiffness * coordinates[n] for n in coordinates])
+        torque += self._stick_gravity(gimbal, coordinates)
+        unit = np.array(list(coordinates.values())) / direction_norm
+        required = float(torque @ unit) / lever
+        axial_force = required / self.mu if style == "dish" else 0.0
+        force = required * lat + axial_force * vertical
+        phi = float(lat @ compliance @ lat)
+        # Convert lateral compliance displacement to angular lead about
+        # the actual cap height, then map it back to the lateral reference.
+        lead_angle = phi * required / lever
+        reference = self.world_point(contact) + lead_angle * lever * lat
+        if style == "dish":
+            reference += vertical * float(vertical @ compliance @ force)
+        target_direction = vertical if style == "dish" else lat
+        hold = ContactState(force, self.world_point(contact), coordinates)
+        landed = self.world_point(rest)
+        note = dict(style=style, required_switch_force_n=required, axial_preload_n=axial_force, lever_m=lever,
+                    compliance_m_per_n=phi, equilibrium_radius=radius, equilibrium_direction_deg=deg,
+                    reference_tilt_lead_rad=lead_angle)
+        return reference, target_direction, hold, landed, note
+
+    def _stick_gravity(self, chain, coordinates):
+        """Project the URDF's moving masses onto the sequential gimbal axes."""
+        poses = chain.link_poses([coordinates.get(n, 0.0) for n in chain.active])
+        result = []
+        for j, reference in enumerate(chain.joints):
+            if reference["name"] not in coordinates:
+                continue
+            frame = poses[reference["child"]][0]
+            axis = frame[:3, :3] @ reference["axis"]
+            applied = 0
+            for downstream in chain.joints[j:]:
+                name = downstream["child"]
+                inertial = self.controls.xml.find(f"link[@name='{name}']/inertial")
+                if inertial is None:
+                    continue
+                center = np.fromstring(inertial.find("origin").get("xyz"), sep=" ")
+                mass = float(inertial.find("mass").get("value"))
+                pose = poses[name][0]
+                p = pose[:3, :3] @ center + pose[:3, 3] - frame[:3, 3]
+                applied += float(np.cross(axis, p) @ (mass * self.gravity))
+            result.append(-applied)
+        return result
