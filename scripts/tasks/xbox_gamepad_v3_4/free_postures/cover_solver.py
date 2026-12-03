@@ -7,7 +7,7 @@ import numpy as np
 from scipy.optimize import lsq_linear, minimize
 
 from model import MOTION
-from posture_optimizer import PostureProblem, partitions, unpack_reach
+from posture_optimizer import PostureProblem, TRIGGER_STROKE_ROWS, partitions, unpack_reach
 from reach_solver import Reach
 from transitions import Posture, TransitionModel
 
@@ -238,7 +238,7 @@ class JointCover:
                                 reach.control_point, reach.stop_coordinate)
                     if constraints:
                         name = f"{ids[index]}:{reach.state.control}:{reach.state.label}"
-                        margin, _, _, stroke_errors = problem.surrogate(q, r, row, field)
+                        margin, _, _, stroke = problem.surrogate(q, r, row, field)
                         add(0.5 - 1000 * error, name + " IK")
                         add(-10 * cosine, name + " cone")
                         if reach.option.stick_style is None:
@@ -246,8 +246,11 @@ class JointCover:
                         add(1000 * margin - x[-1], name + " separation")
                         if np.isfinite(inset):
                             add(1000 * inset, name + " trigger inset")
-                        for label, error_m in zip(("loaded stop", "loaded switch"), stroke_errors):
-                            add(0.5 - 1000 * error_m, name + " " + label + " IK")
+                        if stroke:
+                            labels = (f"{name} {probe} {constraint}" for probe in TRIGGER_STROKE_ROWS
+                                      for constraint in ("IK", "cone"))
+                            for value, label in zip(stroke, labels, strict=True):
+                                add(value, label)
                     updated.append(row)
                 vector.append((q, r, updated))
             if constraints:

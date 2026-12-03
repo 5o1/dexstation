@@ -16,6 +16,9 @@ from model import FAMILIES, State, control_states
 from reach_solver import Option, Reach, ReachModel
 
 
+TRIGGER_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
+
+
 def family_states(profile, side, refinements=()):
     families = {}
     for family, controls in FAMILIES[side].items():
@@ -148,8 +151,8 @@ class PostureProblem:
                     kinematic = min(0.0005 - reach.ik_error, -0.01 * reach.cone_loss, reach.trigger_inset)
                     if kinematic <= best_score:
                         continue
-                    margin, _, _, stroke_errors = self.surrogate(arm_q, rest, reach)
-                    score = min(kinematic, margin, *(0.0005 - error for error in stroke_errors))
+                    margin, _, _, stroke = self.surrogate(arm_q, rest, reach)
+                    score = min(kinematic, margin, *(value / 1000 for value in stroke))
                 except (ValueError, FloatingPointError) as error:
                     if log is not None:
                         log(dict(event="option_error", state=asdict(state), option=asdict(option), message=str(error)))
@@ -202,25 +205,37 @@ class PostureProblem:
             ))
         loaded_arm = arm_q - jacobians[2].T @ load / self.model.force.arm_k
         loaded_finger = q - jacobians[3].T @ load / self.model.force.hand_k
-        switch_finger = solve_point(self.model.hand.fingers[finger], loaded_finger, palm, reach.local,
-                                    None, switch_point, reference[1], iterations=5).q
+        chain = self.model.hand.fingers[finger]
+        trigger = reach.state.control in ("lt", "rt")
+        push = self.model.force.cone_push(reach.state, reach.option.stick_style)
+        switch = solve_point(chain, loaded_finger, palm, reach.local,
+                             reach.normal if trigger else None, switch_point, push,
+                             iterations=12 if trigger else 5, normal_cone_deg=self.model.force.cone_limit_deg)
+        switch_finger = switch.q
         samples = [(loaded_arm, loaded_finger), (arm_q, rest[finger]),
                    (arm_q, (rest[finger] + switch_finger) / 2), (arm_q, switch_finger)]
-        stroke_errors = []
-        if reach.state.control in ("lt", "rt"):
+        stroke = []
+        if trigger:
             # Keep the physical stroke in the distance optimization. A
             # phantom command can reach the requested depth while neither
             # the loaded switch nor the loaded endpoint can touch the cap.
-            push = self.model.force.cone_push(reach.state, None)
+            def contact_rows(solution, base):
+                _, frame, _ = chain.point(solution.q, base, reach.local)
+                cosine = float((frame[:3, :3] @ reach.normal) @ push)
+                return 0.5 - 1000 * solution.error_m, 10 * (cosine - self.model.force.cosine)
+
+            stroke.extend(contact_rows(switch, palm))
             for index, at in enumerate((pressure.stop_coordinate, button.switch)):
-                force = reference[1] * pressure.effort(at)
-                shifted_arm = arm_q - jacobians[2].T @ force / self.model.force.arm_k
                 point = self.model.force.world_point(self.model.controls.position(button, at, pressure.rest_point))
+                effort = pressure.effort(at) if index else float((reference[0] - point) @ reference[1]) / pressure.phi
+                force = max(0.0, effort) * reference[1]
+                shifted_arm = arm_q - jacobians[2].T @ force / self.model.force.arm_k
+                shifted_palm = self.arm.hand_pose(shifted_arm)
                 seed = q - jacobians[3].T @ force / self.model.force.hand_k
-                loaded = solve_point(self.model.hand.fingers[finger], seed, self.arm.hand_pose(shifted_arm),
+                loaded = solve_point(chain, seed, shifted_palm,
                                      reach.local, reach.normal, point, push, iterations=12,
                                      normal_cone_deg=self.model.force.cone_limit_deg)
-                stroke_errors.append(loaded.error_m)
+                stroke.extend(contact_rows(loaded, shifted_palm))
                 if index == 0:
                     samples[0] = (shifted_arm, loaded.q)
                 else:
@@ -241,7 +256,7 @@ class PostureProblem:
                 selected = active[index]
             fields.append(selected)
             evaluations.extend(probe.evaluate(frames) for probe in selected if probe is not None)
-        return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations), stroke_errors
+        return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations), stroke
 
     def vector(self, arm_q, rest, reaches, t):
         return np.concatenate((arm_q, *rest.values(), *(r.variables for r in reaches), [t]))
@@ -272,13 +287,13 @@ class PostureProblem:
             error = float(np.linalg.norm(delta))
             updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset,
                             entry.control_point, entry.stop_coordinate)
-            margin, _, grid_trace, stroke_errors = self.surrogate(q, r, updated, active[i])
+            margin, _, grid_trace, stroke = self.surrogate(q, r, updated, active[i])
             hard = [0.5 - 1000 * error, -10 * cosine]
             if entry.option.stick_style is None:
                 hard.append(1000 * self.model.force.button_barrier(entry.state, j[0], ref)[0])
             if np.isfinite(inset):
                 hard.append(1000 * inset)
-            hard.extend(0.5 - 1000 * error for error in stroke_errors)
+            hard.extend(stroke)
             return hard, 1000 * margin, updated, grid_trace
 
         def evaluate(x):
@@ -394,7 +409,8 @@ class PostureProblem:
             if np.isfinite(reach.trigger_inset):
                 names.append(tag + " trigger inset")
             if reach.state.control in ("lt", "rt"):
-                names.extend((tag + " loaded stop IK", tag + " loaded switch IK"))
+                names.extend(f"{tag} {probe} {constraint}"
+                             for probe in TRIGGER_STROKE_ROWS for constraint in ("IK", "cone"))
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
         if distance:
             names.extend(f"R1 J{j} distance {direction}" for direction in ("lower", "upper") for j in range(1, 8))
