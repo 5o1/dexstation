@@ -137,7 +137,8 @@ def run(args):
                                        primitives_sha256=library.primitives.sha256)
         run_id = args.run_id or str(uuid4())
         limits = load_limits(scene.limits_path, scene).with_task_keep_out(scene.task["keep_out"])
-        evidence = PhysicalEvidence(backend, args.output, qte=True)
+        evidence = PhysicalEvidence(backend, args.output, qte=True,
+                                    disabled=() if args.record_body_pose else {"body_pose"})
         if not np.array_equal(evidence.available, [name in channels for name in signal["channels"]]):
             raise ValueError("physical signal availability changed")
         save(args.output / "profile.json", profile.record)
@@ -163,6 +164,7 @@ def run(args):
             "contact_thresholds": signal["contact_thresholds"],
             "workbench": str(args.workbench.resolve()),
             "resources": str(args.resources.resolve()),
+            "disabled_diagnostics": evidence.diagnostics_coverage["disabled"],
             "scene_seed": 0,
             **free_provenance,
         })
@@ -190,7 +192,7 @@ def run(args):
         report.update(identity)
         report["specification_version"] = QTE_SPEC_VERSION
         if evidence.diagnostics_coverage["missing"]:
-            report["diagnostics_coverage"] = evidence.diagnostics_coverage
+            report["diagnostics_coverage"] = {"missing": evidence.diagnostics_coverage["missing"]}
         if not report["void"]:
             report["split"] = schedule.split
             report["profile_id"] = schedule.profile_id
@@ -232,6 +234,8 @@ def main():
     parser.add_argument("--controller", default="null", help="null, legacy, free, or module:factory")
     parser.add_argument("--posture-library", type=Path, help="Posture JSON for --controller free")
     parser.add_argument("--primitives", type=Path, help="Model-derived ramp table for --controller free")
+    parser.add_argument("--record-body-pose", action="store_true",
+                        help="Save per-tick body poses for diagnostics")
     parser.add_argument("--build-revision", help="Build revision for a source archive")
     parser.add_argument("--controller-revision", help="Revision of the selected controller")
     parser.add_argument("--provenance-file", type=Path,

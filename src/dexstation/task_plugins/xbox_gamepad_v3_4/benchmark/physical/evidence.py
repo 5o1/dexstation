@@ -10,13 +10,18 @@ from ..profiles import load_profile
 
 
 class PhysicalEvidence:
-    def __init__(self, backend, output, *, qte=False):
+    def __init__(self, backend, output, *, qte=False, disabled=()):
+        self.disabled = frozenset(disabled)
+        if self.disabled and not qte:
+            raise ValueError("disabled diagnostics require qte=True")
         self.backend, self.output = backend, Path(output)
         self.output.mkdir(parents=True, exist_ok=True)
         self.count = 0
         self.arrays = {}
         self.qte = qte
         self.diagnostics_coverage = {"missing": {}}
+        if qte:
+            self.diagnostics_coverage["disabled"] = sorted(self.disabled)
         state = backend.gamepad.gamepad_state()
         self.available = np.asarray(state.available_mask, bool)
         # The physical transport has no evaluator task suppression.
@@ -24,15 +29,21 @@ class PhysicalEvidence:
         self.contacts = []
         self.pairs = {}
         self.joint_names, self.body_names, self.bodies, self.shape_ledger = [], [], [], []
-        self.diagnostic(("joint_state",), "setup", self._init_joints)
+        self.diagnostic(("joint_state",), "setup", self._init_joints,
+                        required_by=("numerical", "physical_layout"))
         self.diagnostic(("body_pose", "contacts", "force", "contact_min_separation"),
-                        "setup", self._init_bodies)
+                        "setup", self._init_bodies, required_by=("numerical", "physical_layout"))
         self.diagnostic(("contacts", "force", "contact_min_separation"),
-                        "setup", self._init_contacts)
+                        "setup", self._init_contacts, required_by=("numerical", "physical_layout"))
 
-    def diagnostic(self, items, phase, operation, *args):
-        """Keep the historical writer strict and isolate optional QTE diagnostics."""
+    def diagnostic(self, items, phase, operation, *args, required_by=()):
+        """Run enabled diagnostics and reads still needed by their consumers."""
         missing = self.diagnostics_coverage["missing"]
+        items = tuple(item for item in items if item not in self.disabled)
+        if not items:
+            items = tuple(item for item in required_by if item not in self.disabled and item not in missing)
+        if not items:
+            return
         if any(item in missing for item in items):
             return
         try:
@@ -107,7 +118,9 @@ class PhysicalEvidence:
         self.diagnostic(("body_pose",), "setup",
                         lambda: self._allocate(body_pose=(samples, len(self.bodies), 7)))
         self.diagnostic(("force", "contact_min_separation"), "setup",
-                        lambda: self._allocate(force=(samples, 5), contact_min_separation=(samples,)))
+                        lambda: self._allocate(**{key: shape for key, shape in
+                                                 (("force", (samples, 5)), ("contact_min_separation", (samples,)))
+                                                 if key not in self.disabled}))
         self.diagnostic(("numerical",), "setup", lambda: self._allocate(numerical=(samples, 3)))
         self.diagnostic(("physical_layout",), "setup", self._begin_layout)
 
@@ -115,6 +128,8 @@ class PhysicalEvidence:
         b = self.backend
         q = np.concatenate([a.get_qpos() for a in self.articulations.values()])
         v = np.concatenate([a.get_qvel() for a in self.articulations.values()])
+        if "joint_state" in self.disabled:
+            return q, v
         ref = []
         for side, art in self.articulations.items():
             if side == 'gamepad':
@@ -136,16 +151,18 @@ class PhysicalEvidence:
         for body in self.bodies:
             p = body.get_entity_pose() if hasattr(body, 'get_entity_pose') else body.get_pose()
             pose.append([*p.p, *p.q])
-        self.arrays['body_pose'][i] = pose
+        if "body_pose" not in self.disabled:
+            self.arrays['body_pose'][i] = pose
         return pose
 
     def _capture_contacts(self, tick):
         force, summed, peak, minsep = np.zeros(3), 0., 0., np.nan
         contacts_finite = True
+        record = "contacts" not in self.disabled
         for c in self.backend.scene.get_contacts():
             shape_ids = [self.shapes[shape] for shape in c.shapes]
             key = tuple(sorted(shape_ids))
-            pair = self.pairs.setdefault(key, len(self.pairs))
+            pair = self.pairs.setdefault(key, len(self.pairs)) if record else 0
             body_ids = [self.entities[body.entity] for body in c.bodies]
             names = [self.body_names[n] for n in body_ids]
             pad = next((j for j,n in enumerate(names) if n.startswith('gamepad:')), None)
@@ -154,7 +171,8 @@ class PhysicalEvidence:
                 sep = float(p.separation)
                 impulse = np.asarray(p.impulse, float)
                 row = [tick, pair, sep, *impulse, *p.position, *p.normal]
-                self.contacts.append(row)
+                if record:
+                    self.contacts.append(row)
                 contacts_finite &= bool(np.isfinite(row).all())
                 minsep = min(minsep, sep) if np.isfinite(minsep) and np.isfinite(sep) else sep
                 if robot_pad:
@@ -180,8 +198,10 @@ class PhysicalEvidence:
 
     def _capture_force(self, i, contacts):
         force, minsep, _ = contacts
-        self.arrays['force'][i] = force
-        self.arrays['contact_min_separation'][i] = minsep
+        if "force" not in self.disabled:
+            self.arrays['force'][i] = force
+        if "contact_min_separation" not in self.disabled:
+            self.arrays['contact_min_separation'][i] = minsep
 
     def capture(self, tick, relative_time):
         b, i = self.backend, self.count
@@ -193,13 +213,17 @@ class PhysicalEvidence:
         self.arrays['physics_clock'][i] = [tick, b._ticks, b._requested_time]
         if self.qte:
             self.count += 1
-        joints = self.diagnostic(("joint_state",), "capture", self._capture_joints, i)
-        pose = self.diagnostic(("body_pose",), "capture", self._capture_bodies, i)
-        contacts = self.diagnostic(("contacts",), "capture", self._capture_contacts, tick)
+        joints = self.diagnostic(("joint_state",), "capture", self._capture_joints, i,
+                                 required_by=("numerical",))
+        pose = self.diagnostic(("body_pose",), "capture", self._capture_bodies, i,
+                               required_by=("numerical",))
+        contacts = self.diagnostic(("contacts",), "capture", self._capture_contacts, tick,
+                                   required_by=("force", "contact_min_separation", "numerical"))
         if contacts is None:
             missing = self.diagnostics_coverage["missing"]
             for item in ("force", "contact_min_separation"):
-                missing.setdefault(item, missing["contacts"])
+                if item not in self.disabled and "contacts" in missing:
+                    missing.setdefault(item, missing["contacts"])
         else:
             self.diagnostic(("force", "contact_min_separation"), "capture",
                             self._capture_force, i, contacts)
@@ -240,7 +264,7 @@ class PhysicalEvidence:
         self.diagnostic(("joint_state",), "write", self._flush, 'qpos', 'qvel', 'reference')
         self.diagnostic(("body_pose",), "write", self._flush, 'body_pose')
         self.diagnostic(("force", "contact_min_separation"), "write",
-                        self._flush, 'force', 'contact_min_separation')
+                        self._flush, *(key for key in ('force', 'contact_min_separation') if key not in self.disabled))
         self.diagnostic(("numerical",), "write", self._flush, 'numerical')
         self.diagnostic(("contacts",), "write", self._save_contacts)
         if not self.qte:
