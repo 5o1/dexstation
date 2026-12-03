@@ -63,6 +63,8 @@ def test_m5_archive_signal_trajectory(case_index, variant):
     samples = json.loads(FIXTURE.with_name("m5_a_travel_m.json").read_text())
     ticks, displacement_m = samples[f"{case['name']}/{variant}"]
     np.testing.assert_allclose(trace.displacement[ticks, 0], displacement_m, atol=1e-6, rtol=0.)
+    # Primitive tables serialize these scalars as JSON.
+    json.dumps([trace.peak_force_n, trace.approach_speed_m_s, trace.approach_speed_m_s < 1.])
 
 
 def test_slow_ramp_matches_static_balance():
