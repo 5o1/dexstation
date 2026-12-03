@@ -14,13 +14,13 @@ def state_key(entry):
     return entry["control"], entry["state"]
 
 
-def recorded_postures(paths):
+def recorded_postures(paths, side="right"):
     """Keep the best exact witness for each verified set of services."""
     chosen = {}
     all_attempts = []
     for path in paths:
         result = json.loads(path.read_text())
-        if result["side"] != "right":
+        if result["side"] != side:
             continue
         result["record"] = str(path)
         all_attempts.append(result)
@@ -62,9 +62,9 @@ def available_partitions(available):
         yield bound, covers
 
 
-def pending_evidence(profile, attempts):
+def pending_evidence(profile, attempts, side):
     rows = []
-    families = family_states(profile, "right")
+    families = family_states(profile, side)
     for group in groups(families):
         observed = [r for r in attempts if set(r["group"]) == set(group)]
         certified = any(r.get("certified", False) for r in observed)
@@ -77,8 +77,8 @@ def pending_evidence(profile, attempts):
     return rows
 
 
-def uncovered_states(profile, postures, attempts):
-    required = {(s.control, s.label) for group in family_states(profile, "right").values() for s in group}
+def uncovered_states(profile, postures, attempts, side):
+    required = {(s.control, s.label) for group in family_states(profile, side).values() for s in group}
     served = {state_key(entry) for p in postures for entry in p.reach}
     rows = []
     for c, state in sorted(required - served):
@@ -97,20 +97,22 @@ def uncovered_states(profile, postures, attempts):
 
 
 def build_interim(model, profile, legacy, paths, *, iterations, save, directory, allow_partial,
-                  auxiliary=(), retreat_neutral=False):
-    available, attempts = recorded_postures(paths)
+                  auxiliary=(), retreat_neutral=False, previous=None, neutral_witness=None):
+    which = model.side
+    peer = "left" if which == "right" else "right"
+    available, attempts = recorded_postures(paths, which)
     if auxiliary:
-        _, extra = recorded_postures(auxiliary)
+        _, extra = recorded_postures(auxiliary, which)
         attempts.extend(extra)
     if not available:
-        raise ValueError("no verified right-hand reach is available")
+        raise ValueError(f"no verified {which}-hand reach is available")
     tried = []
     for (_, k), partitions in available_partitions(available):
         choices = []
         for partition in partitions:
             source = [available[key] for key in partition]
             result, evidence = JointCover(model, source).solve(
-                iterations=iterations, retreat_neutral=retreat_neutral,
+                iterations=iterations, retreat_neutral=retreat_neutral, neutral_witness=neutral_witness,
                 log=lambda message: print(f"Interim K={k} {message}", flush=True),
             )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
@@ -128,19 +130,28 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
         side = dict(
             neutral=postures[0].id, postures=[export_posture(model, p, matrix) for p in postures],
             switch_s=matrix["switch_s"], paths=matrix["paths"],
-            uncovered=uncovered_states(profile, postures, attempts),
+            uncovered=uncovered_states(profile, postures, attempts, which),
             solver=dict(status="interim", target_count=k, target_switch_sum_s=target_switch_sum(matrix),
-                        target_optimization=evidence, pending_groups=pending_evidence(profile, attempts),
+                        target_optimization=evidence, pending_groups=pending_evidence(profile, attempts, which),
                         home_finger_phase=matrix["reports"]["home"][postures[0].id]["finger_phase"],
                         partition_log=str(directory / "interim-partitions.json"), cross_hand="pending"),
         )
+        other = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
+        if previous is not None:
+            for key in ("scene", "gamepad_root_pose"):
+                if previous[key] != legacy[key]:
+                    raise ValueError(f"the existing delivery uses a different {key}")
+            if previous["motion"] != MOTION or previous["schema"] != FREE_POSTURES_SCHEMA:
+                raise ValueError("the existing delivery uses a different motion or schema")
+            other = previous["sides"][peer]
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         return dict(
             schema=FREE_POSTURES_SCHEMA, scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],
-            motion=MOTION, sides={"right": side, "left": dict(status="pending", neutral=None, postures=[],
-                                                            switch_s={}, paths={})},
+            motion=MOTION, sides={which: side, peer: other},
             source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=revision,
-                        args=dict(interim_right=True, iterations=iterations, allow_partial=allow_partial,
+                        args=dict(interim_side=which, iterations=iterations, allow_partial=allow_partial,
+                                  carried_side_source=None if previous is None else previous["source"]["commit"],
+                                  neutral_witness=neutral_witness,
                                   retreat_neutral=retreat_neutral,
                                   group_results=[str(path) for path in paths],
                                   auxiliary_evidence=[str(path) for path in auxiliary])),

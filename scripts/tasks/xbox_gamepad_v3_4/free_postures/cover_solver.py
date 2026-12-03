@@ -104,7 +104,7 @@ class JointCover:
             postures.append(Posture(seed.id, q, rest, records, dict(seed.checks, entries=evidence)))
         return postures, None
 
-    def solve(self, *, iterations=30, log=None, retreat_neutral=False):
+    def solve(self, *, iterations=30, log=None, retreat_neutral=False, neutral_witness=None):
         if log is None:
             log = lambda message: None
         seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
@@ -115,6 +115,34 @@ class JointCover:
         log("loaded reach certificates reproduced")
         target_paths, initial_failure = self.transitions.target_matrix(self.initial)
         log("initial target paths checked")
+        if neutral_witness is not None and target_paths is not None:
+            q0 = np.asarray(neutral_witness["arm_q"], float)
+            fingers = {f: np.asarray(v, float) for f, v in neutral_witness["rest"].items()}
+            r0 = np.concatenate([fingers[f] for f in self.transitions.fingers])
+            if (not np.isfinite(q0).all() or not np.isfinite(r0).all()
+                    or np.any(q0 < self.model.arm.lower) or np.any(q0 > self.model.arm.upper)
+                    or np.any(r0 < self.transitions.lower_hand) or np.any(r0 > self.transitions.upper_hand)):
+                return None, dict(reason="neutral witness joint limits")
+            limits = self.transitions.endpoint(q0, fingers, neutral=True)
+            if limits.min() < 0:
+                return None, dict(reason="neutral witness clearance", clearance_mm=(1000 * limits).tolist())
+            neutral = Posture(self.model.side[0].upper() + "0", q0, fingers, [],
+                              dict(neutral_constraint_mm=(1000 * limits).tolist()))
+            postures = [neutral, *self.initial]
+            matrix, failure = self.transitions.matrix(postures, target_paths, via_iterations=6)
+            if matrix is None:
+                return None, dict(neutral_witness_failure=failure)
+            _, bound = self.transitions.neutral_lower_bound(self.initial)
+            costs = [matrix["switch_s"][neutral.id][p.id] for p in self.initial]
+            value = sum(costs)
+            gap = value - bound["lower_bound_s"]
+            proof = dict(**bound, neutral_sum_s=value, gap_s=gap, relative_gap=gap / bound["lower_bound_s"],
+                         max_neutral_to_target_s=max(costs), search="certified neutral witness")
+            neutral.checks["neutral_optimization"] = proof
+            switch_sum = target_switch_sum(matrix)
+            return (postures, matrix), dict(stages=[dict(stage="verified interim witness", optimization="pending")],
+                                           target_switch_optimum_s=switch_sum, target_switch_sum_s=switch_sum,
+                                           neutral=proof)
         if retreat_neutral and len(self.initial) == 1 and target_paths is not None:
             result, neutral = self.transitions.retreat_neutral(self.initial[0], target_paths)
             return result, dict(

@@ -345,6 +345,15 @@ class TransitionModel:
 
     def approach(self, posture, *, iterations=25):
         """Legacy retreat line construction, solved on the current obstacles."""
+        if np.array_equal(posture.arm_q, self.arm.home):
+            waypoints = [posture.arm_q, posture.arm_q]
+            valid, reports = self.certify(waypoints, (posture.rest,))
+            if not valid:
+                return None
+            clearance = reports[0]["minimum_mm"]["environment"]
+            return dict(direction=[0.0, 0.0, 1.0], lift_m=0.0,
+                        path_clearance_mm=clearance, home_clearance_mm=clearance,
+                        away_fingers={f: q.tolist() for f, q in posture.rest.items()}), waypoints
         pose = self.arm.hand_pose(posture.arm_q)
         rotation = self.geometry.pad[:3, :3]
 
@@ -436,7 +445,7 @@ class TransitionModel:
                 reports[second.id][first.id] = checks
         return self._path_matrix(paths, reports, approaches, retreats), None
 
-    def matrix(self, postures, target_matrix):
+    def matrix(self, postures, target_matrix, *, via_iterations=30):
         neutral, *targets = postures
         approaches = dict(target_matrix["approaches"])
         retreats = dict(target_matrix["retreats"])
@@ -450,7 +459,7 @@ class TransitionModel:
         reports = {key: dict(value) for key, value in target_matrix["reports"].items()}
         paths[neutral.id], reports[neutral.id] = {}, {}
         for target in postures:
-            result, checks = self.path(neutral, target, self.arm.home, retreats)
+            result, checks = self.path(neutral, target, self.arm.home, retreats, via_iterations=via_iterations)
             if result is None:
                 return None, dict(reason="neutral switch path", endpoints=[neutral.id, target.id], segments=checks)
             paths[neutral.id][target.id] = result
@@ -474,7 +483,7 @@ class TransitionModel:
             return None, dict(reason="home finger phase", segments=fingers_first)
         park = Posture("home", self.arm.home, neutral.rest, [], {})
         result, checks = self.path(park, neutral, retreats[neutral.id][-1],
-                                   {**retreats, "home": [park.arm_q]})
+                                   {**retreats, "home": [park.arm_q]}, via_iterations=via_iterations)
         if result is None:
             return None, dict(reason="home to neutral path", segments=checks)
         paths["home"] = {neutral.id: dict(result, fingers_first=True)}

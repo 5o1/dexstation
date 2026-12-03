@@ -441,6 +441,7 @@ def main():
     mode.add_argument("--cross-control")
     mode.add_argument("--assemble", action="store_true")
     mode.add_argument("--interim-right", action="store_true")
+    mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
     parser.add_argument("--partition-results", type=Path)
     parser.add_argument("--candidate", type=Path)
@@ -451,6 +452,8 @@ def main():
     parser.add_argument("--cross-results", type=Path)
     parser.add_argument("--interim-result", type=Path, action="append", default=[])
     parser.add_argument("--interim-evidence", type=Path, action="append", default=[])
+    parser.add_argument("--prior-library", type=Path)
+    parser.add_argument("--neutral-witness", type=Path)
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--retreat-neutral", action="store_true")
     parser.add_argument("--side", choices=SIDES)
@@ -464,16 +467,19 @@ def main():
     args = parser.parse_args()
     if args.legacy_rest:
         legacy_rest(args.out, args.resources)
-    elif args.interim_right:
+    elif args.interim_right or args.interim_left:
         from interim import build_interim
 
         if not args.interim_result:
-            parser.error("--interim-right requires at least one --interim-result group file")
-        args.side = "right"
+            parser.error("interim assembly requires at least one --interim-result group file")
+        args.side = "right" if args.interim_right else "left"
         legacy, profile, model = reach_setup(args)
+        previous = None if args.prior_library is None else json.loads(args.prior_library.read_text())
+        neutral_witness = None if args.neutral_witness is None else json.loads(args.neutral_witness.read_text())
         bound = build_interim(model, profile, legacy, args.interim_result, iterations=args.iterations,
                               save=save, directory=args.out, allow_partial=args.allow_partial,
-                              auxiliary=args.interim_evidence, retreat_neutral=args.retreat_neutral)
+                              auxiliary=args.interim_evidence, retreat_neutral=args.retreat_neutral,
+                              previous=previous, neutral_witness=neutral_witness)
         save(args.out / "free_postures.json", bound)
     elif args.verify_checkpoint:
         verify_checkpoint(args)
