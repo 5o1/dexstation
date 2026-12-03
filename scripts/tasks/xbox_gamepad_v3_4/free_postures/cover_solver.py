@@ -119,7 +119,7 @@ class JointCover:
         return postures, None
 
     def solve(self, *, iterations=30, log=None, retreat_neutral=False, neutral_witness=None,
-              neutral_rest_seed=None, fixed_targets=False):
+              neutral_rest_seed=None, fixed_targets=False, direct_start=False):
         if log is None:
             log = lambda message: None
         seed, failure = self.certify([(posture.arm_q, posture.rest, block[1])
@@ -128,8 +128,13 @@ class JointCover:
             return None, dict(initial_reach_failure=failure)
         self.initial = seed
         log("loaded reach certificates reproduced")
-        target_paths, initial_failure = self.transitions.target_matrix(self.initial)
-        log("initial target paths checked")
+        check_initial = not direct_start or fixed_targets or neutral_witness is not None or len(seed) == 1
+        target_paths, initial_failure = None, None
+        if check_initial:
+            target_paths, initial_failure = self.transitions.target_matrix(self.initial)
+            log("initial target paths checked")
+        else:
+            log("starting the target epigraph from direct joint-distance bounds")
         if fixed_targets:
             if target_paths is None:
                 return None, dict(initial_path_failure=initial_failure)
@@ -333,14 +338,17 @@ class JointCover:
                               converged=True)
         else:
             p, matrix, q, time_stage, ranked, joined, neutral = run(initial, True)
-        if ranked_paths is None and target_paths is not None:
+        if ranked_paths is None:
             baseline_lb = settle + 2 / speed * sum(
                 float(np.max(np.abs(a.arm_q - b.arm_q))) for a, b in combinations(self.initial, 2)
             )
             if p is None or target_switch_sum(ranked) > baseline_lb:
-                ranked_paths, initial_joined, initial_neutral = complete(self.initial, target_paths)
-                if ranked_paths is None:
-                    initial_failure = dict(reason="neutral routes for initial targets", neutral=initial_neutral)
+                if not check_initial:
+                    target_paths, initial_failure = self.transitions.target_matrix(self.initial)
+                if target_paths is not None:
+                    ranked_paths, initial_joined, initial_neutral = complete(self.initial, target_paths)
+                    if ranked_paths is None:
+                        initial_failure = dict(reason="neutral routes for initial targets", neutral=initial_neutral)
         best_postures, best_matrix = self.initial, target_paths
         best_ranked, best_joined, best_neutral = ranked_paths, initial_joined, initial_neutral
         chosen_time_stage = p is not None and (best_ranked is None or target_switch_sum(ranked) <= target_switch_sum(best_ranked))

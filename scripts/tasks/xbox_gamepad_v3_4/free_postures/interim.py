@@ -115,6 +115,7 @@ def build_interim(model, profile, legacy, paths, *, iterations, save, directory,
             result, evidence = JointCover(model, source).solve(
                 iterations=iterations, retreat_neutral=retreat_neutral, neutral_witness=neutral_witness,
                 neutral_rest_seed=neutral_rest_seed, fixed_targets=fixed_targets,
+                direct_start=require_optimized,
                 log=lambda message: print(f"Interim K={k} {message}", flush=True),
             )
             tried.append(dict(target_count=k, input_results=[r["record"] for r in source], evidence=evidence))
