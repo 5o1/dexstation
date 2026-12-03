@@ -62,3 +62,12 @@ def test_rotation_about_one_axis_is_ill_conditioned():
     result = fit(rows, model, "camera_fixed", gauge_camera="reference", camera_names=("reference", "overview"))
     assert result["status"] == "ill_conditioned"
     assert result["covariance"] is None
+
+
+def test_plan_rejects_a_largest_count_below_the_minimum(tmp_path):
+    import pytest
+    from dexstation.tools.eye_to_hand import plan as planner
+    with pytest.raises(ValueError, match="below the minimum"):
+        planner.plan(None, side="left", cameras={}, gauge_camera="c", markers={}, arms={}, hands={},
+                     obstacles=[], view_factory=None, limits=None, profile=None, settle_ms=0,
+                     band_deg=0, output=tmp_path, samples=1, seed=0, max_count=planner.MIN_COUNT - 1)

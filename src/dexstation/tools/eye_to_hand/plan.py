@@ -171,7 +171,7 @@ def platform_check(rollout, start, scene, limits, profile, settle_ms, band_deg, 
 
 
 def plan(scene, *, side, cameras, gauge_camera, markers, arms, hands, obstacles, view_factory,
-         limits, profile, settle_ms, band_deg, output, samples, seed,
+         limits, profile, settle_ms, band_deg, output, samples, seed, max_count=COUNT,
          hand_table=True, hand_hand=True, extra_obstacles=True):
     """Design and certify a calibration route from supplied scene and measured vectors.
 
@@ -179,6 +179,8 @@ def plan(scene, *, side, cameras, gauge_camera, markers, arms, hands, obstacles,
     Platform limits and the motion profile are the same resolved inputs used
     for offline rollout compilation.
     """
+    if max_count < MIN_COUNT:
+        raise ValueError(f"max_count {max_count} is below the minimum {MIN_COUNT}")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     arms = {name: np.asarray(q, float) for name, q in arms.items()}
@@ -294,7 +296,7 @@ def plan(scene, *, side, cameras, gauge_camera, markers, arms, hands, obstacles,
         forbidden, attempts = set(), []
         compiled = None
         secondary_cameras = tuple(name for name in cameras if name != gauge_camera)
-        for count in range(min(COUNT,len(candidates)), MIN_COUNT-1, -1):
+        for count in range(min(max_count, len(candidates)), MIN_COUNT - 1, -1):
             for _ in range(10):
                 selected = choose(candidates, arms[side], forbidden, count, secondary_cameras)
                 rollout = rollout_for(selected)
