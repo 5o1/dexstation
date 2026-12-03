@@ -122,6 +122,7 @@ class FreePostureSchemaTests(unittest.TestCase):
         for finger, length in FINGERS.items():
             self.vector(approach["away_fingers"][finger], length)
         self.assertIsInstance(record["checks"], dict)
+        self.check_rest(record["checks"], neutral=record["id"] == name[0].upper() + "0")
         self.assertIsInstance(record["reach"], list)
         reached = {self.check_reach(entry) for entry in record["reach"]}
         if record["checks"].get("verifier_version", 1) >= 2:
@@ -139,6 +140,28 @@ class FreePostureSchemaTests(unittest.TestCase):
                     self.assertGreaterEqual(angle, 0)
                     self.assertLessEqual(angle, cone["limit_deg"])
         return reached
+
+    def check_rest(self, checks, *, neutral):
+        separation = checks["rest_control_separation_mm"]
+        self.number(separation)
+        self.assertGreaterEqual(separation, 3 if neutral else 0)
+        maximum = checks["rest_signal_max"]
+        self.assertIsInstance(maximum, dict)
+        self.assertEqual(len(maximum), 32)
+        axes = {"left_x", "left_y", "right_x", "right_y"}
+        self.assertTrue(axes <= maximum.keys())
+        for channel, value in maximum.items():
+            self.assertIsInstance(channel, str)
+            self.number(value)
+            if channel not in axes:
+                self.assertEqual(value, 0)
+        radii = checks["rest_signal_radius_max"]
+        self.assertEqual(set(radii), {"left_x", "right_x"})
+        for radius in radii.values():
+            self.number(radius)
+            self.assertGreaterEqual(radius, 0)
+            self.assertLessEqual(radius, 0.02)
+        self.assertTrue(re.fullmatch("[0-9a-f]{64}", checks["rest_signal_prediction_sha256"]))
 
     def check_solver(self, side):
         solver = side["solver"]
