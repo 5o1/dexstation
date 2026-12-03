@@ -11,7 +11,7 @@ def check(path):
             raise ValueError("private configuration or archive is present")
         for filename in ("index.html", "app.js"):
             archive.getinfo(f"dexstation/render/web/{filename}")
-        for filename in ('server/web/index.html','server/web/overlay/collection.css',
+        for filename in ('server/web/index.html','server/web/overlay/collection.css','web_tools/README.md',
                          'server/web/overlay/fonts/IBMPlexSansCondensed-Regular.woff2',
                          'server/web/overlay/fonts/JetBrainsMono-Regular.woff2'):
             archive.getinfo('dexstation/'+filename)

@@ -129,6 +129,10 @@
   ],
   [
     "GET",
+    "/tools"
+  ],
+  [
+    "GET",
     "/twin-panel.mjs"
   ],
   [
@@ -266,6 +270,10 @@
   [
     "HEAD",
     "/teleop-table.mjs"
+  ],
+  [
+    "HEAD",
+    "/tools"
   ],
   [
     "HEAD",

@@ -49,7 +49,7 @@ where = ["src"]
 include = ["dexstation", "dexstation.*"]
 
 [tool.setuptools.package-data]
-"dexstation" = ["contracts/schemas/*", "contracts/examples/*"]
+"dexstation" = ["contracts/schemas/*", "contracts/examples/*", "web_tools/*", "web_tools/*/*"]
 "dexstation.render" = ["web/*", "data/*"]
 "dexstation.server" = ["web/*", "web/concept/*", "web/still-defaults/*", "web/overlay/*", "web/overlay/fonts/*"]
 "dexstation.inputs" = ["linkerta_assets/*", "retarget_assets/*"]

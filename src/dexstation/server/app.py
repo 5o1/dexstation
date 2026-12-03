@@ -651,6 +651,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_static('/concept',app_state.root/'concept')
     app.router.add_static('/overlay',app_state.root/'overlay')
     app.router.add_static('/web',app_state.root.parents[1]/'render/web')
+    app.router.add_static('/tools',app_state.root.parents[1]/'web_tools')
     app.router.add_get(API_PREFIX + '/episodes/{id}/video/{camera}', recording.video)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:
         app.router.add_get(API_PREFIX + '/'+path,handler)
