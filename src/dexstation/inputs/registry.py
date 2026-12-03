@@ -1,6 +1,7 @@
 """Input source factories and the capabilities consumed by orchestration."""
 from collections.abc import Mapping
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, field
 import re
 from typing import Callable
 
@@ -64,6 +65,10 @@ class SourceContext:
     replay_meta: object = None
     initial: object = None
     geometry_provider: object = None
+    task_options: dict = field(init=False)
+
+    def __post_init__(self):
+        self.task_options = deepcopy(getattr(self.options, 'task_options', {}))
 
 
 _ENTRIES = {}

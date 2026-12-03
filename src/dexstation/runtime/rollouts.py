@@ -1,8 +1,8 @@
 """Platform-owned rollout documents, effective settings and certificate storage."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
-import math
+import re
 from pathlib import Path
 import tempfile
 import time
@@ -13,8 +13,7 @@ from dexstation.config.site import site_value
 from dexstation.contracts.validation import _validate
 from dexstation.contracts.versions import ROLLOUT_CERTIFICATE_SCHEMA
 from dexstation.control.rollout_preflight import (
-    ARMS, DEFAULT_BAND_DEG, DEFAULT_SETTLE_MS, DEFAULT_START_TOLERANCE_DEG,
-    RolloutError, compile_rollout, deadband_plan,
+    ARMS, DEFAULT_BAND_DEG, DEFAULT_SETTLE_MS, RolloutError, compile_rollout,
 )
 
 SCHEMAS = Path(__file__).parents[1] / 'contracts/schemas'
@@ -63,7 +62,6 @@ class RolloutInputs:
     profile: dict
     settle_ms: int
     band_deg: float
-    tolerance_rad: dict
     identity: dict
 
 
@@ -71,44 +69,37 @@ class RolloutInputs:
 class VerifiedRollout:
     rollout: dict
     certificate: dict
-    profile: dict
-    scene: object
-    settle_ms: int
-    band_deg: float
+    inputs: RolloutInputs
+    spool: Path
+    cameras: tuple[str, ...] = ()
 
     @property
     def id(self):
         return self.certificate['certificate_id']
 
-    def check_pose(self, measured):
-        nominal = self.certificate['start_pose_rad']
-        for part in ARMS:
-            values = measured.get(part)
-            if values is None or len(values) != 7 or not all(math.isfinite(q) for q in values):
-                raise RolloutError('start_pose_unavailable', f'{part}: no fresh stationary measurement.')
-            for joint, (actual, requested, limit) in enumerate(zip(
-                    values, nominal[part], self.certificate['start_tolerance_rad'][part], strict=True), 1):
-                if abs(actual - requested) > limit:
-                    raise RolloutError('start_pose_mismatch',
-                        f'{part} J{joint} differs from the certified start by {math.degrees(abs(actual-requested)):.5f}°; '
-                        f'tolerance is {math.degrees(limit):.5f}°.')
-        # A start inside the position tolerance can still straddle the first
-        # native target's deadband. Verify the same effective goal sequence.
-        threshold = self.profile['arm']['deadband_deg']
-        def effective(start):
-            return deadband_plan(self.rollout, start, threshold, self.band_deg)[0]
-        nominal_goals = effective(nominal)
-        try:
-            measured_goals = effective(measured)
-        except RolloutError as exc:
-            raise RolloutError('start_pose_mismatch',
-                f'The measured start makes writer admission ambiguous. {exc}') from exc
-        for segment, (reference, actual) in enumerate(zip(nominal_goals, measured_goals, strict=True)):
-            for part in ARMS:
-                a, b = reference[part], actual[part]
-                if a != b and (a != nominal[part] or b != measured[part]):
-                    raise RolloutError('start_pose_mismatch',
-                        f'Segment {segment}, {part}: the measured start changes writer deadband admission.')
+    @property
+    def scene(self):
+        return self.inputs.scene
+
+    @property
+    def profile(self):
+        return self.inputs.profile
+
+    @property
+    def settle_ms(self):
+        return self.inputs.settle_ms
+
+    def recertify(self, measured, moving, limits):
+        # A held arm keeps its measured pose throughout the path. The sparse
+        # goals for moving arms retain their original values and start times.
+        segments = [dict(segment, **{part: measured[part] for part in ARMS if part not in moving})
+                    for segment in self.rollout['segments']]
+        rollout, start, task, _ = validate_submission(dict(
+            rollout=dict(self.rollout, segments=segments), start_pose_rad=measured,
+            task=self.scene.task['id']))
+        certificate, warnings, facing = RolloutStore(self.spool).certify(
+            rollout, start, task, replace(self.inputs, limits=limits))
+        return replace(self, rollout=rollout, certificate=certificate), warnings, facing
 
 
 def resolve_rollout_inputs(services, code, task, seed):
@@ -136,10 +127,8 @@ def resolve_rollout_inputs(services, code, task, seed):
     profile = load_profile(profile)
     settle = site_value('real_robot.rollouts.settle_margin_ms', DEFAULT_SETTLE_MS)
     band = site_value('real_robot.rollouts.deadband_ambiguity_band_deg', DEFAULT_BAND_DEG)
-    tolerance = site_value('real_robot.rollouts.start_tolerance_deg', DEFAULT_START_TOLERANCE_DEG)
-    if type(settle) is not int or settle < 200 or not 0 < band < settings['deadband_deg'] or not 0 < tolerance <= .03:
-        raise ValueError('Invalid rollout settle margin, deadband ambiguity band, or start tolerance.')
-    tolerance_rad = {part: [math.radians(tolerance)] * 7 for part in ARMS}
+    if type(settle) is not int or settle < 200 or not 0 < band < settings['deadband_deg']:
+        raise ValueError('Invalid rollout settle margin or deadband ambiguity band.')
     public, private = code.get('git_commit'), code.get('private', {}).get('git_commit')
     if not public or not private:
         raise RolloutError('rollout_hardware_unqualified', 'The running public and private commits are required.')
@@ -147,49 +136,60 @@ def resolve_rollout_inputs(services, code, task, seed):
         workspace_sha256=digest(dict(scene_sha256=scene.identity['scene_sha256'],
             guard=limits.parameters, keep_out=scene.task['keep_out'], field=limits.field.path.stem)),
         motion_sha256=digest(dict(profile=profile, writer=settings, settle_margin_ms=settle,
-            deadband_ambiguity_band_deg=band, start_tolerance_rad=tolerance_rad)))
-    return RolloutInputs(scene, limits, profile, settle, band, tolerance_rad, identity)
+            deadband_ambiguity_band_deg=band)))
+    return RolloutInputs(scene, limits, profile, settle, band, identity)
 
 
 class RolloutStore:
     def __init__(self, root):
         self.root = root / 'rollouts'
         self.jobs = {}
-        self.lookup = {}
         self.tasks = set()
 
     def compile(self, values, services, code, update):
         rollout, start, task, seed = values
         inputs = resolve_rollout_inputs(services, code, task, seed)
+        return self.certify(rollout, start, task, inputs, update)
+
+    def certify(self, rollout, start, task, inputs, update=lambda ticks: None):
         arrivals, warnings, facing = compile_rollout(rollout, start, scene=inputs.scene, limits=inputs.limits,
             profile=inputs.profile, settle_margin_ms=inputs.settle_ms, band_deg=inputs.band_deg, progress=update)
         identifier = uuid4().hex
         certificate = dict(schema=ROLLOUT_CERTIFICATE_SCHEMA, certificate_id=identifier,
             created_wall_time_ns=time.time_ns(), rollout_sha256=digest(rollout), **inputs.identity,
-            start_pose_rad=start, start_tolerance_rad=inputs.tolerance_rad, ticks=rollout['duration_ms'],
+            start_pose_rad=start, ticks=rollout['duration_ms'],
             scope='arm-path-spatial-and-joints-target-facing', segment_arrivals_ms=arrivals)
         _validate(certificate, json.loads((SCHEMAS / 'rollout-certificate.schema.json').read_text()))
         self.root.mkdir(mode=0o700, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.bundle-', dir=self.root) as staging:
             bundle = Path(staging) / 'bundle'
             bundle.mkdir()
-            for name, value in (('rollout', rollout), ('certificate', certificate)):
+            entry = dict(task=task, seed=inputs.scene.frozen['seed'], certificate_sha256=digest(certificate))
+            for name, value in (('rollout', rollout), ('certificate', certificate), ('entry', entry)):
                 (bundle / (name + '.json')).write_bytes(canonical_json(value) + b'\n')
             bundle.rename(self.root / identifier)
-        return certificate, warnings, facing, (task, inputs.scene.frozen['seed'], digest(certificate))
+        return certificate, warnings, facing
 
     def open(self, identifier, services, code):
-        if not isinstance(identifier, str) or identifier not in self.lookup:
-            raise RolloutError('certificate_unknown', 'This service instance cannot find that certificate. Run preflight again.')
-        task, seed, expected = self.lookup[identifier]
+        if not isinstance(identifier, str) or re.fullmatch(r'[0-9a-f]{32}', identifier) is None:
+            raise RolloutError('certificate_unknown', 'This spool cannot find that certificate. Run preflight again.')
         bundle = self.root / identifier
+        if not bundle.is_dir():
+            raise RolloutError('certificate_unknown', 'This spool cannot find that certificate. Run preflight again.')
         try:
+            entry = json.loads((bundle / 'entry.json').read_text())
             certificate = json.loads((bundle / 'certificate.json').read_text())
             rollout = json.loads((bundle / 'rollout.json').read_text())
-            valid = digest(certificate) == expected and digest(rollout) == certificate['rollout_sha256']
-        except (OSError, ValueError, KeyError) as exc:
+            valid = (certificate['certificate_id'] == identifier
+                     and digest(certificate) == entry['certificate_sha256']
+                     and digest(rollout) == certificate['rollout_sha256'])
+            task, seed = entry['task'], entry['seed']
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RolloutError('certificate_stale', 'The rollout bundle is unavailable. Run preflight again.') from exc
+        if (not valid or certificate.get('public_git_commit') != code.get('git_commit')
+                or certificate.get('private_git_commit') != code.get('private', {}).get('git_commit')):
+            raise RolloutError('certificate_stale', 'The rollout or running control build differs. Run preflight again.')
         inputs = resolve_rollout_inputs(services, code, task, seed)
-        if not valid or any(certificate[key] != value for key, value in inputs.identity.items()):
-            raise RolloutError('certificate_stale', 'The rollout, workspace, or running control build differs. Run preflight again.')
-        return VerifiedRollout(rollout, certificate, inputs.profile, inputs.scene, inputs.settle_ms, inputs.band_deg)
+        if any(certificate.get(key) != value for key, value in inputs.identity.items()):
+            raise RolloutError('certificate_stale', 'The workspace or motion settings differ. Run preflight again.')
+        return VerifiedRollout(rollout, certificate, replace(inputs, limits=None), self.root.parent)

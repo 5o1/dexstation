@@ -35,6 +35,7 @@
     "dexstation.contracts.services": "contracts",
     "dexstation.contracts.session_clock": "contracts",
     "dexstation.contracts.takeover": "contracts",
+    "dexstation.contracts.session_options": "contracts",
     "dexstation.contracts.task_plugin": "contracts",
     "dexstation.contracts.validation": "contracts",
     "dexstation.contracts.versions": "contracts",

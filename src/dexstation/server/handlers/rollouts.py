@@ -43,13 +43,12 @@ async def _compile(store, job, values, services, code):
         loop.call_soon_threadsafe(job.update, {'checked_ticks': ticks})
 
     try:
-        certificate, warnings, facing, entry = await asyncio.to_thread(store.compile, values, services, code, update)
+        certificate, warnings, facing = await asyncio.to_thread(store.compile, values, services, code, update)
     except RolloutError as exc:
         job.update(status='failed', error=dict(error_code=exc.code, message=str(exc), **exc.details))
     except Exception as exc:
         job.update(status='failed', error=dict(error_code='rollout_preflight_failed', message=str(exc)))
     else:
-        store.lookup[certificate['certificate_id']] = entry
         job.update(status='certified', checked_ticks=certificate['ticks'],
                    certificate=certificate, warnings=warnings, facing=facing)
 
@@ -86,17 +85,23 @@ async def _start(request, mode):
     hardware = mode == 'real_robot'
     if set(values) - ({'certificate_id', 'recording'} if hardware else {'certificate_id'}):
         raise server.ApiError(400, 'invalid_rollout', 'Unexpected certified start field.')
+    cameras = ()
     if hardware and 'recording' in values:
         recording = values['recording']
-        if not isinstance(recording, dict) or set(recording) != {'cameras'} or recording['cameras'] not in (
-                list(CAMERAS), list(reversed(CAMERAS))):
-            raise server.ApiError(400, 'invalid_rollout', 'Execute recording requires camera_3 and cam_2_1.')
+        if not isinstance(recording, dict) or set(recording) != {'cameras'}:
+            raise server.ApiError(400, 'invalid_rollout', 'Expected a recording.cameras list.')
+        selected = recording['cameras']
+        if (not isinstance(selected, list) or any(name not in CAMERAS for name in selected)
+                or len(selected) != len(set(selected))):
+            raise server.ApiError(400, 'invalid_rollout', 'Select each rollout camera at most once.')
+        cameras = tuple(selected)
     _in_mode(state, mode)
     _idle(state)
     try:
         rollout = await asyncio.to_thread(state.rollouts.open, values.get('certificate_id'), state.services, state.startup_code)
     except RolloutError as exc:
         raise server.ApiError(404 if exc.code == 'certificate_unknown' else 409, exc.code, str(exc)) from exc
+    rollout.cameras = cameras
 
     async with state.modes.lock:
         _in_mode(state, mode)

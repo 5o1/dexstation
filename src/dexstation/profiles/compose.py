@@ -21,6 +21,7 @@ from dexstation.backends.registry import backend_names, get_backend
 from dexstation.runtime.plugins import task_plugin, activate_task
 from dexstation.profiles.calibration import load_calibration, load_teleop_calibration
 from dexstation.contracts.validation import _validate
+from dexstation.contracts.session_options import validate_task_options
 from dexstation.contracts.versions import WORKBENCH_SCHEMA
 from dexstation.backends.object_types import object_type, object_types
 from dexstation.backends.channel_types import channel_type, channel_types
@@ -210,6 +211,8 @@ def load_task(task_id_or_path: str | Path) -> dict:
     data = _read(path)
     activate_task(data['id'])
     _schema(data, 'task')
+    if 'session_options' in data:
+        validate_task_options(data['session_options'])
     fixtures = data['fixtures']
     reference_paths = (fixtures,) if isinstance(fixtures, str) else ()
     if isinstance(fixtures, str):

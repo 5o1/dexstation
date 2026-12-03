@@ -282,7 +282,7 @@ class EpisodeWriter:
 
     def _write_meta(self):
         session = copy.deepcopy(self.meta.get("session", {}))
-        for key in ("input_source", "motion_profile", "retarget", "started_by", "stopped_by", "forced"):
+        for key in ("input_source", "motion_profile", "retarget", "started_by", "stopped_by", "forced", "task_options"):
             if key in self.meta:
                 session[key] = self.meta[key]
         session["scene_variant"] = "full"
@@ -300,7 +300,7 @@ class EpisodeWriter:
                 manifest[key] = self.meta[key]
         # Keep legacy controller metadata in the workbench journal, not in the
         # index. WP8a will supply full RuntimeScene provenance at construction.
-        excluded = set(manifest) | {"session", "motion_initial_state", "gamepad_solver"}
+        excluded = set(manifest) | {"session", "motion_initial_state", "gamepad_solver", "task_options"}
         workbench = dict(self.workbench_meta, **{k: v for k, v in self.meta.items() if k not in excluded})
         assets = copy.deepcopy(workbench.get("asset_versions", {}))
         gamepad_version = assets.pop("gamepad", None)

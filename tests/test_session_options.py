@@ -3,6 +3,7 @@ import asyncio
 import json
 import queue
 import threading
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +11,9 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from dexstation.server import app as server
+from fixtures.task_options_fixture import DECLARATIONS, SOURCE, TASK, register_fixture
+from helpers import ContractValidationError, _minimal_validate, load_schema, validate_instance
+from test_session_compose import simulated
 
 
 def manager_with_fake_worker(tmp_path):
@@ -45,7 +49,7 @@ def test_external_start_and_new_page_share_accepted_session_options(tmp_path):
                 scene_variant='full', seed=23, rate_hz=60, replay=None, loop_replay=False,
                 autopilot_tasks=task_set, motion_profile=server.defaults()['motion_profile'],
                 retarget='manus_anatomical', duration=125., arm_startup='none', ros_topic_prefix='',
-                diagnostics=True, episode=None, clock='lockstep')
+                diagnostics=True, episode=None, clock='lockstep', task_options={})
             # A worker status packet has no options: the manager retains the authoritative snapshot.
             progress = {'opaque': ['unchanged', 17]}
             manager.latest = dict(session_state='running', autopilot=progress)
@@ -116,3 +120,115 @@ def test_source_time_domain_and_session_clock_can_be_declared_independently():
     assert resolve_clock(source, 'real_robot') == ('realtime', None)
     with pytest.raises(ValueError, match='fixed to realtime'):
         resolve_clock(source, 'real_robot', 'lockstep')
+
+
+@pytest.fixture
+def options_task(tmp_path, monkeypatch):
+    from dexstation.inputs import registry
+    from dexstation.runtime import plugins
+
+    registry.source_names()
+    monkeypatch.setattr(plugins, '_TASKS', dict(plugins._TASKS))
+    monkeypatch.setattr(registry, '_ENTRIES', dict(registry._ENTRIES))
+    directory = tmp_path / 'fixture'
+    register_fixture(directory)
+    return directory
+
+
+def test_task_option_declaration_schema(options_task):
+    profile = json.loads((options_task / 'task.json').read_text())
+    schema = load_schema('task')
+    validate_instance(profile, schema)
+    for name, changes in [
+        ('bad-name', {}),
+        ('strategy', {'values': []}),
+        ('strategy', {'modes': ['unknown']}),
+        ('strategy', {'sources': []}),
+        ('attempts', {'default': False}),
+        ('gain', {'minimum': 'zero'}),
+        ('enabled', {'values': [True, False]}),
+    ]:
+        option = dict(DECLARATIONS.get(name, DECLARATIONS['strategy']), **changes)
+        with pytest.raises(ContractValidationError):
+            validate_instance(dict(profile, session_options={name: option}), schema)
+    for required in ['values', 'default', 'sources', 'modes', 'label']:
+        option = dict(DECLARATIONS['strategy'])
+        del option[required]
+        with pytest.raises(ContractValidationError):
+            validate_instance(dict(profile, session_options={'strategy': option}), schema)
+
+
+@pytest.mark.parametrize('name,changes,message', [
+    ('backend', {}, 'reserved by the session API'),
+    ('strategy', {'sources': ['unknown_source']}, 'unknown source IDs'),
+    ('strategy', {'default': 'unknown'}, 'invalid choice'),
+    ('attempts', {'default': 9}, 'number outside range'),
+    ('gain', {'minimum': 2, 'maximum': 1}, 'number outside range'),
+])
+def test_task_option_semantic_validation(name, changes, message):
+    from dexstation.contracts.session_options import validate_task_options
+
+    option = dict(DECLARATIONS.get(name, DECLARATIONS['strategy']), **changes)
+    with pytest.raises(ValueError, match=message):
+        validate_task_options({name: option}, sources={SOURCE, 'udp'})
+
+
+def test_task_options_api_accepts_values_fills_defaults_and_rejects_invalid_requests(options_task, tmp_path):
+    async def scenario():
+        manager = manager_with_fake_worker(tmp_path)
+        headers = {'X-Dexstation-Client': 'test'}
+        async with TestClient(TestServer(server.make_app(manager, frame_provider=lambda: {}))) as browser:
+            config = await (await browser.get('/api/v1/config')).json()
+            assert next(task for task in config['tasks'] if task['id'] == TASK)['session_options'] == DECLARATIONS
+            for submitted, message in [
+                ([], 'task_options must be an object'),
+                (None, 'task_options must be an object'),
+                ({'unknown': 1}, "Unknown task option 'unknown'"),
+                ({'strategy': 'unknown'}, 'invalid choice'),
+                ({'attempts': True}, 'expected integer'),
+                ({'attempts': 6}, 'number outside range'),
+                ({'attempts': 10**400}, 'number outside range'),
+                ({'gain': '0.2'}, 'expected number'),
+                ({'enabled': 1}, 'expected boolean'),
+                ({'annotation': 1}, 'expected string'),
+                ({'alternate': False}, 'does not apply to source'),
+                ({'physical': False}, "in mode 'simulation'"),
+            ]:
+                response = await browser.post('/api/v1/session/start', headers=headers,
+                    json=dict(task=TASK, source=SOURCE, task_options=submitted))
+                assert response.status == 400, await response.text()
+                body = await response.json()
+                assert message in body.get('error', body.get('message', '')), body
+            submitted = dict(strategy='quick', gain=0, annotation='test', enabled=True)
+            response = await browser.post('/api/v1/session/start', headers=headers,
+                json=dict(task=TASK, source=SOURCE, task_options=submitted))
+            assert response.status == 200, await response.text()
+            expected = dict(submitted, attempts=2)
+            assert (await response.json())['state']['session_options']['task_options'] == expected
+            status = await (await browser.get('/api/v1/status')).json()
+            assert status['session_options']['task_options'] == expected
+            await browser.post('/api/v1/session/stop', headers=headers, json={})
+            response = await browser.post('/api/v1/session/start', headers=headers,
+                json=dict(task=TASK, source='udp'))
+            assert response.status == 200, await response.text()
+            assert (await response.json())['state']['session_options']['task_options'] == {'alternate': True}
+    asyncio.run(scenario())
+
+
+def test_task_options_reach_source_and_task_context_and_episode(options_task, simulated, tmp_path):
+    from dexstation.runtime.controller import CollectionController
+
+    output = tmp_path / 'session'
+    options = server.resolve_start_options(dict(task=TASK, source=SOURCE, duration_s=0.06, rate_hz=50,
+                                                task_options={'strategy': 'quick'}), output=output)
+    options.view = False
+    options.record = True
+    expected = deepcopy(options.task_options)
+    collection = CollectionController(options)
+    assert collection.run()['ticks'] == 3
+    assert collection.source.status_fields()['fixture_source_options'] == expected
+    assert collection.task_runtime.action('echo_options', {}) == expected
+    manifest = json.loads((output / 'episode-000000/episode.json').read_text())
+    assert manifest['session']['task_options'] == expected
+    schema = load_schema('episode')
+    _minimal_validate(manifest['session'], schema['properties']['session'], root=schema)

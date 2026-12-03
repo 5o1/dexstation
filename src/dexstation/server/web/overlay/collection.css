@@ -117,7 +117,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 #sessionStatus[data-state=failed],#sessionStatus[data-state=error]{background:#681b1b;border-color:var(--err);color:#ffb5af}
 .session-row>small{color:var(--muted);white-space:nowrap}
 #taskStartSettings{display:contents;border:0;padding:0;margin:0;min-width:0}
-#taskSessionControls{display:inline-flex;flex-wrap:wrap;gap:4px 8px}#taskSessionControls:empty{display:none}
+#taskSessionControls,#taskOptionControls{display:inline-flex;flex-wrap:wrap;gap:4px 8px}#taskSessionControls:empty,#taskOptionControls:empty{display:none}
 select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cursor:default}
 .tools-row{border-top:1px solid var(--line)}
 .status-text{font-size:12px;color:var(--muted)}
