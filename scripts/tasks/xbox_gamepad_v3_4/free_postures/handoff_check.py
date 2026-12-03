@@ -15,6 +15,7 @@ from native_check import DEADBAND_DEG, WINDOW_TICKS, contact_context, motor_comm
 from rest_signal import make_backend, manifest, pose_hash, pose_record
 from solve import reach_setup, save
 from station_check import DT, digest, initialize_pose, revision, stamp
+from transitions import TransitionModel
 
 
 # FREE-CTRL free_autopilot.constants.FINGERS_FIRST_S reuses the legacy
@@ -47,17 +48,24 @@ def freeze(args):
         if not proof["certified"]:
             raise ValueError(f"{side} home-to-neutral motion fails with {neutral} away fingers held")
         startup[side] = dict(held_rest=neutral, proof=proof)
+        transitions = TransitionModel(model, opposite=other)
         for origin, routes in record["paths"].items():
             for target, path in routes.items():
                 before = None if origin == "home" else postures[origin]["rest"]
                 after = postures[target]
                 name = f"{origin}-{target}"
-                if not path["finger_handoff"]["certified"]:
-                    raise ValueError(f"{name} has no geometric handoff certificate")
+                if origin == "home":
+                    handoff = transitions.finger_handoff(transitions.home_hand, after["rest"],
+                                                          (model.arm.home,), at="home arm_q")
+                else:
+                    arm_commands = tuple(np.asarray(postures[p]["arm_q"]) for p in (origin, target))
+                    handoff = transitions.finger_handoff(before, after["rest"], arm_commands)
+                if not handoff["certified"]:
+                    raise ValueError(f"{name} failed geometric handoff recertification: {handoff}")
                 trials[name] = dict(origin=origin, target=after, from_rest=before,
                                     at_home=path.get("fingers_first", False),
                                     pose_sha256=pose_hash(after), predicted_foreign_contacts=[],
-                                    predicted_deflection_deg=[0.0] * 7)
+                                    predicted_deflection_deg=[0.0] * 7, geometry=handoff)
     frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
                   scene=library["scene"], gamepad_root_pose=library["gamepad_root_pose"],
                   before_ticks=math.ceil(library["motion"]["settle_s"] / DT), command_hz=COMMAND_HZ,
@@ -122,7 +130,7 @@ def run(args):
         signals.append(np.asarray(backend.gamepad.gamepad_state().values, float).copy())
         record_contacts(backend, selected, pads, pairs, tick)
     values = np.asarray(signals)
-    maximum = np.max(abs(deviations), axis=0)
+    maximum = np.max(np.abs(deviations), axis=0)
     if not np.isfinite(values).all() or not np.isfinite(maximum).all() or len(names) != 32:
         raise ValueError("handoff requires finite signals and arm positions")
     foreign = [dict(pair=list(pair), **count) for pair,count in pairs.items() if count["rows"]]
@@ -141,8 +149,6 @@ def attach(args):
     frozen, checksum = manifest(args.out)
     if digest(args.library) != frozen["library_sha256"]:
         raise ValueError("the handoff library differs from the preregistered input")
-    if digest(args.library) != frozen["library_sha256"]:
-        raise ValueError("the library differs from the frozen handoff inputs")
     rest_dir = args.native_rest
     rests, rest_hash = manifest(rest_dir)
     for side, record in library["sides"].items():
@@ -170,6 +176,7 @@ def attach(args):
                 if (not result["passed"] or result["pose_sha256"] != identity
                         or result["predictions_sha256"] != checksum):
                     raise ValueError(f"{name} failed native handoff confirmation: {result}")
+                routes[posture["id"]]["finger_handoff"] = frozen["trials"][name]["geometry"]
                 evidence[origin] = result
             p["native_handoffs"] = evidence
             if posture["id"] == neutral:

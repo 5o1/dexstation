@@ -363,11 +363,14 @@ class TransitionModel:
         paths[neutral_id][target.id] = transition
         paths[target.id][neutral_id] = dict(transition, waypoints=transition["waypoints"][::-1])
         reports[neutral_id][target.id] = reports[target.id][neutral_id] = checks
-        handoff = self.finger_handoff(target.rest, target.rest, (arm_q,))
+        handoff = self.finger_handoff(target.rest, target.rest, (arm_q, target.arm_q))
+        if not handoff["certified"]:
+            return None, dict(**proof, reason="neutral to target finger handoff", segments=handoff)
         transition["finger_handoff"] = handoff
         paths[target.id][neutral_id]["finger_handoff"] = handoff
         paths[neutral_id][neutral_id] = dict(model="direct-joint", waypoints=[arm_q.tolist()] * 2,
-                                             duration_s=0.0, finger_handoff=handoff)
+                                             duration_s=0.0,
+                                             finger_handoff=self.finger_handoff(target.rest, target.rest, (arm_q,)))
         _, reports[neutral_id][neutral_id] = self.certify([arm_q, arm_q], (target.rest,))
         paths["home"] = {neutral_id: dict(home_path, fingers_first=True, held_rest=neutral_id,
                                           finger_handoff=self.finger_handoff(self.home_hand, target.rest,
