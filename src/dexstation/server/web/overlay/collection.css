@@ -148,6 +148,8 @@ select:disabled,input:disabled{opacity:1;color:var(--text);background:#222528;cu
 
 #takeoverLabels{position:absolute;inset:0}
 #takeoverLabels>svg{display:block;width:100%;height:100%}
+#armInit{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:auto;padding:0 9px;font-size:13px}
+#armInit[hidden]{display:none}
 #takeoverLabels .concept-part{outline:none}
 #takeoverLabels .concept-part:focus,#takeoverLabels .concept-part:focus-visible{filter:url(#concept-part-envelope)}
 #taskCells{display:flex;flex-wrap:wrap;flex:none;max-height:24vh;overflow:auto;gap:1px;background:var(--line);border-top:1px solid var(--line)}

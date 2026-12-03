@@ -1,10 +1,14 @@
 import {PARTS,PART_COLORS,partStates} from './input-states.mjs';
 
-export function conceptPanel(root, {action = () => {}} = {}) {
+export function conceptPanel(root, {action = () => {}, init} = {}) {
  const canSync = state => state.capabilities?.['parts.sync'] === true;
- let latest = {}, groups = [];
+ let latest = {}, groups = [], initButton, pending = false;
  function update(state = latest) {
   latest = state;
+  if (initButton) {
+   initButton.hidden = !state.capabilities?.['arms.init'];
+   initButton.disabled = pending || (state.arm_init && ['starting', 'running', 'stopping'].includes(state.session_state));
+  }
   const values = partStates(state), enabled = canSync(state);
   for (const group of groups) {
    group.dataset.state = values[group.id];
@@ -32,7 +36,22 @@ export function conceptPanel(root, {action = () => {}} = {}) {
     group.addEventListener('click',toggle);
     group.addEventListener('keydown',event => {if (event.key === 'Enter' || event.key === ' ') {event.preventDefault();toggle();}});
    }
-   root.replaceChildren(svg);update();
+   if (init) {
+    initButton = root.ownerDocument.createElement('button');
+    initButton.id = 'armInit';
+    initButton.type = 'button';
+    initButton.className = 'icon-button';
+    initButton.textContent = 'Init';
+    initButton.dataset.tooltip = 'Raise arms forward';
+    initButton.onclick = async () => {
+     pending = true;
+     update();
+     try { await init(); }
+     finally { pending = false; update(); }
+    };
+   }
+   root.replaceChildren(svg, ...(initButton ? [initButton] : []));
+   update();
   }
  };
 }

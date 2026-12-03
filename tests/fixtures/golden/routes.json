@@ -309,6 +309,10 @@
   ],
   [
     "POST",
+    "/api/v1/arms/init"
+  ],
+  [
+    "POST",
     "/api/v1/camera/{action}"
   ],
   [

@@ -442,6 +442,8 @@ class SessionManager:
             self.pending_start = False
             if rollout is not None:
                 self.active_options['rollout_id'] = rollout.id
+                if rollout.rollout.get('interpolation') == 'arm_init':
+                    self.active_options['arm_init'] = True
             args = (options, self.controls, self.stop_event, self.statuses, self.services)
             self.worker = self.ctx.Process(target=run_managed, args=args)
             previous = {key:os.environ.get(key) for key in ('ROS_DOMAIN_ID','ROS_LOCALHOST_ONLY')}
@@ -577,7 +579,8 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     glove_recorder = glove_recorder or services.glove_recorder_factory(
         auxiliary_root/"glove_raw")
     manager.glove_recorder = glove_recorder
-    mode_registry = ModeRegistry(SimulationMode(manager, (c['name'] for c in scene.camera_catalog)))
+    mode_registry = ModeRegistry(SimulationMode(manager, (c['name'] for c in scene.camera_catalog),
+                                                arm_init=services.rollout_writer_settings is not None))
     mode_registry.camera = camera
     mode_registry.scene = scene
     if services.register_modes:
@@ -675,6 +678,7 @@ def make_app(manager=None, *, enable_remote_control=True, video_handler=None, au
     app.router.add_get(API_PREFIX + '/rollouts/preflight/{id}', rollouts.preflight_status)
     app.router.add_post(API_PREFIX + '/rollouts/preview', rollouts.preview)
     app.router.add_post(API_PREFIX + '/rollouts/execute', rollouts.execute)
+    app.router.add_post(API_PREFIX + '/arms/init', rollouts.arm_init)
     app.router.add_get(API_PREFIX + '/real/arm-joints', rollouts.arm_joints)
     app.router.add_post(API_PREFIX + '/real/arm-joints/acquire', rollouts.acquire_arm_joints)
     for path,handler in [('config',status.config),('status',status.status),('events',status.events),('episodes',recording.episodes),('episodes/{id}',recording.episode)]:

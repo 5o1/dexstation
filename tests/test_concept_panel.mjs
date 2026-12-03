@@ -56,6 +56,30 @@ const html=readFileSync(new URL('../src/dexstation/server/web/index.html',import
 assert.doesNotMatch(html,/takeoverBanner|armInputBanner|showArmInput|showTakeover|takeoverView/);
 assert.match(html,/id="signalTile" data-core-pane="arm_takeover"/);
 assert.match(html,/id="takeoverLabels"/);assert.doesNotMatch(html,/taskBanner|mainPrompts/);
+const initSource=html.slice(html.indexOf('const concept=conceptPanel'),html.indexOf('loadConcept(concept)'));
+const initCalls=[];
+const initRoot={ownerDocument:{createElement:tag=>({tag,dataset:{}})},replaceChildren(...nodes){this.children=nodes;}};
+const initialized=vm.runInNewContext(initSource+'concept',{
+ conceptPanel,$:()=>initRoot,action:fn=>fn(),announcer:{unlock(){},speak:text=>initCalls.push(text)},
+ api:async path=>{initCalls.push(path);assert.equal(initRoot.children[1].disabled,true);return {state:'reply'};},
+ show:state=>initCalls.push(state)
+});
+initialized.mount(svg);
+const [armArt, initButton]=initRoot.children;
+assert.equal(armArt,svg);
+assert.equal(initButton.tag,'button');
+assert.equal(initButton.textContent,'Init');
+assert.equal(initButton.dataset.tooltip,'Raise arms forward');
+assert.equal(initButton.hidden,true);
+initialized.update({capabilities:{'arms.init':true}});
+await initButton.onclick();
+assert.deepEqual(initCalls,['Initializing arms','/api/v1/arms/init','reply']);
+initialized.update({capabilities:{'arms.init':true},arm_init:true,session_state:'running'});
+assert.equal(initButton.disabled,true);
+initialized.update({capabilities:{'arms.init':true},arm_init:true,session_state:'stopped'});
+assert.equal(initButton.disabled,false);
+assert.match(readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8'),
+ /#armInit\{position:absolute;left:50%;top:50%;transform:translate\(-50%,-50%\)/);
 const cam=html.slice(html.indexOf('<section class="view video-pane"'),html.indexOf('<div id="auxiliaryViews"'));
 assert.match(cam,/<span class="pane-label">CAM 3<\/span>/);
 assert.doesNotMatch(cam,/armInput|takeover|concept/);

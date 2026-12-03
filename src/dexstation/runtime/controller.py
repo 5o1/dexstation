@@ -1451,6 +1451,8 @@ class CollectionController:
                 self.backend.configure_rollout(a.rollout, self.limits)
             else:
                 self.backend.initialize_rollout(a.rollout.certificate['start_pose_rad'])
+                if a.rollout.rollout.get('interpolation') == 'arm_init':
+                    self.backend.motion.synchronized_arm_duration_ms = a.rollout.rollout['duration_ms']
                 for commands in self.source.events:
                     for command in commands:
                         self.backend.motion.schedule(command, command.stamp)
@@ -1633,6 +1635,7 @@ class CollectionController:
                 self.backend.check_rollout()
                 if self.backend.rollout_ready and a.rollout is not self.backend.rollout:
                     a.rollout = self.backend.rollout
+                    self.source.cycle_s = a.rollout.certificate['ticks'] / 1000
                     self.gate.last = {side: a.rollout.certificate['start_pose_rad'][side+'_arm']
                                       for side in ('left', 'right')}
                     metadata = dict(rollout=a.rollout.certificate, rollout_preflight=self.backend.rollout_diagnostics)
