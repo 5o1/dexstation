@@ -17,8 +17,9 @@ def udp(context):
 
 def replay(context):
     a = context.options
-    if a.rollout is not None:
-        return CollectionReplay(None, rollout=a.rollout)
+    rollout = getattr(a, 'rollout', None)
+    if rollout is not None:
+        return CollectionReplay(None, rollout=rollout)
     source = CollectionReplay(a.replay, loop=a.loop_replay,
         stateful=False if context.replay_episode is not None else bool(context.profile), episode=context.replay_episode)
     pose_recording = bool((context.replay_meta.get('arm_mapping') or {}).get('pose_mapping'))

@@ -892,6 +892,10 @@ class CollectionOptions:
             raise ValueError('duration and rate must be positive (null duration means unlimited)')
         if self.mujoco_workers < 1 or (not get_backend(self.backend).supports_workers and self.mujoco_workers != 1):
             raise ValueError('--mujoco-workers must be positive and applies only to MuJoCo')
+        if self.rollout is not None:
+            from dexstation.runtime.rollouts import VerifiedRollout
+            if not isinstance(self.rollout, VerifiedRollout):
+                raise ValueError('Invalid certified replay options.')
         source = validate_source(self)
         self.clock, self.clock_deprecation = resolve_clock(source.capabilities,
             get_backend(self.backend).modes[0], self.clock, self.realtime)

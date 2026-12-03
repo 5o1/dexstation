@@ -50,6 +50,7 @@ EXAMPLE_SCHEMAS = {
     'ar5_08_g20_bench_bimanual': 'workbench', 'limits': 'limits', 'takeover': 'takeover',
     'calibration_teleop': 'calibration', 'calibration_real_robot': 'calibration',
     'episode_empty': 'episode', 'episode_gamepad': 'episode', 'episode_partial': 'episode',
+    'rollout': 'rollout', 'rollout_certificate': 'rollout-certificate',
     **{name: 'http' for name in ('http_config', 'http_task_cells', 'http_task_web',
                                 'http_session_start', 'http_task_action',
                                 'http_task_action_recording', 'http_status', 'http_episodes')},
@@ -83,6 +84,8 @@ BAD_CASES = [
     ('episode_empty', ('layers',), 'missing'), ('episode_empty', ('rows',), 'type'),
     ('http_status', ('response', 'body', 'limits', 'report', 'angular_range'), 'missing'),
     ('http_status', ('response', 'status'), 'type'),
+    ('rollout', ('segments',), 'missing'), ('rollout', ('duration_ms',), 'type'),
+    ('rollout_certificate', ('start_pose_rad',), 'missing'), ('rollout_certificate', ('ticks',), 'type'),
 ]
 
 

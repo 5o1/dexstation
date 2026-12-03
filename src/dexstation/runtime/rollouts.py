@@ -11,6 +11,7 @@ from uuid import uuid4
 from dexstation.config.defaults import DEFAULT_WORKBENCH
 from dexstation.config.site import site_value
 from dexstation.contracts.validation import _validate
+from dexstation.contracts.versions import ROLLOUT_CERTIFICATE_SCHEMA
 from dexstation.control.rollout_preflight import (
     ARMS, DEFAULT_BAND_DEG, DEFAULT_SETTLE_MS, DEFAULT_START_TOLERANCE_DEG,
     RolloutError, compile_rollout, deadband_plan,
@@ -163,7 +164,7 @@ class RolloutStore:
         arrivals, warnings, facing = compile_rollout(rollout, start, scene=inputs.scene, limits=inputs.limits,
             profile=inputs.profile, settle_margin_ms=inputs.settle_ms, band_deg=inputs.band_deg, progress=update)
         identifier = uuid4().hex
-        certificate = dict(schema='dexstation-rollout-certificate-v1', certificate_id=identifier,
+        certificate = dict(schema=ROLLOUT_CERTIFICATE_SCHEMA, certificate_id=identifier,
             created_wall_time_ns=time.time_ns(), rollout_sha256=digest(rollout), **inputs.identity,
             start_pose_rad=start, start_tolerance_rad=inputs.tolerance_rad, ticks=rollout['duration_ms'],
             scope='arm-path-spatial-and-joints-target-facing', segment_arrivals_ms=arrivals)
