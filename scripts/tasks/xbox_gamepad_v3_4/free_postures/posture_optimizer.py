@@ -10,6 +10,7 @@ from scipy.optimize import minimize
 from initializers import M4
 from model import FAMILIES, State, control_states
 from reach_solver import Option, Reach, ReachModel
+from solve_autopilot_poses import MIDLINE_M
 from verify_geometry import minimum_clearance
 
 
@@ -86,9 +87,11 @@ def unpack_reach(data):
 class PostureProblem:
     """SLSQP epigraph with active geometry pairs refreshed between solves."""
 
-    def __init__(self, reach_model: ReachModel, states):
+    def __init__(self, reach_model: ReachModel, states, *, cross_states=(), opposite=()):
         self.model = reach_model
         self.states = tuple(states)
+        self.cross_states = frozenset(cross_states)
+        self.opposite = tuple(opposite)
         self.arm = reach_model.arm
         self.geometry = reach_model.geometry
         self.fingers = tuple(reach_model.hand.fingers)
@@ -102,9 +105,9 @@ class PostureProblem:
     def rest(self, values):
         return dict(zip(self.fingers, np.split(values, np.cumsum(self.sizes)[:-1]), strict=True))
 
-    def select(self, arm_q, rest, initial=None, *, evaluations=18, log=None):
-        choices = []
-        for i, state in enumerate(self.states):
+    def select(self, arm_q, rest, initial=None, *, evaluations=18, log=None, completed=(), checkpoint=None):
+        choices = list(completed)
+        for i, state in enumerate(self.states[len(choices):], len(choices)):
             existing = {} if initial is None else {initial[i].option: initial[i].variables}
             best = None
             best_score = -math.inf
@@ -113,7 +116,9 @@ class PostureProblem:
                     reach = self.model.solve_option(arm_q, rest, state, option,
                                                     initial=existing.get(option), evaluations=evaluations)
                     kinematic = min(0.0005 - reach.ik_error, -0.01 * reach.cone_loss, reach.trigger_inset)
-                    score = min(kinematic, self.surrogate(arm_q, rest, reach)[0]) if kinematic >= -0.0005 else kinematic
+                    if kinematic <= best_score:
+                        continue
+                    score = min(kinematic, self.surrogate(arm_q, rest, reach)[0])
                 except (ValueError, FloatingPointError) as error:
                     if log is not None:
                         log(dict(event="option_error", state=asdict(state), option=asdict(option), message=str(error)))
@@ -127,6 +132,8 @@ class PostureProblem:
                          score_mm=best_score * 1000, ik_mm=best.ik_error * 1000,
                          cone_loss=best.cone_loss))
             choices.append(best)
+            if checkpoint is not None:
+                checkpoint(choices)
         return choices
 
     def surrogate(self, arm_q, rest, reach, active=None):
@@ -134,8 +141,20 @@ class PostureProblem:
         finger = reach.option.finger
         n = len(self.model.hand.fingers[finger].active)
         side = self.model.side
-        hand = self.geometry.hand(side, dict(rest, **{finger: reach.variables[:n]}), self.arm.hand_pose(arm_q))
-        outer = self.geometry.arm(side, arm_q)
+        palm = self.arm.hand_pose(arm_q)
+        jacobians, reference, _ = self.model.reference(arm_q, reach.state, reach.option,
+                                                       reach.variables, reach.local, palm)
+        if reach.option.stick_style:
+            load = reference[2].force
+        else:
+            button = self.model.controls.buttons[reach.state.control]
+            load = reference[1] * reference[2][-2](button.full)
+        loaded_arm = arm_q - jacobians[2].T @ load / self.model.force.arm_k
+        loaded_finger = reach.variables[:n] - jacobians[3].T @ load / self.model.force.hand_k
+        names = set(active[::2]) if active is not None and reach.state not in self.cross_states else None
+        frames = self.geometry.hand_frames(side, dict(rest, **{finger: loaded_finger}), self.arm.hand_pose(loaded_arm))
+        hand = self.geometry.transformed(self.geometry.hand_solids[side], frames, names)
+        outer = self.geometry.arm(side, loaded_arm, names)
         shapes = hand + outer
         environment = self.model.verify.obstacles
         control_sets = self.fixed[reach.state.control]
@@ -151,7 +170,10 @@ class PostureProblem:
             near_control = minimum_clearance([s for s in hand if s.name == k],
                                              [s for s in false_geometry if s.name == l])
             field = active
-        midline = self.geometry.midline(side, hand) - 0.003
+        if reach.state in self.cross_states:
+            midline = min(minimum_clearance(hand, other).distance for other in self.opposite)
+        else:
+            midline = self.geometry.midline_from_frames(side, frames) - MIDLINE_M
         return min(near_env.distance, near_control.distance, midline), field
 
     def vector(self, arm_q, rest, reaches, t):
@@ -176,11 +198,13 @@ class PostureProblem:
             hard = []
             geometry = []
             for i, (entry, v) in enumerate(zip(reaches, np.split(x[self.offset:-1], split - self.offset), strict=True)):
-                delta, cosine, inset, local, normal, *_ = self.model.observe(q, entry.state, entry.option, v, palm)
+                delta, cosine, inset, local, normal, j, ref = self.model.observe(q, entry.state, entry.option, v, palm)
                 error = float(np.linalg.norm(delta))
                 updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
                 margin, _ = self.surrogate(q, r, updated, active[i])
                 hard.extend((0.5 - 1000 * error, -10 * cosine))
+                if entry.option.stick_style is None:
+                    hard.append(1000 * self.model.force.button_barrier(entry.state, j[0], ref)[0])
                 geometry.append(1000 * margin)
                 if np.isfinite(inset):
                     hard.append(1000 * inset)
@@ -226,24 +250,46 @@ class PostureProblem:
             status=int(solved.status), message=str(solved.message), iterations=int(solved.nit),
         )
 
-    def run(self, arm_q, rest, *, log, iterations=20, rounds=3, option_evaluations=18):
+    def run(self, arm_q, rest, *, log, iterations=20, rounds=3, option_evaluations=18,
+            restart=None, checkpoint=None):
         arm_q = np.clip(arm_q, self.arm.lower, self.arm.upper)
         rest = self.rest(np.clip(np.concatenate([rest[f] for f in self.fingers]), self.rest_lower, self.rest_upper))
-        previous = None
         reaches = None
         attempts = []
-        for _ in range(rounds):
-            reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log)
+        completed = []
+        start_round = 0
+        if restart is not None:
+            arm_q = np.array(restart["arm_q"])
+            rest = {finger: np.array(q) for finger, q in restart["rest"].items()}
+            reaches = [unpack_reach(r) for r in restart["reaches"]] or None
+            attempts = restart["attempts"]
+            start_round = restart["round"]
+            completed = [unpack_reach(r) for r in restart["selected"]]
+        previous = None if reaches is None else tuple(r.option for r in reaches)
+
+        def save_progress(round_index, selected):
+            if checkpoint is not None:
+                checkpoint(dict(round=round_index, arm_q=arm_q.tolist(), rest={f: q.tolist() for f, q in rest.items()},
+                                reaches=[pack_reach(r) for r in reaches or []], attempts=attempts,
+                                selected=[pack_reach(r) for r in selected]))
+
+        for round_index in range(start_round, rounds):
+            reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log,
+                                  completed=completed, checkpoint=lambda entries: save_progress(round_index, entries))
             current = tuple(r.option for r in reaches)
-            if current == previous and attempts[-1]["stage"] == "clearance":
+            if current == previous and attempts and attempts[-1]["stage"] == "clearance":
                 break
             arm_q, rest, reaches, record = self.solve_continuous(arm_q, rest, reaches, iterations=iterations)
             log(dict(event="continuous_nlp", **record))
             attempts.append(record)
             previous = current
+            completed = []
+            save_progress(round_index + 1, [])
         certificates = []
         for reach in reaches:
-            entry, checks = self.model.certify(arm_q, rest, reach)
+            crossing = reach.state in self.cross_states
+            entry, checks = self.model.certify(arm_q, rest, reach, midline=not crossing,
+                                               opposite=self.opposite if crossing else ())
             result = dict(control=reach.state.control, state=reach.state.label, entry=entry, checks=checks)
             certificates.append(result)
             log(dict(event="certificate", **result))

@@ -1,7 +1,7 @@
 """Ruling 1 static force models and command references."""
 
 from dataclasses import dataclass
-from functools import cache
+from functools import lru_cache
 import math
 
 import numpy as np
@@ -9,7 +9,7 @@ from scipy.optimize import brentq
 
 from dexstation.model.kinematics import Chain, SerialChain, _rotation
 from dexstation.model.mechanics import arm_stiffness
-from model import cartesian_compliance, command_depth, parse_state, switch_reserve
+from model import State, cartesian_compliance, command_depth, parse_state, switch_reserve
 
 
 @dataclass(frozen=True)
@@ -89,13 +89,29 @@ class Mechanics:
         reference_depth = float((command - self.world_point(rest)) @ push)
         force_reserve, travel_reserve = switch_reserve(reference_depth, dswitch, fs, phi)
         full = balance(button.full)
-        onset = balance(button.switch)
-        if achieved_travel < 0 or onset < 0:
-            amount = 0.0
-        elif full >= 0:
+        barrier, peak = self.button_barrier(state, point, target_data)
+        if full >= 0 and barrier >= 0:
             amount = button.full
         else:
-            amount = brentq(balance, button.switch, button.full)
+            # An undershoot before snap can settle on the released branch.
+            # In every case retain the physical equilibrium, even on a miss.
+            def from_rest(q):
+                p = self.world_point(self.controls.position(button, q, rest))
+                f = effort(q, peak=True) if peak is not None and q <= peak else effort(q)
+                return float((point - p) @ push) - phi * f
+
+            if peak is not None and from_rest(peak) < 0:
+                lo, hi = 0.0, peak
+                equation = from_rest
+            else:
+                lo, hi = peak or 0.0, button.full
+                equation = balance
+            if equation(lo) <= 0:
+                amount = lo
+            elif equation(hi) >= 0:
+                amount = hi
+            else:
+                amount = brentq(equation, lo, hi)
         load = max(0, (actual - dfull) / phi) if amount == button.full else effort(amount)
         loaded = ContactState(load * push, self.world_point(self.controls.position(button, amount, rest)),
                               {button.joint: amount * button.sign})
@@ -105,7 +121,22 @@ class Mechanics:
                     command_depth_mm=1000 * reference_depth, achieved_reference_depth_mm=1000 * actual,
                     switch_force_reserve_n=force_reserve, switch_travel_reserve_mm=travel_reserve * 1000,
                     achieved_force_reserve_n=achieved_force, achieved_travel_reserve_mm=achieved_travel * 1000)
-        return loaded, note, achieved_travel >= 0 and onset >= 0 and amount >= button.switch
+        note["achieved_switch_barrier_margin_mm"] = barrier * 1000
+        return loaded, note, barrier >= 0 and amount >= button.switch
+
+    def button_barrier(self, state, point, target_data):
+        _, push, (phi, _, _, _, effort, rest) = target_data
+        button = self.controls.buttons[state.control]
+        switch = self.world_point(self.controls.position(button, button.switch, rest))
+        barrier = float((point - switch) @ push) - phi * effort(button.switch)
+        snap = self.controls.laws.get(button.joint)
+        peak = None
+        if snap is not None and snap.q_p <= button.switch:
+            peak = snap.q_p
+            at_peak = self.world_point(self.controls.position(button, peak, rest))
+            peak_barrier = float((point - at_peak) @ push) - phi * effort(peak, peak=True)
+            barrier = min(barrier, peak_barrier)
+        return barrier, peak
 
     def stick_coordinates(self, state):
         """Map scorer angles to native normalized joint outputs and the shaft cone."""
@@ -133,8 +164,8 @@ class Mechanics:
                            for axis in ("x", "y")])
         return dict(zip(joints, radius * q, strict=True)), planar, radius, deg
 
-    @cache
-    def _stick_load(self, state, style):
+    @lru_cache(maxsize=1024)
+    def _stick_load(self, state, style, physical_radius=None):
         coordinates, direction, radius, deg = self.stick_coordinates(state)
         control = self.controls.geometry[state.control]
         gimbal = SerialChain(self.world.urdf, control["link"])
@@ -144,6 +175,10 @@ class Mechanics:
         if style == "rim":
             rest[:2] = pivot[:2] - control["cap_radius_m"] * direction
             rest[2] = np.mean(control["cap_side_z"])
+        requested_coordinates = np.array(list(coordinates.values()))
+        if physical_radius is not None:
+            coordinates = {n: q * physical_radius / radius for n, q in coordinates.items()}
+            radius = physical_radius
         base = gimbal.forward([0] * len(gimbal.active))[0]
         moved = gimbal.forward([coordinates.get(n, 0) for n in gimbal.active])[0]
         local_point = base[:3, :3].T @ (rest - base[:3, 3])
@@ -154,11 +189,10 @@ class Mechanics:
         lever = float(contact[2] - pivot[2])
         if lever <= 0:
             raise ValueError("stick contact lies below the pivot")
-        direction_norm = np.linalg.norm([coordinates[n] for n in control["joints"]])
         torque = np.array([self.controls.drives[n].stiffness * coordinates[n] for n in coordinates])
         torque += self._stick_gravity(gimbal, coordinates)
-        unit = np.array(list(coordinates.values())) / direction_norm
-        required = float(torque @ unit) / lever
+        unit = requested_coordinates / np.linalg.norm(requested_coordinates)
+        required = max(0, float(torque @ unit) / lever)
         axial_force = required / self.mu if style == "dish" else 0.0
         force = required * lat + axial_force * vertical
         return coordinates, contact, rest, lat, vertical, force, lever, required, axial_force, radius, deg
@@ -179,6 +213,45 @@ class Mechanics:
                     compliance_m_per_n=phi, equilibrium_radius=radius, equilibrium_direction_deg=deg,
                     reference_tilt_lead_rad=lead_angle)
         return reference, target_direction, hold, landed, note
+
+    def stick_equilibrium(self, state, style, point, compliance):
+        deg, requested = parse_state(state.control, state.label, self.profile)
+        _, _, stop, _ = self.stick_coordinates(State(state.control, f"tilt:{deg}:1.0"))
+
+        def balance(radius):
+            _, contact, _, lat, normal, _, _, required, _, _, _ = self._stick_load(state, style, radius)
+            movement = point - self.world_point(contact)
+            axial = 0.0
+            if style == "dish":
+                axial = max(0.0, float(normal @ (movement - compliance @ (required * lat))
+                                       / (normal @ compliance @ normal)))
+            force = required * lat + axial * normal
+            return float(lat @ (movement - compliance @ force)), force, axial
+
+        if balance(0)[0] <= 0:
+            radius = 0.0
+        elif balance(stop)[0] >= 0:
+            radius = stop
+        else:
+            radius = brentq(lambda v: balance(v)[0], 0.0, stop)
+        coordinates, contact, _, lat, normal, _, lever, required, _, _, _ = self._stick_load(state, style, radius)
+        _, force, axial = balance(radius)
+        coordinates = dict(coordinates)
+        click_name = self.controls.geometry[state.control[0] + "3"]["joint"]
+        preload = -self.controls.click_preload[click_name]
+        if style == "dish" and axial > preload:
+            click = min((axial - preload) / self.controls.drives[click_name].stiffness,
+                        self.controls.limits[click_name][1])
+            coordinates[click_name] = click
+            contact = contact + click * (self.pad_rotation.T @ normal)
+        tolerance = self.profile["stick_bands"]["value"]["demo"][2]
+        margin = self.mu * axial - required if style == "dish" else 0.0
+        phi = float(lat @ compliance @ lat)
+        success = abs(radius - requested) <= tolerance and margin >= 0
+        note = dict(style=style, equilibrium_radius=radius, equilibrium_direction_deg=deg,
+                    equilibrium_axial_force_n=axial, click_preload_n=preload, friction_reserve_n=margin,
+                    lever_m=lever, compliance_m_per_n=phi, required_switch_force_n=required)
+        return ContactState(force, self.world_point(contact), coordinates), note, success
 
     def _stick_gravity(self, chain, coordinates):
         """Project the URDF's moving masses onto the sequential gimbal axes."""

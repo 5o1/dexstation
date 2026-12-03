@@ -1,6 +1,7 @@
 """Asset-derived control geometry, switch points and static restoring laws."""
 
 from dataclasses import dataclass
+from functools import cache
 import json
 import math
 from pathlib import Path
@@ -38,8 +39,9 @@ class ControlAsset:
         self.urdf = directory / "mobility.urdf"
         self.xml = ET.parse(self.urdf)
         self.joints = {j.get("name"): j for j in self.xml.findall("joint")}
-        self.drives = {row["name"]: SimpleNamespace(**row)
-                       for row in json.loads((directory / "manifest.json").read_text())["joint_dynamics"]}
+        manifest = json.loads((directory / "manifest.json").read_text())
+        self.drives = {row["name"]: SimpleNamespace(**row) for row in manifest["joint_dynamics"]}
+        self.click_preload = manifest["backend_options"]["robotwin"]["stick_click_preload"]["generalized_preload_n"]
         self.legacy = load_asset("xbox_one_s_controls.json")
         self.derived = derive(directory)
         self.geometry = self.derived["controls"]
@@ -106,11 +108,13 @@ class ControlAsset:
     def rotary(self, button):
         return self.joints[button.joint].get("type") == "revolute"
 
+    @cache
     def joint_geometry(self, joint):
         node = self.joints[joint]
         axis = np.fromstring(node.find("axis").get("xyz"), sep=" ")
-        origin = np.fromstring(node.find("origin").get("xyz"), sep=" ")
-        return origin, axis / np.linalg.norm(axis)
+        chain = SerialChain(self.urdf, node.find("child").get("link"))
+        origin = chain.forward([0.0] * len(chain.active))[0]
+        return origin[:3, 3], origin[:3, :3] @ (axis / np.linalg.norm(axis))
 
     def lever(self, button, point=None):
         pivot, axis = self.joint_geometry(button.joint)

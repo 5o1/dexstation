@@ -9,6 +9,7 @@ from scipy.optimize import least_squares
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
 from charts import distal_charts, trigger_face
 from mechanics import Mechanics
+from solve_autopilot_poses import MIDLINE_M
 from verify import PathVerifier, StaticFalsePress
 from verify_geometry import minimum_clearance
 
@@ -100,15 +101,16 @@ class ReachModel:
             # Use the station's existing DLS for the first iterate only.
             k = len(rest[option.finger])
             initial_q = solve_point(self.hand.fingers[option.finger], variables[:k], palm,
-                                    chart.seed, chart.normals[0], reference[0], reference[1],
+                                    chart.seed, chart.closest(chart.seed)[1], reference[0], reference[1],
                                     normal_cone_deg=math.degrees(math.atan(self.force.mu)),
                                     iterations=18).q
             initial = np.r_[initial_q, variables[k:]]
         palm = self.arm.hand_pose(arm_q)
 
         def residual(variables):
-            displacement, normal, inset, *_ = self.observe(arm_q, state, option, variables, palm)
-            return np.r_[displacement, max(normal, 0) * 0.01, min(inset, 0)] * 1000
+            displacement, normal, inset, _, _, j, reference = self.observe(arm_q, state, option, variables, palm)
+            force = math.inf if option.stick_style else self.force.button_barrier(state, j[0], reference)[0]
+            return np.r_[displacement, max(normal, 0) * 0.01, min(inset, 0), min(force, 0)] * 1000
 
         solve = least_squares(residual, np.clip(initial, lo, hi), bounds=(lo, hi), max_nfev=evaluations)
         error, normal, inset, local, n, *_ = self.observe(arm_q, state, option, solve.x, palm)
@@ -130,10 +132,13 @@ class ReachModel:
             return None, dict(reason=reason, ik_error_mm=error * 1000,
                               cone_margin=cone - self.force.cosine, trigger_inset_mm=1000 * inset if np.isfinite(inset) else None)
         if option.stick_style:
-            _, push, equilibrium, landing, note = reference
-            unq_coordinates = equilibrium.control_coordinates
-            unloaded_point = equilibrium.point
-            force_ok = True
+            _, push, planned, landing, plan_note = reference
+            equilibrium, note, force_ok = self.force.stick_equilibrium(
+                state, option.stick_style, jacobians[0], jacobians[-2] + jacobians[-1]
+            )
+            note["reference_tilt_lead_rad"] = plan_note["reference_tilt_lead_rad"]
+            unq_coordinates = planned.control_coordinates
+            unloaded_point = planned.point
         else:
             _, push, force_data = reference
             equilibrium, note, force_ok = self.force.button_equilibrium(state, jacobians, reference)
@@ -172,7 +177,7 @@ class ReachModel:
             target = minimum_clearance(others + arm_mesh, self.geometry.control(target_link, configuration))
             margin = min(solid.distance, target.distance)
             if midline:
-                margin = min(margin, self.geometry.midline(self.side, hand) - 0.003)
+                margin = min(margin, self.geometry.midline(self.side, hand) - MIDLINE_M)
             if opposite:
                 margin = min(margin, *(minimum_clearance(hand, shapes).distance for shapes in opposite))
             reach_min = min(reach_min, margin)
@@ -194,14 +199,10 @@ class ReachModel:
                 return None, dict(reason="untilted landing IK", ik_error_mm=land.error_m * 1000)
             waypoints.append((arm_q, dict(rest, **{finger: land.q}), {}))
         waypoints.append((arm_q, dict(rest, **{finger: q}), equilibrium.control_coordinates))
-        verification = self.verify.path(waypoints, target=state.control, finger=finger, midline=midline)
+        verification = self.verify.path(waypoints, target=state.control, finger=finger,
+                                        midline=midline, opposite=opposite)
         if not verification["certified"]:
             return None, dict(reason="finger path", path=verification)
-        if not midline and opposite:
-            for _, fingers, _ in waypoints:
-                hand = self.geometry.hand(self.side, fingers, palm)
-                if min(minimum_clearance(hand, shapes).distance for shapes in opposite) < 0:
-                    return None, dict(reason="cross-hand path endpoint")
         record = dict(control=state.control, state=state.label, finger=finger,
                       contact=self.charts[finger][option.chart].name, contact_point=local.tolist(),
                       contact_normal=normal.tolist(), finger_q=q.tolist(), ik_error_mm=error * 1000,

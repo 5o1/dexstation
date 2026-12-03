@@ -6,6 +6,7 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
@@ -94,8 +95,7 @@ def legacy_rest(output, resources):
     save(output / "legacy-rest.json", report)
 
 
-def run_group(args):
-    from posture_optimizer import PostureProblem, family_states, initializers
+def reach_setup(args):
     from reach_solver import ReachModel
 
     native, legacy, profile, controls, geometry = setup(args.out, args.resources)
@@ -105,17 +105,43 @@ def run_group(args):
         raise ValueError("the station hand must supply uniform positive independent drive gains")
     friction = next(row["static_friction"]["value"] for row in native.material_record["pairs"]
                     if set(row["materials"]) == {"fingertip", "controller"})
-    model = ReachModel(geometry, controls, profile, args.side, gains.pop(), friction)
+    return legacy, profile, ReachModel(geometry, controls, profile, args.side, gains.pop(), friction)
+
+
+def run_group(args):
+    from posture_optimizer import PostureProblem, family_states, initializers
+
+    legacy, profile, model = reach_setup(args)
     families = family_states(profile, args.side, args.split)
     group = tuple(args.group)
     states = tuple(s for family in group for s in families[family])
+    singletons = ()
+    if args.group_results:
+        candidates = [r for r in read_results(args.group_results, args.side) if len(r["group"]) == 1]
+        singletons = [max((r for r in candidates if r["group"] == [family]), default=None,
+                          key=lambda row: (row["minimum_verified_margin_mm"] is not None,
+                                           row["minimum_verified_margin_mm"] or 0)) for family in group]
+        if any(row is None for row in singletons):
+            singletons = ()
     seeds = list(initializers(legacy, model.arm, args.side, group, families,
-                              rng_seed=args.seed, random_count=args.random_initializers))
+                              singleton_results=singletons, rng_seed=args.seed,
+                              random_count=args.random_initializers))
     possible = [name for name, _, _ in seeds]
     if args.initializer not in possible:
         raise ValueError(f"initializer {args.initializer!r} is not in {possible}")
     name, q, r = next(seed for seed in seeds if seed[0] == args.initializer)
     problem = PostureProblem(model, states)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    identity = dict(side=args.side, group=list(group), initializer=name, commit=commit,
+                    split=list(args.split), seed=args.seed, random_initializers=args.random_initializers,
+                    iterations=args.iterations, rounds=args.rounds, option_evaluations=args.option_evaluations)
+    checkpoint = args.out / "checkpoint.json"
+    restart = None
+    if checkpoint.exists():
+        old = json.loads(checkpoint.read_text())
+        if old["identity"] != identity:
+            raise ValueError("checkpoint arguments or solver source differ from this invocation")
+        restart = old["progress"]
     with (args.out / "solver.jsonl").open("a") as stream:
         def log(event):
             stream.write(json.dumps(event, allow_nan=False) + "\n")
@@ -123,10 +149,151 @@ def run_group(args):
 
         log(dict(event="initializer", name=name, group=group, side=args.side, arm_q=q.tolist()))
         result = problem.run(q, r, log=log, iterations=args.iterations, rounds=args.rounds,
-                             option_evaluations=args.option_evaluations)
+                             option_evaluations=args.option_evaluations, restart=restart,
+                             checkpoint=lambda progress: save(checkpoint, dict(identity=identity, progress=progress)))
         log(dict(event="final", initializer=name, side=args.side, group=group,
                  certified=result["certified"], minimum_verified_margin_mm=result["minimum_verified_margin_mm"]))
-    save(args.out / "group.json", dict(side=args.side, group=group, initializer=name, **result))
+    save(args.out / "group.json", dict(**identity, **result))
+
+
+def read_results(directory, side):
+    results = []
+    for path in sorted(directory.rglob("group.json")):
+        entry = json.loads(path.read_text())
+        if entry["side"] == side:
+            entry["log"] = str(path.parent / "solver.jsonl")
+            results.append(entry)
+    return results
+
+
+def run_partition(args):
+    from cover_solver import JointCover, certify_additional, export_posture, partition_evidence
+    from posture_optimizer import family_states
+
+    _, profile, model = reach_setup(args)
+    families = family_states(profile, args.side, args.split)
+    result = read_results(args.group_results, args.side)
+    evidence, best = partition_evidence(families, result)
+    save(args.out / "partition-evidence.json", evidence)
+    options = next((row["feasible_partitions"] for row in evidence.values() if row["feasible_partitions"]), [])
+    if not options:
+        raise ValueError("no partition has complete exact certificates; see partition-evidence.json")
+    plan = options[args.partition]
+    solver = JointCover(model, [best[frozenset(group)] for group in plan])
+    joint, report = solver.solve(iterations=args.iterations)
+    save(args.out / "switch-optimization.json", dict(partition=plan, evidence=report))
+    if joint is None:
+        return
+    postures, paths = joint
+    states = [state for family in families.values() for state in family]
+    alternatives = certify_additional(model, postures[1:], states)
+    save(args.out / "alternate-services.json", alternatives)
+    side = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
+                switch_s=paths["switch_s"], paths=paths["paths"], uncovered=[],
+                solver=dict(evidence_file=str(args.out / "partition-evidence.json"),
+                            switch_file=str(args.out / "switch-optimization.json")))
+    save(args.out / "side-candidate.json", side)
+
+
+def run_cross(args):
+    from cover_solver import JointCover, certify_additional, export_posture, switch_max
+    from model import control_states
+    from posture_optimizer import PostureProblem, family_states
+
+    _, profile, model = reach_setup(args)
+    side = json.loads(args.candidate.read_text())
+    other = json.loads(args.opposite.read_text())
+    peer = "left" if args.side == "right" else "right"
+    known = family_states(profile, peer)
+    peer_controls = {state.control for family in known.values() for state in family}
+    if args.cross_control not in peer_controls:
+        raise ValueError("cross control must belong to the other half of the pad")
+    crossing = control_states(args.cross_control, profile)
+    opposite = [model.geometry.hand(peer, p["approach"]["away_fingers"],
+                                   model.geometry.arms[peer].hand_pose(p["arm_q"])) for p in other["postures"]]
+    baseline_t = switch_max(side)
+    baseline_count = len(side["postures"]) - 1
+    families = family_states(profile, args.side, args.split)
+    trace = []
+    initial = []
+    for p in side["postures"]:
+        if p["id"] == side["neutral"]:
+            continue
+        group = p["checks"]["initial_group"]
+        states = [s for key in group for s in families[key]]
+        initial.append((p, group, states))
+    best = None
+    with (args.out / "cross-hand.jsonl").open("a") as stream:
+        def log(event):
+            stream.write(json.dumps(event, allow_nan=False) + "\n")
+            stream.flush()
+
+        for selected in range(len(initial)):
+            blocks = []
+            for k, (posture, group, states) in enumerate(initial):
+                extra = crossing if k == selected else ()
+                problem = PostureProblem(model, [*states, *extra], cross_states=extra, opposite=opposite)
+                q = np.asarray(posture["arm_q"])
+                rest = posture["approach"]["away_fingers"]
+                solved = problem.run(q, rest, log=log, iterations=args.iterations, rounds=args.rounds,
+                                     option_evaluations=args.option_evaluations)
+                blocks.append(dict(group=group, initializer=f"cross {args.cross_control} from {posture['id']}", **solved))
+                if not solved["certified"]:
+                    break
+            if not all(block["certified"] for block in blocks) or len(blocks) != len(initial):
+                trace.append(dict(group=initial[selected][1], feasible=False, blocks=blocks))
+                continue
+            reassign, report = JointCover(model, blocks, cross_states=crossing, opposite=opposite).solve(
+                iterations=args.iterations
+            )
+            if reassign is None:
+                trace.append(dict(group=initial[selected][1], feasible=False, reason=report))
+                continue
+            postures, paths = reassign
+            duration = switch_max(paths)
+            trace.append(dict(group=initial[selected][1], feasible=True, count=len(postures)-1,
+                              maximum_switch_s=duration, report=report))
+            if duration < baseline_t and (best is None or duration < switch_max(best)):
+                alternatives = certify_additional(model, postures[1:], [s for v in families.values() for s in v])
+                save(args.out / "cross-alternate-services.json", alternatives)
+                best = dict(neutral=postures[0].id, postures=[export_posture(model, p, paths) for p in postures],
+                            switch_s=paths["switch_s"], paths=paths["paths"], uncovered=side["uncovered"],
+                            solver=side["solver"])
+    save(args.out / "cross-result.json", dict(control=args.cross_control, baseline_count=baseline_count,
+                                             baseline_t=baseline_t, trace=trace, improved_side=best))
+
+
+def assemble(args):
+    from cover_solver import switch_max
+    from model import FAMILIES, MOTION
+
+    profile = json.loads(PROFILE.read_text())
+    legacy = load_asset("play_poses.json")
+    baseline = json.loads(args.candidate.read_text())
+    if baseline["neutral"] is None or not baseline["postures"]:
+        raise ValueError("assembly requires a complete certified side candidate")
+    peer = "left" if args.side == "right" else "right"
+    required = {c for group in FAMILIES[peer].values() for c in group}
+    required &= set(profile["qte_controls"]["value"])
+    audit = {}
+    for path in sorted(args.cross_results.rglob("cross-result.json")):
+        row = json.loads(path.read_text())
+        if row["baseline_count"] == len(baseline["postures"]) - 1 and row["baseline_t"] == switch_max(baseline):
+            audit[row["control"]] = (path, row)
+    if required - audit.keys():
+        raise ValueError(f"missing required cross-hand solves: {sorted(required - audit.keys())}")
+    alternatives = [r["improved_side"] for _, r in audit.values() if r["improved_side"] is not None]
+    selected = min([baseline, *alternatives], key=lambda side: (len(side["postures"]), switch_max(side)))
+    selected["solver"]["cross_hand"] = {c: str(audit[c][0]) for c in sorted(required)}
+    pending = dict(status="pending", neutral=None, postures=[], switch_s={}, paths={})
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    args.out.mkdir(parents=True, exist_ok=True)
+    save(args.out / "free_postures.json", dict(
+        schema="xgp-free-postures-v1", scene=legacy["scene"], gamepad_root_pose=legacy["gamepad_root_pose"],
+        motion=MOTION, sides={args.side: selected, peer: pending},
+        source=dict(solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
+                    args=dict(side=args.side, candidate=str(args.candidate), cross_results=str(args.cross_results))),
+    ))
 
 
 def main():
@@ -137,6 +304,13 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--legacy-rest", action="store_true")
     mode.add_argument("--group", nargs="+")
+    mode.add_argument("--partition", type=int)
+    mode.add_argument("--cross-control")
+    mode.add_argument("--assemble", action="store_true")
+    parser.add_argument("--group-results", type=Path)
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--opposite", type=Path)
+    parser.add_argument("--cross-results", type=Path)
     parser.add_argument("--side", choices=SIDES)
     parser.add_argument("--initializer")
     parser.add_argument("--split", nargs="*", default=())
@@ -148,6 +322,18 @@ def main():
     args = parser.parse_args()
     if args.legacy_rest:
         legacy_rest(args.out, args.resources)
+    elif args.partition is not None:
+        if not args.side or not args.group_results:
+            parser.error("--partition requires --side and --group-results")
+        run_partition(args)
+    elif args.cross_control is not None:
+        if not args.side or not args.candidate or not args.opposite:
+            parser.error("--cross-control requires --side, --candidate and --opposite")
+        run_cross(args)
+    elif args.assemble:
+        if not args.side or not args.candidate or not args.cross_results:
+            parser.error("--assemble requires --side, --candidate and --cross-results")
+        assemble(args)
     else:
         if not args.side or not args.initializer:
             parser.error("--group requires --side and --initializer")

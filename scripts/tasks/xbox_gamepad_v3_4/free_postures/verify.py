@@ -190,7 +190,8 @@ class PathVerifier:
         return {link: max(float(np.linalg.norm(piece.vertices, axis=1).max()) for piece in pieces)
                 for link, pieces in meshes.items()}
 
-    def path(self, waypoints, target=None, finger=None, *, max_level=18, midline=True, diagnostics=True):
+    def path(self, waypoints, target=None, finger=None, *, max_level=18, midline=True,
+             diagnostics=True, opposite=()):
         """Certify a piecewise joint-linear path with the Ruling 3 fixtures."""
         side, world = self.side, self.geometry
         operating = None if finger is None else f"{finger}_distal"
@@ -210,6 +211,8 @@ class PathVerifier:
             physical = minimum_clearance(hand + arm, self.obstacles).distance
             if midline:
                 physical = min(physical, world.midline(side, hand) - MIDLINE_M)
+            for shapes in opposite:
+                physical = min(physical, minimum_clearance(hand, shapes).distance)
             other_hand = tuple(m for m in hand if m.name.split(":")[0] != operating)
             target_geometry = () if target_link is None else world.control(target_link, control_coordinates)
             target_distance = minimum_clearance(other_hand + arm, target_geometry).distance

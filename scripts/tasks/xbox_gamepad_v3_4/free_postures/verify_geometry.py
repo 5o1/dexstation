@@ -139,10 +139,13 @@ class SceneGeometry:
         self.environment = self._environment()
         self.arm_solids = {}
         self.hand_solids = {}
+        self.hand_vertices = {}
         for side, arm in arms.items():
             distal_links = {link for link, count in arm.chain.moving_through.items() if count >= 5}
             self.arm_solids[side] = self._robot_meshes(getattr(spec, side + "_arm").urdf, distal_links)
             self.hand_solids[side] = self._robot_meshes(getattr(spec, side + "_hand").urdf)
+            self.hand_vertices[side] = {link: np.unique(np.concatenate([m.vertices for m in group]), axis=0)
+                                        for link, group in self.hand_solids[side].items()}
 
     def _environment(self):
         table = self.spec.table
@@ -191,19 +194,30 @@ class SceneGeometry:
         pose = chain.forward([coordinates.get(n, 0.0) for n in chain.active])[0]
         return tuple(mesh.transform(pose) for mesh in self.pad_meshes[link])
 
-    def arm(self, side, q):
+    def arm(self, side, q, selected=None):
         arm = self.arms[side]
         frames = arm.chain.link_frames(q, self.inverse @ arm.base)
-        return tuple(mesh.transform(frames[link])
-                     for link, meshes in self.arm_solids[side].items() for mesh in meshes)
+        return self.transformed(self.arm_solids[side], frames, selected)
 
-    def hand(self, side, fingers, palm):
+    def hand_frames(self, side, fingers, palm):
         root = getattr(self.spec, side + "_hand").root_link
         frames = {root: self.inverse @ palm}
         for finger, chain in self.hands[side].fingers.items():
             frames.update(chain.link_frames(fingers[finger], frames[root]))
-        return tuple(mesh.transform(frames[link])
-                     for link, meshes in self.hand_solids[side].items() for mesh in meshes)
+        return frames
+
+    @staticmethod
+    def transformed(solids, frames, selected=None):
+        return tuple(mesh.transform(frames[link]) for link, pieces in solids.items() for mesh in pieces
+                     if selected is None or mesh.name in selected)
+
+    def hand(self, side, fingers, palm):
+        return self.transformed(self.hand_solids[side], self.hand_frames(side, fingers, palm))
+
+    def midline_from_frames(self, side, frames):
+        sign = -1.0 if side == "left" else 1.0
+        return min(float((points @ (sign * frames[link][0, :3])).min()) + sign * frames[link][0, 3]
+                   for link, points in self.hand_vertices[side].items())
 
     @staticmethod
     def midline(side, shapes):
