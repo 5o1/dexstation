@@ -16,6 +16,9 @@ from verify import PathVerifier, StaticFalsePress
 from verify_geometry import minimum_clearance
 
 
+REST_BODY_MARGIN_M = 0.001  # Ruling 20, with the smaller static residual confirmed in Ruling 21.
+
+
 @dataclass(frozen=True)
 class Option:
     finger: str
@@ -241,10 +244,15 @@ class ReachModel:
             self.geometry.hand(self.side, rest, palm), self.verify.rest_control_meshes
         )
 
+    def rest_body_clearance(self, arm_q, rest, opposite=()):
+        palm = self.arm.hand_pose(arm_q)
+        bodies = self.verify.rest_body_meshes + tuple(mesh for shapes in opposite for mesh in shapes)
+        return minimum_clearance(self.geometry.hand(self.side, rest, palm), bodies)
+
     def certify(self, arm_q, rest, reach, *, midline=True, opposite=(), control_point=None):
-        rest_clearance = self.rest_control_clearance(arm_q, rest)
-        if rest_clearance.distance < 0:
-            return None, dict(reason="rest touches a control", rest_control_separation_mm=1000*rest_clearance.distance,
+        rest_clearance = self.rest_body_clearance(arm_q, rest, opposite)
+        if rest_clearance.distance < REST_BODY_MARGIN_M:
+            return None, dict(reason="rest body clearance", rest_body_separation_mm=1000 * rest_clearance.distance,
                               binding_geometry=[rest_clearance.first, rest_clearance.second])
         option, state = reach.option, reach.state
         finger = option.finger
@@ -403,11 +411,22 @@ class ReachModel:
                                         opposite=opposite)
         if not verification["certified"]:
             return None, dict(reason="finger path", path=verification, force_note=note, samples=samples)
+        labels = ["rest", "land", "switch", "loaded"] if option.stick_style else ["rest", "switch", "loaded"]
+        path = dict(
+            model="piecewise-joint-linear", held="rest (away_fingers) for all other fingers",
+            waypoints=[
+                dict(label=label, arm_q=np.asarray(a).tolist(), finger_q=np.asarray(fingers[finger]).tolist(),
+                     control=coordinates)
+                for label, (a, fingers, coordinates) in zip(labels, waypoints, strict=True)
+            ],
+            certified=verification["certified"],
+            minimum_mm={name: verification["minimum_mm"][name] for name in ("environment", "target", "false_press")},
+        )
         record = dict(control=state.control, state=state.label, finger=finger,
                       contact=self.charts[finger][option.chart].name, contact_point=local.tolist(),
                       contact_normal=normal.tolist(), finger_q=q.tolist(), ik_error_mm=error * 1000,
                       clearance_mm=reach_min * 1000, false_press_margin_mm=false_min * 1000,
-                      force_ok=True, force_note=note)
+                      force_ok=True, force_note=note, path=path)
         return record, dict(control=state.control, state=state.label, samples=samples,
                             finger_path=verification, contact_cone=cone,
                             loaded_palm=loaded_palm.tolist(),

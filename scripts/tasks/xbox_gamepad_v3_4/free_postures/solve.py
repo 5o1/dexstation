@@ -629,6 +629,81 @@ def recertify_rest(args):
     save(args.out / "free_postures.json", document)
 
 
+def recertify_finger_paths(args):
+    """Reverify stored reach solutions without moving any posture or arm route."""
+    from model import MOTION
+    from posture_optimizer import unpack_reach
+    from reach_solver import REST_BODY_MARGIN_M
+
+    document = json.loads(args.recertify_finger_paths.read_text())
+    groups = [json.loads(path.read_text()) for path in args.interim_result]
+    for which, side in document["sides"].items():
+        if side.get("status") == "pending":
+            continue
+        args.side = which
+        legacy, _, model = reach_setup(args)
+        if (document["schema"] != FREE_POSTURES_SCHEMA or document["motion"] != MOTION
+                or any(document[key] != legacy[key] for key in ("scene", "gamepad_root_pose"))):
+            raise ValueError("finger-path recertification requires the recorded scene, schema, and motion")
+        peer = "left" if which == "right" else "right"
+        opposite = [
+            model.geometry.hand(peer, p["approach"]["away_fingers"],
+                                model.geometry.arms[peer].hand_pose(p["arm_q"]))
+            for p in document["sides"][peer]["postures"]
+        ]
+        for posture in side["postures"]:
+            q = np.asarray(posture["arm_q"])
+            fingers = posture["approach"]["away_fingers"]
+            rest = {f: np.asarray(v) for f, v in fingers.items()}
+            clearance = model.rest_body_clearance(q, rest, opposite)
+            posture["checks"]["rest_body_separation_mm"] = 1000 * clearance.distance
+            if clearance.distance < REST_BODY_MARGIN_M:
+                print(which, posture["id"], "rest body separation failed", clearance.distance, flush=True)
+            if not posture["reach"]:
+                continue
+            available = {}
+            for group in groups:
+                if group["side"] == which and group["arm_q"] == posture["arm_q"] and group["fingers"] == fingers:
+                    for raw in group["reaches"]:
+                        reach = unpack_reach(raw)
+                        available[reach.state.control, reach.state.label] = reach
+            entries, proofs = [], {}
+            for previous in posture["reach"]:
+                key = previous["control"], previous["state"]
+                reach = available.get(key)
+                entry, proof = (model.certify(q, rest, reach, opposite=opposite) if reach is not None else
+                                (None, dict(reason="missing saved reach record")))
+                if entry is None:
+                    side["uncovered"].append(dict(control=key[0], state=key[1],
+                                                  reason="Finger-path recertification failed for " +
+                                                  posture["id"] + ": " + proof["reason"]))
+                    print(which, posture["id"], *key, proof["reason"], flush=True)
+                    continue
+                entries.append(entry)
+                proofs[key] = proof
+                print(which, posture["id"], *key, "path certified", flush=True)
+            posture["reach"] = entries
+            checks = posture["checks"]
+            for field in ("entries", "alternative_entries"):
+                if field in checks:
+                    keys = [(p["control"], p["state"]) for p in checks[field]]
+                    checks[field] = [proofs[key] for key in keys if key in proofs]
+        covered = {(e["control"], e["state"]) for p in side["postures"] for e in p["reach"]}
+        side["uncovered"] = list({
+            (row["control"], row["state"]): row for row in side["uncovered"]
+            if (row["control"], row["state"]) not in covered
+        }.values())
+        if side["uncovered"]:
+            side["solver"]["coverage"] = "partial"
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    document["source"] = dict(
+        solver="scripts/tasks/xbox_gamepad_v3_4/free_postures/solve.py", commit=commit,
+        args=dict(previous_library=str(args.recertify_finger_paths),
+                  reach_records=[str(path) for path in args.interim_result]),
+    )
+    save(args.out / "free_postures.json", document)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -646,6 +721,7 @@ def main():
     mode.add_argument("--combine-covers", nargs=2, type=Path, metavar=("LEFT", "RIGHT"))
     mode.add_argument("--extend-reach", type=Path, help="verify extra services at an optimized single target")
     mode.add_argument("--recertify-rest", type=Path, help="reverify the shared wrists and replacement away fingers")
+    mode.add_argument("--recertify-finger-paths", type=Path, help="export exact paths from saved reach records")
     mode.add_argument("--interim-right", action="store_true")
     mode.add_argument("--interim-left", action="store_true")
     parser.add_argument("--group-results", type=Path)
@@ -689,6 +765,10 @@ def main():
         if not args.interim_result:
             parser.error("--recertify-rest requires --interim-result reach records")
         recertify_rest(args)
+    elif args.recertify_finger_paths:
+        if not args.interim_result:
+            parser.error("--recertify-finger-paths requires --interim-result reach records")
+        recertify_finger_paths(args)
     elif args.interim_right or args.interim_left:
         from interim import build_interim
 

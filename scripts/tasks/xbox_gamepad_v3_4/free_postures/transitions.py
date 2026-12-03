@@ -11,6 +11,7 @@ from scipy.optimize import linprog, minimize
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
 from model import MOTION, join_neutral_paths, path_duration
+from reach_solver import REST_BODY_MARGIN_M
 from solve_autopilot_poses import MIDLINE_M
 from verify_geometry import minimum_clearance
 
@@ -54,6 +55,8 @@ class TransitionModel:
         gap = minimum_clearance(hand + arm, self.verifier.obstacles).distance
         midline = self.geometry.midline(self.side, hand) - MIDLINE_M
         rest_gap = minimum_clearance(hand, self.verifier.rest_control_meshes).distance
+        if neutral:
+            gap = min(gap, minimum_clearance(hand, self.verifier.rest_body_meshes).distance - REST_BODY_MARGIN_M)
         control_gap = (rest_gap - NEUTRAL_CONTROL_MARGIN if neutral else
                        min(rest_gap, minimum_clearance(hand, self.fixed).distance))
         return np.asarray([gap, midline, control_gap])

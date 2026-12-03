@@ -9,7 +9,7 @@ from scipy.optimize import lsq_linear, minimize
 
 from model import MOTION
 from posture_optimizer import PostureProblem, partitions, physical_rows, unpack_reach
-from reach_solver import Reach
+from reach_solver import REST_BODY_MARGIN_M, Reach
 from transitions import NEUTRAL_CONTROL_MARGIN, Posture, TransitionModel
 
 
@@ -268,7 +268,7 @@ class JointCover:
                 values = x[span]
                 q, r = values[:7], problem.rest(values[7:7+n_rest])
                 shared = values[:7+n_rest].tobytes()
-                add(problem.rest_control_margin_mm(shared), f"{ids[index]} rest control separation")
+                add(problem.rest_body_margin_mm(shared), f"{ids[index]} rest body separation")
                 remaining, updated = values[7+n_rest:], []
                 for i, reach in enumerate(reaches):
                     v = remaining[:len(reach.variables)]
@@ -450,11 +450,14 @@ def certify_additional(model, postures, states, *, opposite=(), cross=False):
     return result
 
 
-def export_posture(model, posture, matrix):
+def export_posture(model, posture, matrix, *, opposite=()):
     closed = model.rest_control_clearance(posture.arm_q, posture.rest)
     required = NEUTRAL_CONTROL_MARGIN if posture.id == model.side[0].upper() + "0" else 0.0
     if closed.distance < required:
         raise ValueError(f"Ruling 17: {posture.id} failed rest clearance at {closed.first} / {closed.second}")
+    rest = model.rest_body_clearance(posture.arm_q, posture.rest, opposite)
+    if rest.distance < REST_BODY_MARGIN_M:
+        raise ValueError(f"Ruling 20: {posture.id} failed rest body separation at {rest.first} / {rest.second}")
     palm = model.arm.hand_pose(posture.arm_q)
     relative = model.geometry.inverse @ palm
     checked = model.arm.solve(model.geometry.pad @ relative, posture.arm_q)
@@ -463,6 +466,7 @@ def export_posture(model, posture, matrix):
     checks = dict(posture.checks, paths=matrix["reports"][posture.id],
                   wrist_ik_error_mm=1000 * checked.error_m, wrist_ik_error_deg=checked.angle_deg,
                   rest_control_separation_mm=1000 * closed.distance,
+                  rest_body_separation_mm=1000 * rest.distance,
                   verifier_version=2)
     if posture.id in matrix["reports"]["home"]:
         checks["from_home"] = matrix["reports"]["home"][posture.id]

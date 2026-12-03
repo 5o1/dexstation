@@ -13,7 +13,7 @@ from autopilot_clearance import voxel
 from distance_grid import DistanceGrid, ProbeSet
 from initializers import M4
 from model import FAMILIES, State, control_states
-from reach_solver import Option, Reach, ReachModel
+from reach_solver import Option, REST_BODY_MARGIN_M, Reach, ReachModel
 
 
 BUTTON_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
@@ -150,9 +150,10 @@ class PostureProblem:
         return dict(zip(self.fingers, np.split(values, np.cumsum(self.sizes)[:-1]), strict=True))
 
     @lru_cache(maxsize=1024)
-    def rest_control_margin_mm(self, shared):
+    def rest_body_margin_mm(self, shared):
         q = np.frombuffer(shared, dtype=np.float64)
-        return 1000 * self.model.rest_control_clearance(q[:7], self.rest(q[7:])).distance
+        separation = self.model.rest_body_clearance(q[:7], self.rest(q[7:]), self.opposite).distance
+        return 1000 * (separation - REST_BODY_MARGIN_M)
 
     def select(self, arm_q, rest, initial=None, *, evaluations=18, log=None, completed=(), checkpoint=None):
         choices = list(completed)
@@ -355,7 +356,7 @@ class PostureProblem:
                 geometry.append(margin)
                 entries.append(updated)
                 traces.append(trace)
-            hard.append(self.rest_control_margin_mm(shared))
+            hard.append(self.rest_body_margin_mm(shared))
             cache_x, cache_result = x.copy(), (np.asarray(hard), np.asarray(geometry), entries, traces)
             return cache_result
 
@@ -455,7 +456,7 @@ class PostureProblem:
                 names.append(tag + " trigger inset")
             if reach.option.stick_style is None:
                 names.extend(f"{tag} {name}" for name in physical_rows(reach.state.control))
-        names.append("rest control separation")
+        names.append("rest body separation")
         names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
         if distance:
             names.extend(f"R1 J{j} distance {direction}" for direction in ("lower", "upper") for j in range(1, 8))
