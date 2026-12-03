@@ -30,6 +30,13 @@ from an episode directory. `eye_to_hand.solve.solve` fits the observations
 against the plan's base. `eye_to_hand.validate.validate` renders held-out
 observations using the camera-fixed fit.
 
+The planner rejects a route only for an actual model collision: distance zero
+between collision geometry, with no added margin. Three pairs can be switched
+off separately: `hand_table` (moving hand links vs the table),
+`hand_hand` (moving arm and hand vs the held arm and hand) and
+`extra_obstacles` (moving links vs the caller's boxes). All three default to
+on, because a calibration route intends no contact.
+
 The planner uses the scene's collision geometry. Bounding boxes and
 separating planes prune mesh queries. A positive separation is eligible even
 below 1 mm. The route report brackets each continuous minimum with a
