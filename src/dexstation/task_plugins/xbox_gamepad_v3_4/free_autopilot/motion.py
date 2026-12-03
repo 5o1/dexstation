@@ -7,10 +7,13 @@ import numpy as np
 
 from ..autopilot_ik import ArmModel, GamepadGeometry
 from ..autopilot_source import _arc_length
+from dexstation.control.joint_motion import load_profile
 from dexstation.model.spec import pose_to_matrix
 
 from . import constants as c
 from .library import PATH_ENDPOINT_TOLERANCE_RAD
+
+RESTING_STATES = ("ready", "deflected")
 
 
 @dataclass(frozen=True)
@@ -131,6 +134,7 @@ class StreamingArm:
         self.target = arm.home.copy()
         self.measured = arm.home.copy()
         self.away_posture = side_library.neutral
+        self.deadband_deg = load_profile("station")["arm"]["deadband_deg"]
         self.last_tick = self.reached = self.settle_reference = None
         self.startup_finger_s = startup_finger_duration(side_library)
         self.staging_fingers = bool(self.startup_finger_s)
@@ -142,6 +146,7 @@ class StreamingArm:
         self.returning, self.state, self.progress, self.target_arc = returning, "moving", 0., 0.
         self.reached = self.settle_reference = None
         self.ready_at = None
+        self.deflection_deg = None
 
     @property
     def move_end(self):
@@ -182,9 +187,8 @@ class StreamingArm:
         if self.state != "settle":
             return
         reference = self.measured if self.settle_reference is None else self.settle_reference
-        error = float(np.degrees(np.max(np.abs(self.measured - self.target))))
         moved = float(np.degrees(np.max(np.abs(self.measured - reference))))
-        if error > c.SETTLE_TOLERANCE_DEG or (error > c.READY_TOLERANCE_DEG and moved > c.SETTLE_MOTION_DEG):
+        if moved > c.SETTLE_MOTION_DEG:
             self.reached = None
             self.settle_reference = self.measured.copy()
             return
@@ -192,10 +196,13 @@ class StreamingArm:
             self.reached = now
             self.settle_reference = self.measured.copy()
         if now >= self.reached + self.settle_s:
-            self.state, self.ready_at = "ready", now
+            offset = np.degrees(self.measured - self.target)
+            self.deflection_deg = tuple(offset.tolist())
+            self.state = "ready" if np.max(np.abs(offset)) <= self.deadband_deg else "deflected"
+            self.ready_at = now
 
     def predicted_ready(self, now):
-        if self.state == "ready":
+        if self.state in RESTING_STATES:
             return self.ready_at
         if self.state == "settle":
             return max(now, (now if self.reached is None else self.reached) + self.settle_s)

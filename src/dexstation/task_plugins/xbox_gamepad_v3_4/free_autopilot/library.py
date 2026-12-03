@@ -70,6 +70,24 @@ def arc_degrees(waypoints):
 
 
 @dataclass(frozen=True)
+class FingerWaypoint:
+    label: str
+    arm_q: tuple
+    finger_q: tuple
+    control: tuple
+
+
+@dataclass(frozen=True)
+class FingerPath:
+    waypoints: tuple
+    minimum_mm: float | tuple
+
+    @property
+    def landing(self):
+        return self.waypoints[1] if self.waypoints[1].label == "land" else None
+
+
+@dataclass(frozen=True)
 class Reach:
     control: str
     state: tuple
@@ -79,6 +97,8 @@ class Reach:
     contact_point: tuple
     contact_normal: tuple
     margin: float
+    path: FingerPath | None = None
+    stick_style: str | None = None
 
 
 @dataclass(frozen=True)
@@ -125,7 +145,46 @@ class Library:
     primitives: object = None
 
 
-def _reach(record, label):
+def _finger_path(record, label, n, arm_q, away_q):
+    label = f"{label}.path"
+    if not isinstance(record, dict) or record.get("model") != "piecewise-joint-linear":
+        raise ValueError(f"{label}: expected piecewise-joint-linear model")
+    if record.get("certified") is not True:
+        raise ValueError(f"{label}: path must be certified")
+    if record.get("held") != "rest (away_fingers) for all other fingers":
+        raise ValueError(f"{label}: other fingers must be held at rest")
+    raw = record.get("waypoints")
+    if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
+        raise ValueError(f"{label}: expected waypoint objects")
+    labels = tuple(item.get("label") for item in raw)
+    if labels not in (("rest", "switch", "loaded"), ("rest", "land", "switch", "loaded")):
+        raise ValueError(f"{label}: expected rest, optional land, switch, loaded in order")
+
+    def coordinates(values, field):
+        return tuple(sorted((key, number(value, f"{label}.{field}.{key}"))
+                            for key, value in values.items()))
+
+    waypoints = []
+    for item in raw:
+        name = item["label"]
+        if not isinstance(item.get("control"), dict):
+            raise ValueError(f"{label}.{name}.control: expected an object")
+        waypoints.append(FingerWaypoint(
+            name, vector(item.get("arm_q"), 7, f"{label}.{name}.arm_q"),
+            vector(item.get("finger_q"), n, f"{label}.{name}.finger_q"),
+            coordinates(item["control"], f"{name}.control")))
+    rest = waypoints[0]
+    if max(abs(a - b) for a, b in zip(rest.finger_q, away_q)) > 1e-6:
+        raise ValueError(f"{label}: rest.finger_q differs from away_fingers")
+    if max(abs(a - b) for a, b in zip(rest.arm_q, arm_q)) > PATH_ENDPOINT_TOLERANCE_RAD:
+        raise ValueError(f"{label}: rest.arm_q differs from posture arm_q")
+    minimum = record.get("minimum_mm")
+    minimum = (coordinates(minimum, "minimum_mm") if isinstance(minimum, dict)
+               else number(minimum, f"{label}.minimum_mm"))
+    return FingerPath(tuple(waypoints), minimum)
+
+
+def _reach(record, label, arm_q, away):
     finger, contact = record["finger"], record["contact"]
     if finger not in FINGERS or contact not in CONTACTS:
         raise ValueError(f"{label}: unknown finger {finger!r} or contact {contact!r}")
@@ -137,10 +196,14 @@ def _reach(record, label):
         raise ValueError(f"{label}: contact_normal must have unit length")
     margins = [number(record[key], f"{label}.{key}") for key in ("clearance_mm", "false_press_margin_mm")
                if record.get(key) is not None]
+    n = len(away[finger])
+    path = _finger_path(record["path"], label, n, arm_q, away[finger]) if "path" in record else None
+    force_note = record.get("force_note")
+    style = force_note.get("style") if path is not None and isinstance(force_note, dict) else None
     return Reach(record["control"], parse_state(record["control"], record["state"]), finger, contact,
-                 vector(record["finger_q"], 4 if finger == "thumb" else 3, f"{label}.finger_q"),
+                 vector(record["finger_q"], n, f"{label}.finger_q"),
                  vector(record["contact_point"], 3, f"{label}.contact_point"), normal,
-                 min(margins, default=-math.inf))
+                 min(margins, default=-math.inf), path, "rim" if style == "rim" else None)
 
 
 def _posture(record, side):
@@ -155,12 +218,13 @@ def _posture(record, side):
     lift = number(approach["lift_m"], f"{label}.lift_m")
     if lift < 0 or (lift and not math.hypot(*direction)):
         raise ValueError(f"{label}: invalid approach")
-    return Posture(name, vector(record["arm_q"], 7, f"{label}.arm_q"),
+    arm_q = vector(record["arm_q"], 7, f"{label}.arm_q")
+    away = {finger: vector(approach["away_fingers"][finger], 4 if finger == "thumb" else 3,
+                           f"{label}.away_fingers.{finger}") for finger in FINGERS}
+    return Posture(name, arm_q,
                    tuple(vector(row, 4, f"{label}.hand_in_gamepad") for row in transform),
-                   direction, lift,
-                   {finger: vector(approach["away_fingers"][finger], 4 if finger == "thumb" else 3,
-                                   f"{label}.away_fingers.{finger}") for finger in FINGERS},
-                   tuple(_reach(entry, f"{label}/{entry['control']}/{entry['state']}")
+                   direction, lift, away,
+                   tuple(_reach(entry, f"{label}/{entry['control']}/{entry['state']}", arm_q, away)
                          for entry in record["reach"]))
 
 

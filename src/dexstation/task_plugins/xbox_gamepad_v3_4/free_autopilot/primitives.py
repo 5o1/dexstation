@@ -84,6 +84,11 @@ def reach_entries(library):
                 yield side, posture, entry
 
 
+def primitive_basis(library):
+    return {entry_key(side, posture.id, entry): "certified-path" if entry.path is not None else "scaffold"
+            for side, posture, entry in reach_entries(library)}
+
+
 def load_primitives(path, library):
     path = Path(path).resolve()
     data = path.read_bytes()
@@ -100,6 +105,8 @@ def load_primitives(path, library):
         if row is None:
             raise ValueError(f"primitive table is missing entry {key}")
         if row.get("status") == NO_EXECUTABLE_SCAFFOLD:
+            if entry.path is not None:
+                raise ValueError(f"{key}: certified path cannot be excluded as a scaffold IK miss")
             expected = SCAFFOLD if entry.control in STICK_CONTROLS else MODEL
             reason = row.get("reason")
             if row["model"] != expected or not isinstance(reason, str) or not reason:

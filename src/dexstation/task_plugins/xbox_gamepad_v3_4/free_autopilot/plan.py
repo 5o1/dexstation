@@ -17,7 +17,7 @@ from .decisions import final_prediction_fields, prediction_fields
 from .library import STICK_CONTROLS, load_library
 from .motion import startup_finger_duration
 from .planner import EXPIRED, offline_plan
-from .primitives import MODEL, load_primitives, write_primitives
+from .primitives import MODEL, load_primitives, primitive_basis, write_primitives
 
 TASK = Path(__file__).resolve().parents[1] / "data/task.json"
 
@@ -103,6 +103,7 @@ def plan_record(schedule, library, home_durations):
                             fingers_first={side: bool(startup_finger_duration(item))
                                            for side, item in library.sides.items()},
                             prediction_fields_stage="decision_time",
+                            primitive_basis=primitive_basis(library),
                             git_revision=git_revision(), closure_model=CLOSURE_MODEL), cues=rows)
     if library.primitives is not None:
         record["header"].update(closure_model=MODEL, stick_closure_model=CLOSURE_MODEL,

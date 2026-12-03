@@ -370,7 +370,8 @@ def test_decision_log_two_rows_with_authoritative_expiry_and_finish(tmp_path):
     first = {row["cue_id"]: row for row in reversed(rows)}
     last = {row["cue_id"]: row for row in rows}
     assert all(set(row) == fields for row in first.values())
-    assert all(set(row) == fields | {"final_predicted_satisfied", "final_predicted_shortfall"}
+    assert all(set(row) == fields | {"final_predicted_satisfied", "final_predicted_shortfall",
+                                     "arm_deflected", "arm_deflection_deg"}
                for row in last.values())
     assert last["executed"]["first_contact_s"] == .2
     assert last["executed"]["release_s"] == .4

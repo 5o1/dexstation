@@ -122,13 +122,15 @@ def run(args):
             from dexstation.runtime.controller import flatten_observation
             from dexstation.task_plugins.xbox_gamepad_v3_4.benchmark.qte.free import make_free_controller
             from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.constants import CLOSURE_MODEL
+            from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import primitive_basis
 
             controller = make_free_controller(scene, backend, end_s=schedule.end_s, flatten=flatten_observation,
                                               library_path=library_path, control_hz=schedule.control_hz,
                                               decisions_path=args.output / "controller-decisions.jsonl")
             library = controller.source.library
             free_provenance = dict(posture_library=str(library.path), posture_library_sha256=library.sha256,
-                                   pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL)
+                                   pending_sides=library.pending_sides, closure_model=CLOSURE_MODEL,
+                                   primitive_basis=primitive_basis(library))
             if library.primitives is not None:
                 from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.primitives import MODEL
 

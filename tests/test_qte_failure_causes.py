@@ -181,9 +181,24 @@ def test_behavioral_rule_order(make_run, tmp_path):
 
 def test_declared_rule_order():
     assert tuple(cause for cause, _ in CLI["FAILURE_RULES"]) == (
-        "not_actuated", "arrived_late", "wrong_control", "no_response",
+        "not_actuated", "arm_deflected", "arrived_late", "wrong_control", "no_response",
         "under_actuated", "timing", "other",
     )
+
+
+def test_arm_deflection_is_a_free_only_cause_before_lateness(make_run, tmp_path):
+    offsets = [1., -1., 0., 0., 0., 0., 0.]
+    deflected = dict(decision="assigned", side="right", arm_move=True, arm_ready_s=.11,
+                     first_contact_s=None, arm_deflected=True, arm_deflection_deg=offsets)
+    free = make_run({"miss": {"decision": deflected},
+                     "rejected": {"decision": {**deflected, "decision": "rejected"}}}, kind="free", name="free")
+    archive = make_run({"legacy": {"actuation": {"status": "scheduled", "arm_deflected": True}}},
+                       name="legacy")
+    rows, report = run_cli(tmp_path / "deflections", free.path, archive.path)
+    assert [row["cause"] for row in rows] == ["arm_deflected", "not_actuated", "no_response"]
+    assert rows[0]["evidence"]["arm_deflection_deg"] == offsets
+    assert "arm_deflection_deg" not in rows[2]["evidence"]
+    assert report.index("| not_actuated |") < report.index("| arm_deflected |") < report.index("| arrived_late |")
 
 
 def test_free_causes_and_cue_join(make_run, tmp_path):
@@ -382,7 +397,7 @@ def test_summary_counts_known_limitation_and_determinism(make_run, tmp_path):
     assert "- short_pulse: 1" in summary
     assert "- short_gap: 1" in summary
 
-    expected = dict(not_actuated=1, arrived_late=0, wrong_control=0, no_response=2,
+    expected = dict(not_actuated=1, arm_deflected=0, arrived_late=0, wrong_control=0, no_response=2,
                     under_actuated=0, timing=1, other=0, satisfied=1, void=1, trials=6)
     tables = {}
     for heading in ("Cause × level", "Cause × control"):

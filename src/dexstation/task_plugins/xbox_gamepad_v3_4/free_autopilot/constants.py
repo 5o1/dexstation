@@ -14,9 +14,7 @@ from ..autopilot_plan import (
 from ..autopilot_source import (
     APPROACH_STEPS,  # autopilot_source._prepare_mode waypoint count
     APPROACH_STEP_DEG,  # autopilot_source._update_arms target quantization
-    READY_TOLERANCE_DEG,  # autopilot_source._update_arms on-target threshold
     SETTLE_MOTION_DEG,  # autopilot_source._update_arms at-rest threshold
-    SETTLE_TOLERANCE_DEG,  # autopilot_source._update_arms near-target threshold
     TRANSIT_S,  # autopilot_source._target_point transit duration
 )
 
