@@ -23,18 +23,6 @@ export function spokenCue(cue) {
  return cue.n === 1 ? name : `${cue.n} presses, ${name}`;
 }
 
-// Same-screen prompt for the operator: the shell shows task banners over the
-// main simulation view. Empty when no unjudged cue is pending.
-export function bannerText(state) {
- const cue = state?.current;
- if (!cue || state.complete) return null;
- if (state.verdicts?.some(item => item.trial_id === cue.trial_id)) return null;
- const action = cue.kind === 'press_n' ? `Press ×${cue.n}` : `Hold ${seconds(cue.t)}`;
- const timing = state.window_open ? `${seconds(Math.max(0, cue.t_c + cue.T_w - state.now_s))} left`
-  : cue.t_c > state.now_s ? `in ${seconds(cue.t_c - state.now_s)}` : null;
- return [glyph(cue), action, timing].filter(Boolean).join(' · ');
-}
-
 function element(tag, text = '', className = '') {
  const node = document.createElement(tag);
  node.className = className;
@@ -128,7 +116,6 @@ export function mount(root, api) {
  replay.hidden = true;
  replay.onclick = async () => {
   replay.disabled = true;
-  replayError = null;
   api.banner(null);
   try {
    const response = await fetch('/api/v1/session/start', {
@@ -140,8 +127,7 @@ export function mount(root, api) {
     throw new Error(error.message || error.error || 'Replay failed');
    }
   } catch (error) {
-   replayError = error.message;
-   api.banner(replayError);
+   api.banner(error.message);
   } finally {
    replay.disabled = false;
   }
@@ -149,7 +135,6 @@ export function mount(root, api) {
  pane.append(header, progress, prompt, windowBar, timeline, levels, verdicts, replay);
  root.append(style, pane);
  let run = null;
- let replayError = null;
  let seen = 0;
  let painted = 0;
 
@@ -157,7 +142,6 @@ export function mount(root, api) {
   const status = api.status();
   const state = status.task?.cell_state?.qte;
   if (!state || state.replay === livePane) {
-   if (!replayError) api.banner(null);
    symbol.textContent = status.error ?? 'QTE';
    header.hidden = progress.hidden = windowBar.hidden = true;
    detail.textContent = phase.textContent = '';
@@ -210,7 +194,6 @@ export function mount(root, api) {
    verdicts.append(chip);
   }
   painted = state.verdicts.length;
-  api.banner(replayError ?? bannerText(state));
   replay.hidden = !livePane || !state.complete || status.session_state !== 'stopped' ||
    !status.episode_id;
  });
