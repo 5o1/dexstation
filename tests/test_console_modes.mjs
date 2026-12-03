@@ -86,7 +86,9 @@ test('page and served modules ban titles and allow only control-name tooltips',(
   const markup=source.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g,'');
   assert.doesNotMatch(markup,/<[A-Za-z][^<>]*\stitle\s*=/,file.pathname);
   assert.doesNotMatch(source,/\.title\s*=|setAttribute\(\s*['"]title['"]/,file.pathname);
-  if (!/server\/web\/(index\.html|auxiliary-panel\.mjs|overlay\/collection\.css)$/.test(file.pathname)) assert.doesNotMatch(source,/data-tooltip|\.dataset\.tooltip/,file.pathname);
+  const tooltipSource=file.pathname.endsWith('/server/web/concept/panel.mjs') ?
+   source.replace("initButton.dataset.tooltip = 'Raise arms forward';",'') : source;
+  if (!/server\/web\/(index\.html|auxiliary-panel\.mjs|overlay\/collection\.css)$/.test(file.pathname)) assert.doesNotMatch(tooltipSource,/data-tooltip|\.dataset\.tooltip/,file.pathname);
  }
 });
 

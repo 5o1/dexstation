@@ -121,11 +121,13 @@ class JointMotion:
         self.admission=None
         self.admission_transition=None
         self.transition_admission=None
+        self.synchronized_arm_duration_ms = None
         self.reset()
 
     def reset(self, positions=None):
         self.ticks=0  # index of NEXT control update
         self.ramp_start=None
+        self.synchronized_arm_starts = {}
         self.active=set()
         self.requested,self.accepted_goal,self.reference,self.filtered,self.velocity={},{},{},{},{}
         self.pending=[];self._serial=0;self._last_advance=-1.
@@ -196,6 +198,8 @@ class JointMotion:
                 self._issued_goals = True
                 if self.math.difference(np.rad2deg(target),np.rad2deg(self.requested[key]))<self.profile['arm']['deadband_deg']:continue
                 if self.ramp_start is None:self.ramp_start=now
+                if self.synchronized_arm_duration_ms is not None:
+                    self.synchronized_arm_starts[key] = self.reference[key].copy()
             elif isinstance(command,HandCommand):
                 key=command.side+'_hand';target=vector([command.joint_positions[n] for n in G20_JOINT_NAMES],21,key)
                 if self.profile['hand']['motor_quantization'] and command.motor_positions is not None:
@@ -265,7 +269,11 @@ class JointMotion:
                     continue
                 target,old=self.accepted_goal[key],self.reference[key]
                 side, kind = key.split('_')
-                if kind == 'arm':
+                if kind == 'arm' and self.synchronized_arm_duration_ms is not None:
+                    fraction = (self.ticks + 1 - round(self.ramp_start * 1000)) / self.synchronized_arm_duration_ms
+                    initial = self.synchronized_arm_starts[key]
+                    value = target if fraction >= 1 else initial + fraction * (target - initial)
+                elif kind == 'arm':
                     elapsed=max(0.,now-self.ramp_start)
                     elapsed=math.floor(elapsed/arm['ramp_update_s']+1e-8)*arm['ramp_update_s']
                     step=math.radians(self.math.ramp_step_deg(arm['max_speed_deg_s'],arm['speed_ramp_s'],elapsed))

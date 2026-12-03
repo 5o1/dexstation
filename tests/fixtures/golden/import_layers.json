@@ -40,6 +40,7 @@
     "dexstation.contracts.validation": "contracts",
     "dexstation.contracts.versions": "contracts",
     "dexstation.control": "control",
+    "dexstation.control.arm_init": "control",
     "dexstation.control.commands": "control",
     "dexstation.control.joint_motion": "control",
     "dexstation.control.protocol": "control",

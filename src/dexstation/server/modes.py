@@ -33,9 +33,10 @@ class Mode:
 
 class SimulationMode(Mode):
     """The existing session manager, with no changes to its controller."""
-    def __init__(self, session, cameras=()):
+    def __init__(self, session, cameras=(), *, arm_init=False):
         super().__init__('simulation', 'Simulation', cameras=tuple(cameras))
         self.session = session
+        self.arm_init = arm_init
         self.actions = {'session.start': self.start_session, 'session.stop': self.stop_session}
 
     def status(self):
@@ -43,6 +44,7 @@ class SimulationMode(Mode):
         # The feedback mirror remains a simulation input source, not a mode.
         mirror = state.get('signal_source') == 'real_robot'
         self.capabilities = {'parts.sync': False, 'sim_twin': False,
+                             'arms.init': self.arm_init,
                              'camera.simulation': True,
                              'recording': not mirror, 'arm_input_cue': not mirror,
                              'input.feedback': mirror}

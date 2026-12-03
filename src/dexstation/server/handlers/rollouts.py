@@ -5,8 +5,8 @@ from uuid import uuid4
 
 from aiohttp import web
 
-from dexstation.control.rollout_preflight import RolloutError
-from dexstation.runtime.rollouts import CAMERAS, validate_submission
+from dexstation.control.rollout_preflight import ARMS, RolloutError
+from dexstation.runtime.rollouts import CAMERAS, resolve_rollout_inputs, validate_submission
 from dexstation.server import app as server
 from dexstation.server.handlers.state import APP_STATE
 
@@ -104,25 +104,74 @@ async def _start(request, mode):
     rollout.cameras = cameras
 
     async with state.modes.lock:
+        return await _start_certified(request, mode, rollout)
+
+
+async def _start_certified(request, mode, rollout):
+    state = request.app[APP_STATE]
+    hardware = mode == 'real_robot'
+    _in_mode(state, mode)
+    _idle(state)
+    if not state.remote_enabled and not request['is_web']:
+        raise server.ApiError(403, 'remote_control_disabled', 'Ask the station operator to enable remote control.')
+    state.manager.service_port = request.url.port
+    options = dict(backend='real' if hardware else 'sapien', source='replay',
+        workbench=rollout.scene.identity['workbench']['name'],
+        task=rollout.scene.task['id'], seed=rollout.scene.frozen['seed'], clock='realtime', scene_variant='full',
+        replay=None, loop_replay=False, duration=None if hardware else rollout.certificate['ticks'] / 1000)
+    try:
+        if hardware:
+            await state.modes.active.start_rollout(options, rollout, request['client'])
+        else:
+            await state.manager.start(options, rollout=rollout)
+    except RolloutError as exc:
+        raise server.ApiError(403 if exc.code == 'real_stage_inactive' else 409, exc.code, str(exc)) from exc
+    state.event('rollouts/execute' if hardware else 'rollouts/preview', request['client'],
+                dict(certificate_id=rollout.id))
+    return _response(state, dict(session_id=state.manager.output.name, certificate_id=rollout.id,
+                                status='arming' if hardware else 'starting'), status=202)
+
+
+async def arm_init(request):
+    from dexstation.control.arm_init import arm_init_plan
+
+    state = request.app[APP_STATE]
+    if request['values']:
+        raise server.ApiError(400, 'invalid_request', 'Arm init takes an empty object.')
+    mode = state.modes.active.id
+    async with state.recording_lock, state.modes.lock:
         _in_mode(state, mode)
-        _idle(state)
-        if not state.remote_enabled and not request['is_web']:
-            raise server.ApiError(403, 'remote_control_disabled', 'Ask the station operator to enable remote control.')
-        state.manager.service_port = request.url.port
-        options = dict(backend='real' if hardware else 'sapien', source='replay', workbench=rollout.scene.identity['workbench']['name'],
-            task=rollout.scene.task['id'], seed=rollout.scene.frozen['seed'], clock='realtime', scene_variant='full',
-            replay=None, loop_replay=False, duration=None if hardware else rollout.rollout['duration_ms'] / 1000)
+        status = state.modes.status()
+        if not status['capabilities'].get('arms.init'):
+            raise server.ApiError(409, 'arm_init_unavailable', 'Arm init is unavailable in this mode.')
+        if status.get('arm_init') and status.get('session_state') in ('starting', 'running', 'stopping'):
+            return _response(state, dict(session_id=state.manager.output.name), status=202)
+        worker = state.manager.worker
+        running = worker is not None and worker.is_alive()
+        if running:
+            await state.modes.active.actions['session.stop']({}, request['client'])
+
         try:
-            if hardware:
-                await state.modes.active.start_rollout(options, rollout, request['client'])
+            inputs = await asyncio.to_thread(resolve_rollout_inputs, state.services, state.startup_code, 'empty', None)
+            if mode == 'real_robot':
+                measured = await state.modes.active.acquire_arm_joints(inputs.scene)
+                start = {part: measured['arms'][part]['q_rad'] for part in ARMS}
             else:
-                await state.manager.start(options, rollout=rollout)
+                latest = state.manager.refresh().get('arm_q') if running else None
+                start = dict(zip(ARMS, latest, strict=True)) if latest is not None else {
+                    part: getattr(inputs.scene.spec, part).home_q for part in ARMS}
+
+            def certify():
+                plan = arm_init_plan(inputs.scene, start)
+                values = validate_submission(dict(rollout=plan,
+                    start_pose_rad={part: list(start[part]) for part in ARMS}))
+                certificate, _, _ = state.rollouts.certify(*values[:3], inputs)
+                return state.rollouts.open(certificate['certificate_id'], state.services, state.startup_code)
+
+            rollout = await asyncio.to_thread(certify)
         except RolloutError as exc:
-            raise server.ApiError(403 if exc.code == 'real_stage_inactive' else 409, exc.code, str(exc)) from exc
-        state.event('rollouts/execute' if hardware else 'rollouts/preview', request['client'],
-                    dict(certificate_id=rollout.id))
-        return _response(state, dict(session_id=state.manager.output.name, certificate_id=rollout.id,
-                                    status='arming' if hardware else 'starting'), status=202)
+            raise server.ApiError(409, exc.code, str(exc)) from exc
+        return await _start_certified(request, mode, rollout)
 
 
 async def preview(request):

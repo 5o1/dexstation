@@ -34,6 +34,10 @@ DEFAULT_BAND_DEG = .01
 DEFAULT_SETTLE_MS = 200
 
 
+def checked_rollout_ticks(rollout, settle_ms):
+    return rollout['duration_ms'] + (settle_ms if rollout.get('interpolation') == 'arm_init' else 0)
+
+
 class RolloutError(ValueError):
     def __init__(self, code, message, **details):
         super().__init__(message)
@@ -143,8 +147,11 @@ def compile_rollout(rollout, start_pose, *, scene, limits, profile, settle_margi
                              message='The start pose is inside the workspace clearance margin.'))
     player = JointMotion(scene.spec, profile)
     player.reset(dict(start_pose, **{s + '_hand': q for s, q in hands.items()}))
+    if rollout.get('interpolation') == 'arm_init':
+        player.synchronized_arm_duration_ms = rollout['duration_ms']
     segments = rollout['segments']
-    ends = [segment['start_ms'] for segment in segments[1:]] + [rollout['duration_ms']]
+    ticks = checked_rollout_ticks(rollout, settle_margin_ms)
+    ends = [segment['start_ms'] for segment in segments[1:]] + [ticks]
     arrivals, facing = [], []
     for ordinal, (segment, end, effective) in enumerate(zip(segments, ends, goals, strict=True)):
         start = segment['start_ms']
@@ -175,5 +182,5 @@ def compile_rollout(rollout, start_pose, *, scene, limits, profile, settle_margi
                 reached.setdefault(part, None)
         arrivals.append(reached)
         facing.append(summary)
-    progress(rollout['duration_ms'])
+    progress(ticks)
     return arrivals, warnings, facing
