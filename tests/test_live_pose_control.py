@@ -534,3 +534,46 @@ def test_udp_joint_packet_uses_exact_target_and_replay_checks(rig, monkeypatch, 
             assert observed[0] == q[0]
     finally:
         gate.source.close()
+
+
+def test_simulation_parts_wait_before_and_after_udp_input(rig):
+    import socket
+    from dexstation.control.protocol import ArmCommandPacket, HandCommandPacket, encode
+    from dexstation.inputs.replay import CollectionUdpSource
+    from dexstation.runtime.health import STALE_S
+    from dexstation.server.modes import PARTS, SimulationMode
+
+    gate = rig.gate
+    gate.udp_targets = True
+    gate.source = CollectionUdpSource('127.0.0.1', 0, stale_after_s=STALE_S)
+    health_time = [0.]
+    gate.source.health.clock = lambda: health_time[0]
+    mode = SimulationMode(N(active_options={}, refresh=lambda: dict(
+        session_state='running', source='udp', takeover=gate.decisions,
+        input_health=gate.source.health.snapshot())))
+
+    def assert_parts(state):
+        gate.filter()
+        assert mode.status()['parts'] == {part: dict(state=state, reason=state) for part in PARTS}
+
+    try:
+        assert_parts('waiting')
+        assert all(row['reason'] == 'no_valid_master_input' for row in gate.decisions.values())
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            for side in ('left', 'right'):
+                packets = (ArmCommandPacket(side, [0.]*7, 0., 'slave-target-rad'),
+                           HandCommandPacket(side, 'joint-radians', list(G20_JOINT_NAMES), [0.]*21, [], [], 0.))
+                for packet in packets:
+                    sender.sendto(encode(packet), gate.source.source.bound_address)
+        gate.source.poll(0.)
+        events = gate.source.drain_events()
+        assert {event['channel'] for event in events} == set(PARTS)
+        rig.clock[0] = max(event['received_monotonic_ns'] for event in events)
+        gate.receive(events)
+        assert_parts('following')
+        health_time[0] = STALE_S + .01
+        rig.clock[0] += round(health_time[0] * 1e9)
+        assert_parts('waiting')
+        assert all(row['reason'] == 'stale_input' for row in gate.decisions.values())
+    finally:
+        gate.source.close()

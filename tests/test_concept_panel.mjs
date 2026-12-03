@@ -13,14 +13,15 @@ for(const session_state of ['idle','stopping','stopped','failed'])assert(Object.
 assert.equal(partStates({...state,source:'udp'}).left_hand,'following');
 assert.equal(channelFresh({age_s:.25}),true);assert.equal(channelFresh({age_s:.25001}),false);
 for(const health of [undefined,{age_s:null},{age_s:NaN},{age_s:Infinity},{age_s:-1},{age_s:0,warning:true}])assert.equal(channelFresh(health),false);
-state.takeover.left={state:'waiting',master_input:{available:false,reason:'CAN unavailable'}};
-assert.equal(partStates(state).left_arm,'disconnected');
+assert.deepEqual(partStates({session_state:'starting',source:'udp'}),Object.fromEntries(PARTS.map(p=>[p,'waiting'])));
+state.takeover.left={state:'waiting',master_input:{available:false,reason:'no_valid_master_input'}};
+assert.equal(partStates(state).left_arm,'waiting');
 state.takeover.left.master_input.available=true;assert.equal(partStates(state).left_arm,'off');
-state.input_health.left_arm={age_s:.3};assert.equal(partStates(state).left_arm,'disconnected');
-state.input_health.right_hand={age_s:.3};assert.equal(partStates(state).right_hand,'disconnected');
+state.input_health.left_arm={age_s:.3};assert.equal(partStates(state).left_arm,'waiting');
+state.input_health.right_hand={age_s:.3};assert.equal(partStates(state).right_hand,'waiting');
 assert.equal(partStates(state).left_hand,'following');
 state.takeover.left.hand_release=false;assert.equal(partStates(state).left_hand,'matching');
-state.input_health.left_hand={age_s:null};assert.equal(partStates(state).left_hand,'disconnected');
+state.input_health.left_hand={age_s:null};assert.equal(partStates(state).left_hand,'waiting');
 // A failed retarget process affects only the two hand command lights.
 const failed=status();failed.input_chain={state:'degraded',components:{retarget:{state:'failed',error:'exited 2'},linkerta:{state:'ready'}}};
 assert.deepEqual(PARTS.map(p=>inputLight(failed,p)),['following','following','error','error']);
@@ -113,9 +114,14 @@ initialized.update({capabilities:caps,session_state:'stopped'});
 assert(controls.every(button=>!button.disabled));
 const shown=()=>key.children.filter(item=>!item.hidden).map(item=>item.textContent);
 assert.deepEqual(shown(),['Off']);
-initialized.update({parts:{left_arm:{state:'error'},right_arm:{state:'disconnected'},
- left_hand:{state:'recovering'},right_hand:{state:'following'}}});
+initialized.update({parts:Object.fromEntries(PARTS.map(p=>[p,{state:'waiting'}]))});
+assert.deepEqual(shown(),['Waiting']);
+assert(PARTS.every(p=>groups[p].style.fill==='var(--wait)'));
+initialized.update({mode:'real_robot',parts:{left_arm:{state:'error'},right_arm:{state:'disconnected'},
+ left_hand:{state:'waiting'},right_hand:{state:'following'}}});
 assert.deepEqual(shown(),['Fault','Waiting','Following']);
+assert.equal(groups.left_arm.style.fill,'var(--err)');
+assert.equal(groups.right_arm.style.fill,'var(--err)');
 initialized.update({parts:Object.fromEntries(PARTS.map(p=>[p,{state:'following'}]))});
 assert.deepEqual(shown(),['Following']);
 const style=readFileSync(new URL('../src/dexstation/server/web/overlay/collection.css',import.meta.url),'utf8');

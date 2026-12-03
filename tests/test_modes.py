@@ -103,6 +103,30 @@ def test_capability_gated_actions_and_simulation_session_wrapper():
     asyncio.run(scenario())
 
 
+def test_real_console_waits_for_live_input_and_preserves_device_faults():
+    parts = dict(left_arm=dict(state='matching', reason='awaiting_input'),
+                 right_arm=dict(state='error', reason='writer lost'),
+                 left_hand=dict(state='following', reason='accepted_input'),
+                 right_hand=dict(state='disconnected', reason='watchdog_stop'))
+    state = dict(session_state='running', source='ros2', parts=parts,
+                 input_health={'left_hand': {'age_s': .01}},
+                 arm_following={'left': 'matching', 'right': 'error'})
+    registry = ModeRegistry(Mode('simulation', 'Simulation'))
+    registry.register(Mode('real_robot', 'Real robot', status_provider=lambda: state))
+    asyncio.run(registry.switch('real_robot'))
+    reported = registry.status()
+    assert reported['parts'] == dict(parts, left_arm=dict(state='waiting', reason='awaiting_input'))
+    assert reported['arm_following'] == dict(left='waiting', right='error')
+
+    state['input_health']['left_hand'] = {'age_s': .3, 'warning': True}
+    reported = registry.status()
+    assert reported['parts'] == dict(parts, left_arm=dict(state='waiting', reason='awaiting_input'),
+                                     left_hand=dict(state='waiting', reason='stale_input'))
+    assert parts['left_hand']['state'] == 'following'
+    state['source'] = 'replay'
+    assert registry.status()['parts'] == parts
+
+
 def test_http_mode_contract_switch_errors_and_actions(tmp_path):
     from dataclasses import replace
     from aiohttp.test_utils import TestClient, TestServer

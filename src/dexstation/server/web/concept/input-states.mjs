@@ -11,10 +11,11 @@ export function partStates(state = {}) {
   let value = 'off';
   if (liveSession(state)) {
    const [side,kind] = part.split('_'), decision = state.takeover?.[side];
-   if (kind === 'hand') value = !channelFresh(state.input_health?.[part]) ? 'disconnected' : decision?.hand_release === false ? 'matching' : 'following';
+   if (!channelFresh(state.input_health?.[part]) || (kind === 'arm' &&
+       (decision?.master_input?.available === false || state.arm_input?.[side]?.available === false))) value = 'waiting';
+   else if (kind === 'hand') value = decision?.hand_release === false ? 'matching' : 'following';
    else if (decision?.state === 'following') value = 'following';
    else if (decision?.state === 'hold') value = 'matching';
-   else if (decision?.state === 'waiting' && (decision.master_input?.available === false || state.arm_input?.[side]?.available === false || !channelFresh(state.input_health?.[part]))) value = 'disconnected';
   }
   return [part,value];
  }));
