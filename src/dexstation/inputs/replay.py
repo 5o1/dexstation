@@ -547,7 +547,8 @@ class CollectionReplay:
         self.cycles = int(elapsed // self.cycle_s) if self.loop else 0
         phase = elapsed % self.cycle_s if self.loop else elapsed
         query = phase + (1e-12 if self.uniform_grid else 0.)
-        index = min(len(self.events) - 1, max(0, np.searchsorted(self.times, query, side="right") - 1))
+        # Python int: the index reaches JSON event payloads (np.int64 is not serializable).
+        index = int(min(len(self.events) - 1, max(0, np.searchsorted(self.times, query, side="right") - 1)))
         if self.emit_all:
             flat=self.cycles*len(self.events)+index
             commands=[]
