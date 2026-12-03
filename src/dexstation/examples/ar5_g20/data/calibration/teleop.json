@@ -9,8 +9,22 @@
       "AR5_right_5_08R_W4C4A6_base"
     ]
   },
-  "note": "Teleop was calibrated on reference_base_orientation_wxyz. Only these physical reference mount orientations are stored; runtime J1 offsets are derived from the current scene geometry, independent of its name. Relative z-axis tilt above 0.01 deg requires recalibration. Calibration covers only the explicitly listed arm_base_links (verified 08-family base conventions); other arm models require recalibration. Missing arms receive zero offsets.",
+  "note": "The teleop reference orientations use the 2026-12-03 camera_3 gauge. The nominal orientations record the original teleop reference. Runtime J1 offsets use the reference aligned with the scene's base z axis within 0.01 degrees. Calibration covers the listed 08-family base links. Missing arms receive zero offsets.",
   "reference_base_orientation_wxyz": {
+    "left": [
+      0.6983024836476374,
+      -0.7157304453188452,
+      -0.009389658414734398,
+      0.003924957335261171
+    ],
+    "right": [
+      0.6898300822357147,
+      0.7110436431204531,
+      -0.0912272864753536,
+      0.10113840725957988
+    ]
+  },
+  "nominal_base_orientation_wxyz": {
     "left": [
       0.707106779772,
       -0.707106782601,
@@ -25,5 +39,5 @@
     ]
   },
   "reference_description": "linker-sim-assets d0224b8d vendor mount rotated -90 deg (left) / +105 deg (right) about base z: the original workstation values teleop was calibrated on",
-  "evidence": "Teleop was calibrated on the original workstation vendor mounts rotated -90 / +105 deg about base z. configs/workcell/vendor_bench_overrides.json records the measured -84.10 / +85.85 deg mounts. Comparing scene orientations to these reference orientations derives J1 corrections (-5.90 / +19.15 deg for the measured-mount scene); tests/test_teleop_calibration.py verifies that corrected mapped commands preserve world poses."
+  "evidence": "Teleop was calibrated on the original workstation vendor mounts rotated -90 / +105 deg about base z. configs/workcell/vendor_bench_overrides.json records the measured -84.10 / +85.85 deg mounts. Comparing scene orientations to these reference orientations derives J1 corrections (-5.90 / +19.15 deg for the measured-mount scene); tests/test_teleop_calibration.py verifies that corrected mapped commands preserve world poses. The 2026-12-03 eye-to-hand world rotations also left-multiply the reference mount orientations. The nominal reference preserves the original mount convention for vendor and archived scenes."
 }

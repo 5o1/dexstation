@@ -19,7 +19,7 @@
       "overrides": {
         "name": "sources/overrides.json",
         "variant": "composition-input",
-        "sha256": "c7e23e90712531929cbb3a99b14cfb8d60c7fe51b6e39217c885a1aa539c19c7"
+        "sha256": "e8dea5c643c3719bd9d1a6031fadae6e2f88808c0f0def84580930cd8902baed"
       },
       "base_scene": {
         "name": "sources/base_scene.json",
@@ -32,7 +32,7 @@
         "sha256": "a86146e5382ba2cb2162c6e6b29c8dde6da570d249663862103e909ec2453789"
       }
     },
-    "sha256": "32a540cfcac5b3506e2dd99523f013bbc227810250de4eedc4059d1b99c23005"
+    "sha256": "2a189c74a5ee8019536c631c5bdcf2c777d0d7c6944da299b561c70e2076a59e"
   },
   "world_frame": "world",
   "geometry": {
@@ -543,13 +543,13 @@
         "name": "station_column_mount_right",
         "type": "mesh",
         "pose": [
-          0.0,
-          0.0,
-          0.0,
-          1.0,
-          0.0,
-          0.0,
-          0.0
+          0.02529277583825206,
+          0.03018085319354069,
+          -0.008842898572046565,
+          0.9998474456690415,
+          0.013957165137256072,
+          -0.00556441097710624,
+          0.008906192278540047
         ],
         "collision": true,
         "status": "design",
@@ -560,13 +560,13 @@
         "name": "station_column_mount_left",
         "type": "mesh",
         "pose": [
-          0.0,
-          0.0,
-          0.0,
-          1.0,
-          0.0,
-          0.0,
-          0.0
+          0.02358449599594041,
+          -0.03703901055049741,
+          0.02111208326480174,
+          0.9998722729367541,
+          -0.012323427872093305,
+          -0.003864127196262577,
+          0.009414853094002336
         ],
         "collision": true,
         "status": "design",
@@ -1053,9 +1053,9 @@
       ],
       "model": "AR5-5_0.8L",
       "base_position": [
-        0.0637,
-        0.719,
-        1.267
+        0.0637184974936991,
+        0.7139518973431548,
+        1.2703957212689363
       ],
       "base_orientation": "calibration/real_robot.json"
     },
@@ -1090,9 +1090,9 @@
       ],
       "model": "AR5-5_0.8R",
       "base_position": [
-        0.0637,
-        0.536,
-        1.267
+        0.06556641200631164,
+        0.5315239348746889,
+        1.2732163195143305
       ],
       "base_orientation": "calibration/real_robot.json"
     },

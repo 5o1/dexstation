@@ -169,7 +169,9 @@ def compose_scene(base_scene, baseline, overrides, teleop_reference):
         arm['base_pose'] = [*vendor[:3], *(round(v, 12) for v in rotate_about_base_z(vendor[3:], rotation))]
         # Keep the home pose where it was in the world for the mount teleop was calibrated on:
         # a base rotation about J1 equals the same J1 offset, so J1 absorbs the difference.
-        offset = j1_offset_deg(arm['base_pose'][3:], teleop_reference['reference_base_orientation_wxyz'][side])
+        reference = teleop_reference.get('nominal_base_orientation_wxyz',
+                                         teleop_reference['reference_base_orientation_wxyz'])
+        offset = j1_offset_deg(arm['base_pose'][3:], reference[side])
         arm['home_q'] = [float(arm['home_q'][0]) + math.radians(offset), *map(float, arm['home_q'][1:])]
         scene[f'{side}_arm'] = arm
         hand = dict(base_scene[f'{side}_hand'])
