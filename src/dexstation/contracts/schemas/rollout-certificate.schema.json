@@ -13,7 +13,6 @@
     "public_git_commit",
     "private_git_commit",
     "start_pose_rad",
-    "start_tolerance_rad",
     "ticks",
     "scope",
     "segment_arrivals_ms"
@@ -48,9 +47,6 @@
     "start_pose_rad": {
       "$ref": "#/$defs/arms"
     },
-    "start_tolerance_rad": {
-      "$ref": "#/$defs/tolerances"
-    },
     "ticks": {
       "type": "integer",
       "minimum": 1
@@ -70,11 +66,17 @@
         ],
         "properties": {
           "left_arm": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0
           },
           "right_arm": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0
           }
         }
@@ -112,31 +114,6 @@
       "maxItems": 7,
       "items": {
         "type": "number"
-      }
-    },
-    "tolerances": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "left_arm",
-        "right_arm"
-      ],
-      "properties": {
-        "left_arm": {
-          "$ref": "#/$defs/delta"
-        },
-        "right_arm": {
-          "$ref": "#/$defs/delta"
-        }
-      }
-    },
-    "delta": {
-      "type": "array",
-      "minItems": 7,
-      "maxItems": 7,
-      "items": {
-        "type": "number",
-        "exclusiveMinimum": 0
       }
     }
   }

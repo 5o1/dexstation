@@ -2,8 +2,9 @@
 import numpy as np
 
 
-def assess_replay_arm_goals(limits, mechanical_bounds, arm_q, hand_q):
-    report = limits.check(arm_q, hand_q) if limits is not None else None
+def assess_replay_arm_goals(limits, mechanical_bounds, arm_q, hand_q, *, report=None):
+    if report is None and limits is not None:
+        report = limits.check(arm_q, hand_q)
     accepted = {}
     for side, bounds in mechanical_bounds.items():
         violated = report is not None and not report.ok and (

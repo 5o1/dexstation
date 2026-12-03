@@ -111,7 +111,7 @@ def test_rollout_rejects_hands_and_nonincreasing_starts():
         validate_submission(values)
 
 
-def test_certificate_lookup_is_process_local(tmp_path):
+def test_unknown_certificate_is_rejected(tmp_path):
     fresh = RolloutStore(Path(tmp_path))
     with pytest.raises(RolloutError) as exc:
         fresh.open('a' * 32, None, {})
@@ -137,8 +137,9 @@ def test_http_preflight_preview_and_duplicate_key_refusal(tmp_path, monkeypatch)
         scene = SimpleNamespace(spec=spec(), task={'id': 'empty'}, frozen={'seed': None},
                                 identity={'workbench': {'name': 'ar5_08_g20_bench_bimanual'}})
         inputs = rollouts.RolloutInputs(scene, FacingFixture(), load_profile('station'),
-                                        200, .01, {side + '_arm':[.000523599] * 7 for side in ('left', 'right')}, identity)
+                                        200, .01, identity)
         monkeypatch.setattr(rollouts, 'resolve_rollout_inputs', lambda *args: inputs)
+        state.startup_code = {'git_commit': 'a'*40, 'private': {'git_commit': 'b'*40}}
         received = []
 
         async def start(options, *, rollout):
@@ -164,6 +165,7 @@ def test_http_preflight_preview_and_duplicate_key_refusal(tmp_path, monkeypatch)
             assert job['facing'][0]['facing_outside_refs'] > 0
             certificate = job['certificate']
             body = {'certificate_id': certificate['certificate_id']}
+            state.rollouts = RolloutStore(tmp_path / 'sessions')
             result = await client.post('/api/v1/rollouts/preview', json=body)
             assert result.status == 202
             assert received[0][0]['clock'] == 'realtime'
@@ -191,3 +193,78 @@ def test_builtin_empty_task_resolves_preflight_inputs(tmp_path, monkeypatch):
                                     'empty', None)
     assert inputs.scene.task['id'] == 'empty'
     assert inputs.profile['arm']['filter_hz'] == 100.
+
+
+@pytest.mark.parametrize('direction', [1, -1])
+def test_spatial_escape_is_informational_and_deeper_penetration_is_refused(direction):
+    class Clearance(FacingFixture):
+        reference_positions = []
+
+        def check(self, arms, hands):
+            q = arms['right'][0]
+            self.reference_positions.append(q)
+            distance = q - .07 if direction == 1 else -.01 - q
+            self.references += 1
+            # Keep the issued endpoint clear so this isolates reference checks.
+            spatial = [SpatialViolation('right', 'link4', 'table', distance)] if q < .2 and distance < 0 else []
+            return LimitReport(not spatial, spatial, [], {side: [True]*7 for side in arms}, {})
+
+    limits = Clearance()
+    if direction == -1:
+        with pytest.raises(RolloutError) as exc:
+            certify(submission(), limits)
+        assert limits.reference_positions[:2] == [0., .3]
+        assert limits.reference_positions[-1] > 0
+        assert exc.value.details['reason'] == 'spatial clearance'
+    else:
+        _, warnings, summaries = certify(submission(), limits)
+        assert any(w['code'] == 'rollout_start_spatial' and w['severity'] == 'info' for w in warnings)
+        assert summaries[0]['spatial_outside_refs'] > 0
+        assert limits.references == 2002
+
+
+def test_short_segment_certifies_and_warns_when_goal_never_arrives():
+    values = submission()
+    values['rollout']['duration_ms'] = 20
+    arrivals, warnings, _ = certify(values, FacingFixture())
+    assert arrivals == [dict(left_arm=0, right_arm=None)]
+    assert {w['side'] for w in warnings if w['code'] == 'rollout_settle_margin'} == {'left', 'right'}
+
+
+def test_measured_recertification_uses_same_preflight_and_checks_measured_hold(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from dexstation.runtime import rollouts
+
+    identity = dict(public_git_commit='a'*40, private_git_commit='b'*40,
+                    workspace_sha256='c'*64, motion_sha256='d'*64)
+    scene = SimpleNamespace(spec=spec(), task={'id':'empty'}, frozen={'seed': 1})
+    limits = FacingFixture()
+    observed = []
+    check = limits.check
+
+    def observe(arms, hands):
+        observed.append(arms['left'][0])
+        return check(arms, hands)
+
+    limits.check = observe
+    inputs = rollouts.RolloutInputs(scene, limits, load_profile('station'), 200, .01, identity)
+    monkeypatch.setattr(rollouts, 'resolve_rollout_inputs', lambda *args: inputs)
+    code = {'git_commit': 'a'*40, 'private': {'git_commit': 'b'*40}}
+    store = RolloutStore(tmp_path)
+    cert, _, _ = store.compile(validate_submission(submission()), None, code, lambda n: None)
+    original = RolloutStore(tmp_path).open(cert['certificate_id'], None, code)
+    observed.clear()
+    measured = {'right_arm': [.04]+[0.]*6, 'left_arm': [.08]+[0.]*6}
+    recertified, warnings, facing = original.recertify(measured, ('right_arm',))
+    assert recertified.id != original.id
+    assert recertified.certificate['start_pose_rad'] == measured
+    assert observed == [.08]*2002
+    direct = dict(rollout=recertified.rollout, start_pose_rad=measured, seed=1)
+    fresh, fresh_warnings, fresh_facing = store.compile(validate_submission(direct), None, code, lambda n: None)
+    for key in fresh.keys() - {'certificate_id', 'created_wall_time_ns'}:
+        assert recertified.certificate[key] == fresh[key]
+    assert (warnings, facing) == (fresh_warnings, fresh_facing)
+    assert RolloutStore(tmp_path).open(recertified.id, None, code).certificate == recertified.certificate
+    for changed in (dict(code, git_commit='e'*40), dict(code, private={'git_commit': 'e'*40})):
+        with pytest.raises(RolloutError, match='running control build'):
+            RolloutStore(tmp_path).open(recertified.id, None, changed)
