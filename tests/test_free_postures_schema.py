@@ -16,7 +16,7 @@ ASSETS = ROOT / "src/dexstation/task_plugins/xbox_gamepad_v3_4/assets"
 HOME_FIXTURE = ROOT / "tests/fixtures/free_postures/arm_home.json"
 PENDING = {"status": "pending", "neutral": None, "postures": [], "switch_s": {}, "paths": {}}
 FINGERS = {"thumb": 4, "index": 3, "middle": 3, "ring": 3, "pinky": 3}
-MODELS = {"direct-joint", "via-joint", "legacy-retreat-descend"}
+MODELS = {"direct-joint", "via-joint", "legacy-retreat-descend", "via-neutral"}
 
 
 class FreePostureSchemaTests(unittest.TestCase):
@@ -71,6 +71,14 @@ class FreePostureSchemaTests(unittest.TestCase):
                 if start != "home":
                     self.assertEqual(paths[end][start]["waypoints"], waypoints[::-1])
                     self.assertEqual(paths[end][start]["model"], entry["model"])
+                if entry["model"] == "via-neutral":
+                    self.assertNotIn(start, {"home", neutral, end})
+                    self.assertNotEqual(end, neutral)
+                    first, second = paths[start][neutral], paths[neutral][end]
+                    self.assertNotEqual(first["model"], "via-neutral")
+                    self.assertNotEqual(second["model"], "via-neutral")
+                    self.assertEqual(waypoints, first["waypoints"] + second["waypoints"][1:])
+                    self.assertAlmostEqual(entry["duration_s"], first["duration_s"] + second["duration_s"], places=10)
 
     def check_reach(self, entry):
         self.assertEqual(set(entry), {
@@ -115,7 +123,22 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.vector(approach["away_fingers"][finger], length)
         self.assertIsInstance(record["checks"], dict)
         self.assertIsInstance(record["reach"], list)
-        return {self.check_reach(entry) for entry in record["reach"]}
+        reached = {self.check_reach(entry) for entry in record["reach"]}
+        if record["checks"].get("verifier_version", 1) >= 2:
+            checks = record["checks"]
+            evidence = checks.get("entries", []) + checks.get("alternative_entries", [])
+            self.assertEqual({(row["control"], row["state"]) for row in evidence}, reached)
+            for row in evidence:
+                cone = row["contact_cone"]
+                angles = cone["angles_deg"]
+                self.assertEqual(set(angles), {"command", "switch", "loaded"})
+                self.assertAlmostEqual(cone["limit_deg"], math.degrees(math.atan(0.8)) - 0.05)
+                self.assertEqual(cone["maximum_deg"], max(angles.values()))
+                for angle in angles.values():
+                    self.number(angle)
+                    self.assertGreaterEqual(angle, 0)
+                    self.assertLessEqual(angle, cone["limit_deg"])
+        return reached
 
     def check_library(self, document):
         self.assertEqual(set(document), {"schema", "source", "scene", "gamepad_root_pose", "motion", "sides"})

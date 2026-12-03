@@ -49,11 +49,48 @@ def parse_state(control, label, profile):
     return None
 
 
+def stroke_stop(probe, switch, full, tolerance):
+    """Bracket a geometric stop using only poses with valid contact IK."""
+    end = probe(full)
+    if end.reachable:
+        return end, end
+    threshold = probe(switch)
+    if not threshold.ik_reachable:
+        return None, threshold
+    if threshold.reachable:
+        good, bad = threshold, end
+    else:
+        good, bad = probe(0.0), threshold
+        if not good.reachable:
+            return None, good
+    if not bad.ik_reachable:
+        return None, bad
+    while bad.coordinate - good.coordinate > tolerance:
+        middle = probe((good.coordinate + bad.coordinate) / 2, good.finger_q)
+        if not middle.ik_reachable:
+            middle = probe(middle.coordinate, bad.finger_q)
+            if not middle.ik_reachable:
+                return None, middle
+        if middle.reachable:
+            good = middle
+        else:
+            bad = middle
+    return good, bad
+
+
 def path_duration(waypoints, motion=MOTION):
     """Apply the max-norm arc length used by legacy autopilot_source._arc_length."""
     points = np.asarray(waypoints, float)
     segments = np.linalg.norm(np.diff(points, axis=0), ord=np.inf, axis=1)
     return math.degrees(float(segments.sum())) / motion["arm_speed_deg_s"]
+
+
+def join_neutral_paths(to_neutral, from_neutral):
+    first, second = to_neutral["waypoints"], from_neutral["waypoints"]
+    if first[-1] != second[0]:
+        raise ValueError("certified paths do not join at the same neutral")
+    return dict(model="via-neutral", waypoints=first + second[1:],
+                duration_s=to_neutral["duration_s"] + from_neutral["duration_s"])
 
 
 def sweep_lower(first, second, displacement):

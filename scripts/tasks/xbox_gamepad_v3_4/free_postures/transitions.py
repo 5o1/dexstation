@@ -9,7 +9,7 @@ import numpy as np
 from scipy.optimize import linprog, minimize
 
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES
-from model import MOTION, path_duration
+from model import MOTION, join_neutral_paths, path_duration
 from solve_autopilot_poses import MIDLINE_M
 from verify_geometry import minimum_clearance
 
@@ -134,6 +134,7 @@ class TransitionModel:
                 for fingers in (rest, target.rest):
                     result.extend(1000 * self.endpoint(q, fingers))
                     result.extend(1000 * self.endpoint((q + route[0]) / 2, fingers))
+                result.extend(1000 * self.endpoint(target.arm_q, rest))
             return np.asarray(result)
 
         bounds = zip(np.r_[self.arm.lower, self.lower_hand, np.zeros(count)],
@@ -383,17 +384,22 @@ class TransitionModel:
                       away_fingers={f: v.tolist() for f, v in posture.rest.items()})
         return record, waypoints
 
-    def path(self, start, end, initial, retreats, *, via_iterations=30):
+    def path(self, start, end, initial, retreats, *, via_iterations=30, allow_retreat=True):
         fingers = (start.rest, end.rest)
         q = [start.arm_q, end.arm_q]
         valid, checks = self.certify(q, fingers)
         model = "direct-joint"
         if not valid:
+            limits = (self.endpoint(at, held) for at in q for held in fingers)
+            if any(clearance < 0 or midline < 0 or control <= 0 for clearance, midline, control in limits):
+                return None, checks
             solved = self.via(q[0], q[1], fingers, initial, iterations=via_iterations)
             if solved is not None:
                 q, checks = solved
                 model = "via-joint"
             else:
+                if not allow_retreat:
+                    return None, checks
                 retreat = retreats.get(start.id)
                 descent = retreats.get(end.id)
                 if retreat is None or descent is None:
@@ -406,7 +412,7 @@ class TransitionModel:
         return dict(model=model, waypoints=[x.tolist() for x in q], duration_s=path_duration(q)), checks
 
     def target_matrix(self, postures):
-        """Verify only target-target paths, independent of the neutral."""
+        """Verify target paths and leave failed pairs for neutral routing."""
         retreats, approaches = {}, {}
         for posture in postures:
             result = self.approach(posture)
@@ -417,9 +423,13 @@ class TransitionModel:
         reports = {p.id: {} for p in postures}
         for i, first in enumerate(postures):
             for second in postures[i:]:
-                result, checks = self.path(first, second, self.arm.home, retreats)
+                result, checks = self.path(first, second, self.arm.home, retreats, allow_retreat=False)
                 if result is None:
-                    return None, dict(reason="target switch path", endpoints=[first.id, second.id], segments=checks)
+                    if first.id == second.id:
+                        return None, dict(reason="target rest", posture=first.id, segments=checks)
+                    reports[first.id][second.id] = checks
+                    reports[second.id][first.id] = checks
+                    continue
                 paths[first.id][second.id] = result
                 paths[second.id][first.id] = dict(result, waypoints=result["waypoints"][::-1])
                 reports[first.id][second.id] = checks
@@ -447,6 +457,15 @@ class TransitionModel:
             paths[target.id][neutral.id] = dict(result, waypoints=result["waypoints"][::-1])
             reports[neutral.id][target.id] = checks
             reports[target.id][neutral.id] = checks
+        for i, first in enumerate(targets):
+            for second in targets[i + 1:]:
+                if second.id in paths[first.id]:
+                    continue
+                for start, end in ((first.id, second.id), (second.id, first.id)):
+                    paths[start][end] = join_neutral_paths(paths[start][neutral.id], paths[neutral.id][end])
+                    reports[start][end] = dict(via_neutral=neutral.id,
+                                               leg_certificates=[[start, neutral.id], [neutral.id, end]],
+                                               direct_path_rejection=reports[start][end])
         # Ruling 8 stages the hand at the home arm command before streaming.
         fingers_first = self.verifier.path([
             (self.arm.home, self.home_hand, {}), (self.arm.home, neutral.rest, {}),

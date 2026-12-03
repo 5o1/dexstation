@@ -12,6 +12,9 @@ from dexstation.model.mechanics import arm_stiffness
 from model import State, cartesian_compliance, command_depth, parse_state, switch_reserve
 
 
+CONE_RESERVE_DEG = 0.05
+
+
 @dataclass(frozen=True)
 class ContactState:
     force: np.ndarray
@@ -41,7 +44,27 @@ class Mechanics:
         self.pad_translation = geometry.pad[:3, 3]
         self.gravity = self.pad_rotation.T @ np.array([0, 0, -9.81])
         self.mu = float(friction)
-        self.cosine = 1.0 / math.sqrt(1.0 + friction * friction)
+        self.cone_limit_deg = math.degrees(math.atan(self.mu)) - CONE_RESERVE_DEG
+        self.cosine = math.cos(math.radians(self.cone_limit_deg))
+
+    @lru_cache(maxsize=256)
+    def cone_push(self, state, style):
+        """The asset direction at the switch, shared by all three FK checks."""
+        asset = self.controls.geometry[state.control]
+        push = np.asarray(asset["push"], float)
+        if asset["kind"] == "trigger":
+            button = self.controls.buttons[state.control]
+            _, axis = self.controls.joint_geometry(button.joint)
+            push = _rotation(axis, button.sign * button.switch) @ push
+        elif style is not None:
+            coordinates, direction, _, _ = self.stick_coordinates(state)
+            chain = self.world.pad_chains[asset["link"]]
+            neutral = chain.forward([0.0] * len(chain.active))[0][:3, :3]
+            tilt = chain.forward([coordinates.get(n, 0.0) for n in chain.active])[0][:3, :3]
+            if style == "rim":
+                push = np.r_[direction, 0.0]
+            push = tilt @ neutral.T @ push
+        return self.pad_rotation @ (push / np.linalg.norm(push))
 
     def world_point(self, point):
         return self.pad_rotation @ point + self.pad_translation
@@ -221,9 +244,10 @@ class Mechanics:
         # Convert lateral compliance displacement to angular lead about
         # the actual cap height, then map it back to the lateral reference.
         lead_angle = phi * required / lever
-        reference = self.world_point(contact) + lead_angle * lever * lat
-        if style == "dish":
-            reference += vertical * float(vertical @ compliance @ force)
+        # Invert the same compliance map used by balance(). Lateral and
+        # axial directions are not orthogonal on a tilted cap, and the
+        # arm/hand compliance couples them even on an untilted cap.
+        reference = self.world_point(contact) + compliance @ force
         target_direction = vertical if style == "dish" else lat
         hold = ContactState(force, self.world_point(contact), coordinates)
         landed = self.world_point(rest)
@@ -254,6 +278,13 @@ class Mechanics:
             radius = brentq(lambda v: balance(v)[0], 0.0, stop)
         coordinates, contact, _, lat, normal, _, lever, required, _, _, _ = self._stick_load(state, style, radius)
         _, force, axial = balance(radius)
+        _, aim, _, aim_lat, aim_normal, _, _, aim_required, _, aim_radius, _ = self._stick_load(state, style)
+        aim_delta = point - self.world_point(aim)
+        aim_axial = 0.0 if style == "rim" else max(0.0, float(
+            aim_normal @ (aim_delta - compliance @ (aim_required * aim_lat)) / (aim_normal @ compliance @ aim_normal)
+        ))
+        aim_available = float(aim_lat @ (aim_delta - compliance @ (aim_axial * aim_normal))
+                              / (aim_lat @ compliance @ aim_lat))
         coordinates = dict(coordinates)
         click_name = self.controls.geometry[state.control[0] + "3"]["joint"]
         preload = -self.controls.click_preload[click_name]
@@ -268,7 +299,10 @@ class Mechanics:
         success = abs(radius - requested) <= tolerance and margin >= 0
         note = dict(style=style, equilibrium_radius=radius, equilibrium_direction_deg=deg,
                     equilibrium_axial_force_n=axial, click_preload_n=preload, friction_reserve_n=margin,
-                    lever_m=lever, compliance_m_per_n=phi, required_switch_force_n=required)
+                    lever_m=lever, compliance_m_per_n=phi, required_switch_force_n=required,
+                    target_radius=aim_radius, reachable_radius=stop, target_required_lateral_n=aim_required,
+                    target_available_lateral_n=aim_available,
+                    equilibrium_required_axial_n=required / self.mu if style == "dish" else 0.0)
         return ContactState(force, self.world_point(contact), coordinates), note, success
 
     def _stick_gravity(self, chain, coordinates):

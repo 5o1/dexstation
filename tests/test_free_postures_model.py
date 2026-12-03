@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
@@ -39,6 +40,33 @@ class FreePostureModelTests(unittest.TestCase):
         self.assertAlmostEqual(MODEL.path_duration(np.radians(degrees)), 50 / 30)
         self.assertAlmostEqual(MODEL.path_duration(np.radians(degrees[::-1])), 50 / 30)
         self.assertAlmostEqual(MODEL.path_duration(np.zeros((2, 7))) + MODEL.MOTION["settle_s"], 0.4)
+
+    def test_neutral_route_joins_once_and_keeps_both_arm_durations(self):
+        a, neutral, b = [[value] * 7 for value in (0, 1, 2)]
+        first = dict(waypoints=[a, neutral], duration_s=0.2)
+        second = dict(waypoints=[neutral, b], duration_s=0.3)
+        self.assertEqual(MODEL.join_neutral_paths(first, second),
+                         dict(model="via-neutral", waypoints=[a, neutral, b], duration_s=0.5))
+        with self.assertRaises(ValueError):
+            MODEL.join_neutral_paths(first, dict(second, waypoints=[a, b]))
+
+    def test_stroke_bracket_requires_ik_on_both_sides(self):
+        def probe(s, seed=None):
+            ik = s != 0.75
+            return SimpleNamespace(coordinate=s, finger_q=[], ik_reachable=ik, reachable=ik and s < 0.8)
+
+        stop, unknown = MODEL.stroke_stop(probe, 0.5, 1.0, 0.001)
+        self.assertIsNone(stop)
+        self.assertEqual(unknown.coordinate, 0.75)
+        self.assertFalse(unknown.ik_reachable)
+
+        def geometrically_blocked(s, seed=None):
+            return SimpleNamespace(coordinate=s, finger_q=[], ik_reachable=True, reachable=s < 0.8)
+
+        clear, blocked = MODEL.stroke_stop(geometrically_blocked, 0.5, 1.0, 0.001)
+        self.assertLess(clear.coordinate, 0.8)
+        self.assertGreaterEqual(blocked.coordinate, 0.8)
+        self.assertLessEqual(blocked.coordinate - clear.coordinate, 0.001)
 
     def test_sweep_bound(self):
         self.assertAlmostEqual(MODEL.sweep_lower(0.8, 1.1, 0.5), 0.7)

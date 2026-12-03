@@ -9,6 +9,7 @@ from scipy.optimize import least_squares
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
 from charts import distal_charts, trigger_face
 from mechanics import Mechanics
+from model import stroke_stop
 from solve_autopilot_poses import MIDLINE_M
 from verify import PathVerifier, StaticFalsePress
 from verify_geometry import minimum_clearance
@@ -47,8 +48,12 @@ class LoadedButtonTrial:
     binding: tuple
 
     @property
+    def ik_reachable(self):
+        return self.ik_error_m <= 0.0005
+
+    @property
     def reachable(self):
-        return self.ik_error_m <= 0.0005 and self.clearance_m >= 0.0
+        return self.ik_reachable and self.clearance_m >= 0.0
 
 
 class ReachModel:
@@ -106,7 +111,7 @@ class ReachModel:
         local, normal = chart.closest(distal[:3, :3].T @ (reference[0] - distal[:3, 3]))
         j, reference, inset = self.reference(arm_q, state, option, variables, local, palm,
                                              control_point=control_point, stop=stop)
-        away = self.force.cosine - (distal[:3, :3] @ normal) @ reference[1]
+        away = self.force.cosine - (distal[:3, :3] @ normal) @ self.force.cone_push(state, option.stick_style)
         delta = j[0] - reference[0]
         return delta, float(away), inset, local, normal, j, reference
 
@@ -123,8 +128,9 @@ class ReachModel:
             # Use the station's existing DLS for the first iterate only.
             k = len(rest[option.finger])
             initial_q = solve_point(self.hand.fingers[option.finger], variables[:k], palm,
-                                    chart.seed, chart.closest(chart.seed)[1], reference[0], reference[1],
-                                    normal_cone_deg=math.degrees(math.atan(self.force.mu)),
+                                    chart.seed, chart.closest(chart.seed)[1], reference[0],
+                                    self.force.cone_push(state, option.stick_style),
+                                    normal_cone_deg=self.force.cone_limit_deg,
                                     iterations=18).q
             initial = np.r_[initial_q, variables[k:]]
         palm = self.arm.hand_pose(arm_q)
@@ -148,22 +154,30 @@ class ReachModel:
         state, option = reach.state, reach.option
         finger = option.finger
         chain = self.hand.fingers[finger]
+        cone_push = self.force.cone_push(state, option.stick_style)
         button = self.controls.buttons[state.control]
         loaded_finger = reach.variables[:len(chain.active)] if seed is None else seed
         loaded_arm = np.asarray(arm_q)
         local, normal = reach.local, reach.normal
         contact = self.force.world_point(self.controls.position(button, coordinate, rest_point))
         tested_stop = coordinate if stop is None else stop
+
+        def contact_force(reference):
+            target, push, load = reference
+            # A trial along free travel carries the cap's spring load. The
+            # extra reaction belongs to a confirmed stop under the command.
+            force = load.effort(coordinate) if stop is None else float((target - contact) @ push) / load.phi
+            return max(0, force) * push
+
         for _ in range(12):
             palm = self.arm.hand_pose(loaded_arm)
             j = self.force.jacobians(loaded_arm, finger, loaded_finger, local, palm)
             reference = self.force.button_reference(state, rest_point, j[-2] + j[-1], tested_stop)
-            target, push, load = reference
-            reaction = max(0, float((target - contact) @ push) / load.phi) * push
+            reaction = contact_force(reference)
             next_arm = arm_q - j[2].T @ reaction / self.force.arm_k
             next_finger = solve_point(
-                chain, loaded_finger, self.arm.hand_pose(next_arm), local, normal, contact, push,
-                iterations=60, tolerance_m=1e-8, normal_cone_deg=math.degrees(math.atan(self.force.mu)),
+                chain, loaded_finger, self.arm.hand_pose(next_arm), local, normal, contact, cone_push,
+                iterations=60, tolerance_m=1e-8, normal_cone_deg=self.force.cone_limit_deg,
             ).q
             change = max(np.max(np.abs(next_arm - loaded_arm)), np.max(np.abs(next_finger - loaded_finger)))
             loaded_arm, loaded_finger = next_arm, next_finger
@@ -172,8 +186,7 @@ class ReachModel:
         palm = self.arm.hand_pose(loaded_arm)
         j = self.force.jacobians(loaded_arm, finger, loaded_finger, local, palm)
         reference = self.force.button_reference(state, rest_point, j[-2] + j[-1], tested_stop)
-        target, push, load = reference
-        reaction = max(0, float((target - contact) @ push) / load.phi) * push
+        reaction = contact_force(reference)
         command = loaded_finger + j[3].T @ reaction / self.force.hand_k
         ik_error = float(np.linalg.norm(j[0] - contact))
         hand = self.geometry.hand(self.side, dict(rest, **{finger: loaded_finger}), palm)
@@ -199,31 +212,14 @@ class ReachModel:
             return self.loaded_button_trial(arm_q, rest, reach, rest_point, at, midline=midline,
                                             opposite=opposite, seed=seed)
 
-        full = trial(button.full)
-        if full.reachable:
-            return full, full
-        switch = trial(button.switch)
-        if switch.reachable:
-            good, bad = switch, full
-        else:
-            good, bad = trial(0.0), switch
-            if not good.reachable:
-                return None, bad
         lever = self.controls.lever(button, rest_point) if self.controls.rotary(button) else 1.0
-        # Keep the clear bracket endpoint. The interval tolerance is a
-        # numerical distance resolution, with no added command margin.
-        while lever * (bad.coordinate - good.coordinate) > 1e-8:
-            candidate = trial((good.coordinate + bad.coordinate) / 2, good.finger_q)
-            if candidate.reachable:
-                good = candidate
-            else:
-                bad = candidate
-        return good, bad
+        return stroke_stop(trial, button.switch, button.full, 1e-8 / lever)
 
     def certify(self, arm_q, rest, reach, *, midline=True, opposite=(), control_point=None):
         option, state = reach.option, reach.state
         finger = option.finger
         chain = self.hand.fingers[finger]
+        cone_push = self.force.cone_push(state, option.stick_style)
         palm = self.arm.hand_pose(arm_q)
         local, normal = reach.local, reach.normal
         q = reach.variables[:len(chain.active)]
@@ -261,14 +257,26 @@ class ReachModel:
                               displacement_unit=units, command_depth_mm=1000 * d_cmd,
                               loaded_clearance_mm=1000 * probe.clearance_m,
                               binding_geometry=list(blocked.binding),
-                              blocking_ik_error_mm=1000 * blocked.ik_error_m)
+                              blocking_ik_error_mm=1000 * blocked.ik_error_m,
+                              control_contact_m=rest_point.tolist())
             if stopped is None or stopped.coordinate < button.switch:
-                return None, dict(reason="unilateral stop before switch", **depth_data)
+                reason = "unreachable loaded stroke" if not blocked.ik_reachable else "unilateral stop before switch"
+                return None, dict(reason=reason, **depth_data)
+            # Solve again at the confirmed stop with the actual command's
+            # reaction. The free-load stroke trial has no stop reaction.
+            stopped = self.loaded_button_trial(arm_q, rest, reach, rest_point, stopped.coordinate,
+                                               stop=stopped.coordinate, seed=stopped.finger_q,
+                                               midline=midline, opposite=opposite)
+            if not stopped.reachable:
+                reason = "blocked under stop reaction" if stopped.ik_reachable else "unreachable under stop reaction"
+                depth_data.update(loaded_clearance_mm=1000 * stopped.clearance_m,
+                                  binding_geometry=list(stopped.binding), blocking_ik_error_mm=1000 * stopped.ik_error_m)
+                return None, dict(reason=reason, **depth_data)
             reference = stopped.reference
             push = reference[1]
-            command = solve_point(chain, stopped.command_q, palm, local, normal, reference[0], push,
+            command = solve_point(chain, stopped.command_q, palm, local, normal, reference[0], cone_push,
                                   iterations=100, tolerance_m=1e-8,
-                                  normal_cone_deg=math.degrees(math.atan(self.force.mu)))
+                                  normal_cone_deg=self.force.cone_limit_deg)
             q = command.q
             j_ref = self.force.jacobians(arm_q, finger, q, local, palm)
             equilibrium, note, force_ok = self.force.button_equilibrium(state, j_ref, reference)
@@ -283,6 +291,7 @@ class ReachModel:
             arm_loaded, finger_loaded = loaded.arm_q, loaded.finger_q
             loaded_j = self.force.jacobians(arm_loaded, finger, finger_loaded, local, self.arm.hand_pose(arm_loaded))
             ca = loaded_j[-2]
+            depth_data["command_depth_mm"] = note["command_depth_mm"]
             depth_data["loaded_clearance_mm"] = 1000 * loaded.clearance_m
             depth_data["finger_equilibrium_residual_rad"] = float(
                 np.max(np.abs(q - loaded.command_q))
@@ -302,15 +311,21 @@ class ReachModel:
                 or np.any(finger_loaded > chain.upper)):
             return None, dict(reason="joint limit at loaded or commanded configuration", **note)
         loaded_palm = self.arm.hand_pose(arm_loaded)
-        _, distal, _ = chain.point(finger_loaded, loaded_palm, local)
-        cone = float((distal[:3, :3] @ normal) @ push)
-        if cone < self.force.cosine:
-            return None, dict(reason="loaded contact cone", cone_margin=cone - self.force.cosine, **note)
-        step = solve_point(chain, finger_loaded, palm, local, normal, unloaded_point, push,
+        step = solve_point(chain, finger_loaded, palm, local, normal, unloaded_point, cone_push,
                            iterations=50, tolerance_m=0.00005,
-                           normal_cone_deg=math.degrees(math.atan(self.force.mu)))
+                           normal_cone_deg=self.force.cone_limit_deg)
         if step.error_m > 0.0005:
             return None, dict(reason="unloaded switch IK", error_mm=step.error_m * 1000, **note)
+        angles = {}
+        for name, joint, base in (("command", q, palm), ("switch", step.q, palm),
+                                  ("loaded", finger_loaded, loaded_palm)):
+            _, frame, _ = chain.point(joint, base, local)
+            direction = frame[:3, :3] @ normal
+            angles[name] = math.degrees(math.atan2(np.linalg.norm(np.cross(direction, cone_push)),
+                                                  direction @ cone_push))
+        cone = dict(angles_deg=angles, maximum_deg=max(angles.values()), limit_deg=self.force.cone_limit_deg)
+        if cone["maximum_deg"] > self.force.cone_limit_deg:
+            return None, dict(reason="contact cone", contact_cone=cone, **note)
         note["palm_deflection_mm"] = float(np.linalg.norm(ca @ equilibrium.force) * 1000)
         reach_min = math.inf
         false_min = math.inf
@@ -344,7 +359,7 @@ class ReachModel:
         if option.stick_style:
             land = solve_point(chain, rest[finger], palm, local, normal, landing, reference[1],
                                iterations=40, tolerance_m=0.00005,
-                               normal_cone_deg=math.degrees(math.atan(self.force.mu)))
+                               normal_cone_deg=self.force.cone_limit_deg)
             if land.error_m > 0.0005:
                 return None, dict(reason="untilted landing IK", ik_error_mm=land.error_m * 1000, **note)
             waypoints.append((arm_q, dict(rest, **{finger: land.q}), {}))
@@ -361,5 +376,7 @@ class ReachModel:
                       contact_normal=normal.tolist(), finger_q=q.tolist(), ik_error_mm=error * 1000,
                       clearance_mm=reach_min * 1000, false_press_margin_mm=false_min * 1000,
                       force_ok=True, force_note=note)
-        return record, dict(samples=samples, finger_path=verification, loaded_palm=loaded_palm.tolist(),
+        return record, dict(control=state.control, state=state.label, samples=samples,
+                            finger_path=verification, contact_cone=cone,
+                            loaded_palm=loaded_palm.tolist(),
                             control_contact_m=None if control_point is None else control_point.tolist())

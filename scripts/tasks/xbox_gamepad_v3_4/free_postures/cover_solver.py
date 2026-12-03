@@ -123,6 +123,19 @@ class JointCover:
                         dict(stage="entry margin", retained_verified_margin_mm=measured_margin(self.initial))],
                 target_switch_optimum_s=0.0, target_switch_sum_s=0.0, neutral=neutral,
             )
+        def complete(postures, matrix):
+            if any(len(row) != len(postures) for row in matrix["paths"].values()):
+                joined, details = self.transitions.solve_neutral(postures, matrix, iterations=iterations)
+                if joined is None:
+                    return None, None, details
+                return joined[1], joined, details
+            return matrix, None, None
+
+        ranked_paths, initial_joined, initial_neutral = None, None, None
+        if target_paths is not None:
+            ranked_paths, initial_joined, initial_neutral = complete(self.initial, target_paths)
+            if ranked_paths is None:
+                initial_failure = dict(reason="neutral routes for targets", neutral=initial_neutral)
         arm = self.model.arm
         upper_hand, lower_hand = self.transitions.upper_hand, self.transitions.lower_hand
         n_rest = len(lower_hand)
@@ -138,7 +151,8 @@ class JointCover:
         ids = [p.id for p in self.initial]
         path_rows = []
         for i, j in combinations(range(len(ids)), 2):
-            internal = () if target_paths is None else target_paths["paths"][ids[i]][ids[j]]["waypoints"][1:-1]
+            path = None if ranked_paths is None else ranked_paths["paths"][ids[i]][ids[j]]
+            internal = () if path is None else path["waypoints"][1:-1]
             path_rows.append((i, j, tuple(np.asarray(q) for q in internal)))
         count = sum(len(row[2]) + 1 for row in path_rows)
         epigraph = []
@@ -230,39 +244,49 @@ class JointCover:
             record.update(first_order(solved.x, residual, names, objective, lower_bounds, upper_bounds))
             postures, why = self.certify(reaches)
             if postures is None:
-                return None, None, solved.x, dict(record, certification_failure=why)
+                return None, None, solved.x, dict(record, certification_failure=why), None, None, None
             matrix, why = self.transitions.target_matrix(postures)
             if matrix is None:
-                return None, None, solved.x, dict(record, certification_failure=why)
-            record["certified_target_switch_sum_s"] = target_switch_sum(matrix)
-            return postures, matrix, solved.x, record
+                return None, None, solved.x, dict(record, certification_failure=why), None, None, None
+            ranked, joined, neutral = complete(postures, matrix)
+            if ranked is None:
+                return (None, None, solved.x, dict(record, certification_failure=neutral), None, None, None)
+            record["certified_target_switch_sum_s"] = target_switch_sum(ranked)
+            return postures, matrix, solved.x, record, ranked, joined, neutral
 
         if len(self.initial) == 1 and target_paths is not None:
             p, matrix, q = self.initial, target_paths, initial
+            ranked, joined, neutral = ranked_paths, initial_joined, initial_neutral
             time_stage = dict(stage="ordered target switch sum", certified_target_switch_sum_s=0.0,
                               message="One target gives an empty ordered-pair sum.", iterations=0,
                               kkt_residual_inf=0.0, active_constraints=[], global_optimality="open")
         else:
-            p, matrix, q, time_stage = run(initial, True)
+            p, matrix, q, time_stage, ranked, joined, neutral = run(initial, True)
         best_postures, best_matrix = self.initial, target_paths
-        if p is not None and (best_matrix is None or target_switch_sum(matrix) <= target_switch_sum(best_matrix)):
+        best_ranked, best_joined, best_neutral = ranked_paths, initial_joined, initial_neutral
+        if p is not None and (best_ranked is None or target_switch_sum(ranked) <= target_switch_sum(best_ranked)):
             best_postures, best_matrix = p, matrix
+            best_ranked, best_joined, best_neutral = ranked, joined, neutral
         else:
             q = initial
-        if best_matrix is None:
+        if best_ranked is None:
             return None, dict(initial_path_failure=initial_failure, stages=[time_stage])
-        optimized_sum = target_switch_sum(best_matrix)
+        optimized_sum = target_switch_sum(best_ranked)
         log(f"verified target sum {optimized_sum:.9f} seconds before margin optimization")
         ceiling = optimized_sum + 0.1
-        p, matrix, _, margin_stage = run(q, False, ceiling)
-        if (p is not None and target_switch_sum(matrix) <= ceiling
+        p, matrix, _, margin_stage, ranked, joined, neutral = run(q, False, ceiling)
+        if (p is not None and target_switch_sum(ranked) <= ceiling
                 and measured_margin(p) >= measured_margin(best_postures)):
             best_postures, best_matrix = p, matrix
+            best_ranked, best_joined, best_neutral = ranked, joined, neutral
         log("target margin stage ended; checking neutral and home path")
-        result, neutral = self.transitions.solve_neutral(best_postures, best_matrix, iterations=iterations)
+        if best_joined is None:
+            result, neutral = self.transitions.solve_neutral(best_postures, best_matrix, iterations=iterations)
+        else:
+            result, neutral = best_joined, best_neutral
         report = dict(stages=[time_stage, margin_stage], target_switch_ceiling_s=ceiling,
                       target_switch_optimum_s=optimized_sum,
-                      target_switch_sum_s=target_switch_sum(best_matrix), neutral=neutral)
+                      target_switch_sum_s=target_switch_sum(best_ranked), neutral=neutral)
         return result, report
 
 
@@ -337,7 +361,7 @@ def export_posture(model, posture, matrix):
         raise ValueError(f"G2: {posture.id} failed runtime wrist recovery")
     checks = dict(posture.checks, paths=matrix["reports"][posture.id],
                   wrist_ik_error_mm=1000 * checked.error_m, wrist_ik_error_deg=checked.angle_deg,
-                  verifier_version=1)
+                  verifier_version=2)
     if posture.id in matrix["reports"]["home"]:
         checks["from_home"] = matrix["reports"]["home"][posture.id]
     return dict(id=posture.id, arm_q=posture.arm_q.tolist(), hand_in_gamepad=relative.tolist(),
