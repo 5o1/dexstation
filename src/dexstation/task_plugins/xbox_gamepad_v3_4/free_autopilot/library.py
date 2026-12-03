@@ -14,8 +14,10 @@ from pathlib import Path
 import numpy as np
 
 from dexstation.contracts.versions import FREE_POSTURES_SCHEMA
+from dexstation.control.joint_motion import load_profile
 
 from ..benchmark.qte.score import _stick_band
+from .constants import SETTLE_MOTION_DEG
 
 SCHEMA = FREE_POSTURES_SCHEMA
 DEFAULT_LIBRARY = Path(__file__).resolve().parents[1] / "assets/free_postures.json"
@@ -145,6 +147,7 @@ class PathRecord:
     waypoints: tuple
     duration_s: float
     fingers_first: bool = False
+    switch_model: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -153,9 +156,18 @@ class SideLibrary:
     postures: dict
     switch_s: dict
     paths: dict
+    arm_speed_deg_s: float
 
     def travel(self, origin, destination):
-        return 0.0 if origin == destination else self.switch_s[origin][destination]
+        return 0.0 if origin == destination else self.switch_s.get(origin, {}).get(destination)
+
+    def stream_duration(self, origin, destination):
+        path = self.paths.get((origin, destination))
+        if path is not None:
+            return path.duration_s
+        # Older scaffolds can provide costs without storing the arm waypoints.
+        points = self.postures[origin].arm_q, self.postures[destination].arm_q
+        return arc_degrees(points) / self.arm_speed_deg_s
 
 
 @dataclass(frozen=True)
@@ -267,7 +279,26 @@ def _posture(record, side):
                          for entry in record["reach"]))
 
 
-def _path(record, label, start, end, speed, *, from_home):
+def _switch_model(record, label, settle_s):
+    if "switch_model" not in record:
+        return None
+    model = record["switch_model"]
+    if not isinstance(model, dict) or model.get("model") != "declared-drive-readiness":
+        raise ValueError(f"{label}: invalid switch_model")
+    expected = dict(deadband_deg=load_profile("station")["arm"]["deadband_deg"],
+                    motion_tolerance_deg=SETTLE_MOTION_DEG, dwell_s=settle_s)
+    for key, value in expected.items():
+        if number(model.get(key), f"{label} switch_model.{key}") != value:
+            raise ValueError(f"{label}: switch_model.{key} must match {value}")
+    if number(model.get("command_hz"), f"{label} switch_model.command_hz") <= 0:
+        raise ValueError(f"{label}: switch_model.command_hz must be positive")
+    for key, value in (("require_target_deadband", False), ("skip_writer_held", True)):
+        if model.get(key) is not value:
+            raise ValueError(f"{label}: switch_model.{key} must match {str(value).lower()}")
+    return dict(model)
+
+
+def _path(record, label, start, end, speed, settle_s, *, from_home):
     fingers_first = record.get("fingers_first", False)
     if not isinstance(fingers_first, bool):
         raise ValueError(f"{label}: fingers_first must be a boolean")
@@ -284,7 +315,7 @@ def _path(record, label, start, end, speed, *, from_home):
     duration = number(record["duration_s"], f"{label}.duration_s")
     if not math.isclose(duration, arc_degrees(points) / speed, abs_tol=1e-6):
         raise ValueError(f"{label}: duration_s does not match arc at arm_speed_deg_s")
-    return PathRecord(points, duration, fingers_first)
+    return PathRecord(points, duration, fingers_first, _switch_model(record, label, settle_s))
 
 
 def parse_library(document, *, path=None, digest=None):
@@ -307,37 +338,46 @@ def parse_library(document, *, path=None, digest=None):
         if neutral not in postures:
             raise ValueError(f"{side}: neutral {neutral!r} is not a posture")
         switches = {}
-        for origin in postures:
+        raw_switches = record["switch_s"]
+        origins = [*postures]
+        if "home" in raw_switches:
+            origins.append("home")
+        for origin in origins:
             switches[origin] = {}
-            for destination in postures.keys() - {origin}:
-                value = record["switch_s"].get(origin, {}).get(destination)
+            values = raw_switches.get(origin, {})
+            destinations = {neutral} if origin == "home" else postures.keys() - {origin}
+            if origin in values and origin in postures:
+                destinations.add(origin)
+            for destination in destinations:
                 label = f"{side} switch_s {origin}->{destination}"
-                if value is None:
+                if destination not in values:
                     raise ValueError(f"missing {label}")
-                switches[origin][destination] = number(value, label)
-                if switches[origin][destination] < settle:
-                    raise ValueError(f"{label}: shorter than settle_s")
+                value = values[destination]
+                cost = None if value is None else number(value, label)
+                if cost is not None and cost < 0.:
+                    raise ValueError(f"{label}: ready cost must be nonnegative")
+                switches[origin][destination] = cost
         paths = {}
         for origin, destinations in record.get("paths", {}).items():
             for destination, spec in destinations.items():
                 label = f"{side} path {origin}->{destination}"
                 if destination == origin and origin in postures:
-                    # A zero-length self path (FREE-POSTURES lists every ordered pair) is checked and not stored.
-                    item = _path(spec, label, postures[origin].arm_q, postures[origin].arm_q, speed, from_home=False)
+                    # Keep readiness evidence on the diagonal when declared.
+                    item = _path(spec, label, postures[origin].arm_q, postures[origin].arm_q,
+                                 speed, settle, from_home=False)
                     if item.duration_s > 1e-9:
                         raise ValueError(f"{label}: a self path must have zero duration")
+                    if item.switch_model is not None:
+                        paths[origin, destination] = item
                     continue
                 if (destination not in postures or origin not in postures.keys() | {"home"}
                         or (origin == "home" and destination != neutral)):
                     raise ValueError(f"{label}: invalid endpoints")
                 start = None if origin == "home" else postures[origin].arm_q
-                item = _path(spec, label, start, postures[destination].arm_q, speed,
+                item = _path(spec, label, start, postures[destination].arm_q, speed, settle,
                              from_home=origin == "home")
-                if origin != "home" and not math.isclose(
-                        switches[origin][destination], item.duration_s + settle, abs_tol=1e-6):
-                    raise ValueError(f"{label}: switch_s must equal duration_s + settle_s")
                 paths[origin, destination] = item
-        sides[side] = SideLibrary(neutral, postures, switches, paths)
+        sides[side] = SideLibrary(neutral, postures, switches, paths, speed)
     return Library(path, digest, document["gamepad_root_pose"], speed, settle, sides, pending)
 
 

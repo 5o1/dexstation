@@ -355,11 +355,12 @@ def test_stored_path_streams_at_arc_speed_and_waits_for_measured_settle():
     arm.advance(start + 1.001)
     arm.measured = arm.target.copy()
     arm.advance(start + 1.01)
+    arm.advance(start + 1.011)
     arm.advance(start + 1.409)
     assert arm.state == "settle"
-    arm.advance(start + 1.411)
+    arm.advance(start + 1.412)
     assert arm.state == "ready"
-    arm.switch("L0", start + 1.411)
+    arm.switch("L0", start + 1.412)
     assert not arm.path.stored
     assert arm.path.length == pytest.approx(15.)
 
@@ -377,7 +378,8 @@ def test_neutral_return_and_reversal_use_only_the_travelled_path():
     subject.tick(1.411, [])
     arm.measured = arm.target.copy()
     subject.tick(1.42, [])
-    subject.tick(1.82 + .001, [])
+    subject.tick(1.421, [])
+    subject.tick(1.822, [])
     assert subject.jobs["first"].timing is not None
     finish = subject.jobs["first"].timing.finish
     subject.tick(finish + .001, [])

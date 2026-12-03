@@ -73,7 +73,9 @@ def test_fingers_first_delays_arm_path_and_both_startup_predictions(startup_sour
     assert durations == {"left": 1., "right": 0.}
     offline = PredictedArm(subject.library.sides["left"], .4, durations["left"])
     ready = .4 + 1. + c.TRANSIT_S
-    assert arm.predicted_ready(0.) == pytest.approx(ready)
+    # Streaming predicts the follow-up poll after goal admission. This old
+    # fixture has only the nominal duration-plus-dwell startup cost.
+    assert arm.predicted_ready(0.) == pytest.approx(1.55)
     assert offline.predicted_ready(0.) == pytest.approx(ready)
 
     subject.poll(0.)
@@ -101,7 +103,8 @@ def test_fingers_first_handoff_holds_home_when_poll_crosses_boundary(startup_sou
         assert arm_command.positions == (0.,) * 7
     away = subject.library.sides["left"].postures["L0"].away
     assert hand_command == runtime.hand_command("left", .18, away)
-    assert offline.predicted_ready(.18) == arm.predicted_ready(.18) == pytest.approx(1.58)
+    assert offline.predicted_ready(.18) == pytest.approx(1.58)
+    assert arm.predicted_ready(.18) == pytest.approx(1.60)
     assert subject.poll(.23)[0].positions[0] == pytest.approx(np.radians(1.))
 
 
@@ -110,7 +113,7 @@ def test_unflagged_startup_keeps_original_hand_and_arm_stream(startup_source, fl
     subject, _ = startup_source(flag)
     arm = subject.arms["left"]
     away = subject.library.sides["left"].postures["L0"].away
-    assert arm.predicted_ready(0.) == pytest.approx(1.4)
+    assert arm.predicted_ready(0.) == pytest.approx(1.417)
     for now, degrees in ((0., 0.), (.06, 1.), (.12, 3.), (1., 30.)):
         arm_command, hand_command, *_ = subject.poll(now)
         assert arm_command.positions[0] == pytest.approx(np.radians(degrees))

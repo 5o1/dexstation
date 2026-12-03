@@ -184,15 +184,16 @@ def test_arm_rest_uses_station_deadband_and_logs_signed_deflection(offset, state
     deviation = [offset, -offset / 2, 0., 0., 0., 0., 0.]
     arm.measured = arm.target + np.radians(deviation)
     queue.tick(1.51, [])
+    queue.tick(1.511, [])
     queue.tick(1.90, [])
     assert arm.state == "settle"
-    queue.tick(1.911, [])
+    queue.tick(1.912, [])
     assert arm.state == state
     job = queue.jobs["cue"]
     assert job.timing.steps
     queue.finish()
     row = decision_record(job, True)
-    assert row["arm_ready_s"] == 1.911
+    assert row["arm_ready_s"] == 1.912
     assert row["arm_deflected"] is (state == "deflected")
     assert row["arm_deflection_deg"] == pytest.approx(deviation)
     if state == "deflected":

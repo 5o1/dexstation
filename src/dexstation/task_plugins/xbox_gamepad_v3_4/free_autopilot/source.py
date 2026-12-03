@@ -227,7 +227,8 @@ class FreeAutopilotSource:
             arm = ArmModel(spec, side)
             hand = self.hands[side] = HandModel(spec, side)
             poses = {name: prepare_play_pose(arm, geometry, posture) for name, posture in data.postures.items()}
-            self.arms[side] = StreamingArm(arm, data, poses, library.arm_speed_deg_s, library.settle_s)
+            self.arms[side] = StreamingArm(arm, data, poses, library.arm_speed_deg_s, library.settle_s,
+                                           control_hz=control_hz)
             if self.arms[side].staging_fingers:
                 home = dict(zip(G20_JOINT_NAMES, getattr(spec, side + "_hand").home_q, strict=True))
                 self.startup_home_fingers[side] = {
