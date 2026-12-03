@@ -16,15 +16,14 @@ from model import FAMILIES, State, control_states
 from reach_solver import Option, Reach, ReachModel
 
 
-TRIGGER_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
+BUTTON_STROKE_ROWS = ("unloaded switch", "loaded stop", "loaded switch")
 TRIGGER_PATH_ROW = "subthreshold finger path"
 # Search points on each physical segment. Acceptance uses the interval verifier.
 TRIGGER_PATH_SAMPLES = np.linspace(0.0, 1.0, 9)
 
 
 def physical_rows(control):
-    labels = TRIGGER_STROKE_ROWS if control in ("lt", "rt") else ("unloaded switch",)
-    rows = [f"{probe} {constraint}" for probe in labels for constraint in ("IK", "cone")]
+    rows = [f"{probe} {constraint}" for probe in BUTTON_STROKE_ROWS for constraint in ("IK", "cone")]
     if control in ("lt", "rt"):
         rows.append(TRIGGER_PATH_ROW)
     return rows
@@ -240,7 +239,6 @@ class PostureProblem:
 
         if button_contact:
             stroke.extend(contact_rows(switch, palm))
-        if trigger:
             # A feasible command alone cannot establish a physical stroke.
             for index, at in enumerate((pressure.stop_coordinate, button.switch)):
                 point = self.model.force.world_point(self.model.controls.position(button, at, pressure.rest_point))
