@@ -12,7 +12,7 @@ import numpy as np
 from autopilot_clearance import ExactPad
 from hand_collision_meshes import collision_meshes, load_obj, load_stl
 from dexstation.model.fixture_collision import convex_objects
-from dexstation.model.kinematics import SerialChain
+from dexstation.model.kinematics import SerialChain, _origin
 from dexstation.model.spec import pose_to_matrix
 
 
@@ -169,12 +169,18 @@ class SceneGeometry:
             name = link.get("name")
             if allowed is not None and name not in allowed:
                 continue
-            if any(c.find("geometry/mesh") is None for c in link.findall("collision")):
-                raise ValueError(f"non-mesh collision declaration on {name!r} in {urdf}")
-            pieces = tuple(self.queries.mesh(f"{name}:{file}", tri)
-                           for file, tri in collision_meshes(urdf, link))
+            pieces = [self.queries.mesh(f"{name}:{file}", tri)
+                      for file, tri in collision_meshes(urdf, link)]
+            for collision in link.findall("collision"):
+                if collision.find("geometry/mesh") is not None:
+                    continue
+                box = collision.find("geometry/box")
+                if box is None:
+                    raise ValueError(f"unsupported collision declaration on {name!r} in {urdf}")
+                half = np.fromstring(box.get("size"), sep=" ") / 2
+                pieces.append(self.queries.mesh(f"{name}:box", box_triangles(half)).transform(_origin(collision)))
             if pieces:
-                result[name] = pieces
+                result[name] = tuple(pieces)
         return result
 
     def control(self, link, coordinates=None):
