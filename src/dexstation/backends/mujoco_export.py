@@ -19,16 +19,18 @@ from dexstation.backends.object_types import object_type
 from dexstation.model.physics_utils import project_inertia_tensor, resolve_asset_files
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.model.contact import has_robot_contact
+from dexstation.model.mechanics import arm_drive, load_legacy_drive_set
 from dexstation.recording.episode import FINGERS, SIDES, Observation, fingertip_offsets, tip_pose
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, apply_mimic_joint_positions, mimic_joints
 from dexstation.config.paths import resolve_workspace_path
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.model.fixture_collision import add_mujoco_fixture, CONTACT_OFFSET
 
-# Same unmeasured drive placeholders as the existing SAPIEN workcell. These
-# settings are local to collection and never alter the direction-key task.
-HAND_GAINS = dict(kp=240., kv=8., force_limit=60., armature=1e-4)
-ARM_GAINS = dict(force_limit=500., armature=1e-2)
+LEGACY_DRIVE_SET = load_legacy_drive_set()
+_HAND_DRIVE = LEGACY_DRIVE_SET['hand']
+HAND_GAINS = dict(kp=_HAND_DRIVE['stiffness'], kv=_HAND_DRIVE['damping'],
+                  force_limit=_HAND_DRIVE['force_limit'], armature=_HAND_DRIVE['armature'])
+ARM_GAINS = LEGACY_DRIVE_SET['arm']
 
 
 def _mujoco_visuals(root):
@@ -132,6 +134,8 @@ class CollectionMujocoBackend:
         if motion_profile is not None and motion_profile != 'legacy':
             from dexstation.control.joint_motion import JointMotion, limits_from_spec
             self.motion = JointMotion(spec, motion_profile, limits=limits_from_spec(spec))
+        self.drive_set = (self.motion.profile.get('name') if self.motion is not None and not export_only
+                          else LEGACY_DRIVE_SET['name'])
         self.environment_collisions = bool(environment_collisions)
         if gamepad_collisions is not None and bool(gamepad_collisions) != self.environment_collisions:
             raise NotImplementedError("the gamepad-contact variant is implemented for SAPIEN only")
@@ -181,7 +185,6 @@ class CollectionMujocoBackend:
                     joint1=side + '_' + local + child, joint2=side + '_' + local + source,
                     polycoef=f'0 {multiplier} 0 0 0')
             independent = [n for n in G20_JOINT_NAMES if n not in self._mimics[side]]
-            from dexstation.model.mechanics import arm_drive
             drive = arm_drive(spec, side, armature=ARM_GAINS['armature'])
             arm_gains = [(n, dict(ARM_GAINS, kp=drive['stiffness']['values'][i],
                                  kv=drive['damping']['values'][i])) for i,n in enumerate(arm_names)]

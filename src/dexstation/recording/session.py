@@ -103,7 +103,10 @@ class Session:
         if (workers := getattr(backend, 'native_cpu_workers', None)) is not None:
             self.meta['native_cpu_workers'] = workers
         module = sys.modules[type(backend).__module__]
-        self.meta["controller_placeholders"] = {kind: dict(getattr(module, kind, {})) for kind in ("HAND_GAINS", "ARM_GAINS")}
+        placeholders = {kind: dict(getattr(module, kind, {})) for kind in ("HAND_GAINS", "ARM_GAINS")}
+        if getattr(backend, 'motion', None) is None and (drive_set := getattr(backend, 'drive_set', None)):
+            placeholders['drive_set'] = drive_set
+        self.meta["controller_placeholders"] = placeholders
         self.meta["physics_timestep_s"] = (float(backend.timestep_s) if self.runtime_scene else
                                          get_backend(backend.name).timestep(backend))
         self.meta["hand_model"] = getattr(spec, "hand_model", None) or LEGACY_G20_HAND_MODEL

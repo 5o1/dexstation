@@ -11,8 +11,8 @@ Simulation choices, all placeholders rather than measured values:
   still collide with the gamepad and the table box.
 - Authored URDF mimic joints retain native coupling and have no motor drives;
   actuator targets and follower coordinates remain distinct.
-- Force-mode PD drives with armature: hand 240/8 (station placeholder gains),
-  arm stiff enough to hold pose; tiny G20 links diverge without armature.
+- Force-mode PD drives with armature for native stepping. The operator twin
+  displays poses set directly from the collection backend.
 - Gravity is compensated with the articulation's passive force each substep.
 """
 
@@ -27,6 +27,7 @@ from dexstation.backends.observation import Observation
 from dexstation.backends.clock import advance_requested_time
 from dexstation.control.commands import ArmCommand, HandCommand
 from dexstation.examples.ar5_g20.mapping import G20_JOINT_NAMES, mimic_joints
+from dexstation.model.mechanics import load_legacy_drive_set
 from dexstation.model.robot_description import compose_robot_urdf
 from dexstation.profiles.urdf_import import DeclaredUrdfLoader, DeclaredUrdfScene, apply_joint_model
 from dexstation.profiles.sapien_scene import sapien_scene_config, validate_gamepad_scene
@@ -42,8 +43,10 @@ ROBOT_IGNORE_BIT = 0x00010000  # groups[2] bit shared by every robot shape
 RIGHT_ROBOT_IGNORE_BIT = 0x00020000
 PHYSICS_DT = 1 / 240
 PHYSICS_DT_EXACT = Fraction(1, 240)
-HAND_GAINS = dict(stiffness=240.0, damping=8.0, force_limit=60.0, armature=1e-4)
-ARM_GAINS = dict(stiffness=2.0e4, damping=2.0e3, force_limit=500.0, armature=1e-2)
+# Pose-driven twin; drive values are unused for display.
+_LEGACY_DRIVES = load_legacy_drive_set()
+HAND_GAINS = _LEGACY_DRIVES['hand']
+ARM_GAINS = dict(stiffness=2.0e4, damping=2.0e3, **_LEGACY_DRIVES['arm'])
 
 
 def _sapien_pose(pose):
@@ -85,6 +88,7 @@ class SapienBackend:
     """Fixed-rate SAPIEN workcell; ``step(dt)`` runs ``dt / PHYSICS_DT`` substeps."""
 
     name = "sapien"
+    drive_set = "pose-driven twin"
 
     def __init__(self, spec, *, work_dir=None, collision=None,
                  scene=None, gamepad=None, render=False):
