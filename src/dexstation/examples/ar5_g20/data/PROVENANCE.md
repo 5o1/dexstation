@@ -23,12 +23,20 @@ This package has not validated physical geometry, rendering, contact, hardware c
 
 ## Calibration reference
 
-`camera_3` and `cam_2_1` use the 2026-11-29 flat-board calibration from
+`camera_3` uses the 2026-11-29 flat-board calibration from
 `references/calibration/2026-11-29-flat-board/`. The tabletop front-edge check
-gave 5.8 px median for `camera_3` (sloped across the measured spans, equivalent
-to +6.7 mm median if only X placement is in error) and 1.4 px for `cam_2_1`
-(−1.3 mm). Their signs disagree for a shared board translation. Both declarations
-retain the poses from the assumed flush and centred placement.
+gave 5.8 px median on that photo (sloped across the measured spans, equivalent
+to +6.7 mm median if only X placement is in error). A 2026-12-03 re-solve
+(`references/calibration/2026-12-03-flat-board/`) differed by 7.8 mm and 0.66°,
+the size of a board re-placement. On the 12-03 photo the 11-29 pose scored
+1.3 px median and 1.7 px P95 against the front edge, so the declaration keeps it.
+
+`cam_2_1` is a movable overview camera that lets agents see the whole workbench;
+its position is not kept fixed. Its declared pose comes from the 2026-12-03
+flat-board capture (03:28:59Z) and holds only for that capture. Re-solve it before
+any geometric use. That solve gave 0.08 px reprojection median and 6.0 px median
+on the front-edge check (−5.6 mm). Both declarations retain the poses from the
+assumed flush and centred placement.
 
 `calibration/master_linkerta_range.json` contains reference measurements used in master-mapping design, not loaded by `workbench.json`. Raw recordings and maintenance records remain private. Numerical reference values are unchanged and require validation for another setup.
 
