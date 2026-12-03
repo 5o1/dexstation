@@ -110,7 +110,9 @@ def reach_setup(args):
 
 
 def run_group(args):
-    from posture_optimizer import PostureProblem, family_states, initializers
+    from model import State
+    from posture_optimizer import PostureProblem, family_states, initializers, pack_reach
+    from reach_solver import Option, Reach
 
     legacy, profile, model = reach_setup(args)
     families = family_states(profile, args.side, args.split)
@@ -131,11 +133,25 @@ def run_group(args):
     if args.initializer not in possible:
         raise ValueError(f"initializer {args.initializer!r} is not in {possible}")
     name, q, r = next(seed for seed in seeds if seed[0] == args.initializer)
-    problem = PostureProblem(model, states)
+    warm = {}
+    if name == "M4:four_3" and args.anchor_witness:
+        known = json.loads(args.anchor_witness.read_text())
+        if known["common_posture_certified"] and np.array_equal(q, known["states"][0]["arm_q"]):
+            r = known["states"][0]["rest"]
+            for row in known["states"]:
+                entry = row["witness"]["entry"]
+                state = State(entry["control"], entry["state"])
+                if state in states:
+                    warm[state] = Reach(state, Option(**row["witness"]["option"]), np.asarray(entry["finger_q"]),
+                                        np.asarray(entry["contact_point"]), np.asarray(entry["contact_normal"]),
+                                        entry["ik_error_mm"] / 1000, 0.0, float("inf"),
+                                        np.asarray(row["control_contact_m"]), entry["force_note"]["s_block"])
+    problem = PostureProblem(model, states, warm=warm)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     identity = dict(side=args.side, group=list(group), initializer=name, commit=commit,
                     split=list(args.split), seed=args.seed, random_initializers=args.random_initializers,
-                    iterations=args.iterations, rounds=args.rounds, option_evaluations=args.option_evaluations)
+                    iterations=args.iterations, rounds=args.rounds, option_evaluations=args.option_evaluations,
+                    anchor_witness=str(args.anchor_witness) if warm else None)
     checkpoint = args.out / "checkpoint.json"
     restart = None
     if checkpoint.exists():
@@ -152,8 +168,21 @@ def run_group(args):
         result = problem.run(q, r, log=log, iterations=args.iterations, rounds=args.rounds,
                              option_evaluations=args.option_evaluations, restart=restart,
                              checkpoint=lambda progress: save(checkpoint, dict(identity=identity, progress=progress)))
+        if set(warm) == set(states):
+            certificates = []
+            for state in states:
+                entry, checks = model.certify(q, r, warm[state])
+                certificates.append(dict(control=state.control, state=state.label, entry=entry, checks=checks))
+            if all(row["entry"] is not None for row in certificates):
+                margin = min(min(row["entry"]["clearance_mm"], row["entry"]["false_press_margin_mm"])
+                             for row in certificates)
+                if not result["certified"] or margin > result["minimum_verified_margin_mm"]:
+                    result.update(arm_q=q.tolist(), fingers=r, certified=True, certificates=certificates,
+                                  minimum_verified_margin_mm=margin,
+                                  reaches=[pack_reach(warm[state]) for state in states], retained_anchor=True)
         log(dict(event="final", initializer=name, side=args.side, group=group,
-                 certified=result["certified"], minimum_verified_margin_mm=result["minimum_verified_margin_mm"]))
+                 certified=result["certified"], converged=result["converged"],
+                 minimum_verified_margin_mm=result["minimum_verified_margin_mm"]))
     save(args.out / "group.json", dict(**identity, **result))
 
 
@@ -407,6 +436,7 @@ def main():
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--anchor-rest", choices=("common", "per-control"), default="common")
     parser.add_argument("--anchor-cap", choices=("m4", "asset"), default="m4")
+    parser.add_argument("--anchor-witness", type=Path)
     parser.add_argument("--opposite", type=Path)
     parser.add_argument("--cross-results", type=Path)
     parser.add_argument("--side", choices=SIDES)
@@ -414,8 +444,8 @@ def main():
     parser.add_argument("--split", nargs="*", default=())
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--random-initializers", type=int, choices=range(17), default=1)
-    parser.add_argument("--iterations", type=int, default=20)
-    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--iterations", type=int, default=120)
+    parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--option-evaluations", type=int, default=18)
     args = parser.parse_args()
     if args.legacy_rest:

@@ -25,6 +25,8 @@ def partition_evidence(families, results):
 
     evidence = {}
     for k in range(1, len(families) + 1):
+        if k > 3 and any(row["feasible_partitions"] for row in evidence.values()):
+            break
         plans = list(partitions(tuple(families), k))
         feasible = [plan for plan in plans if all(frozenset(block) in best for block in plan)]
         best_feasible = max(feasible, default=None,
@@ -35,6 +37,9 @@ def partition_evidence(families, results):
             if missing:
                 failures.append(dict(partition=plan, groups=[
                     dict(group=block, trials=len(by_group.get(frozenset(block), [])),
+                         search_status="not found" if any(r.get("converged", False)
+                                                          for r in by_group.get(frozenset(block), []))
+                         else "non-converged" if frozenset(block) in by_group else "pending",
                          failures=[dict(initializer=r["initializer"], attempts=r["attempts"],
                                         failed=[row["checks"]["reason"] for row in r["certificates"]
                                                 if row["entry"] is None])
@@ -156,13 +161,15 @@ class JointCover:
                     v = remaining[:len(reach.variables)]
                     remaining = remaining[len(v):]
                     delta, cosine, inset, local, normal, j, ref = self.model.observe(
-                        q, reach.state, reach.option, v, facet=facet
+                        q, reach.state, reach.option, v, facet=facet,
+                        control_point=reach.control_point, stop=reach.stop_coordinate,
                     )
                     error = np.linalg.norm(delta)
-                    row = Reach(reach.state, reach.option, v, local, normal, error, cosine, inset)
+                    row = Reach(reach.state, reach.option, v, local, normal, error, cosine, inset,
+                                reach.control_point, reach.stop_coordinate)
                     if constraints:
                         name = f"{ids[index]}:{reach.state.control}:{reach.state.label}"
-                        margin, _ = problem.surrogate(q, r, row, field)
+                        margin, _, _ = problem.surrogate(q, r, row, field)
                         add(0.5 - 1000 * error, name + " IK")
                         add(-10 * cosine, name + " cone")
                         if reach.option.stick_style is None:
@@ -239,17 +246,20 @@ class JointCover:
         return result, report
 
 
-def first_order(x, residual, names, gradient, lower, upper):
+def first_order(x, residual, names, gradient, lower, upper, jacobian=None):
     """Least-squares first-order stationarity residual for active search rows."""
     row = residual(x)
     active = np.flatnonzero(row <= 1e-4)
-    derivative = np.empty((len(active), len(x)))
-    for i in range(len(x)):
-        step = np.zeros(len(x))
-        step[i] = 1e-5
-        plus, minus = np.minimum(x + step, upper), np.maximum(x - step, lower)
-        divisor = plus[i] - minus[i]
-        derivative[:, i] = 0 if divisor == 0 else (residual(plus)[active] - residual(minus)[active]) / divisor
+    if jacobian is None:
+        derivative = np.empty((len(active), len(x)))
+        for i in range(len(x)):
+            step = np.zeros(len(x))
+            step[i] = 1e-5
+            plus, minus = np.minimum(x + step, upper), np.maximum(x - step, lower)
+            divisor = plus[i] - minus[i]
+            derivative[:, i] = 0 if divisor == 0 else (residual(plus)[active] - residual(minus)[active]) / divisor
+    else:
+        derivative = jacobian(x)[active]
     labels = [names[i] for i in active]
     boundary = []
     for i, (q, lo, hi) in enumerate(zip(x, lower, upper, strict=True)):

@@ -9,11 +9,11 @@ import numpy as np
 from scipy.optimize import minimize
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
+from autopilot_clearance import voxel
+from distance_grid import DistanceGrid, ProbeSet
 from initializers import M4
 from model import FAMILIES, State, control_states
 from reach_solver import Option, Reach, ReachModel
-from solve_autopilot_poses import MIDLINE_M
-from verify_geometry import minimum_clearance
 
 
 def family_states(profile, side, refinements=()):
@@ -77,23 +77,28 @@ def pack_reach(reach):
     return dict(state=asdict(reach.state), option=asdict(reach.option), variables=reach.variables.tolist(),
                 local=reach.local.tolist(), normal=reach.normal.tolist(), ik_error=reach.ik_error,
                 cone_loss=reach.cone_loss,
-                trigger_inset=reach.trigger_inset if np.isfinite(reach.trigger_inset) else None)
+                trigger_inset=reach.trigger_inset if np.isfinite(reach.trigger_inset) else None,
+                control_point=None if reach.control_point is None else reach.control_point.tolist(),
+                stop_coordinate=reach.stop_coordinate)
 
 
 def unpack_reach(data):
     return Reach(State(**data["state"]), Option(**data["option"]), np.asarray(data["variables"]),
                  np.asarray(data["local"]), np.asarray(data["normal"]), data["ik_error"],
-                 data["cone_loss"], math.inf if data["trigger_inset"] is None else data["trigger_inset"])
+                 data["cone_loss"], math.inf if data["trigger_inset"] is None else data["trigger_inset"],
+                 None if data.get("control_point") is None else np.asarray(data["control_point"]),
+                 data.get("stop_coordinate"))
 
 
 class PostureProblem:
     """SLSQP epigraph with active geometry pairs refreshed between solves."""
 
-    def __init__(self, reach_model: ReachModel, states, *, cross_states=(), opposite=()):
+    def __init__(self, reach_model: ReachModel, states, *, cross_states=(), opposite=(), warm=None):
         self.model = reach_model
         self.states = tuple(states)
         self.cross_states = frozenset(cross_states)
         self.opposite = tuple(opposite)
+        self.warm = {} if warm is None else dict(warm)
         self.arm = reach_model.arm
         self.geometry = reach_model.geometry
         self.fingers = tuple(reach_model.hand.fingers)
@@ -101,8 +106,27 @@ class PostureProblem:
         self.rest_lower = np.concatenate([reach_model.hand.fingers[f].lower for f in self.fingers])
         self.rest_upper = np.concatenate([reach_model.hand.fingers[f].upper for f in self.fingers])
         self.offset = 7 + len(self.rest_lower)
-        self.fixed = {s.control: reach_model.controls.fixed_control_geometries(self.geometry, s.control)[0]
-                      for s in states}
+        side = reach_model.side
+        hand_clouds = {link: voxel(vertices, 0.003)
+                       for link, vertices in self.geometry.hand_vertices[side].items()}
+        all_clouds = dict(hand_clouds)
+        all_clouds.update({link: voxel(np.concatenate([m.vertices for m in pieces]), 0.003)
+                           for link, pieces in self.geometry.arm_solids[side].items()})
+        self.environment_probes = ProbeSet(
+            tuple(all_clouds), tuple(all_clouds.values()),
+            [DistanceGrid(mesh) for mesh in reach_model.verify.obstacles],
+        )
+        self.control_probes = {}
+        for control in {state.control for state in states}:
+            fixed, _ = reach_model.controls.fixed_control_geometries(self.geometry, control)
+            self.control_probes[control] = ProbeSet(
+                tuple(hand_clouds), tuple(hand_clouds.values()),
+                [DistanceGrid(mesh) for shapes in fixed.values() for mesh in shapes],
+            )
+        self.cross_probes = ProbeSet(
+            tuple(hand_clouds), tuple(hand_clouds.values()),
+            [DistanceGrid(mesh) for other in self.opposite for mesh in other],
+        )
 
     def rest(self, values):
         return dict(zip(self.fingers, np.split(values, np.cumsum(self.sizes)[:-1]), strict=True))
@@ -110,13 +134,17 @@ class PostureProblem:
     def select(self, arm_q, rest, initial=None, *, evaluations=18, log=None, completed=(), checkpoint=None):
         choices = list(completed)
         for i, state in enumerate(self.states[len(choices):], len(choices)):
-            existing = {} if initial is None else {initial[i].option: initial[i].variables}
+            preferred = self.warm.get(state) if initial is None else initial[i]
             best = None
             best_score = -math.inf
             for option in self.model.options(state):
                 try:
+                    start = preferred if preferred is not None and preferred.option == option else None
                     reach = self.model.solve_option(arm_q, rest, state, option,
-                                                    initial=existing.get(option), evaluations=evaluations)
+                                                    initial=None if start is None else start.variables,
+                                                    control_point=None if start is None else start.control_point,
+                                                    stop=None if start is None else start.stop_coordinate,
+                                                    evaluations=evaluations)
                     kinematic = min(0.0005 - reach.ik_error, -0.01 * reach.cone_loss, reach.trigger_inset)
                     if kinematic <= best_score:
                         continue
@@ -129,6 +157,19 @@ class PostureProblem:
                     best, best_score = reach, score
             if best is None:
                 raise ValueError(f"all contact option solves failed for {state}")
+            if best.option.stick_style is None:
+                _, ref, _ = self.model.reference(arm_q, state, best.option, best.variables, best.local,
+                                                self.arm.hand_pose(arm_q), control_point=best.control_point)
+                crossing = state in self.cross_states
+                stopped, _ = self.model.unilateral_stop(
+                    arm_q, rest, best, ref[2].rest_point, midline=not crossing,
+                    opposite=self.opposite if crossing else (),
+                )
+                if stopped is not None and stopped.coordinate >= self.model.controls.buttons[state.control].switch:
+                    tail = best.variables[len(stopped.command_q):]
+                    best = self.model.solve_option(arm_q, rest, state, best.option,
+                                                   initial=np.r_[stopped.command_q, tail], evaluations=evaluations,
+                                                   control_point=best.control_point, stop=stopped.coordinate)
             if log is not None:
                 log(dict(event="selected_option", state=asdict(state), option=asdict(best.option),
                          score_mm=best_score * 1000, ik_mm=best.ik_error * 1000,
@@ -146,7 +187,8 @@ class PostureProblem:
         palm = self.arm.hand_pose(arm_q)
         q = reach.variables[:n]
         jacobians, reference, _ = self.model.reference(arm_q, reach.state, reach.option,
-                                                       reach.variables, reach.local, palm)
+                                                       reach.variables, reach.local, palm,
+                                                       control_point=reach.control_point, stop=reach.stop_coordinate)
         if reach.option.stick_style:
             load = reference[2].force
             switch_point = reference[2].point
@@ -164,35 +206,22 @@ class PostureProblem:
         samples = ((loaded_arm, loaded_finger), (arm_q, rest[finger]),
                    (arm_q, (rest[finger] + switch_finger) / 2), (arm_q, switch_finger))
 
-        environment = self.model.verify.obstacles
-        control_sets = self.fixed[reach.state.control]
-        fixed = tuple(mesh for group in control_sets.values() for mesh in group)
-        fields, margins = [], []
+        environment = self.environment_probes
+        controls = self.control_probes[reach.state.control]
+        fields, evaluations = [], []
         crossing = reach.state in self.cross_states
         for index, (arm, digit) in enumerate(samples):
-            field = None if active is None else active[index]
-            names = None if field is None or crossing else set(field[::2])
             frames = self.geometry.hand_frames(side, dict(rest, **{finger: digit}), self.arm.hand_pose(arm))
-            hand = self.geometry.transformed(self.geometry.hand_solids[side], frames, names)
-            outer = self.geometry.arm(side, arm, names)
-            shapes = hand + outer
-            if field is None:
-                near_env = minimum_clearance(shapes, environment)
-                near_control = minimum_clearance(hand, fixed)
-                field = (near_env.first, near_env.second, near_control.first, near_control.second)
+            frames.update(self.arm.chain.link_frames(arm, self.geometry.inverse @ self.arm.base))
+            if active is None:
+                hand = controls.points(frames)
+                probe = self.cross_probes.minimum(hand) if crossing else controls.midline(hand, side)
+                selected = environment.minimum(environment.points(frames)), controls.minimum(hand), probe
             else:
-                i, j, k, l = field
-                near_env = minimum_clearance([mesh for mesh in shapes if mesh.name == i],
-                                             [mesh for mesh in environment if mesh.name == j])
-                near_control = minimum_clearance([mesh for mesh in hand if mesh.name == k],
-                                                 [mesh for mesh in fixed if mesh.name == l])
-            if crossing:
-                midline = min(minimum_clearance(hand, other).distance for other in self.opposite)
-            else:
-                midline = self.geometry.midline_from_frames(side, frames) - MIDLINE_M
-            fields.append(field)
-            margins.append(min(near_env.distance, near_control.distance, midline))
-        return min(margins), tuple(fields)
+                selected = active[index]
+            fields.append(selected)
+            evaluations.extend(probe.evaluate(frames) for probe in selected if probe is not None)
+        return min(e[0] for e in evaluations), tuple(fields), tuple(evaluations)
 
     def vector(self, arm_q, rest, reaches, t):
         return np.concatenate((arm_q, *rest.values(), *(r.variables for r in reaches), [t]))
@@ -216,17 +245,19 @@ class PostureProblem:
             v = np.frombuffer(finger_key, dtype=np.float64)
             entry = reaches[i]
             delta, cosine, inset, local, normal, j, ref = self.model.observe(
-                q, entry.state, entry.option, v, palm, facet=facets[i]
+                q, entry.state, entry.option, v, palm, facet=facets[i],
+                control_point=entry.control_point, stop=entry.stop_coordinate,
             )
             error = float(np.linalg.norm(delta))
-            updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset)
-            margin, _ = self.surrogate(q, r, updated, active[i])
+            updated = Reach(entry.state, entry.option, v, local, normal, error, cosine, inset,
+                            entry.control_point, entry.stop_coordinate)
+            margin, _, grid_trace = self.surrogate(q, r, updated, active[i])
             hard = [0.5 - 1000 * error, -10 * cosine]
             if entry.option.stick_style is None:
                 hard.append(1000 * self.model.force.button_barrier(entry.state, j[0], ref)[0])
             if np.isfinite(inset):
                 hard.append(1000 * inset)
-            return hard, 1000 * margin, updated
+            return hard, 1000 * margin, updated, grid_trace
 
         def evaluate(x):
             nonlocal cache_x, cache_result
@@ -236,16 +267,18 @@ class PostureProblem:
             entries = []
             hard = []
             geometry = []
+            traces = []
             for i, v in enumerate(np.split(x[self.offset:-1], split - self.offset)):
-                constraints, margin, updated = entry_rows(i, shared, v.tobytes())
+                constraints, margin, updated, trace = entry_rows(i, shared, v.tobytes())
                 hard.extend(constraints)
                 geometry.append(margin)
                 entries.append(updated)
-            cache_x, cache_result = x.copy(), (np.asarray(hard), np.asarray(geometry), entries)
+                traces.append(trace)
+            cache_x, cache_result = x.copy(), (np.asarray(hard), np.asarray(geometry), entries, traces)
             return cache_result
 
         start = self.vector(arm_q, rest, reaches, 0.0)
-        first_hard, first_geometry, _ = evaluate(start)
+        first_hard, first_geometry, _, _ = evaluate(start)
         restoring = first_hard.min() < 0
         start[-1] = min(first_geometry.min(), first_hard.min()) if restoring else first_geometry.min()
         elapsed = 0
@@ -254,15 +287,37 @@ class PostureProblem:
             elapsed = int(restart["iterations"])
 
         def constraints(x):
-            hard, clearance, _ = evaluate(x)
+            hard, clearance, _, _ = evaluate(x)
             return np.r_[hard - x[-1] if restoring else hard, clearance - x[-1]]
+
+        def constraints_jacobian(x):
+            hard, clearance, _, traces = evaluate(x)
+            active_probe = [int(np.argmin([item[0] for item in trace])) for trace in traces]
+            matrix = np.zeros((len(hard) + len(clearance), len(x)))
+            for column in range(len(x) - 1):
+                direction = min(1e-5, upper[column] - x[column])
+                if direction <= 0:
+                    direction = -min(1e-5, x[column] - lower[column])
+                if direction == 0:
+                    continue
+                bumped = x.copy()
+                bumped[column] += direction
+                h, _, _, changed = evaluate(bumped)
+                matrix[:len(hard), column] = (h - hard) / direction
+                for i, active_i in enumerate(active_probe):
+                    _, point, gradient = traces[i][active_i]
+                    next_point = changed[i][active_i][1]
+                    matrix[len(hard) + i, column] = 1000 * (gradient @ (next_point - point)) / direction
+            matrix[:len(hard), -1] = -1 if restoring else 0
+            matrix[len(hard):, -1] = -1
+            return matrix
 
         best = start.copy()
         best_value = float(start[-1])
 
         def retain(x):
             nonlocal best, best_value
-            hard, clearance, _ = evaluate(x)
+            hard, clearance, _, _ = evaluate(x)
             if not restoring and hard.min() < -1e-5:
                 return
             value = min(clearance.min(), hard.min()) if restoring else clearance.min()
@@ -281,16 +336,29 @@ class PostureProblem:
         jac[-1] = -1
         solved = minimize(lambda x: -x[-1], start, method="SLSQP",
                           jac=lambda x: jac, bounds=list(zip(lower, upper, strict=True)),
-                          constraints=[{"type": "ineq", "fun": constraints}], callback=on_iteration,
+                          constraints=[{"type": "ineq", "fun": constraints, "jac": constraints_jacobian}],
+                          callback=on_iteration,
                           options={"maxiter": max(1, iterations - elapsed), "ftol": 1e-5, "eps": 1e-5})
         retain(solved.x)
         x = best
-        hard, clearance, entries = evaluate(x)
+        hard, clearance, entries, _ = evaluate(x)
+        from cover_solver import first_order
+        names = []
+        for reach in entries:
+            tag = reach.state.control + " " + reach.state.label
+            names.extend((tag + " IK", tag + " contact cone"))
+            if reach.option.stick_style is None:
+                names.append(tag + " switch force")
+            if np.isfinite(reach.trigger_inset):
+                names.append(tag + " trigger inset")
+        names.extend(r.state.control + " " + r.state.label + " sampled separation" for r in entries)
+        optimality = first_order(x, constraints, names, jac, lower, upper, jacobian=constraints_jacobian)
         return x[:7], self.rest(x[7:self.offset]), entries, dict(
             solver="SLSQP", stage="restoration" if restoring else "clearance",
             objective_mm=best_value, min_kinematic_margin_mm=float(hard.min()),
             min_search_clearance_mm=float(clearance.min()),
-            status=int(solved.status), message=str(solved.message), iterations=elapsed,
+            status=int(solved.status), converged=bool(solved.success), message=str(solved.message),
+            iterations=elapsed, **optimality,
         )
 
     def run(self, arm_q, rest, *, log, iterations=20, rounds=3, option_evaluations=18,
@@ -311,6 +379,7 @@ class PostureProblem:
             completed = [unpack_reach(r) for r in restart["selected"]]
             continuous_restart = restart.get("continuous")
         previous = None if reaches is None else tuple(r.option for r in reaches)
+        selection_stable = False
 
         def save_progress(round_index, selected, continuous=None):
             if checkpoint is not None:
@@ -322,8 +391,8 @@ class PostureProblem:
             reaches = self.select(arm_q, rest, reaches, evaluations=option_evaluations, log=log,
                                   completed=completed, checkpoint=lambda entries: save_progress(round_index, entries))
             current = tuple(r.option for r in reaches)
-            if (continuous_restart is None and current == previous and attempts
-                    and attempts[-1]["stage"] == "clearance"):
+            if continuous_restart is None and current == previous and attempts and attempts[-1]["converged"]:
+                selection_stable = True
                 break
             arm_q, rest, reaches, record = self.solve_continuous(
                 arm_q, rest, reaches, iterations=iterations, restart=continuous_restart,
@@ -348,6 +417,7 @@ class PostureProblem:
         return dict(
             arm_q=arm_q.tolist(), fingers={f: v.tolist() for f, v in rest.items()},
             attempts=attempts, certified=len(verified) == len(self.states),
+            converged=selection_stable, last_continuous_converged=bool(attempts and attempts[-1]["converged"]),
             minimum_verified_margin_mm=value, certificates=certificates,
             reaches=[pack_reach(r) for r in reaches],
         )

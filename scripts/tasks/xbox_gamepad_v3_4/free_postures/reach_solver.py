@@ -31,6 +31,8 @@ class Reach:
     ik_error: float
     cone_loss: float
     trigger_inset: float
+    control_point: np.ndarray | None = None
+    stop_coordinate: float | None = None
 
 
 @dataclass
@@ -93,22 +95,23 @@ class ReachModel:
             inset = trigger.inset(rest)
         return j, self.force.button_reference(state, rest, compliance, stop), inset
 
-    def observe(self, arm_q, state, option, variables, palm=None, facet=None, control_point=None):
+    def observe(self, arm_q, state, option, variables, palm=None, facet=None, control_point=None, stop=None):
         if palm is None:
             palm = self.arm.hand_pose(arm_q)
         chart = self.charts[option.finger][option.chart] if facet is None else facet
         j, reference, inset = self.reference(arm_q, state, option, variables, chart.seed, palm,
-                                             control_point=control_point)
+                                             control_point=control_point, stop=stop)
         # Project the requested material point onto the chosen continuous chart.
         distal = j[1]
         local, normal = chart.closest(distal[:3, :3].T @ (reference[0] - distal[:3, 3]))
         j, reference, inset = self.reference(arm_q, state, option, variables, local, palm,
-                                             control_point=control_point)
+                                             control_point=control_point, stop=stop)
         away = self.force.cosine - (distal[:3, :3] @ normal) @ reference[1]
         delta = j[0] - reference[0]
         return delta, float(away), inset, local, normal, j, reference
 
-    def solve_option(self, arm_q, rest, state, option, *, initial=None, evaluations=35, control_point=None):
+    def solve_option(self, arm_q, rest, state, option, *, initial=None, evaluations=35,
+                     control_point=None, stop=None):
         lo, hi = self.bounds(option, state.control)
         if initial is None:
             chart = self.charts[option.finger][option.chart]
@@ -116,7 +119,7 @@ class ReachModel:
             variables = np.clip(variables, lo, hi)
             palm = self.arm.hand_pose(arm_q)
             _, reference, _ = self.reference(arm_q, state, option, variables, chart.seed, palm,
-                                             control_point=control_point)
+                                             control_point=control_point, stop=stop)
             # Use the station's existing DLS for the first iterate only.
             k = len(rest[option.finger])
             initial_q = solve_point(self.hand.fingers[option.finger], variables[:k], palm,
@@ -128,15 +131,16 @@ class ReachModel:
 
         def residual(variables):
             displacement, normal, inset, _, _, j, reference = self.observe(
-                arm_q, state, option, variables, palm, control_point=control_point
+                arm_q, state, option, variables, palm, control_point=control_point, stop=stop
             )
             force = math.inf if option.stick_style else self.force.button_barrier(state, j[0], reference)[0]
             return np.r_[displacement, max(normal, 0) * 0.01, min(inset, 0), min(force, 0)] * 1000
 
         solve = least_squares(residual, np.clip(initial, lo, hi), bounds=(lo, hi), max_nfev=evaluations)
         error, normal, inset, local, n, *_ = self.observe(arm_q, state, option, solve.x, palm,
-                                                          control_point=control_point)
-        return Reach(state, option, solve.x, local, n, float(np.linalg.norm(error)), normal, inset)
+                                                          control_point=control_point, stop=stop)
+        return Reach(state, option, solve.x, local, n, float(np.linalg.norm(error)), normal, inset,
+                      control_point, stop)
 
     def loaded_button_trial(self, arm_q, rest, reach, rest_point, coordinate, *, stop=None,
                             midline=True, opposite=(), seed=None):
@@ -223,6 +227,8 @@ class ReachModel:
         palm = self.arm.hand_pose(arm_q)
         local, normal = reach.local, reach.normal
         q = reach.variables[:len(chain.active)]
+        if control_point is None:
+            control_point = reach.control_point
         jacobians, reference, inset = self.reference(arm_q, state, option, reach.variables, local, palm,
                                                       control_point=control_point)
         if inset < 0:
@@ -355,4 +361,5 @@ class ReachModel:
                       contact_normal=normal.tolist(), finger_q=q.tolist(), ik_error_mm=error * 1000,
                       clearance_mm=reach_min * 1000, false_press_margin_mm=false_min * 1000,
                       force_ok=True, force_note=note)
-        return record, dict(samples=samples, finger_path=verification, loaded_palm=loaded_palm.tolist())
+        return record, dict(samples=samples, finger_path=verification, loaded_palm=loaded_palm.tolist(),
+                            control_contact_m=None if control_point is None else control_point.tolist())
