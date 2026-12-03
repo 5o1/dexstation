@@ -122,3 +122,26 @@ def test_axial_click_threshold_and_stops(asset, control, click):
         trace = plant.evaluate(lambda _: [], 400, initial_control=[0., 0., 0.])
         assert trace.displacement[-1, 0] == pytest.approx(expected, abs=1e-6)
         assert bool(trace.signal[-1, INDICES[click][0]]) == pressed
+
+
+def test_cooked_field_interpolates_native_coarse_and_fine_blocks(tmp_path):
+    from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.stick_model import CookedField
+
+    spacing = .001
+    dims = np.array([4] * 3)
+    centers = -1.e-3 + np.arange(3) * 2 * spacing
+    coarse = np.broadcast_to(centers[:, None, None], (3, 3, 3)).astype(np.float32).copy()
+    fine = np.broadcast_to(centers[0] + np.arange(3)[:, None, None] * spacing,
+                           (3, 3, 3)).astype(np.float32).copy()
+    slots = np.full((2, 2, 2), 0xffffffff, dtype=np.uint32)
+    slots[0, 0, 0] = 0
+    vertices = np.array([[.0001, .0002, .0003], [.003, .0034, .0025]])
+    expected = vertices[:, 2] - spacing
+    path = tmp_path / "linear_field.npz"
+    np.savez(path, lower=np.zeros(3), dims=dims, spacing=spacing, subgrid=2, coarse=coarse,
+             fine=fine.view(np.uint8).ravel(), slots=slots, tex_dims=np.ones(3, int),
+             bytes_per_sample=4, pose=np.eye(4), scale=np.ones(3), vertices=vertices, check=expected)
+    sdf = CookedField(path, dict(contact_offset_m=0., rest_offset_m=0.))
+    value, normals = sdf.query(vertices)
+    np.testing.assert_allclose(value, expected, atol=1e-10, rtol=0.)
+    np.testing.assert_allclose(normals, [[0., 0., 1.]] * 2, atol=1e-7, rtol=0.)

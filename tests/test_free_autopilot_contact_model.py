@@ -119,3 +119,31 @@ def test_bench_contact_uses_arm_and_finger_inertia(monkeypatch):
     step_response = model.evaluate(lambda t: pose.q_cmd, 150)
     assert step_response.rises == (47,)
     assert step_response.peak_force_n > 0.
+
+
+@pytest.mark.parametrize("limit", [0., 2., np.inf])
+def test_robot_drive_limit_clips_the_same_implicit_effort_as_control_drives(limit):
+    stiffness, damping = 50., 4.
+    masses = np.array([.1, .01])
+    drive = ControlDrive(5., 1., 0., 3.)
+    model = ContactDynamics(np.diag(masses), [0.], 0, [stiffness], [damping],
+                            (drive,), [(0., 1.)], lambda _: np.zeros(1),
+                            lambda _: (np.zeros((3, 2)), -np.inf), lambda q: q[0],
+                            .5, .5, (.8, .6), robot_force_limits=[limit])
+    trace = model.evaluate(lambda _: [1.], 1, initial_control=[0.], record_contact=True)
+    unconstrained_velocity = DT * stiffness / (masses[0] + DT * damping + DT ** 2 * stiffness)
+    expected = min(unconstrained_velocity, DT * limit / masses[0])
+    assert trace.robot_position[1, 0] == pytest.approx(DT * expected)
+
+
+def test_coupled_patch_elimination_matches_m5_stick_and_slide():
+    from dexstation.task_plugins.xbox_gamepad_v3_4.free_autopilot.contact_model import (
+        ContactBlock, contact_impulse,
+    )
+
+    matrix = np.array([[3., .2, -.1], [.2, .6, .09], [-.1, .09, .8]])
+    block = ContactBlock(matrix)
+    for closing in ([1., .01, -.01], [1., 5., 2.], [1., -6., -5.]):
+        result = block.impulse(closing, .8, .6)
+        np.testing.assert_allclose(result, contact_impulse(matrix, closing, .8, .6),
+                                   rtol=1e-10, atol=1e-12)
