@@ -101,6 +101,35 @@ def sweep_lower(first, second, displacement):
     return (first + second - displacement) / 2
 
 
+def bounded_polyline(samples, radii, tolerance_m):
+    """Thin a joint trajectory with a rigorous workspace bound on the chords."""
+    points, weights = np.asarray(samples, float), np.asarray(radii, float)
+    if (points.ndim != 2 or len(points) < 2 or weights.shape != (points.shape[1],)
+            or not np.isfinite(points).all() or not np.isfinite(weights).all()
+            or np.any(weights < 0) or not math.isfinite(tolerance_m) or tolerance_m < 0):
+        raise ValueError("invalid points, joint radii or tolerance for trajectory compression")
+    pending = [(0, len(points) - 1)]
+    retained = {0, len(points) - 1}
+    bound = 0.0
+    while pending:
+        first, last = pending.pop()
+        if last - first <= 1:
+            continue
+        fraction = np.arange(1, last - first, dtype=float) / (last - first)
+        linear = points[first] + fraction[:, None] * (points[last] - points[first])
+        error = abs(points[first + 1:last] - linear) @ weights
+        worst = int(np.argmax(error))
+        if error[worst] > tolerance_m:
+            middle = first + worst + 1
+            retained.add(middle)
+            pending.extend(((first, middle), (middle, last)))
+        else:
+            bound = max(bound, float(error[worst]))
+    # On each original interval the joint difference interpolates linearly,
+    # so the weighted absolute bound peaks at an original sample.
+    return sorted(retained), bound
+
+
 def point_inside_interval(points, normals, offsets, direction):
     """Open intervals where each fixed point is inside a translating convex solid.
 

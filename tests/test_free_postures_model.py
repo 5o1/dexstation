@@ -41,6 +41,11 @@ class FreePostureModelTests(unittest.TestCase):
         self.assertAlmostEqual(MODEL.path_duration(np.radians(degrees[::-1])), 50 / 30)
         self.assertAlmostEqual(MODEL.path_duration(np.zeros((2, 7))) + MODEL.MOTION["settle_s"], 0.4)
 
+    def test_trajectory_compression_retains_a_curved_joint_excursion(self):
+        samples = [[0, 0], [1, 0.25], [2, 0]]
+        self.assertEqual(MODEL.bounded_polyline(samples, [1, 2], 0.4), ([0, 1, 2], 0.0))
+        self.assertEqual(MODEL.bounded_polyline(samples, [1, 2], 0.6), ([0, 2], 0.5))
+
     def test_neutral_route_joins_once_and_keeps_both_arm_durations(self):
         a, neutral, b = [[value] * 7 for value in (0, 1, 2)]
         first = dict(waypoints=[a, neutral], duration_s=0.2)

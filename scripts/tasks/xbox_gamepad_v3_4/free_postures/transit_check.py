@@ -89,14 +89,9 @@ def reference_point(waypoints, arc, progress, step):
     return waypoints[index] + fraction * (waypoints[index + 1] - waypoints[index])
 
 
-def run(args):
-    frozen, checksum = manifest(args.out)
-    if frozen["revision"] != revision():
-        raise ValueError("transit source differs from the preregistration")
-    trial = frozen["trials"][args.trial]
-    out = args.out / args.trial
-    out.mkdir(exist_ok=False)
-    backend = make_backend(frozen["scene"], frozen["gamepad_root_pose"], out / "scene", args.resources)
+def prepare_motion(backend, frozen, name):
+    """Initialize a transit and construct its complete runtime command stream."""
+    trial = frozen["trials"][name]
     side = trial["side"]
     arm = ArmModel(backend.spec, side)
 
@@ -131,27 +126,45 @@ def run(args):
     arrival_poll = math.ceil((start_tick * DT + move_s) * poll_hz)
     arrival = -(-arrival_poll * physics_hz // poll_hz)
     stop = arrival + math.ceil(frozen["motion"]["settle_s"] / DT)
-    initialize_pose(backend, side, arm_start, initial, args.trial)
+    initialize_pose(backend, side, arm_start, initial, name)
+    initial = {f: np.asarray(q) for f, q in initial.items()}
+    delta = {f: np.asarray(after[f]) - q for f, q in initial.items()}
+    events = {}
+    for poll in range(math.ceil(stop * poll_hz / physics_hz)):
+        tick = -(-poll * physics_hz // poll_hz)
+        if tick >= stop:
+            break
+        elapsed = tick * DT
+        target = reference_point(waypoints, arc, max(0, tick - start_tick) * DT * speed, frozen["step_deg"])
+        fraction = min(1., elapsed / pre_s) if before is None else 1.
+        fingers = {f: q + fraction * delta[f] for f, q in initial.items()}
+        events[tick] = (ArmCommand(side, tuple(target), elapsed), motor_command(side, fingers, elapsed))
+    return start_tick, arrival, stop, events
+
+
+def run(args):
+    frozen, checksum = manifest(args.out)
+    if frozen["revision"] != revision():
+        raise ValueError("transit source differs from the preregistration")
+    trial = frozen["trials"][args.trial]
+    out = args.out / args.trial
+    out.mkdir(exist_ok=False)
+    backend = make_backend(frozen["scene"], frozen["gamepad_root_pose"], out / "scene", args.resources)
+    start_tick, arrival, stop, events = prepare_motion(backend, frozen, args.trial)
+    side = trial["side"]
     selected, pads = contact_context(backend, side)
     robot = backend.robots[side]
     arm_key = side + "_arm"
     indices = [backend.joint_order[side].index(name) for name in getattr(backend.spec, arm_key).joint_names]
-    initial = {f: np.asarray(q) for f, q in initial.items()}
-    delta = {f: np.asarray(after[f]) - q for f, q in initial.items()}
     save(out / "started.json", dict(predictions_sha256=checksum, utc=stamp(), trial=args.trial))
-    last = arm_start
-    poll = 0
+    last = np.asarray(events[0][0].positions)
     phases = {name: {} for name in ("before_arm", "transit", "settle")}
     maximum_command_error = np.zeros(7)
     maximum_drive_error = np.zeros(7)
     for tick in range(stop):
-        if tick >= -(-poll * physics_hz // poll_hz):
-            elapsed = tick * DT
-            last = reference_point(waypoints, arc, max(0, tick - start_tick) * DT * speed, frozen["step_deg"])
-            fraction = min(1., elapsed / pre_s) if before is None else 1.
-            fingers = {f: q + fraction * delta[f] for f, q in initial.items()}
-            backend.apply([ArmCommand(side, tuple(last), elapsed), motor_command(side, fingers, elapsed)])
-            poll += 1
+        if tick in events:
+            last = np.asarray(events[tick][0].positions)
+            backend.apply(events[tick])
         backend.step(DT)
         actual = robot.get_qpos()[indices]
         maximum_command_error = np.maximum(maximum_command_error, np.degrees(abs(actual - last)))
