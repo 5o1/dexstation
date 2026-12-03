@@ -148,7 +148,10 @@ def run_group(args):
                                         np.asarray(row["control_contact_m"]), entry["force_note"]["s_block"])
     problem = PostureProblem(model, states, warm=warm)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    identity = dict(side=args.side, group=list(group), initializer=name, commit=commit,
+    source_dir = str(Path(__file__).resolve().parent.relative_to(ROOT))
+    solver_tree = subprocess.check_output(["git", "rev-parse", f"{commit}:{source_dir}"],
+                                          cwd=ROOT, text=True).strip()
+    identity = dict(side=args.side, group=list(group), initializer=name, commit=commit, solver_tree=solver_tree,
                     split=list(args.split), seed=args.seed, random_initializers=args.random_initializers,
                     iterations=args.iterations, rounds=args.rounds, option_evaluations=args.option_evaluations,
                     anchor_witness=str(args.anchor_witness) if warm else None)
@@ -156,8 +159,12 @@ def run_group(args):
     restart = None
     if checkpoint.exists():
         old = json.loads(checkpoint.read_text())
-        if old["identity"] != identity:
+        old_identity = old["identity"]
+        if {k: v for k, v in old_identity.items() if k != "commit"} != {
+            k: v for k, v in identity.items() if k != "commit"
+        }:
             raise ValueError("checkpoint arguments or solver source differ from this invocation")
+        identity["commit"] = old_identity["commit"]
         restart = old["progress"]
     with (args.out / "solver.jsonl").open("a") as stream:
         def log(event):

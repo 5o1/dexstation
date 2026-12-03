@@ -7,6 +7,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from dexstation.task_plugins.xbox_gamepad_v3_4.autopilot_ik import solve_point
+from dexstation.model.kinematics import Chain
 from charts import distal_charts, trigger_face
 from mechanics import Mechanics
 from model import stroke_stop
@@ -215,6 +216,25 @@ class ReachModel:
         lever = self.controls.lever(button, rest_point) if self.controls.rotary(button) else 1.0
         return stroke_stop(trial, button.switch, button.full, 1e-8 / lever)
 
+    def project_command_cone(self, chain, q, palm, local, normal, push):
+        """Recover a feasible command from an IK iterate just outside the cone."""
+        for _ in range(8):
+            point, frame, motion = chain.point(q, palm, local)
+            axis = frame[:3, :3] @ normal
+            cosine = float(axis @ push)
+            if math.degrees(math.atan2(np.linalg.norm(np.cross(axis, push)), cosine)) <= self.force.cone_limit_deg:
+                break
+            _, derivative = Chain.jacobian(motion, point, axis, len(q))
+            gradient = push @ derivative
+            gradient = np.where(((q <= chain.lower) & (gradient < 0)) |
+                                ((q >= chain.upper) & (gradient > 0)), 0.0, gradient)
+            norm_squared = float(gradient @ gradient)
+            if norm_squared == 0:
+                break
+            delta = (max(0.0, self.force.cosine - cosine) + 16 * np.finfo(float).eps) / norm_squared
+            q = np.clip(q + delta * gradient, chain.lower, chain.upper)
+        return q
+
     def certify(self, arm_q, rest, reach, *, midline=True, opposite=(), control_point=None):
         option, state = reach.option, reach.state
         finger = option.finger
@@ -231,6 +251,8 @@ class ReachModel:
             return None, dict(reason="trigger inset", trigger_inset_mm=1000 * inset)
         if option.stick_style:
             _, push, planned, landing, plan_note = reference
+            q = self.project_command_cone(chain, q, palm, local, normal, cone_push)
+            jacobians = self.force.jacobians(arm_q, finger, q, local, palm)
             equilibrium, note, force_ok = self.force.stick_equilibrium(
                 state, option.stick_style, jacobians[0], jacobians[-2] + jacobians[-1]
             )
@@ -277,7 +299,7 @@ class ReachModel:
             command = solve_point(chain, stopped.command_q, palm, local, normal, reference[0], cone_push,
                                   iterations=100, tolerance_m=1e-8,
                                   normal_cone_deg=self.force.cone_limit_deg)
-            q = command.q
+            q = self.project_command_cone(chain, command.q, palm, local, normal, cone_push)
             j_ref = self.force.jacobians(arm_q, finger, q, local, palm)
             equilibrium, note, force_ok = self.force.button_equilibrium(state, j_ref, reference)
             amount = equilibrium.control_coordinates[button.joint] * button.sign
