@@ -190,7 +190,7 @@ def vertex_residual(model, names, predicted, measured):
     return maximum, at, binding
 
 
-def arm_path_proof(model, names, qpos, sigma_m):
+def arm_path_proof(model, names, qpos, sigma_m, *, opposite=()):
     """Inflate the declared path by empirical sigma and its bounded chord error."""
     samples = []
     for q in qpos:
@@ -204,7 +204,8 @@ def arm_path_proof(model, names, qpos, sigma_m):
         for i in indices:
             arm, fingers, _ = joints_and_frames(model, names, qpos[i])
             path.append((arm, fingers, {}))
-        return model.verify.path(path, diagnostics=False, arm_transit=True, arm_tube_m=tube, segment_bounds=True)
+        return model.verify.path(path, diagnostics=False, arm_transit=True, arm_tube_m=tube,
+                                 segment_bounds=True, opposite=opposite)
 
     proof = verify(kept, sigma_m + chord)
     refined = []

@@ -25,22 +25,32 @@ ARM_STEP_DEG = 1.0   # Ruling 24 explicitly sets the runtime's arm step.
 
 
 def freeze(args):
+    from transit_model import arm_path_proof, predict
+
+    calibration = json.loads(args.sigma.read_text())
+    sigma = calibration["sigma_m"]
+    if not math.isfinite(sigma) or sigma < 0:
+        raise ValueError("sigma must be finite and nonnegative")
+    sigma_sha256 = digest(args.sigma)
     library = json.loads(args.library.read_text())
+    frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
+                  scene=library["scene"], gamepad_root_pose=library["gamepad_root_pose"],
+                  motion=library["motion"], command_hz=COMMAND_HZ, step_deg=ARM_STEP_DEG,
+                  fingers_first_s=HANDOFF_S, sigma_sha256=sigma_sha256)
     trials = {}
+    frozen["trials"] = trials
     selected_side = args.side
     for side, record in library["sides"].items():
         if record.get("status") == "pending" or selected_side is not None and side != selected_side:
             continue
         postures = {p["id"]: pose_record(side, p) for p in record["postures"]}
-        transitions = None
-        if not args.startup_only:
-            args.side = side
-            _, _, model = reach_setup(args)
-            peer = "left" if side == "right" else "right"
-            opposite = [model.geometry.hand(peer, p["approach"]["away_fingers"],
-                                            model.geometry.arms[peer].hand_pose(p["arm_q"]))
-                        for p in library["sides"][peer]["postures"]]
-            transitions = TransitionModel(model, opposite=opposite)
+        args.side = side
+        _, _, model = reach_setup(args)
+        peer = "left" if side == "right" else "right"
+        opposite = [model.geometry.hand(peer, p["approach"]["away_fingers"],
+                                        model.geometry.arms[peer].hand_pose(p["arm_q"]))
+                    for p in library["sides"][peer]["postures"]]
+        transitions = TransitionModel(model, opposite=opposite)
         for origin, routes in record["paths"].items():
             if args.startup_only and origin != "home":
                 continue
@@ -56,18 +66,25 @@ def freeze(args):
                     held_rest=held, fingers=postures[held]["rest"], path=path,
                     predicted_foreign_contacts=[],
                 )
-                if transitions is not None:
-                    held_sets = (postures[held]["rest"], postures[target]["rest"])
-                    certified, reports = transitions.certify(path["waypoints"], held_sets, diagnostics=False)
-                    if not certified:
-                        raise ValueError(f"{name} failed the transit separation gate: {reports}")
-                    trials[name]["geometry"] = reports
+                held_sets = (postures[held]["rest"], postures[target]["rest"])
+                certified, reports = transitions.certify(path["waypoints"], held_sets, diagnostics=False)
+                if not certified:
+                    raise ValueError(f"{name} failed the transit separation gate: {reports}")
+                trials[name]["geometry"] = reports
+                model_out = args.out / "executed" / name
+                model_out.mkdir(parents=True, exist_ok=False)
+                trace = predict(frozen, name, model_out, args.resources)
+                with np.load(model_out / "trajectory.npz") as data:
+                    proof = arm_path_proof(model, data["joint_names"].tolist(),
+                                           data["qpos"][trace["arm_start_tick"]:], sigma, opposite=opposite)
+                proof.update(trial=name, sigma_sha256=sigma_sha256,
+                             trajectory_sha256=digest(model_out / "trajectory.npz"))
+                save(model_out / "proof.json", proof)
+                if not proof["certified"]:
+                    raise ValueError(f"{name} failed the executed clearance proof: {proof['minimum_after_tube_mm']}")
+                trials[name]["executed_geometry"] = proof
     if not trials:
         raise ValueError("no arm paths matched the requested transit scope")
-    frozen = dict(frozen_utc=stamp(), revision=revision(), library_sha256=digest(args.library),
-                  scene=library["scene"], gamepad_root_pose=library["gamepad_root_pose"],
-                  motion=library["motion"], command_hz=COMMAND_HZ, step_deg=ARM_STEP_DEG,
-                  fingers_first_s=HANDOFF_S, trials=trials)
     path = args.out / "predictions.json"
     with path.open("x") as stream:
         stream.write(json.dumps(frozen, indent=2, allow_nan=False) + "\n")
@@ -193,6 +210,9 @@ def attach(args):
     for name, trial in frozen["trials"].items():
         if "geometry" not in trial:
             raise ValueError("transit attachment requires the arm separation certificate")
+        proof = trial.get("executed_geometry", {})
+        if not proof.get("certified") or proof.get("sigma_sha256") != frozen.get("sigma_sha256"):
+            raise ValueError("transit attachment requires the preregistered executed clearance proof")
         observed = json.loads((args.out / name / "result.json").read_text())
         if (not observed["passed"] or observed["predictions_sha256"] != checksum
                 or observed["held_rest"] != trial["held_rest"]):
@@ -202,7 +222,8 @@ def attach(args):
         target = trial["target"]["posture"]
         side["paths"][origin][target]["held_rest"] = trial["held_rest"]
         posture = next(p for p in side["postures"] if p["id"] == target)
-        posture["checks"].setdefault("arm_transits", {})[origin] = dict(geometry=trial["geometry"], native=observed)
+        posture["checks"].setdefault("arm_transits", {})[origin] = dict(
+            geometry=trial["geometry"], executed_geometry=proof, native=observed)
     library["source"]["args"].update(native_transit_directory=str(args.out), native_transit_sha256=checksum)
     save(args.out / "free_postures.json", library)
 
@@ -215,10 +236,13 @@ def main():
     parser.add_argument("--trial")
     parser.add_argument("--side", choices=("left", "right"))
     parser.add_argument("--startup-only", action="store_true")
+    parser.add_argument("--sigma", type=Path, help="frozen executed-path tube calibration for freeze")
     parser.add_argument("--resources", type=Path, default=os.environ.get("XBOX_GAMEPAD_PHYSICS_RESOURCES"))
     args = parser.parse_args()
     if args.mode != "run" and args.library is None or args.mode == "run" and args.trial is None:
         parser.error("freeze and attach require --library, and run requires --trial")
+    if args.mode == "freeze" and args.sigma is None:
+        parser.error("freeze requires --sigma")
     args.out.mkdir(parents=True, exist_ok=True)
     {"freeze": freeze, "run": run, "attach": attach}[args.mode](args)
 
