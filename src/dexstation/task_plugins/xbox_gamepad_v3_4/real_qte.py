@@ -56,7 +56,8 @@ class RealQteDriver:
         self.lookup_device = lookup_device
         self.task_options = dict(options.task_options if task_options is None else task_options)
         self.library = _load_free_library() if library is None else library
-        self.sides = tuple(side for side in SIDES if self.library.sides[side].postures)
+        self.sides = tuple(side for side in SIDES
+                           if side in self.library.sides and self.library.sides[side].postures)
         self.parts = tuple(f'{side}_{part}' for side in self.sides for part in ('arm', 'hand'))
         self.pad_channel, = (channel['name'] for channel in scene.task['observations']
                              if channel['kind'] == GAMEPAD_CHANNEL_KIND)

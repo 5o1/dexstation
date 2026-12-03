@@ -1,4 +1,3 @@
-from dataclasses import asdict
 import json
 from types import SimpleNamespace as NS
 
@@ -53,7 +52,7 @@ def run(tmp_path, monkeypatch):
     task = load_task(setup.task)
     spec = NS(right_arm=NS(home_q=np.zeros(7)), right_hand=NS(home_q=np.zeros(21)))
     scene = NS(spec=spec, task=task, identity={'code': {'git_commit': 'test-rev'}})
-    library = NS(sides=dict(left=NS(postures={}), right=NS(postures={'R0': {}})), settle_s=.4,
+    library = NS(sides=dict(right=NS(postures={'R0': {}})), settle_s=.4,
                  arm_speed_deg_s=30.)
     plan = NS(block=None, length_deg=0., arcs_deg=(), targets=(), to_record=lambda: {
         'kind': 'zero_length', 'length_deg': 0., 'check': 'clear',
