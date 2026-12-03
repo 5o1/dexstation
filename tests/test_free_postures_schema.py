@@ -80,10 +80,11 @@ class FreePostureSchemaTests(unittest.TestCase):
                     self.assertEqual(waypoints, first["waypoints"] + second["waypoints"][1:])
                     self.assertAlmostEqual(entry["duration_s"], first["duration_s"] + second["duration_s"], places=10)
 
-    def check_reach(self, entry):
+    def check_reach(self, entry, arm_q, away):
         self.assertEqual(set(entry), {
             "control", "state", "finger", "contact", "contact_point", "contact_normal",
             "finger_q", "ik_error_mm", "clearance_mm", "false_press_margin_mm", "force_ok", "force_note",
+            "path",
         })
         MODEL.parse_state(entry["control"], entry["state"], PROFILE)
         self.assertIn(entry["finger"], FINGERS)
@@ -99,6 +100,30 @@ class FreePostureSchemaTests(unittest.TestCase):
         self.assertIs(entry["force_ok"], True)
         self.assertTrue(entry["force_note"])
         self.assertIsInstance(entry["force_note"], (str, dict))
+        path = entry["path"]
+        self.assertEqual(set(path), {"model", "held", "waypoints", "certified", "minimum_mm"})
+        self.assertEqual(path["model"], "piecewise-joint-linear")
+        self.assertEqual(path["held"], "rest (away_fingers) for all other fingers")
+        self.assertIs(path["certified"], True)
+        labels = ["rest", "land", "switch", "loaded"] if entry["control"] in {"ls", "rs"} else ["rest", "switch", "loaded"]
+        waypoints = path["waypoints"]
+        self.assertEqual([w["label"] for w in waypoints], labels)
+        for waypoint in waypoints:
+            self.assertEqual(set(waypoint), {"label", "arm_q", "finger_q", "control"})
+            self.vector(waypoint["arm_q"], 7)
+            self.vector(waypoint["finger_q"], FINGERS[entry["finger"]])
+            self.assertIsInstance(waypoint["control"], dict)
+            for joint, value in waypoint["control"].items():
+                self.assertIsInstance(joint, str)
+                self.assertTrue(joint)
+                self.number(value)
+        self.assertEqual(waypoints[0]["arm_q"], arm_q)
+        self.assertEqual(waypoints[0]["finger_q"], away[entry["finger"]])
+        self.assertEqual(waypoints[0]["control"], {})
+        self.assertEqual(set(path["minimum_mm"]), {"environment", "target", "false_press"})
+        for minimum in path["minimum_mm"].values():
+            self.number(minimum)
+            self.assertGreaterEqual(minimum, 0)
         return entry["control"], entry["state"]
 
     def check_posture(self, name, record):
@@ -124,12 +149,15 @@ class FreePostureSchemaTests(unittest.TestCase):
         self.assertIsInstance(record["checks"], dict)
         self.check_rest(record["checks"], neutral=record["id"] == name[0].upper() + "0")
         self.assertIsInstance(record["reach"], list)
-        reached = {self.check_reach(entry) for entry in record["reach"]}
+        reached = {self.check_reach(entry, record["arm_q"], approach["away_fingers"]) for entry in record["reach"]}
         if record["checks"].get("verifier_version", 1) >= 2:
             checks = record["checks"]
             evidence = checks.get("entries", []) + checks.get("alternative_entries", [])
             self.assertEqual({(row["control"], row["state"]) for row in evidence}, reached)
             for row in evidence:
+                self.assertGreater(row["finger_path"]["minimum_mm"]["held"], 0)
+                self.check_native(row["native_switch"])
+                self.check_native(row["native_loaded"])
                 cone = row["contact_cone"]
                 angles = cone["angles_deg"]
                 self.assertEqual(set(angles), {"command", "switch", "loaded"})
@@ -145,6 +173,10 @@ class FreePostureSchemaTests(unittest.TestCase):
         separation = checks["rest_control_separation_mm"]
         self.number(separation)
         self.assertGreaterEqual(separation, 3 if neutral else 0)
+        self.number(checks["rest_body_separation_mm"])
+        self.assertGreaterEqual(checks["rest_body_separation_mm"], 1.0)
+        self.check_native(checks["native_rest"])
+        self.assertEqual(checks["native_rest"]["predicted_deflection_deg"], [0.0] * 7)
         maximum = checks["rest_signal_max"]
         self.assertIsInstance(maximum, dict)
         self.assertEqual(len(maximum), 32)
@@ -162,6 +194,18 @@ class FreePostureSchemaTests(unittest.TestCase):
             self.assertGreaterEqual(radius, 0)
             self.assertLessEqual(radius, 0.02)
         self.assertTrue(re.fullmatch("[0-9a-f]{64}", checks["rest_signal_prediction_sha256"]))
+
+    def check_native(self, result):
+        self.assertIs(result["passed"], True)
+        self.assertEqual(result["window_ticks"], 1000)
+        self.assertEqual(result["foreign_contact_pairs"], [])
+        self.assertEqual(len(result["signal_max"]), 32)
+        for name in ("predicted_deflection_deg", "measured_max_abs_deflection_deg", "residual_max_abs_deg"):
+            self.vector(result[name], 7)
+        for residual in result["residual_max_abs_deg"]:
+            self.assertGreaterEqual(residual, 0)
+            self.assertLessEqual(residual, 0.5)
+        self.assertRegex(result["predictions_sha256"], "^[0-9a-f]{64}$")
 
     def check_solver(self, side):
         solver = side["solver"]
