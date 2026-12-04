@@ -59,7 +59,8 @@ def test_simulation_initializes_two_parts_in_one_recorded_session(tmp_path):
 
     row = controller.last_row
     assert row['sim_time_s'] == pytest.approx(10.5)
-    assert row['commands']['right_hand']['motor_positions'][5] == 255
+    counts = row['commands']['right_hand']['motor_positions']
+    assert (counts[0], counts[5], counts[10], counts[15]) == (162, 113, 255, 194)
     assert row['commands']['left_hand'] is None
     goal = solve_arm_init(controller.scene.spec.left_arm, 'left')
     np.testing.assert_allclose(controller.backend.applied_reference['left_arm'], goal, atol=1e-9)
